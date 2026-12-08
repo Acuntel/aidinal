@@ -1,5 +1,4 @@
 {
-    "workdir":  "C:\\Users\\brady\\Claude",
     "ollama":  "http://127.0.0.1:11434",
     "models":  [
                    {

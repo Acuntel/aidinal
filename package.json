@@ -4,6 +4,13 @@
   "private": true,
   "description": "Aidinal: model orbs that live on the desktop, each one its own terminal.",
   "main": "main.js",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "cover": "node --test --experimental-test-coverage --test-coverage-include=\"lib/**\" --test-coverage-lines=80 \"test/**/*.test.js\"",
+    "smoke": "node tools/smoke.js",
+    "smoke:real": "node tools/smoke.js --real",
+    "doctor": "node lib/doctor.js"
+  },
   "devDependencies": {
     "electron": "^45.5.0",
     "typescript": "5.9"
