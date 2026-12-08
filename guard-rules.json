@@ -1,0 +1,135 @@
+{
+  "v": 1,
+  "about": "What guard.ps1 asks a person to approve. Patterns are .NET regular expressions matched without case against the whole command. A missing or broken file blocks every call.",
+  "shellTools": ["Bash", "PowerShell", "Monitor"],
+  "writeTools": ["Write", "Edit", "MultiEdit", "NotebookEdit"],
+  "commands": [
+    {
+      "why": "send",
+      "say": "send an email",
+      "patterns": [
+        "Send-MailMessage", "\\bsendmail\\b", "\\bmsmtp\\b", "\\bmutt\\b", "\\bmailx?\\s+-s\\b", "smtp(lib|\\.|://|client)", "mailto:",
+        "sendgrid", "mailgun", "postmarkapp", "resend\\.com", "\\bses(v2)?\\s+send",
+        "graph\\.microsoft\\.com.*sendMail", "gmail.*(messages|drafts)/send"
+      ]
+    },
+    {
+      "why": "send",
+      "say": "send a text message",
+      "patterns": [
+        "signal-cli\\b.*\\bsend\\b", "Signal\\.exe", "\\btwilio\\b", "api\\.twilio\\.com", "\\bsns\\s+publish", "pinpoint.*send", "sms-voice",
+        "PhoneExperienceHost", "YourPhone", "imessage", "whatsapp"
+      ]
+    },
+    {
+      "why": "send",
+      "say": "post a chat message",
+      "patterns": ["chat\\.postMessage", "hooks\\.slack\\.com", "discord(app)?\\.com/api/webhooks", "api\\.telegram\\.org"]
+    },
+    {
+      "why": "send",
+      "say": "send a message",
+      "patterns": ["osascript.*(Messages|Mail)"]
+    },
+    {
+      "why": "spend",
+      "say": "spend money",
+      "patterns": ["\\bstripe\\b", "api\\.stripe\\.com", "paypal", "braintree", "squareup", "checkout\\.", "\\bpurchase", "buy-now"]
+    },
+    {
+      "why": "spend",
+      "say": "buy a domain",
+      "patterns": ["register-domain", "domains\\s+(registrations\\s+)?register", "\\bdomains?[\\s:]+buy\\b"]
+    },
+    {
+      "why": "spend",
+      "say": "start something that costs money",
+      "patterns": [
+        "savings-?plans", "reserved-instances",
+        "\\baws\\b.*\\b(run-instances|create-db-instance|create-cluster|create-nat-gateway|allocate-address|create-load-balancer)\\b",
+        "terraform\\s+apply", "\\bpulumi\\s+up\\b", "gcloud\\s+.*\\bcreate\\b", "\\baz\\s+.*\\bcreate\\b"
+      ]
+    }
+  ],
+  "ship": {
+    "branches": ["main", "master"],
+    "pushSay": "push to {branch}",
+    "commands": [
+      { "say": "land a change", "pattern": "\\bnpm\\s+run(-script)?\\s+land(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\b(npm|pnpm|bun)\\s+run(-script)?\\s+deploy(:prod(uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\byarn\\s+(run\\s+)?deploy(:prod(uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\bvercel\\b[^\\n;&|]*\\s--prod(?![\\w-])" },
+      { "say": "deploy", "pattern": "\\bvercel\\b[^\\n;&|]*\\s--target[=\\s]+production\\b" },
+      { "say": "deploy", "pattern": "\\bvercel\\s+(promote|rollback)\\b" },
+      { "say": "deploy", "pattern": "\\bnetlify\\s+deploy\\b[^\\n;&|]*\\s--prod(?![\\w-])" },
+      { "say": "deploy", "pattern": "\\bwrangler\\s+(pages\\s+)?(deploy|publish)\\b" },
+      { "say": "deploy", "pattern": "\\bfirebase\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\bfly(ctl)?\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\brailway\\s+up\\b" },
+      { "say": "deploy", "pattern": "\\b(serverless|sls)\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\b(cdk|sam)\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\bamplify\\s+publish\\b" },
+      { "say": "deploy", "pattern": "\\beb\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\bgcloud\\s+(app|run|functions)\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\baz\\s+webapp\\s+(deploy|up)\\b" },
+      { "say": "publish a package", "pattern": "\\bnpm\\s+publish\\b" },
+      { "say": "merge a pull request", "pattern": "\\bgh\\s+pr\\s+merge\\b" }
+    ]
+  },
+  "connectors": {
+    "readVerbs": ["list", "get", "read", "search", "find", "fetch", "describe", "view", "query", "count"],
+    "verbs": {
+      "send": { "why": "send", "say": "send a message" },
+      "reply": { "why": "send", "say": "reply to someone" },
+      "forward": { "why": "send", "say": "forward a message" },
+      "post": { "why": "send", "say": "post a message" },
+      "publish": { "why": "send", "say": "publish something" },
+      "buy": { "why": "spend", "say": "buy something" },
+      "purchase": { "why": "spend", "say": "buy something" },
+      "pay": { "why": "spend", "say": "make a payment" },
+      "transfer": { "why": "spend", "say": "make a transfer" },
+      "refund": { "why": "spend", "say": "issue a refund" },
+      "deploy": { "why": "ship", "say": "deploy" },
+      "promote": { "why": "ship", "say": "deploy" }
+    },
+    "names": {
+      "buy_domain": { "why": "spend", "say": "buy a domain" },
+      "create_or_transfer_domain": { "why": "spend", "say": "buy or transfer a domain" },
+      "create_project": { "why": "spend", "say": "create a project that may cost money" },
+      "start_board_thread": { "why": "send", "say": "start a thread" },
+      "schedule_board_message": { "why": "send", "say": "schedule a message" },
+      "edit_board_message": { "why": "send", "say": "edit a sent message" },
+      "create_deployment": { "why": "ship", "say": "deploy" },
+      "merge_pull_request": { "why": "ship", "say": "merge a pull request" }
+    },
+    "pairs": [
+      { "all": ["schedule", "message"], "why": "send", "say": "schedule a message" },
+      { "all": ["edit", "message"], "why": "send", "say": "edit a sent message" },
+      { "all": ["start", "thread"], "why": "send", "say": "start a thread" },
+      { "all": ["place", "order"], "why": "spend", "say": "place an order" },
+      { "all": ["submit", "order"], "why": "spend", "say": "place an order" }
+    ],
+    "spendServers": ["stripe", "paypal", "square", "braintree"],
+    "spendServerSay": "spend money"
+  },
+  "drive": {
+    "screenServers": ["computer-use"],
+    "browserServers": ["claude-in-chrome", "Claude_in_Chrome", "Claude_Preview", "Claude_Browser", "remote-browser"],
+    "bridgeServers": ["remote-devices"],
+    "bridgeScreenPrefix": "computer",
+    "actionTools": ["computer"],
+    "passiveActions": ["screenshot", "zoom", "wait", "cursor_position"],
+    "passiveTools": [
+      "screenshot", "zoom", "wait", "cursor_position", "list_granted_applications", "request_access", "read_clipboard", "switch_display",
+      "read_page", "get_page_text", "find", "tabs_context", "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp",
+      "read_console_messages", "read_network_requests", "list_connected_browsers", "select_browser", "switch_browser", "shortcuts_list"
+    ],
+    "screenSay": "use your screen",
+    "browserSay": "use your browser"
+  },
+  "protected": {
+    "root": ["guard.ps1", "guard-rules.json", "hook.js", "lib/hook-*.js", "lib/statusline.js"],
+    "data": ["generated", "generated/*"],
+    "say": "change one of Aidinal's own files"
+  }
+}
