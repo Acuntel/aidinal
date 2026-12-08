@@ -1,0 +1,6 @@
+{
+  "hooks": {
+    "Notification": [{ "hooks": [{ "type": "command", "command": "{{node}}", "args": ["{{fixtures}}/notifier.js"], "timeout": 10 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "{{node}}", "args": ["{{fixtures}}/notifier.js"], "timeout": 10 }] }]
+  }
+}
