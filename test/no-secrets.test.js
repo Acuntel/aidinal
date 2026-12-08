@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { scrub, main } = require('../tools/scrub-fixture.js');
+const { scrub, findProblems, main } = require('../tools/scrub-fixture.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const SCRUBBER = path.join(ROOT, 'tools', 'scrub-fixture.js');
@@ -28,9 +28,12 @@ const SECRET_RULES = [
   { kind: 'GitHub fine-grained token', re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g },
   { kind: 'Slack token', re: /\bxox[abp]-[A-Za-z0-9-]{10,}/g },
   { kind: 'AWS access key', re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { kind: 'private key block', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
+  { kind: 'AWS secret key', re: /(?:aws_secret_access_key|secretaccesskey)(?:\\*["'])?(?:[ \t]*[:=][ \t]*|[ \t]+)(?:\\*["'])?[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/gi },
+  { kind: 'Stripe key', re: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g },
+  { kind: 'private key block', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g },
   { kind: 'JWT', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-  { kind: 'token value', re: /\b(?:access|refresh)_?token["']?\s*[:=]\s*["'][^"'\s<>${}]{12,}["']/gi },
+  // Quotes may be escaped any number of times: JSON tool output inside a transcript line, or inside that again.
+  { kind: 'token value', re: /\b(?:access|refresh)_?token(?:\\*["'])?\s*[:=]\s*\\*["'][^"'\s<>${}\\]{12,}\\*["']/gi },
 ];
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const UUID = /(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])/g;
@@ -55,10 +58,14 @@ function secretsIn(text) {
 
 // ---- made-up secrets, built from parts at run time so this file holds none
 
+// Math.imul keeps the multiply exact (a plain multiply passes 2^53 and the low bits go flat), and the low
+// bits of this generator repeat quickly, so the caller gets the higher ones.
 let seed = 1234567;
-const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
+const rand = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed >>> 8; };
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const HEX = '0123456789abcdef';
+const AWS_SECRET_CHARS = `${ALNUM}/+`;
 const chars = (n, set = ALNUM) => Array.from({ length: n }, () => set[rand() % set.length]).join('');
 
 const MAKERS = {
@@ -69,7 +76,10 @@ const MAKERS = {
   ghpat: () => `github${'_pat'}_${chars(22)}_${chars(40)}`,
   slack: () => `xo${'xb'}-${chars(12, '0123456789')}-${chars(24)}`,
   aws: () => `AK${'IA'}${chars(16, UPPER)}`,
+  awsSecret: () => `aws_secret_access_key = ${chars(40, AWS_SECRET_CHARS)}`,
+  stripe: () => `sk_${'live'}_${chars(24)}`,
   pem: () => `-----BEGIN ${'PRIVATE'} KEY-----\n${chars(64)}\n-----END ${'PRIVATE'} KEY-----`,
+  pgp: () => `-----BEGIN PGP ${'PRIVATE'} KEY BLOCK-----\n\n${chars(64)}\n-----END PGP ${'PRIVATE'} KEY BLOCK-----`,
   jwt: () => `ey${'J'}${chars(24)}.ey${'J'}${chars(30)}.${chars(43)}`,
   email: () => `${chars(6).toLowerCase()}.smith${'@'}gmail.com`,
 };
@@ -155,7 +165,7 @@ function randomRecord() {
   const sid = crypto.randomUUID();
   const agent = chars(17, 'abcdef0123456789');
   const projects = ['C:', 'Users', 'pat', '.claude', 'projects', ['C', '', 'Users', 'pat', 'Claude'].join('-')].join('\\');
-  const hidden = { bearer: chars(40), env: chars(30), password: chars(14), refresh: chars(40), access: chars(30) };
+  const hidden = { bearer: chars(40), env: chars(30), password: chars(14), refresh: chars(40), access: chars(30), nested: chars(18) };
   const record = {
     session_id: sid,
     agent_id: agent,
@@ -164,7 +174,11 @@ function randomRecord() {
     hook_event_name: 'PostToolUse',
     tool_name: 'Bash',
     tool_input: { command: `curl -H "Authorization: Bearer ${hidden.bearer}" -d '${anySecret()}' x`, description: 'Running the tests' },
-    tool_response: { stdout: `${anySecret()}\n${crypto.randomUUID()} done ${anySecret()}`, backgroundTaskId: `b${chars(8)}` },
+    tool_response: {
+      stdout: `${anySecret()}\n${crypto.randomUUID()} done ${anySecret()}`,
+      stderr: JSON.stringify({ Payload: JSON.stringify({ password: hidden.nested }) }),
+      backgroundTaskId: `b${chars(8)}`,
+    },
     [crypto.randomUUID()]: { email: MAKERS.email(), list: [anySecret(), { refreshToken: hidden.refresh, accessToken: hidden.access }] },
     uuid: crypto.randomUUID(),
     parentUuid: crypto.randomUUID(),
@@ -233,9 +247,115 @@ test('scrub-fixture leaves ordinary words about tokens and auth alone', () => {
     b: 'Bearer tokens are explained in the authorization chapter.',
     c: 'Token counts: input_tokens 1200, output_tokens 300.',
     d: '{"authorization": {"type": "bearer", "in": "header"}, "scopes": ["read"]}',
-    usage: { input_tokens: 1200, output_tokens: 300, max_tokens: 32000 },
+    e: 'docker login --password-stdin, then aws secretsmanager get-secret-value --secret-id prod/db',
+    f: 'claude --max-tokens 4096 --token-file t.txt; aws configure set region us-east-1; git push -u origin main',
+    g: 'max_tokens=4096 and "input_tokens": 12, set by the Cookie counts: 3 rule.',
+    usage: { input_tokens: 1200, output_tokens: 300, max_tokens: 32000, cache_read_input_tokens: 5 },
   };
   assert.deepEqual(scrub(prose), prose);
+});
+
+// Each form a credential takes in a command, a config file or tool output, with the raw value that must go.
+// `json` marks text that is also scrubbed as a parsed record.
+function credentialForms() {
+  const aws = chars(40, AWS_SECRET_CHARS);
+  const hex = chars(32, HEX);
+  const password = `Hunter2${chars(12)}`;
+  const stripe = MAKERS.stripe();
+  const google = `AI${'za'}${chars(35)}`;
+  const pgpBody = chars(64);
+  return [
+    { name: 'AWS env export', text: `export AWS_SECRET_ACCESS_KEY=${aws}`, value: aws },
+    { name: 'AWS credentials file', text: `[default]\naws_secret_access_key = ${aws}\nregion = us-east-1\n`, value: aws },
+    { name: 'aws configure set', text: `aws configure set aws_secret_access_key ${aws}`, value: aws },
+    { name: 'aws sts output', text: JSON.stringify({ Credentials: { SecretAccessKey: aws, SessionToken: chars(30) } }), value: aws, json: true },
+    { name: 'Stripe env', text: `STRIPE_SECRET_KEY=${stripe}`, value: stripe },
+    { name: 'SECRET_KEY', text: `SECRET_KEY=${hex}`, value: hex },
+    { name: 'secretKey', text: JSON.stringify({ secretKey: hex }), value: hex, json: true },
+    { name: 'signingKey', text: JSON.stringify({ signingKey: password }), value: password, json: true },
+    { name: 'password flag', text: `docker login --password ${password} registry.example.com`, value: password },
+    { name: 'api key flag', text: `deploy --api-key ${hex} --yes`, value: hex },
+    { name: 'quoted secret flag', text: `tool --client-secret "${password}" run`, value: password },
+    { name: 'cookie header', text: `curl -H "Cookie: theme=dark; sessionid=${hex}" https://example.com`, value: hex },
+    { name: 'set-cookie header', text: `Set-Cookie: aidinal_phone=${hex}; HttpOnly; Secure`, value: hex },
+    { name: 'custom cookie header', text: `X-Session-Cookie: ${hex}`, value: hex },
+    { name: 'custom cookie header with a flag', text: `X-Session-Cookie: sid=${hex};HttpOnly`, value: hex },
+    { name: 'PGP block', text: `-----BEGIN PGP ${'PRIVATE'} KEY BLOCK-----\n\n${pgpBody}\n-----END PGP ${'PRIVATE'} KEY BLOCK-----`, value: pgpBody },
+    { name: 'curl user', text: `curl -u pat:${password} https://example.com`, value: password },
+    { name: 'npm token', text: `found np${'m'}_${hex}${chars(4)} in the log`, value: hex },
+    { name: 'Google key', text: `maps?key=${google}`, value: google },
+    { name: 'Tailscale key', text: `tailscale up --authkey tskey-auth-${hex}`, value: hex },
+    { name: 'voice header', text: `curl -H "x-aidinal-voice: ${hex}" http://127.0.0.1:4000/api/voice/words`, value: hex },
+  ];
+}
+
+test('scrub-fixture removes every common credential form, and its output passes both checks', () => {
+  for (const { name, text, value, json } of credentialForms()) {
+    for (const record of json ? [{ text }, JSON.parse(text)] : [{ text }]) {
+      const out = JSON.stringify(scrub(record));
+      assert.ok(!out.includes(value), `${name}: the value survived in ${out}`);
+      assert.deepEqual(secretsIn(out), [], `${name}: ${out}`);
+      assert.deepEqual(findProblems(out), [], `${name}: ${out}`);
+      assert.equal(JSON.stringify(scrub(JSON.parse(out))), out, `${name}: scrubbing ${out} again changes it`);
+    }
+  }
+});
+
+test('the final check and the repo scan catch PGP blocks, AWS secret keys and Stripe keys', () => {
+  const forms = new Map(credentialForms().map(form => [form.name, form.text]));
+  for (const name of ['AWS env export', 'AWS credentials file', 'aws configure set', 'aws sts output', 'Stripe env', 'PGP block']) {
+    assert.ok(secretsIn(forms.get(name)).length > 0, `the repo scan missed ${name}`);
+    assert.ok(findProblems(forms.get(name)).length > 0, `the final check missed ${name}`);
+  }
+  for (const name of ['npm token', 'Google key', 'Tailscale key', 'voice header']) {
+    assert.ok(findProblems(forms.get(name)).length > 0, `the final check missed ${name}`);
+  }
+});
+
+// What a shell or a JSON writer does to quotes inside a string.
+const escapeQuotes = text => text.replace(/["\\]/g, '\\$&');
+
+test('the checks find a token value behind escaped quotes, one and two levels deep', () => {
+  const content = JSON.stringify({ accessToken: chars(32, HEX), refreshToken: chars(32, HEX) });
+  const line = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content }] } });
+  const sts = JSON.stringify({ stdout: JSON.stringify({ SecretAccessKey: chars(40, AWS_SECRET_CHARS) }) });
+  for (const text of [line, JSON.stringify({ line })]) {
+    assert.ok(secretsIn(text).some(hit => hit.kind === 'token value'), `the repo scan missed it in ${text}`);
+    assert.ok(findProblems(text).includes('a token value'), `the final check missed it in ${text}`);
+  }
+  assert.ok(secretsIn(sts).some(hit => hit.kind === 'AWS secret key'), `the repo scan missed it in ${sts}`);
+  assert.ok(findProblems(sts).length > 0, `the final check missed it in ${sts}`);
+});
+
+test('scrub-fixture removes secrets inside escaped JSON and shell-escaped commands, one and two levels deep', () => {
+  const password = chars(20);
+  const apiKey = chars(32, HEX);
+  const token = chars(32, HEX);
+  const raw = chars(32, HEX);
+  const basic = Buffer.from(`pat:${chars(16)}`).toString('base64');
+  const texts = [
+    JSON.stringify({ Name: 'prod/db', SecretString: JSON.stringify({ username: 'app', password, api_key: apiKey }) }),
+    JSON.stringify({ Name: 'prod/db', Payload: JSON.stringify({ username: 'app', password, api_key: apiKey }) }),
+    `echo "${escapeQuotes(JSON.stringify({ token }))}" > t.json`,
+    escapeQuotes(JSON.stringify({ Authorization: `Basic ${basic}` })),
+    escapeQuotes(JSON.stringify({ authorization: raw })),
+  ];
+  for (const text of [...texts, ...texts.map(one => JSON.stringify({ one }))]) {
+    const out = JSON.stringify(scrub({ tool_response: { stdout: text } }));
+    for (const value of [password, apiKey, token, raw, basic]) assert.ok(!out.includes(value), `a value survived in ${out}`);
+    assert.deepEqual(secretsIn(out), [], out);
+    assert.deepEqual(findProblems(out), [], out);
+  }
+});
+
+test('scrub-fixture keeps escaped JSON whole and is stable when run again', () => {
+  const inner = JSON.stringify({ user: 'app', password: chars(20), note: 'a "quoted" word' });
+  const stdout = JSON.stringify({ Payload: inner, after: 'kept' });
+  const once = scrub({ stdout }).stdout;
+  const parsed = JSON.parse(once);
+  assert.equal(parsed.after, 'kept');
+  assert.deepEqual(JSON.parse(parsed.Payload), { user: 'app', password: '<scrubbed>', note: 'a "quoted" word' });
+  assert.deepEqual(scrub({ stdout: once }).stdout, once);
 });
 
 test('scrub-fixture refuses a record that refers to itself', () => {

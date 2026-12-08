@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { scrub } = require('../tools/scrub-fixture.js');
+const { scrub, findProblems } = require('../tools/scrub-fixture.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const ALLOWED_NAMES = new Set(['example', 'public', 'default']);
@@ -19,13 +19,16 @@ const PENDING = new Set(['main.js', 'hub.js', 'models.json', 'hub.md', 'style.md
 
 const NAME = '([A-Za-z0-9][A-Za-z0-9._-]*)';
 const SEP = '[\\\\/]+';
+const URL_SEP = '(?:[\\\\/]|%2F|%5C)+';
 const FORMS = [
-  { form: 'drive', re: new RegExp(`[A-Za-z]:${SEP}users${SEP}${NAME}`, 'gi') },
+  { form: 'drive', re: new RegExp(`[A-Za-z](?::|%3A)${URL_SEP}users${URL_SEP}${NAME}`, 'gi') },
   { form: 'git-bash', re: new RegExp(`(?<![A-Za-z0-9])${SEP}[A-Za-z]${SEP}Users${SEP}${NAME}`, 'g') },
+  { form: 'mount', re: new RegExp(`${SEP}(?:mnt|cygdrive)${SEP}[A-Za-z]${SEP}users${SEP}${NAME}`, 'gi') },
   { form: 'mac', re: new RegExp(`(?<![A-Za-z0-9._~%-])${SEP}Users${SEP}${NAME}`, 'g') },
   { form: 'linux', re: new RegExp(`(?<![A-Za-z0-9._~%-])${SEP}home${SEP}${NAME}`, 'g') },
   { form: 'wsl', re: new RegExp(`${SEP}wsl(?:\\.localhost|\\$)${SEP}[^\\\\/\\s"'<>]+${SEP}home${SEP}${NAME}`, 'gi') },
   { form: 'claude-project', re: /(?<![A-Za-z0-9])[A-Za-z]--Users-([A-Za-z0-9]+)/g },
+  { form: 'claude-project', re: /(?<=[\\/])(?:-(?:mnt|cygdrive)-[A-Za-z]-[Uu]sers|--wsl-[A-Za-z0-9-]*?-home|-home|-Users)-([A-Za-z0-9]+)(?=[-\\/])/g },
 ];
 
 function userPaths(text) {
@@ -72,9 +75,28 @@ test('each user path form is caught, with one or many separators', () => {
     ['', '', 'wsl.localhost', 'Ubuntu', 'home', name].join('\\'),
     ['C--Users', name, 'Claude-aidinal'].join('-'),
     winPath(name.toUpperCase()).toLowerCase().replace('c:', 'D:'),
+    ...mountsAndProjects(name),
   ];
   for (const sample of samples) assert.ok(userPaths(sample).length > 0, `missed ${sample}`);
 });
+
+// WSL and Cygwin mounts of a Windows profile, URL-encoded drives, and Claude Code's project folders for Linux,
+// macOS, WSL mounts and WSL shares: one sample each, built from parts.
+function mountsAndProjects(name) {
+  const dashed = name.replace(/[^A-Za-z0-9]/g, '-');
+  const projects = folder => ['', 'srv', 'claude', 'projects', folder, 's.jsonl'].join('/');
+  return [
+    ['', 'mnt', 'c', 'Users', name, 'dev'].join('/'),
+    ['', 'cygdrive', 'c', 'Users', name].join('/'),
+    ['', '', 'wsl.localhost', 'Ubuntu', 'mnt', 'c', 'Users', name, 'dev'].join('\\'),
+    `file:///c%3A/Users/${name}/dev`,
+    `vscode://file/c%3A%5CUsers%5C${name}%5Cdev`,
+    projects(['', 'home', dashed, 'restoration', 'one'].join('-')),
+    projects(['', 'Users', dashed].join('-')),
+    projects(['', 'mnt', 'c', 'Users', dashed, 'dev'].join('-')),
+    projects(['', '', 'wsl', 'localhost', 'Ubuntu', 'home', dashed, 'dev'].join('-')),
+  ];
+}
 
 test('placeholders, variables and web addresses are not user paths', () => {
   const samples = [
@@ -82,6 +104,8 @@ test('placeholders, variables and web addresses are not user paths', () => {
     '%USERPROFILE%\\PCSetup\\asc.ps1', '$env:USERPROFILE\\.claude', 'C:\\Users\\<name>\\x', 'C:\\Users\\%USERNAME%',
     'https://example.com/home/feed', 'https://api.github.com/users/octocat', '~/.claude/settings.json',
     ['C--Users', 'example', 'Claude'].join('-'), 'node C:/Program Files/nodejs/node.exe',
+    ...mountsAndProjects('example'), ['', 'mnt', 'c', 'Users', 'Public', 'x'].join('/'), 'file:///c%3A/Users/%USERNAME%/x',
+    'the-home-page and the-Users-list', 'https://example.com/docs/-home-', ['', 'srv', '-home-'].join('/'),
   ];
   for (const sample of samples) assert.deepEqual(userPaths(sample), [], `flagged ${sample}`);
 });
@@ -118,6 +142,8 @@ test('PENDING files are reported until P01 cleans them', async t => {
 });
 
 function pathsFor(name) {
+  const dashed = name.replace(/[^A-Za-z0-9]/g, '-');
+  const project = (home, folder) => [...home, '.claude', 'projects', folder, 's.jsonl'].join('/');
   return [
     winPath(name, 'Claude', 'aidinal'),
     winPath(name, 'AppData', 'Local', 'Temp', 'claude', 'tasks', 'b1.output'),
@@ -126,7 +152,15 @@ function pathsFor(name) {
     ['', 'Users', name, 'dev'].join('/'),
     ['', 'home', name, 'work'].join('/'),
     ['', '', 'wsl.localhost', 'Ubuntu', 'home', name, 'repo'].join('\\'),
-    `${winPath(name, '.claude', 'projects', `C--Users-${name.replace(/[^A-Za-z0-9]/g, '-')}-Claude`)}\\s.jsonl`,
+    `${winPath(name, '.claude', 'projects', `C--Users-${dashed}-Claude`)}\\s.jsonl`,
+    ['', 'mnt', 'c', 'Users', name, 'dev'].join('/'),
+    ['', 'cygdrive', 'c', 'Users', name, 'dev'].join('/'),
+    ['', '', 'wsl.localhost', 'Ubuntu', 'mnt', 'c', 'Users', name, 'repo'].join('\\'),
+    `file:///c%3A/Users/${name}/dev`,
+    project(['', 'home', name], ['', 'home', dashed, 'restoration', 'one'].join('-')),
+    project(['', 'Users', name], ['', 'Users', dashed, 'dev'].join('-')),
+    project(['', 'home', name], ['', 'mnt', 'c', 'Users', dashed, 'dev'].join('-')),
+    `${winPath(name, '.claude', 'projects', ['', '', 'wsl', 'localhost', 'Ubuntu', 'home', dashed, 'dev'].join('-'))}\\s.jsonl`,
   ];
 }
 
@@ -150,6 +184,34 @@ test('scrub-fixture output never holds a user path, in values, keys or JSON text
       assert.equal(nameSurvives(JSON.stringify(Object.keys(out)), name), false, `the name ${name} survived in a key: ${text}`);
     }
   }
+});
+
+test('scrub-fixture swaps the name in WSL and Cygwin mounts and in Linux and macOS project folders', () => {
+  const mount = ['', 'mnt', 'c', 'Users', 'pat', 'dev'].join('/');
+  assert.equal(scrub({ cwd: mount }).cwd, ['', 'mnt', 'c', 'Users', 'example', 'dev'].join('/'));
+  const cygwin = ['', 'cygdrive', 'c', 'Users', 'pat'].join('/');
+  assert.equal(scrub({ cwd: cygwin }).cwd, ['', 'cygdrive', 'c', 'Users', 'example'].join('/'));
+  const transcript = ['', 'home', 'pat', '.claude', 'projects', ['', 'home', 'pat', 'restoration', 'one'].join('-'), 's.jsonl'].join('/');
+  const clean = ['', 'home', 'example', '.claude', 'projects', ['', 'home', 'example', 'restoration', 'one'].join('-'), 's.jsonl'].join('/');
+  assert.equal(scrub({ transcript_path: transcript }).transcript_path, clean);
+  const encoded = (name, ...rest) => ['vscode://file/c%3A', 'Users', name, 'dev', ...rest].join('%5C');
+  assert.equal(scrub({ uri: encoded('pat') }).uri, encoded('example'));
+  // A name with a space is encoded too, and it ends at the first encoded separator.
+  const spaced = encodeURIComponent('Lee Ann');
+  assert.equal(scrub({ uri: encoded(spaced) }).uri, encoded('example'));
+  assert.equal(scrub({ uri: encoded(spaced, 'restomo') }).uri, encoded('example', 'restomo'));
+});
+
+test('scrub-fixture handles a folder name longer than any file system allows, plain or in a link', () => {
+  const long = 'a'.repeat(20000);
+  assert.equal(scrub({ cwd: winPath(long, 'dev') }).cwd, winPath('example', 'dev'));
+  const link = name => ['vscode://file/c%3A', 'Users', name, 'dev'].join('%5C');
+  assert.equal(scrub({ uri: link(long) }).uri, link('example'));
+});
+
+test('the final check finds a user path in every form', () => {
+  for (const raw of mountsAndProjects('pat')) assert.deepEqual(findProblems(raw), ['a user path'], `missed ${raw}`);
+  for (const fine of mountsAndProjects('example')) assert.deepEqual(findProblems(fine), [], `flagged ${fine}`);
 });
 
 test('scrub-fixture keeps the rest of a path and leaves placeholders alone', () => {
