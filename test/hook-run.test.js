@@ -64,9 +64,10 @@ async function run(word, input, env, args = []) {
   return { code, out: stdout.text(), err: stderr.text() };
 }
 
-function runProcess(word, input, env, args = []) {
+// Runs hook.js with a step word; `node` replaces the script and word (['-e', ''] times a bare node start).
+function runProcess(word, input, env, args = [], node = [HOOK, word]) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [HOOK, word, ...args], { env, windowsHide: true });
+    const child = spawn(process.execPath, [...node, ...args], { env, windowsHide: true });
     let out = '', err = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
@@ -335,6 +336,41 @@ test('a check that went to the background or was interrupted is not a pass', LON
   }
 });
 
+// Post hooks run async, so a slow pass can finish after a later step's failure or write: the later result stays.
+test('a pass that finishes after a later failure or write never brings the check back; a failure always lands', LONG, async () => {
+  const repo = gitRepo();
+  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
+  const file = path.join(dirs.orb, 'checks.json');
+  const check = { tool_name: 'Bash', tool_use_id: 'toolu_o1', cwd: repo.dir, tool_input: { command: 'npm test' } };
+  const later = Date.now() + 60 * 1000;
+  const failed = { v: 1, repo: repo.dir, head: '', tree: '', cmd: 'sha256:000000000000', ok: false, at: later };
+  fs.writeFileSync(file, JSON.stringify(failed));
+  await run('post', base('PostToolUse', dirs, { ...check, tool_response: { stdout: 'ok' } }), dirs.env);
+  assert.deepEqual(readJson(file), failed, 'a pass from an earlier step does not replace a later failure');
+
+  fs.rmSync(file);
+  const started = Date.now();
+  await run('fail', base('PostToolUseFailure', dirs, { ...check, error: 'Exit code 1', is_interrupt: false }), dirs.env);
+  const first = readJson(file);
+  assert.deepEqual({ ...first, at: 0 }, { v: 1, repo: '', head: '', tree: '', cmd: 'sha256:' + crypto.createHash('sha256').update('npm test').digest('hex').slice(0, 12), ok: false, at: 0 });
+  assert.ok(first.at >= started, 'a failure with no record before it still leaves one, so a slower pass cannot land over it');
+
+  const passed = { ...failed, ok: true, at: later };
+  fs.writeFileSync(file, JSON.stringify(passed));
+  await run('fail', base('PostToolUseFailure', dirs, { ...check, error: 'Exit code 1', is_interrupt: false }), dirs.env);
+  assert.deepEqual(readJson(file), { ...passed, cmd: first.cmd, ok: false }, 'a failure always lands, and never moves the time back');
+
+  const earlier = Date.now() - 60 * 1000;
+  fs.writeFileSync(file, JSON.stringify({ ...passed, at: earlier }));
+  const before = Date.now();
+  await run('prewrite', base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_o2', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'a.txt') } }), dirs.env);
+  const stale = readJson(file);
+  assert.equal(stale.ok, false);
+  assert.ok(stale.at >= before, 'a write in the repo dates the stale check, so a pass from before the write cannot land over it');
+  await run('post', base('PostToolUse', dirs, { ...check, tool_response: { stdout: 'ok' } }), dirs.env);
+  assert.equal(readJson(file).ok, true, 'a pass after the write counts');
+});
+
 test('Stop, StopFailure and SessionStart delete drive-lease.json', async () => {
   const dirs = orbSetup();
   const lease = path.join(dirs.orb, 'drive-lease.json');
@@ -351,6 +387,8 @@ test('Stop, StopFailure and SessionStart delete drive-lease.json', async () => {
 // ---------- prewrite ----------
 
 const GUARD_TIMEOUT = { timeout: 180000 };
+const PREWRITE_RUNS = 6;
+const PREWRITE_OWN_MS = 75;
 const writeCall = (dirs, file, tool = 'Write') => base('PreToolUse', dirs, { tool_name: tool, tool_use_id: 'toolu_pw', tool_input: tool === 'NotebookEdit' ? { notebook_path: file, new_source: 'x' } : { file_path: file, content: 'x' } });
 
 test('prewrite sends a protected write to guard.ps1 and passes its exit code and reason', GUARD_TIMEOUT, async () => {
@@ -383,14 +421,22 @@ test('prewrite exits 2 on its own errors and 0 fast for a normal path', GUARD_TI
     inProcess.push(Number(process.hrtime.bigint() - started) / 1e6);
   }
   assert.ok(Math.min(...inProcess) < 150, `in process: ${inProcess.join(', ')} ms`);
+  // Timed the way Claude Code runs it: without the coverage a covered test run switches on for child processes.
+  const plainEnv = Object.fromEntries(Object.entries(dirs.env).filter(([k]) => k !== 'NODE_V8_COVERAGE'));
+  const timed = async start => { const at = process.hrtime.bigint(); const r = await start(); return { ms: Number(process.hrtime.bigint() - at) / 1e6, r }; };
   const whole = [];
-  for (let i = 0; i < 5; i++) {
-    const started = process.hrtime.bigint();
-    const r = await runProcess('prewrite', normal, dirs.env);
-    whole.push(Number(process.hrtime.bigint() - started) / 1e6);
-    assert.equal(r.code, 0, r.err);
+  const bare = [];
+  for (let i = 0; i < PREWRITE_RUNS; i++) {
+    bare.push((await timed(() => runProcess('', '', plainEnv, [], ['-e', '']))).ms);
+    const hook = await timed(() => runProcess('prewrite', normal, plainEnv));
+    assert.equal(hook.r.code, 0, hook.r.err);
+    whole.push(hook.ms);
   }
-  assert.ok(Math.min(...whole) < 150, `the whole hook process: ${whole.map(Math.round).join(', ')} ms`);
+  // Node's own start is most of it, and other test files running at once slow every start: the budget is 150 ms for
+  // the whole process, or, while a bare node start is slow too, PREWRITE_OWN_MS over a bare start run just before it.
+  const own = Math.min(...whole.map((ms, i) => ms - bare[i]));
+  const say = `the whole hook process: ${whole.map(Math.round).join(', ')} ms; a bare node start: ${bare.map(Math.round).join(', ')} ms`;
+  assert.ok(Math.min(...whole) < 150 || own < PREWRITE_OWN_MS, say);
 });
 
 test('prewrite judges a relative or empty path the way the guard does', GUARD_TIMEOUT, async () => {
