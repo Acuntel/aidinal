@@ -26,7 +26,8 @@ npx electron .
 | `accounts.ps1` | Account slots |
 | `box/` | Ticket runner, judge and scorecard for local models |
 | `models.json` | The models an orb can run |
-| `context/` | Shared notes and decisions |
+| `context/` | Saved memory: decisions, preferences, what is built |
+| `setup/` | Agent rules, slash commands, terminal tabs, tab keeper, dictation helpers |
 
 ## Rules
 
