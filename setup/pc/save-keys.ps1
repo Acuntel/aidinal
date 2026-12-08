@@ -1,7 +1,7 @@
 # Saves Brady's AWS and Apple keys where every agent on this PC finds them.
 # Run it yourself in a terminal. You paste the keys here, never into a chat.
 #
-#   powershell -ExecutionPolicy Bypass -File C:\Users\brady\PCSetup\save-keys.ps1
+#   powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\PCSetup\save-keys.ps1"
 #
 # Press Enter at any question to skip that part. Run it again any time to replace a key.
 
@@ -51,9 +51,13 @@ if ($awsId) {
       Lock-ToMe $cred
       $awsSecret = $null
       Write-Host "Saved as '$prof'. Checking it..." -ForegroundColor Green
-      $aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
-      try { & $aws sts get-caller-identity --profile $prof --query "[Account,Arn]" --output text } catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
-      if ($LASTEXITCODE -ne 0) { Write-Host "AWS did not accept the key. Run this again to replace it." -ForegroundColor Red }
+      $aws = Join-Path $env:ProgramFiles 'Amazon\AWSCLIV2\aws.exe'
+      if (-not (Test-Path $aws)) { $aws = (Get-Command aws -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Path }
+      if (-not $aws) { Write-Host "The AWS command line is not installed, so the key was saved but not checked." -ForegroundColor Yellow }
+      else {
+        try { & $aws sts get-caller-identity --profile $prof --query "[Account,Arn]" --output text } catch { Write-Host "Check failed: $($_.Exception.Message)" -ForegroundColor Red }
+        if ($LASTEXITCODE -ne 0) { Write-Host "AWS did not accept the key. Run this again to replace it." -ForegroundColor Red }
+      }
     }
   }
 }
@@ -78,7 +82,7 @@ if ($found.Count -gt 0) {
 }
 if ($p8) {
   $keyId = [IO.Path]::GetFileNameWithoutExtension($p8) -replace '^AuthKey_', ''
-  $issuer = (Read-Host "Issuer ID (App Store Connect > Users and Access > Integrations; looks like 69a6de70-....)").Trim()
+  $issuer = (Read-Host "Issuer ID (App Store Connect > Users and Access > Integrations; looks like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)").Trim()
   if ($issuer -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { Write-Host "That is not an Issuer ID. Skipping Apple." -ForegroundColor Yellow }
   else {
     New-Item -ItemType Directory -Force $keyDir | Out-Null

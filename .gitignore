@@ -1,16 +1,37 @@
-node_modules/
+# Installed packages. No trailing slash: node_modules can be a junction, and a slash matches only real folders.
+node_modules
 
-# Runtime state: conversations, logs, live boards. Never commit.
-state.json
-board.json
+# Runtime state at the repo root: conversations, live boards, flags and logs. Never commit.
+/state.json
+/board.json
+/hub.json
+/stopped.flag
+/guard-log.txt
 *.log
+
+# Smoke runs and their screenshots.
+/out/
+/smoke.txt
+/smoke.json
+/hub.png
+/hub-after.png
+
+# The students' box: tickets, findings, decisions and replays stay on this PC.
 box/heartbeat.txt
 box/queue.json
 box/scorecard.jsonl
+box/decisions.jsonl
+box/findings.json
+box/replay-results.jsonl
+box/alert-url.txt
+box/paused.flag
 box/inbox/
 box/tickets/
 # Replay tests are built from private repos.
 box/replay/
+
+# The shortcut helper's own log.
+setup/pc/shortcuts-log.txt
 
 # Local backups
 *.backup-*
