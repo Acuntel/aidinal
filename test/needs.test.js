@@ -1,0 +1,204 @@
+'use strict';
+// lib/needs.js: the Needs you list, saved to a temp needs.json only.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const N = require('../lib/needs.js');
+
+const temps = [];
+function tempFile() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p07-needs-'));
+  temps.push(dir);
+  return path.join(dir, 'needs.json');
+}
+test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
+
+function makeStore(file = tempFile()) {
+  let t = 1000;
+  let n = 0;
+  return { file, store: N.createStore({ file, now: () => (t += 5), newId: () => 'line' + (++n) }) };
+}
+const finished = (orb = 'o1') => ({ kind: 'finished', orb, orbName: 'Calendar: sync button', text: 'Finished. The mock is ready.', buttons: ['open-mock'], data: { mock: 'mock.html' } });
+
+test('add keeps a line with an id and time and saves the list', () => {
+  const { file, store } = makeStore();
+  const r = store.add(finished());
+  assert.equal(r.ok, true);
+  assert.equal(r.line.id, 'line1');
+  assert.equal(r.line.at, 1005);
+  assert.equal(store.list().length, 1);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(saved.v, 1);
+  assert.equal(saved.lines[0].text, 'Finished. The mock is ready.');
+});
+
+test('add never doubles a line', () => {
+  const { store } = makeStore();
+  store.add(finished());
+  const again = store.add(finished());
+  assert.equal(again.dup, true);
+  assert.equal(store.list().length, 1);
+  store.add({ kind: 'overlap', orb: 'o1', text: 'Brady is already on this.', dedupe: 'overlap:o1:o9', data: { prompt: 'first' } });
+  const newer = store.add({ kind: 'overlap', orb: 'o1', text: 'Brady is already on this file.', dedupe: 'overlap:o1:o9', data: { prompt: 'second' } });
+  const overlaps = store.list().filter(l => l.kind === 'overlap');
+  assert.equal(overlaps.length, 1);
+  assert.equal(overlaps[0].id, newer.line.id);
+  assert.equal(overlaps[0].text, 'Brady is already on this file.');
+  assert.equal(overlaps[0].data.prompt, 'second');
+});
+
+test('the list comes back from disk after a restart', () => {
+  const { file, store } = makeStore();
+  store.add(finished());
+  store.add({ kind: 'notice', text: 'The work folder is not trusted yet.' });
+  const again = N.createStore({ file, now: () => 0, newId: () => 'x' });
+  assert.deepEqual(again.list(), store.list());
+});
+
+test('a broken or wrongly shaped file starts empty and drops bad lines', () => {
+  const file = tempFile();
+  fs.writeFileSync(file, '{not json');
+  assert.deepEqual(N.createStore({ file }).list(), []);
+  fs.writeFileSync(file, JSON.stringify({ v: 1, lines: 'nope' }));
+  assert.deepEqual(N.createStore({ file }).list(), []);
+  fs.writeFileSync(file, JSON.stringify({ v: 1, lines: [{ id: 'a', kind: 'notice', text: 'A plain notice.', at: 1 }, { id: 'b', kind: 'weird', text: 'Bad kind.' }, null, { kind: 'notice', text: 'No id here.' }] }));
+  assert.deepEqual(N.createStore({ file }).list().map(l => l.id), ['a']);
+  assert.deepEqual(N.createStore({ file: path.join(path.dirname(file), 'missing.json') }).list(), []);
+});
+
+test('finished, question, keys and failed leave at their orb\'s next prompt, the rest stay', () => {
+  const { store } = makeStore();
+  store.add(finished('o1'));
+  store.add(finished('o2'));
+  store.add({ kind: 'question', orb: 'o1', text: 'Price book: import has a question.', detail: 'Which column is the list price?' });
+  store.add({ kind: 'keys', orb: 'o1', text: 'Price book: import needs you to press a key.' });
+  store.add({ kind: 'failed', orb: 'o1', text: 'Claude Code stopped unexpectedly with exit code 3.' });
+  store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', fromColor: '#e3a6ff', text: 'From Brady: put overhead above tax.' });
+  store.add({ kind: 'overlap', orb: 'o1', text: 'Brady is already on this.' });
+  assert.deepEqual(store.resolveFor('o1', { e: 'pre', id: 'x' }), []);
+  const removed = store.resolveFor('o1', { e: 'prompt' });
+  assert.equal(removed.length, 4);
+  assert.deepEqual(store.list().map(l => `${l.kind}:${l.orb}`), ['finished:o2', 'suggestion:o1', 'overlap:o1']);
+  assert.deepEqual(store.resolveFor('', null), []);
+});
+
+test('an AskUserQuestion line offers open-orb, shows its options read-only and leaves when answered in the orb', () => {
+  const { store } = makeStore();
+  const r = store.add({ kind: 'question', orb: 'o1', text: 'Price book: import has a question.', detail: 'Which column is the list price?', options: ['Column A', 'Column B'], data: { toolId: 'q1' } });
+  assert.deepEqual(r.line.buttons, ['open-orb']);
+  assert.deepEqual(r.line.options, ['Column A', 'Column B']);
+  assert.equal(store.add({ kind: 'question', orb: 'o2', text: 'It has a question.', options: ['A'], buttons: ['answer'] }).ok, false);
+  const free = store.add({ kind: 'question', orb: 'o3', text: 'Romo has a question.', detail: 'Should I email the owner?' });
+  assert.deepEqual(free.line.buttons, ['answer']);
+  assert.deepEqual(store.resolveFor('o1', { e: 'post', id: 'other' }), []);
+  assert.deepEqual(store.resolveFor('o1', { e: 'post', id: 'q1' }), [r.line.id]);
+});
+
+test('act removes a line by the rules of its kind and hands back what to do', () => {
+  const { store } = makeStore();
+  const fin = store.add(finished()).line;
+  const over = store.add({ kind: 'overlap', orb: 'o1', text: 'Brady is already on this.', data: { prompt: 'Fix the tax row' } }).line;
+  const sug = store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: put overhead above tax.' }).line;
+  const q = store.add({ kind: 'question', orb: 'o2', text: 'Romo has a question.' }).line;
+  const note = store.add({ kind: 'notice', text: 'The guard log is full.' }).line;
+  assert.equal(store.act(fin.id, 'open-mock').left, true);
+  const look = store.act(over.id, 'see-orb');
+  assert.deepEqual([look.ok, look.left], [true, false]);
+  const go = store.act(over.id, 'go-ahead');
+  assert.deepEqual([go.left, go.line.data.prompt], [true, 'Fix the tax row']);
+  assert.equal(store.act(sug.id, 'reword').ok, false);
+  const reword = store.act(sug.id, 'reword', 'Put overhead and profit above tax.');
+  assert.deepEqual([reword.left, reword.text], [true, 'Put overhead and profit above tax.']);
+  assert.equal(store.act(q.id, 'answer', '   ').ok, false);
+  assert.equal(store.act(q.id, 'yes').ok, false);
+  assert.equal(store.act(q.id, 'answer', 'Column B.').left, true);
+  assert.equal(store.act(note.id, 'dismiss').left, true);
+  assert.equal(store.act('nope', 'dismiss').ok, false);
+  assert.equal(store.list().length, 0);
+});
+
+test('validateLine refuses unknown kinds and buttons, oversize text and text that is not a full sentence', () => {
+  const ok = { kind: 'notice', text: 'The work folder is not trusted yet.' };
+  assert.equal(N.validateLine(ok).ok, true);
+  const refused = [
+    { ...ok, kind: 'party' },
+    { ...ok, buttons: ['launch'] },
+    { ...ok, text: 'A'.repeat(140) + '.' },
+    { ...ok, text: 'the tests are red.' },
+    { ...ok, text: 'The tests are red' },
+    { ...ok, text: 'The tests are red!' },
+    { ...ok, text: '' },
+    { ...ok, detail: 'x'.repeat(601) },
+    { ...ok, buttons: ['yes', 'no', 'reword', 'dismiss'] },
+    { ...ok, data: 'text' },
+    { ...ok, fromColor: 'blue' },
+    { kind: 'finished', text: 'Finished. The mock is ready.' },
+    null,
+  ];
+  for (const line of refused) {
+    const r = N.validateLine(line);
+    assert.equal(r.ok, false, JSON.stringify(line));
+    assert.match(r.why, /^[A-Z].*\.$/);
+  }
+  assert.equal(N.validateLine({ ...ok, text: '3 tests failed in the price book.' }).ok, true);
+  assert.equal(N.validateLine({ ...ok, text: 'Is this the list price?' }).ok, true);
+  assert.deepEqual(N.validateLine({ ...ok, options: ['x'.repeat(80)] }).line.options, ['x'.repeat(60)]);
+  assert.ok(N.KINDS.includes('overlap') && N.KINDS.length === 9);
+  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.length === 12);
+});
+
+test('every kind gets its default buttons', () => {
+  const want = { finished: ['open-orb'], keys: ['open-orb'], failed: ['open-orb'], suggestion: ['yes', 'no', 'reword'], overlap: ['see-orb', 'suggest', 'go-ahead'], model: ['yes', 'no'], account: ['switch-account', 'wait'], notice: ['dismiss'] };
+  for (const [kind, buttons] of Object.entries(want)) assert.deepEqual(N.validateLine({ kind, orb: 'o1', text: 'A line for this kind.' }).line.buttons, buttons, kind);
+  assert.deepEqual(N.validateLine({ kind: 'finished', orb: 'o1', text: 'Finished.', data: { mock: 'a.html' } }).line.buttons, ['open-mock']);
+});
+
+test('data is kept as plain JSON, apart from the caller and from what list returns', () => {
+  const { store } = makeStore();
+  const data = { prompt: 'Fix the tax row', nested: { a: 1 } };
+  assert.equal(store.add({ kind: 'overlap', orb: 'o1', text: 'Two orbs are touching the same file.', data }).ok, true);
+  data.prompt = 'changed';
+  data.nested.a = 2;
+  assert.deepEqual(store.list()[0].data, { prompt: 'Fix the tax row', nested: { a: 1 } });
+  store.list()[0].data.nested.a = 3;
+  assert.equal(store.list()[0].data.nested.a, 1);
+  const circular = { a: 1 };
+  circular.self = circular;
+  for (const bad of [circular, { n: 10n }, { big: 'x'.repeat(70 * 1024) }, { toJSON: () => 'text' }]) {
+    const v = N.validateLine({ kind: 'notice', text: 'A notice for the list.', data: bad });
+    assert.equal(v.ok, false);
+    assert.match(v.why, /^[A-Z][^!]*\.$/);
+  }
+});
+
+test('on tells listeners about each change until they stop listening', () => {
+  const { store } = makeStore();
+  const seen = [];
+  const off = store.on(list => seen.push(list.length));
+  store.add(finished('o1'));
+  store.add(finished('o2'));
+  store.resolveFor('o1', { e: 'prompt' });
+  off();
+  store.add(finished('o3'));
+  assert.deepEqual(seen, [1, 2, 1]);
+  const copy = store.list();
+  copy.pop();
+  assert.equal(store.list().length, 2);
+  assert.throws(() => store.on('not a function'), /function/);
+});
+
+test('the list is capped and a save that fails keeps the line in memory', () => {
+  const { store } = makeStore();
+  for (let i = 0; i < 230; i++) store.add({ kind: 'notice', text: `Notice number ${i} for the list.` });
+  assert.equal(store.list().length, N.MAX_LINES);
+  assert.equal(store.list()[0].text, 'Notice number 30 for the list.');
+  const blocker = tempFile();
+  fs.writeFileSync(blocker, 'a file where a folder should be');
+  const broken = N.createStore({ file: path.join(blocker, 'needs.json') });
+  const r = broken.add({ kind: 'notice', text: 'This cannot be saved.' });
+  assert.deepEqual([r.ok, r.saved], [true, false]);
+  assert.equal(broken.list().length, 1);
+  assert.throws(() => N.createStore({}), /file/);
+});
