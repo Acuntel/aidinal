@@ -1,7 +1,7 @@
 # App Store Connect API helper for any agent on this PC.
 # Reads the key from %USERPROFILE%\.appstoreconnect and never prints it or the token.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\brady\PCSetup\asc.ps1 /v1/apps
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\PCSetup\asc.ps1" /v1/apps
 #   ... asc.ps1 "/v1/builds?limit=5&sort=-uploadedDate"
 #
 # GET only unless -AllowWrite is passed. Writes need Brady's word first.
@@ -37,7 +37,7 @@ function New-AscToken($ec, [string]$kid, [string]$iss) {
 $dir = Join-Path $env:USERPROFILE '.appstoreconnect'
 if (-not $KeyFile) {
   $cfgFile = Join-Path $dir 'config.json'
-  if (-not (Test-Path $cfgFile)) { Write-Error "No Apple key is saved on this PC yet. Brady runs C:\Users\brady\PCSetup\save-keys.ps1 to add it."; exit 1 }
+  if (-not (Test-Path $cfgFile)) { Write-Error "No Apple key is saved on this PC yet. Run $(Join-Path $PSScriptRoot 'save-keys.ps1') to add it."; exit 1 }
   $cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json
   $KeyId = $cfg.keyId; $IssuerId = $cfg.issuerId
   $KeyFile = Join-Path $dir "private_keys\AuthKey_$KeyId.p8"
