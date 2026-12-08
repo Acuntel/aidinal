@@ -3,10 +3,14 @@
 // tokens are replaced by made-up values. The same real value always gets the same made-up value, so ids
 // still line up across fields, records and files. Made-up UUIDs start with 00000000-0000-.
 // Usage: node tools/scrub-fixture.js <in.json> <out.json>   (one JSON value, or JSON lines)
+// Every rule is linear in the length of its input: a run is tried only from where it starts, and a scan that could
+// fail is bounded, so a long unbroken run (a minified file, a base64 blob) cannot stall it.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// The one table of secret shapes and the email rule, shared with the app and the repo's secret scan.
+const { SECRET_SHAPES, EMAIL } = require('../lib/redact.js');
 
 const USAGE = 'Usage: node tools/scrub-fixture.js <in.json> <out.json>';
 const PLACEHOLDER_USER = 'example';
@@ -23,11 +27,13 @@ const FAIL_EXIT = 1;
 // ---- where a user name sits in a path
 
 const SEP = '[\\\\/]+';
+// A path that starts with separators is tried only from the first of them, so a long run of them is read once.
+const RUN_SEP = `(?<![\\\\/])${SEP}`;
 const URL_SEP = '(?:[\\\\/]|%2F|%5C)+';
 const NOT_AFTER_URL = '(?<![A-Za-z0-9._~%-])';
 // A drive (C:\Users\, or c%3A%5CUsers%5C in a URL), Git Bash (/c/Users/), a WSL or Cygwin mount of a drive
 // (/mnt/c/Users/, /cygdrive/c/Users/, also inside a WSL share), macOS and Linux homes, and WSL shares.
-const PATH_PREFIX = `(?:[A-Za-z](?::|%3A)${URL_SEP}Users${URL_SEP}|${NOT_AFTER_URL}${SEP}[A-Za-z]${SEP}Users${SEP}|${SEP}(?:mnt|cygdrive)${SEP}[A-Za-z]${SEP}Users${SEP}|${NOT_AFTER_URL}${SEP}(?:Users|home)${SEP}|${SEP}wsl(?:\\.localhost|\\$)${SEP}[^\\\\/\\s"'<>]+${SEP}home${SEP})`;
+const PATH_PREFIX = `(?:[A-Za-z](?::|%3A)${URL_SEP}Users${URL_SEP}|${NOT_AFTER_URL}${RUN_SEP}[A-Za-z]${SEP}Users${SEP}|${RUN_SEP}(?:mnt|cygdrive)${SEP}[A-Za-z]${SEP}Users${SEP}|${NOT_AFTER_URL}${RUN_SEP}(?:Users|home)${SEP}|${RUN_SEP}wsl(?:\\.localhost|\\$)${SEP}[^\\\\/\\s"'<>]+${SEP}home${SEP})`;
 const NAME_CHAR = '[^\\s\\\\/:*?"<>|]';
 const SPACED_NAME = `${NAME_CHAR}+(?: ${NAME_CHAR}+)*`;
 const NAME_BEFORE_SEPARATOR = new RegExp(`${PATH_PREFIX}(${SPACED_NAME})(?=[\\\\/])`, 'giu');
@@ -56,48 +62,47 @@ const UUID = /(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A
 const AGENT_IN_TEXT = /(?<![0-9A-Za-z])agent-([0-9a-f]{6,64})(?![0-9A-Za-z])/gi;
 const AGENT_ID = /^[0-9a-z]{6,64}$/i;
 const AGENT_KEYS = new Set(['agent_id', 'agentid']);
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
-const SECRET_SHAPES = [
-  { kind: 'private key block', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g, to: '<private-key>' },
-  { kind: 'Anthropic key', re: /\bsk-ant-[A-Za-z0-9_-]+/g, to: '<anthropic-key>' },
-  { kind: 'sk- key', re: /\bsk-[A-Za-z0-9_-]{20,}/g, to: '<api-key>' },
-  { kind: 'Stripe key', re: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, to: '<stripe-key>' },
-  { kind: 'GitHub token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g, to: '<github-token>' },
-  { kind: 'GitHub token', re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g, to: '<github-token>' },
-  { kind: 'npm token', re: /\bnpm_[A-Za-z0-9]{36,}/g, to: '<npm-token>' },
-  { kind: 'Google API key', re: /\bAIza[0-9A-Za-z_-]{35}/g, to: '<google-key>' },
-  { kind: 'Tailscale key', re: /\btskey-[A-Za-z0-9_-]{16,}/g, to: '<tailscale-key>' },
-  { kind: 'Slack token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, to: '<slack-token>' },
-  { kind: 'AWS access key', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, to: '<aws-key>' },
-  // These two keep the name in front of the value: env, credentials file, aws configure set and JSON forms.
-  { kind: 'AWS secret key', re: /((?:aws_secret_access_key|secretaccesskey)(?:\\*["'])?(?:[ \t]*[:=][ \t]*|[ \t]+)(?:\\*["'])?)[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/gi, to: '$1<aws-secret>' },
-  { kind: 'Aidinal voice token', re: /(\bx-aidinal-voice(?:\\*["'])?[ \t]*[:=][ \t]*(?:\\*["'])?)(?!<)[^\s"',;\\]+/gi, to: '$1<token>' },
-  { kind: 'JWT', re: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, to: '<jwt>' },
-];
 // Quotes may be escaped any number of times (JSON tool output inside a transcript line, a shell-escaped command,
 // or JSON inside that again), so every rule below takes backslashes before a quote.
 const ESCAPED_QUOTE = String.raw`\\*["']`;
 const JOINT = String.raw`(?:${ESCAPED_QUOTE})?\s*[=:]\s*`;
 // A quoted value closes on its own quote with the same escaping: the backslashes before the closing quote are
 // the opening run of n plus any whole escaped backslashes at that depth (2n + 2 each). A quote escaped inside
-// the value has a run of another length, so it stays inside.
-const QUOTED_VALUE = String.raw`(?<open>\\*)(?<quote>["'])(?<value>[^\n]*?)(?<!\\)(?:\k<open>\k<open>\\\\)*\k<open>\k<quote>`;
+// the value has a run of another length, so it stays inside. A quote that does not close within QUOTED_MAX
+// characters takes the rest of its line, so an open quote hides nothing and no line is read twice.
+const QUOTED_MAX = 4096;
+const QUOTED_VALUE = String.raw`(?<open>\\*)(?<quote>["'])(?:(?<value>[^\n]{0,${QUOTED_MAX}}?)(?<!\\)(?:\k<open>\k<open>\\\\)*\k<open>\k<quote>|(?<rest>[^\n]*))`;
+// A character of a bare value. A run of backslashes is read whole, and belongs to the value unless a quote follows
+// it (an escaped closing quote).
+const VALUE_CHAR = String.raw`(?:[^\s"',;\\]|\\+(?![\\"']))`;
 // A bare value stops at a space, a separator or a quote, escaped or not, and never opens an object or a list.
-const BARE_VALUE = String.raw`(?<bare>(?!${ESCAPED_QUOTE})[^\s"',;<{\[](?:(?!\\+["'])[^\s"',;])*)`;
+const BARE_VALUE = String.raw`(?<bare>(?:[^\s"',;<{\[\\]|\\+(?![\\"']))${VALUE_CHAR}*)`;
 const SECRET_VALUE = `(?:${QUOTED_VALUE}|${BARE_VALUE})`;
 // After an Authorization header any value is a credential; elsewhere a scheme word counts only before something
-// that looks like one (16 or more characters with a digit or mixed case), so prose about tokens stays readable.
+// that looks like one (16 or more characters with a digit or both cases), so prose about tokens stays readable.
 // A value that opens an object or a list is structure, not a credential.
-const AUTH_HEADER = new RegExp(String.raw`\b(?<lead>authorization${JOINT}(?:${ESCAPED_QUOTE})?)(?:(?<scheme>[a-z]+)\s+)?(?!${ESCAPED_QUOTE})[^\s"',;{[](?:(?!\\+["'])[^\s"',;])*`, 'gi');
-const CREDENTIAL = '(?=[A-Za-z0-9._~+/=-]{16,})(?=[A-Za-z0-9._~+/=-]*(?:\\d|[a-z][A-Za-z0-9._~+/=-]*[A-Z]|[A-Z][A-Za-z0-9._~+/=-]*[a-z]))[A-Za-z0-9._~+/=-]+';
+const AUTH_HEADER = new RegExp(String.raw`\b(?<lead>authorization${JOINT}(?:${ESCAPED_QUOTE})?)(?:(?<scheme>[a-z]+)\s+)?(?:[^\s"',;{[\\]|\\+(?![\\"']))${VALUE_CHAR}*`, 'gi');
+const CRED_CHAR = '[A-Za-z0-9._~+/=-]';
+const CREDENTIAL = `(?=${CRED_CHAR}{16})(?:(?=${CRED_CHAR}*?\\d)|(?=${CRED_CHAR}*?[a-z])(?=${CRED_CHAR}*?[A-Z]))${CRED_CHAR}+`;
 const SCHEME_TOKEN = new RegExp(`\\b(Bearer|bearer|BEARER|Basic|basic|BASIC|Token|token|TOKEN)(\\s+)${CREDENTIAL}`, 'g');
-const URL_LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi;
-const CURL_USER = new RegExp(String.raw`(?<lead>\bcurl\b[^\n]*?\s(?:-u|--user)(?:\s+|=)?(?:${ESCAPED_QUOTE})?)[^\s"'\\:]*:(?:(?!${ESCAPED_QUOTE})\S)+`, 'gi');
+// The scheme is the whole run before ://, so a long run is tried once.
+const URL_LOGIN = /((?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/)[^\s/:@]+:[^\s/@]+@/gi;
+// PowerShell's line continuation and escape character.
+const TICK = '`';
+// Between a flag and its value: spaces, or a line continuation (bash \, PowerShell `, cmd ^ before a line break),
+// as typed or escaped inside JSON (\\\n, `\n).
+const GAP = String.raw`(?:[ \t]|[\\${TICK}^]\r?\n|(?:\\{2,}|[${TICK}^]\\+)(?:r\\+)?n)+`;
+// The gap read whole: a value never starts inside it, so a continuation is never taken for a value.
+const wholeGap = name => String.raw`(?=(?<${name}>${GAP}))\k<${name}>`;
+// A curl command runs to the end of its line, and on through every line it continues.
+const CURL_COMMAND = new RegExp(String.raw`(?<![\w.-])curl(?:\.exe)?(?![\w.-])(?:[\\${TICK}^]\r?\n|[^\r\n])*`, 'gi');
+// In a curl command: -u or --user (user:password), and -b or --cookie, alone or the last of joined letters (-su).
+const CURL_OPTION = new RegExp(String.raw`(?<lead>(?:(?<![^\s])|(?<=\\n))(?:-[A-Za-z]*(?<short>[ub])(?:${wholeGap('shortGap')})?|--(?<long>user|cookie)(?:${wholeGap('longGap')}|=)))${SECRET_VALUE}`, 'g');
 const KEY_CHAR = '[A-Za-z0-9_.-]';
 // After a header whose name ends in cookie (Cookie, Set-Cookie) every name=value pair is a credential; a value
 // with no pairs goes whole. This rule runs last and owns these headers, so scrubbing again changes nothing.
-const COOKIE_HEADER = new RegExp(String.raw`(?<lead>(?<!${KEY_CHAR})${KEY_CHAR}*?cookie(?:${ESCAPED_QUOTE})?\s*:\s*(?:${ESCAPED_QUOTE})?)(?<pairs>(?:(?!${ESCAPED_QUOTE})[^\r\n])*)`, 'gi');
-const COOKIE_PAIR = /([^\s=;,]+=)([^\s;,]*)/g;
+const COOKIE_HEADER = new RegExp(String.raw`(?<lead>(?<!${KEY_CHAR})${KEY_CHAR}*?cookie(?:${ESCAPED_QUOTE})?\s*:\s*(?:${ESCAPED_QUOTE})?)(?<pairs>(?:[^\r\n"'\\]|\\+(?![\\"']))*)`, 'gi');
+const COOKIE_PAIR = /(?<![^\s=;,])([^\s=;,]+=)([^\s;,]*)/g;
 // A name holds a secret when one of these words is anywhere in it (secret covers secret key and SecretAccessKey);
 // token(?!s) leaves input_tokens and max_tokens alone.
 const SECRET_WORD = '(?:token(?!s)|secret|password|passwd|passphrase|api[_-]?key|access[_-]?key|signing[_-]?key|account[_-]?key|cookie|credentials?|private[_-]?key)';
@@ -106,12 +111,16 @@ const SECRET_WORD = '(?:token(?!s)|secret|password|passwd|passphrase|api[_-]?key
 const SECRET_NAME = String.raw`(?<!${KEY_CHAR})(?=${KEY_CHAR}*?${SECRET_WORD})(?=(?<key>${KEY_CHAR}+))\k<key>`;
 const NOT_COOKIE_HEADER = String.raw`(?!(?<=cookie)(?:${ESCAPED_QUOTE})?\s*:)`;
 const SECRET_PAIR = new RegExp(String.raw`(?<lead>${SECRET_NAME}${NOT_COOKIE_HEADER}${JOINT})${SECRET_VALUE}`, 'gi');
-// A secret given after a flag (--password <value>, --client-secret "<value>") or set by name
-// (aws configure set aws_secret_access_key <value>, npm config set _authToken <value>).
-const SECRET_FLAG = new RegExp(String.raw`(?<lead>(?<![\w-])--[A-Za-z0-9-]*?(?:password|passwd|passphrase|secret|token|api[-_]?key|cookie)\s+)${SECRET_VALUE}`, 'gi');
+// A secret given after a flag whose name ends in a secret word (--password, --client-secret, --secret-key,
+// --s3-secret-access-key, --secret-string, PowerShell's -Token and -SecretKey), after spaces, '=' or a line
+// continuation. A flag that says where a secret is (--password-stdin, --token-file, --secret-id) is not one.
+const FLAG_SECRET = '(?:password|passwd|passphrase|secret|token|cookie|credentials?|(?:api|access|account|signing|private|encryption|client|master|storage)[-_]?key)(?:[-_]?(?:key|string|binary))?';
+const SECRET_FLAG = new RegExp(String.raw`(?<lead>(?<![\w-])--?[A-Za-z0-9_-]*?${FLAG_SECRET}(?![\w-])(?:=|${wholeGap('gap')}))${SECRET_VALUE}`, 'gi');
+// A secret set by name (aws configure set aws_secret_access_key <value>, npm config set _authToken <value>).
 const SECRET_SETTING = new RegExp(String.raw`(?<lead>\b(?:configure|config)\s+set\s+${SECRET_NAME}\s+)${SECRET_VALUE}`, 'gi');
 const SECRET_KEY = new RegExp(`${SECRET_WORD}|authorization|aidinal-voice`, 'i');
-const TOKEN_VALUE = /\b(?:access|refresh)_?token(?:\\*["'])?\s*[:=]\s*\\*["'][^"'\s<>${}\\]{12,}\\*["']/i;
+// What findProblems calls each kind it finds.
+const SAID = { 'token value': 'a token value', email: 'an email address', UUID: 'a real UUID' };
 
 const digest = text => crypto.createHash('sha256').update(SALT + text).digest('hex');
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -226,11 +235,25 @@ function buildContext(names, agentIds) {
 // The named groups of a replace callback come last.
 const groupsOf = args => args[args.length - 1];
 
-// The value goes; the name, the joint and the quotes stay. An empty quoted value or a placeholder stays too.
-function hideValue(whole, ...args) {
-  const { lead, open, quote, value, bare } = groupsOf(args);
-  if (bare !== undefined) return `${lead}${SCRUBBED}`;
-  return value && !isPlaceholder(value) ? `${lead}${open}${quote}${SCRUBBED}${open}${quote}` : whole;
+// The value goes; the name, the joint and the quotes stay. An empty value or a placeholder stays too. A quote that
+// never closed loses the rest of its line.
+function swapValue(whole, groups, to) {
+  const { lead, open, quote, value, rest, bare } = groups;
+  const shown = (bare ?? rest ?? value ?? '').trim();
+  if (!shown || isPlaceholder(shown)) return whole;
+  if (bare !== undefined) return `${lead}${to}`;
+  return rest !== undefined ? `${lead}${open}${quote}${to}` : `${lead}${open}${quote}${to}${open}${quote}`;
+}
+
+const hideValue = (whole, ...args) => swapValue(whole, groupsOf(args), SCRUBBED);
+
+// curl's -u takes user:password (without a colon it names only the user, and curl asks for the password); -b takes
+// cookies or a cookie file.
+function hideCurlValue(whole, ...args) {
+  const groups = groupsOf(args);
+  const isUser = (groups.short || groups.long).startsWith('u');
+  if (isUser && !(groups.bare ?? groups.rest ?? groups.value ?? '').includes(':')) return whole;
+  return swapValue(whole, groups, isUser ? '<user>:<password>' : SCRUBBED);
 }
 
 function hideCookies(whole, ...args) {
@@ -242,7 +265,7 @@ function hideCookies(whole, ...args) {
 }
 
 function scrubSecrets(text) {
-  const typed = SECRET_SHAPES.reduce((out, shape) => out.replace(shape.re, shape.to), text);
+  const typed = SECRET_SHAPES.filter(shape => shape.to).reduce((out, shape) => out.replace(shape.re, shape.to), text);
   return typed
     .replace(AUTH_HEADER, (whole, ...args) => {
       const { lead, scheme } = groupsOf(args);
@@ -250,7 +273,7 @@ function scrubSecrets(text) {
     })
     .replace(SCHEME_TOKEN, (whole, word, space) => `${word}${space}<token>`)
     .replace(URL_LOGIN, (whole, scheme) => `${scheme}<user>:<password>@`)
-    .replace(CURL_USER, (whole, ...args) => `${groupsOf(args).lead}<user>:<password>`)
+    .replace(CURL_COMMAND, command => command.replace(CURL_OPTION, hideCurlValue))
     .replace(SECRET_FLAG, hideValue)
     .replace(SECRET_SETTING, hideValue)
     .replace(SECRET_PAIR, hideValue)
@@ -295,15 +318,26 @@ function scrub(record) {
 }
 
 /**
+ * Every secret, real email address and real UUID a text holds, by the one table of secret shapes. It is the
+ * scrubber's final check and the repo's secret scan (test/no-secrets.test.js).
+ * @param {string} text
+ * @returns {{kind: string, found: string}[]} kind is a shape's kind, 'email' or 'UUID'
+ */
+function secretsIn(text) {
+  const shapes = SECRET_SHAPES.flatMap(({ kind, re }) => Array.from(text.matchAll(re), m => ({ kind, found: m[0] })));
+  const emails = Array.from(text.matchAll(EMAIL))
+    .filter(m => !emailAllowed(m[0], text.charAt(m.index + m[0].length))).map(m => ({ kind: 'email', found: m[0] }));
+  const uuids = Array.from(text.matchAll(UUID)).filter(m => !MADE_UP_UUID.test(m[0])).map(m => ({ kind: 'UUID', found: m[0] }));
+  return [...shapes, ...emails, ...uuids];
+}
+
+/**
  * What a fixture's text still holds that it must not: secrets, real emails, real UUIDs and user paths.
  * @param {string} text
  * @returns {string[]} one plain description per kind found, empty when the text is clean
  */
 function findProblems(text) {
-  const kinds = SECRET_SHAPES.filter(shape => new RegExp(shape.re.source, shape.re.flags.replace('g', '')).test(text)).map(shape => shape.kind);
-  if (TOKEN_VALUE.test(text)) kinds.push('a token value');
-  if (Array.from(text.matchAll(EMAIL)).some(m => !emailAllowed(m[0], text.charAt(m.index + m[0].length)))) kinds.push('an email address');
-  if (Array.from(text.matchAll(UUID)).some(m => !MADE_UP_UUID.test(m[0]))) kinds.push('a real UUID');
+  const kinds = secretsIn(text).map(hit => SAID[hit.kind] || hit.kind);
   const names = [
     ...Array.from(text.matchAll(ANY_USER_PATH), m => m[1]),
     ...ANY_PROJECT_DIRS.flatMap(re => Array.from(text.matchAll(re), m => m[1])),
@@ -382,6 +416,6 @@ function main(argv, io = { read: fs.readFileSync, write: fs.writeFileSync, out: 
   return 0;
 }
 
-module.exports = { scrub, findProblems, main };
+module.exports = { scrub, findProblems, secretsIn, main, SECRET_SHAPES };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
