@@ -1,16 +1,26 @@
 // The Updates orb: one big orb in the middle of the screen with a line out to every worker orb. It shows, in plain
-// English, what each orb is doing, turns orange when one needs Brady, and is the orchestrator he talks to.
-// It runs inside the desktop shell (main.js), which shares its orbs with it.
+// English, what each orb is doing, turns orange when one needs its person, and is the orchestrator they talk to.
+// It runs inside the desktop shell (main.js), which shares its context (ctx) and its orbs with it.
 'use strict';
 const { BrowserWindow, ipcMain, screen, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
+const launch = require('./lib/launch');
+
+// The main orb file moved from the app folder to userData; the old one is copied over once.
+function keepFile(S) {
+  if (process.env.AIDINAL_HUB_KEEP) return process.env.AIDINAL_HUB_KEEP;
+  const file = path.join(S.dataDir, 'hub.json'), old = path.join(S.ROOT, 'hub.json');
+  if (!fs.existsSync(file) && fs.existsSync(old)) { try { fs.mkdirSync(S.dataDir, { recursive: true }); fs.copyFileSync(old, file, fs.constants.COPYFILE_EXCL); } catch { } }
+  return file;
+}
 
 module.exports = function startHub(S) {
-  const { ROOT, cfg, orbs, SMOKE, BOARD, CLAUDE, PATHVAR, NODE_DIR } = S;
-  const KEEP = process.env.AIDINAL_HUB_KEEP || path.join(ROOT, 'hub.json');                         // the hub's own conversation and its last messages
+  const { ROOT, cfg, orbs, SMOKE } = S;
+  const BOARD = S.board.file;
+  const KEEP = keepFile(S);                                          // the hub's own conversation and its last messages
   const SLOTS = path.join(os.homedir(), '.claude-accounts');        // accounts.ps1 keeps one Claude Code profile per sign-in here
   const MODEL = (cfg.hub && cfg.hub.model) || 'claude-fable-5-2';
   let win = null, feed = [], session = '', busy = false, n = 0;
@@ -21,7 +31,9 @@ module.exports = function startHub(S) {
   const keep = () => { try { fs.writeFileSync(KEEP, JSON.stringify({ session, feed: feed.filter(m => m.kind !== 'needs').slice(-12) })); } catch { } };
   const clip = (s, len) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > len ? s.slice(0, len - 1) + '…' : s; };
   const readBoard = () => { try { const b = JSON.parse(fs.readFileSync(BOARD, 'utf8')); return { orbs: b.orbs || {} }; } catch { return { orbs: {} }; } };
-  const cleanEnv = extra => { const env = { ...process.env, Path: NODE_DIR + ';' + PATHVAR }; for (const k of Object.keys(env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_|CLAUDE_CONFIG_DIR|AIDINAL_ORB|AIDINAL_SMOKE|AIDINAL_NO_WINDOW|AIDINAL_STATE|ELECTRON_RUN_AS_NODE)/i.test(k)) delete env[k]; return Object.assign(env, extra || {}); };
+  // The same clean environment orbs get: nothing inherited from another Claude Code session or from Aidinal itself.
+  const cleanEnv = extra => launch.buildEnv({ base: process.env, tools: S.tools, keepAnthropicEnv: S.config.orb.keepAnthropicEnv === true, extra });
+  const owner = () => S.config.person.name || 'the person';
 
   // ---------- what every orb is doing, in words ----------
   function look() {
@@ -61,8 +73,8 @@ module.exports = function startHub(S) {
   // ---------- the accounts: which are signed in, and how much of each one's week is used ----------
   // Claude Code reports the week's use with every answer, so this asks the smallest model for one word per account.
   function readWeek(a) {
-    if (!CLAUDE || a.busy) return; a.busy = true;
-    const p = spawn(CLAUDE, ['-p', '--model', 'claude-haiku-5-5', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd: os.tmpdir(), env: cleanEnv(a.dir ? { CLAUDE_CONFIG_DIR: a.dir } : {}), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    if (!S.tools.claude || a.busy) return; a.busy = true;
+    const p = spawn(S.tools.claude, ['-p', '--model', 'claude-haiku-5-5', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd: os.tmpdir(), env: cleanEnv(a.dir ? { CLAUDE_CONFIG_DIR: a.dir } : {}), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     let buf = ''; const kill = setTimeout(() => { try { p.kill(); } catch { } }, 60000);
     p.stdout.setEncoding('utf8'); p.stdout.on('data', d => { buf += d; });
     p.on('error', () => { a.busy = false; clearTimeout(kill); });
@@ -73,8 +85,8 @@ module.exports = function startHub(S) {
   function readAccounts() {
     for (const a of accounts) {
       if (!a.dir) { if (Date.now() - a.at > 20 * 60 * 1000) readWeek(a); continue; }
-      if (!fs.existsSync(a.dir)) { a.signed = false; continue; }
-      execFile(CLAUDE, ['auth', 'status'], { env: cleanEnv({ CLAUDE_CONFIG_DIR: a.dir }), windowsHide: true, timeout: 20000 }, (err, out) => {
+      if (!fs.existsSync(a.dir) || !S.tools.claude) { a.signed = false; continue; }
+      execFile(S.tools.claude, ['auth', 'status'], { env: cleanEnv({ CLAUDE_CONFIG_DIR: a.dir }), windowsHide: true, timeout: 20000 }, (err, out) => {
         try { a.signed = !!JSON.parse(out).loggedIn; } catch { a.signed = false; }
         if (a.signed && Date.now() - a.at > 20 * 60 * 1000) readWeek(a);
       });
@@ -84,7 +96,7 @@ module.exports = function startHub(S) {
   // ---------- the hub's own mind: Claude Code, asked one message at a time, answering in plain English ----------
   function brief() {
     const list = look(), out = [];
-    for (const o of list) out.push(`- ${o.name}${o.label !== o.name ? ' ("' + o.label + '")' : ''}, ${o.model}: ${o.state === 'working' ? 'working now' : o.state === 'waiting' ? 'waiting on Brady' : o.state === 'done' ? 'finished its turn' : 'idle'}` +
+    for (const o of list) out.push(`- ${o.name}${o.label !== o.name ? ' ("' + o.label + '")' : ''}, ${o.model}: ${o.state === 'working' ? 'working now' : o.state === 'waiting' ? 'waiting on ' + owner() : o.state === 'done' ? 'finished its turn' : 'idle'}` +
       (o.task ? `. Asked: "${clip(o.task, 160)}"` : '') + (o.last ? `. Last result: ${clip(o.last, 300)}` : '') + (o.mock ? `. Last mock: ${o.mock}` : '') + (o.mb ? `. Memory: ${o.mb} MB` : ''));
     if (!list.length) out.push('No worker orbs are open.');
     out.push(`Computer memory: ${Math.round((os.totalmem() - os.freemem()) / 2 ** 30)} of ${Math.round(os.totalmem() / 2 ** 30)} GB in use.`);
@@ -97,12 +109,15 @@ module.exports = function startHub(S) {
   }
   function ask(text, fresh) {
     text = String(text || '').trim(); if (!text) return Promise.resolve(''); if (busy) return Promise.resolve('');
-    if (!CLAUDE) { feed.push({ id: ++n, kind: 'hub', text: 'Claude Code was not found on this computer.', at: Date.now() }); return Promise.resolve(''); }
+    // The main orb is held to the same start gate as orbs, and is refused with the same one sentence.
+    const resumed = !!session && !fresh;
+    const spec = S.gate.ok() ? launch.mainOrbSpec({ model: MODEL, config: S.config, tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: resumed ? session : '',
+      files: { settings: S.generated.settings, rules: S.generated.hubRules, data: S.dataDir },
+      extraEnv: { AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT || '', AIDINAL_TOKEN: process.env.AIDINAL_TOKEN || '' } }) : { error: S.gate.refusal() };
+    if (spec.error) { feed.push({ id: ++n, kind: 'hub', text: spec.error, at: Date.now() }); tick(); return Promise.resolve(''); }
     busy = true; if (!fresh) feed.push({ id: ++n, kind: 'you', text: clip(text, 400), at: Date.now() }); tick();
     return new Promise(resolve => {
-      const args = ['-p', '--model', MODEL, '--output-format', 'json', '--dangerously-skip-permissions', '--settings', path.join(ROOT, 'settings.json'), '--append-system-prompt-file', path.join(ROOT, 'hub.md')];
-      const resumed = !!session && !fresh; if (resumed) args.push('--resume', session);
-      const p = spawn(CLAUDE, args, { cwd: cfg.workdir, env: cleanEnv({ AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT, AIDINAL_TOKEN: process.env.AIDINAL_TOKEN }), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      const p = spawn(spec.file, spec.args, { cwd: spec.cwd, env: spec.env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
       let buf = ''; const kill = setTimeout(() => { try { p.kill(); } catch { } }, 15 * 60 * 1000);
       p.stdout.setEncoding('utf8'); p.stdout.on('data', d => { buf += d; });
       p.on('error', e => { clearTimeout(kill); busy = false; feed.push({ id: ++n, kind: 'hub', text: 'I could not start: ' + e.message, at: Date.now() }); tick(); resolve(''); });

@@ -7,7 +7,13 @@ const path = require('path');
 const net = require('net');
 const fs = require('fs');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const paths = require('./lib/paths');
+const configLib = require('./lib/config');
+const hookSettings = require('./lib/hook-settings');
+const launch = require('./lib/launch');
+const doctor = require('./lib/doctor');
+const rulesFile = require('./lib/rules-file');
+const atomic = require('./lib/atomic');
 
 const ROOT = __dirname;
 const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8'));
@@ -20,24 +26,20 @@ const os = require('os');
 let seq = 0;
 const PAD = 48, LABEL = 30;                // room around an open orb for its jiggle, and under it for its title
 if (process.env.AIDINAL_USERDATA) app.setPath('userData', process.env.AIDINAL_USERDATA);   // a hidden self-check runs beside the real app, with its own settings
-const PREFS = path.join(app.getPath('userData'), 'orbs.json');
+const DATA = app.getPath('userData');                      // this computer's own files: config, generated hook settings and rules, orb folders
+const PREFS = path.join(DATA, 'orbs.json');
 let saved = {}; try { saved = JSON.parse(fs.readFileSync(PREFS, 'utf8')); } catch { }
 const keep = () => { try { fs.writeFileSync(PREFS, JSON.stringify(saved)); } catch { } };
 const remember = r => { saved[r.id] = { cx: r.cx, cy: r.cy, size: r.size, pin: !!r.pin }; keep(); };
 
-// The PATH a fresh shell would have, so tools installed today are found.
-function fullPath() {
-  try { return execFileSync('powershell', ['-NoProfile', '-Command', "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"], { encoding: 'utf8', windowsHide: true }).trim() || process.env.Path; }
-  catch { return process.env.Path; }
-}
-const PATHVAR = fullPath();
-function which(name) { try { return execFileSync('where.exe', [name], { encoding: 'utf8', env: { ...process.env, Path: PATHVAR }, windowsHide: true }).split(/\r?\n/)[0].trim(); } catch { return null; } }
-const CLAUDE = which('claude.exe') || which('claude');
+// This computer, read by prepare() once the single-instance lock is held: its config, the tools found on it, the work
+// folder, the start gate, and the hook settings and rules generated for orbs.
+let config = configLib.validate({}).config, tools = {}, work = { dir: '', created: false, problem: '' }, gate = [];
+let generated = { settings: '', rules: '', hubRules: '' }, smokeClaude = '';
 
 // The team board: what each orb was asked, what it did, and notes between them. hook.js reads and writes it too.
 const BOARD = process.env.AIDINAL_BOARD_FILE || path.join(ROOT, 'board.json');
-const STOPPED = path.join(ROOT, 'stopped.flag');           // written when Brady quits on purpose, so the watchdog leaves it closed
-const NODE_DIR = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'node');
+const STOPPED = path.join(ROOT, 'stopped.flag');           // written when the person quits on purpose, so the watchdog leaves it closed
 function board(change) { let b; try { b = JSON.parse(fs.readFileSync(BOARD, 'utf8')); } catch { b = {}; } b.orbs = b.orbs || {}; b.inbox = b.inbox || {}; b.notes = Array.isArray(b.notes) ? b.notes : []; change(b); try { fs.writeFileSync(BOARD, JSON.stringify(b)); } catch { } }
 // Only the local model you are using stays in memory, unless another open orb is running a different one.
 async function unloadOthers(model) {
@@ -57,6 +59,73 @@ function freePort() {
 const url = p => `http://127.0.0.1:${port}${p}`;
 const prefs = { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 const icon = () => nativeImage.createFromPath(path.join(ROOT, 'aidinal.ico'));
+
+// The shell context later parts reach the app through (P08 completes it). The seams are lists parts add to.
+const seams = { extendState: [], orbEnv: [], rulesFileFor: [] };
+const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
+const problem = line => { if (line && !ctx.problems.includes(line)) ctx.problems.push(line); };
+const ctx = {
+  ROOT, SMOKE, cfg, dataDir: DATA, orbs, url, prefs, icon,
+  get config() { return config; }, get tools() { return tools; }, get workdir() { return work.dir; }, get generated() { return generated; },
+  problems: [], notices: [],
+  notice: line => { if (line && !ctx.notices.includes(line)) ctx.notices.push(line); },
+  gate: { ok: () => doctor.canStartOrbs(gate), refusal: () => doctor.refusal(gate), results: () => gate },
+  extendState: fn => { seams.extendState.push(fn); },
+  stateExtras: rec => seams.extendState.reduce((all, fn) => { try { const x = fn(rec); return x && typeof x === 'object' ? { ...all, ...x } : all; } catch { return all; } }, {}),
+  orbEnv: fn => { seams.orbEnv.push(fn); },
+  rulesFileFor: fn => { seams.rulesFileFor.push(fn); },
+  rulesVars: rulesFile.createVars(),
+  board: { file: BOARD, write: board },
+  openOrb, startTerm, openMock, place, showPicker, hub: null,
+};
+
+// Everything orbs need on this computer, read once at start. Each problem becomes one sentence in ctx.problems.
+function prepare() {
+  const loaded = configLib.load(DATA);
+  config = loaded.config;
+  loaded.problems.forEach(problem);
+  tools = paths.findTools();
+  if (loaded.created && !SMOKE) quietNotices();
+  work = paths.workdir(config, { create: !SMOKE });         // the self-check never makes a folder in the home folder
+  if (work.created) ctx.notice(`Aidinal made the work folder ${work.dir} for orbs.`);
+  const claudeJson = SMOKE ? path.join(process.env.AIDINAL_SMOKE_CLAUDE_CONFIG, '.claude.json') : path.join(os.homedir(), '.claude.json');
+  gate = doctor.check({ root: ROOT, tools, workdir: work, claudeJson: atomic.readJson(claudeJson, null) });
+  for (const r of gate) if (!r.ok) (r.required ? problem : ctx.notice)(r.say);
+  writeGenerated();
+}
+
+// The person's own notice hooks stay quiet inside orbs. On a new computer, claude-notify.mjs is told to print instead
+// of showing (CLAUDE_NOTIFY_DRY=1 in orb.env), and any other hook that also runs inside orbs is named once.
+function quietNotices() {
+  if (!config.orb.userSettings) return;
+  const found = doctor.noticeHooks(atomic.readJson(path.join(os.homedir(), '.claude', 'settings.json'), null));
+  if (Object.keys(found.env).length) {
+    try { config = configLib.set(config, 'orb.env', { ...config.orb.env, ...found.env }); configLib.save(DATA, config); }
+    catch (e) { problem(`Aidinal could not save the setting that keeps your notice hooks quiet in orbs (${why(e)}).`); }
+  }
+  const said = doctor.hooksNotice(found.unknown);
+  if (said) ctx.notice(said);
+}
+
+// The hook settings and rules orbs and the main orb start with, written into userData at each start.
+function writeGenerated() {
+  try {
+    const settings = hookSettings.write(DATA, hookSettings.build({ root: ROOT, tools, dataDir: DATA, config, smoke: SMOKE }));
+    const vars = { ...ctx.rulesVars.all(), ...rulesFile.baseVars({ owner: config.person.name, root: ROOT }) };
+    const rules = name => rulesFile.write(DATA, name, rulesFile.build({ template: fs.readFileSync(path.join(ROOT, name), 'utf8'), vars }));
+    generated = { settings, rules: rules('style.md'), hubRules: rules('hub.md') };
+  } catch (e) {
+    problem(`Aidinal could not write the hook settings and rules for orbs (${why(e)}).`);
+  }
+}
+
+// The rules file an orb starts with: the first one a part gives for it, else the generated style.md.
+function rulesFor(rec) {
+  for (const fn of seams.rulesFileFor) {
+    try { const f = fn(rec); if (typeof f === 'string' && f) return f; } catch (e) { problem(`A part could not give the rules for an orb (${why(e)}).`); }
+  }
+  return generated.rules;
+}
 
 function showPicker() {
   if (picker && !picker.isDestroyed()) { picker.show(); picker.focus(); return; }
@@ -86,9 +155,12 @@ function openOrb(id, opt = {}) {
   win.loadURL(url('/orb?id=' + encodeURIComponent(id) + (opt.quiet ? '' : '&open')));
   win.once('ready-to-show', () => { if (SMOKE) return; if (opt.quiet) { win.showInactive(); return; } win.show(); win.moveTop(); win.focus(); });
   const mdl = cfg.models.find(x => x.id === id) || { name: id }, same = [...orbs.values()].filter(o => o.id === id).length;
-  const rec = { win, id, key, size, pin: !!was.pin, name: '', boardName: mdl.name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null, session: opt.session || '', pending: opt.pending || '', cx, cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'), stateSeen: '' };
+  // Every orb has its own id and folder in userData; an orb brought back keeps both.
+  const orbId = paths.isOrbId(opt.orbId) ? opt.orbId : paths.newOrbId(config.computer || 'pc'), dir = paths.orbDir(DATA, orbId);
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Aidinal could not make the folder for an orb (${why(e)}).`); }
+  const rec = { win, id, key, orbId, dir, size, pin: !!was.pin, name: '', boardName: mdl.name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null, session: opt.session || '', pending: opt.pending || '', cx, cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'), stateSeen: '' };
   orbs.set(key, rec);
-  // Claude Code's own hooks write what it is doing to this file: working, done, or waiting on Brady.
+  // Claude Code's own hooks write what it is doing to this file: working, done, or waiting on the person.
   rec.watch = setInterval(() => { fs.readFile(rec.stateFile, 'utf8', (err, t) => { if (err || t === rec.stateSeen || win.isDestroyed()) return; rec.stateSeen = t; win.webContents.send('orb-state', t.split(' ')[0]); }); }, 300);
   win.on('close', () => { remember(rec); });
   win.on('closed', () => { clearInterval(rec.watch); fs.unlink(rec.stateFile, () => { }); if (rec.term) { try { rec.term.kill(); } catch { } rec.term = null; } orbs.delete(key); board(b => { delete b.orbs[key]; delete b.inbox[key]; }); if (!quitting) saveOpen(); });
@@ -101,7 +173,7 @@ function openOrb(id, opt = {}) {
 let quitting = false;
 function saveOpen() {
   let b = {}; try { b = JSON.parse(fs.readFileSync(BOARD, 'utf8')).orbs || {}; } catch { }
-  saved.open = [...orbs.values()].map(r => { const o = b[r.key] || {}; if (o.session) r.session = o.session; return { id: r.id, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working' }; });
+  saved.open = [...orbs.values()].map(r => { const o = b[r.key] || {}; if (o.session) r.session = o.session; return { id: r.id, orbId: r.orbId, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working' }; });
   keep();
 }
 
@@ -114,25 +186,21 @@ function place(rec) {
   rec.win.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h });
 }
 
-// The real Claude Code, started the way a terminal tab starts it.
+// The real Claude Code, started the way a terminal tab starts it, once the start gate has passed.
 function startTerm(rec, cols, rows) {
   if (rec.term) { rec.term.resize(Math.max(20, cols), Math.max(6, rows)); return; }
-  const m = cfg.models.find(x => x.id === rec.id);
-  const env = { ...process.env, Path: PATHVAR, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
-  for (const k of Object.keys(env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_)/i.test(k)) delete env[k];   // never inherit another Claude session's settings
-  for (const k of ['AIDINAL_PORT', 'AIDINAL_TOKEN', 'AIDINAL_NO_WINDOW', 'AIDINAL_SMOKE', 'AIDINAL_SMOKE_DIR', 'AIDINAL_STATE', 'ELECTRON_RUN_AS_NODE']) delete env[k];
-  env.AIDINAL_ORB_STATE = rec.stateFile; env.AIDINAL_ORB_KEY = rec.key; env.AIDINAL_ORB_NAME = rec.boardName; env.AIDINAL_BOARD = BOARD;
-  env.Path = NODE_DIR + ';' + PATHVAR;                       // the hooks run hook.js with this Node
-  if (m.kind === 'local') unloadOthers(m.model);
-  const resume = rec.session && !rec.triedResume; rec.triedResume = true;      // the saved conversation is tried once
-  if (m.kind === 'local') Object.assign(env, { ANTHROPIC_BASE_URL: cfg.ollama, ANTHROPIC_AUTH_TOKEN: 'ollama', ANTHROPIC_API_KEY: '',
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: m.model, ANTHROPIC_DEFAULT_SONNET_MODEL: m.model, ANTHROPIC_DEFAULT_OPUS_MODEL: m.model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
-  const args = ['--model', m.model, '--dangerously-skip-permissions', '--settings', path.join(ROOT, 'settings.json'), '--append-system-prompt-file', path.join(ROOT, 'style.md')];
-  if (resume) args.push('--resume', rec.session);
   const send = (ch, v) => { if (!rec.win.isDestroyed()) rec.win.webContents.send(ch, v); };
+  const refuse = say => { send('term-data', '\r\n' + say + '\r\n'); problem(say); };
+  if (!doctor.canStartOrbs(gate)) return refuse(doctor.refusal(gate));
+  const spec = launch.spawnSpec({ model: rec.id, cfg, config, tools, rec, workdir: work.dir, smoke: SMOKE,
+    files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
+  if (spec.error) return refuse(spec.error);
+  rec.triedResume = true;                                    // the saved conversation is tried once
+  const m = cfg.models.find(x => x.id === rec.id);
+  if (m.kind === 'local') unloadOthers(m.model);
   try {
-    rec.term = pty.spawn(CLAUDE, args, { name: 'xterm-256color', cols: Math.max(20, cols), rows: Math.max(6, rows), cwd: cfg.workdir, env });
-  } catch (e) { send('term-data', '\r\nAidinal could not start Claude Code: ' + e.message + '\r\n'); return; }
+    rec.term = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: Math.max(20, cols), rows: Math.max(6, rows), cwd: spec.cwd, env: spec.env });
+  } catch (e) { refuse(`Aidinal could not start Claude Code (${why(e)}).`); return; }
   rec.term.onData(d => send('term-data', d));
   // Words sent here by voice from another orb are typed in once Claude Code is ready. They are not sent for you.
   if (rec.pending) { const words = rec.pending; rec.pending = ''; setTimeout(() => { if (rec.term) rec.term.write(words + ' '); }, 7000); }
@@ -195,7 +263,10 @@ ipcMain.on('menu', e => {
   ]).popup({ window: r.win });
 });
 
-function quit() { quitting = true; saveOpen(); if (!SMOKE) { try { fs.writeFileSync(STOPPED, new Date().toISOString()); } catch { } } for (const r of orbs.values()) if (r.term) { try { r.term.kill(); } catch { } } process.emit('SIGINT'); setTimeout(() => app.exit(0), 2500);
+function quit() { quitting = true; saveOpen(); if (!SMOKE) { try { fs.writeFileSync(STOPPED, new Date().toISOString()); } catch { } } for (const r of orbs.values()) if (r.term) { try { r.term.kill(); } catch { } }
+  // The self-check's own temp Claude Code folder goes before the server stops the process.
+  if (smokeClaude) { try { fs.rmSync(smokeClaude, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { } }
+  process.emit('SIGINT'); setTimeout(() => app.exit(0), 2500);
 }
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -205,11 +276,14 @@ else {
   app.on('window-all-closed', () => { });
   app.whenReady().then(async () => {
     pty = require('node-pty');
+    // The self-check runs Claude Code against a temp folder of its own, never the person's ~/.claude.
+    if (SMOKE && !process.env.AIDINAL_SMOKE_CLAUDE_CONFIG) { smokeClaude = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-smoke-claude-')); process.env.AIDINAL_SMOKE_CLAUDE_CONFIG = smokeClaude; }
+    prepare();                                               // config, tools, work folder, start gate, generated settings and rules
     board(b => { b.orbs = {}; b.inbox = {}; b.notes = b.notes.slice(-10); });   // a fresh start: no orbs are running yet
     port = await freePort(); token = crypto.randomBytes(18).toString('hex');
     process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token; process.env.AIDINAL_NO_WINDOW = '1';
     require('./server.js');                                  // the picker's page, model status and local speech-to-text
-    hub = global.aidinalHub = require('./hub.js')({ ROOT, cfg, orbs, SMOKE, BOARD, CLAUDE, PATHVAR, NODE_DIR, url, prefs, icon, openOrb, startTerm, openMock });   // the Updates orb
+    hub = ctx.hub = global.aidinalHub = require('./hub.js')(ctx);   // the Updates orb
     // This app may use the microphone (hold to talk). Nothing else is granted.
     session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc.getURL().startsWith(url('/'))));
     session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => permission === 'media' && String(origin).startsWith(`http://127.0.0.1:${port}`));
@@ -229,9 +303,14 @@ else {
           note.push('open ' + JSON.stringify(rec.win.getBounds()) + ' terminal running: ' + !!rec.term);
           note.push('grid: ' + await js(rec.win, "term.cols + ' columns by ' + term.rows + ' rows'"));
           note.push('screen:\n' + await js(rec.win, "(() => { const b = term.buffer.active, l = []; for (let i = 0; i < term.rows; i++) { const t = b.getLine(b.viewportY + i); if (t) l.push(t.translateToString(true)); } return l.filter(x => x.trim()).slice(0, 14).join('\\n'); })()"));
-          const seen = []; rec.win.webContents.on('ipc-message', () => { }); const t0 = Date.now(); rec.term.write('Reply with only the word: hello'); await wait(600); rec.term.write('\r');
-          while (Date.now() - t0 < 40000) { await wait(400); const st = rec.stateSeen.split(' ')[0]; if (st && seen[seen.length - 1] !== st) seen.push(st); if (st === 'done') break; }
-          note.push('states from hooks: ' + (seen.join(' > ') || 'none')); note.push('title: ' + await js(rec.win, "document.querySelector('#title').textContent"));
+          // With AIDINAL_SMOKE_NO_PROMPT=1 nothing is typed, so the real Claude Code is started and nothing is spent.
+          if (process.env.AIDINAL_SMOKE_NO_PROMPT === '1' || !rec.term) note.push('no prompt sent');
+          else {
+            const seen = []; const t0 = Date.now(); rec.term.write('Reply with only the word: hello'); await wait(600); if (rec.term) rec.term.write('\r');
+            while (Date.now() - t0 < 40000) { await wait(400); const st = rec.stateSeen.split(' ')[0]; if (st && seen[seen.length - 1] !== st) seen.push(st); if (st === 'done') break; }
+            note.push('states from hooks: ' + (seen.join(' > ') || 'none'));
+          }
+          note.push('title: ' + await js(rec.win, "document.querySelector('#title').textContent"));
           note.push('bottom line: ' + await js(rec.win, "document.querySelector('#say').textContent"));
           note.push('on top at start: ' + rec.win.isAlwaysOnTop()); await js(rec.win, "document.querySelector('#pin').click(); 1"); await wait(500); note.push('after the star: on top ' + rec.win.isAlwaysOnTop() + ', star lit ' + await js(rec.win, "document.querySelector('#pin').classList.contains('lit')"));
           await js(rec.win, "document.querySelector('#pin').click(); 1"); await wait(400); note.push('star off again: on top ' + rec.win.isAlwaysOnTop() + ', taskbar title: ' + rec.win.getTitle());
@@ -246,6 +325,8 @@ else {
           await js(rec.win, 'foldOrb().then(() => 1)'); await wait(700); note.push('folded ' + JSON.stringify(rec.win.getBounds()) + ' terminal still running: ' + !!rec.term);
           await js(rec.win, "document.querySelector('#close').click(); 1").catch(() => { }); await wait(900); note.push('closed by its button: ' + (orbs.size === 0));
         } catch (e) { note.push('ERROR ' + e.message); }
+        note.push('start gate: ' + (doctor.canStartOrbs(gate) ? 'orbs can start' : doctor.refusal(gate)));
+        note.push('problems: ' + JSON.stringify(ctx.problems)); note.push('notices: ' + JSON.stringify(ctx.notices));
         fs.writeFileSync(path.join(out, 'smoke.txt'), note.join('\n')); quit();
       }, 1200);
       return;
@@ -261,6 +342,6 @@ else {
     setTimeout(() => hub.show(), 900);                       // the Updates orb is always there, in the middle
     // Bring back the orbs that were open when Aidinal last stopped. With none, show the picker, unless this is a quiet start.
     const again = Array.isArray(saved.open) ? saved.open.filter(o => cfg.models.some(m => m.id === o.id)) : [];
-    setTimeout(() => { if (again.length) for (const o of again) openOrb(o.id, { quiet: true, session: o.session, cx: o.cx, cy: o.cy, wasWorking: o.working }); else if (!process.argv.includes('--background')) showPicker(); }, 500);
+    setTimeout(() => { if (again.length) for (const o of again) openOrb(o.id, { quiet: true, orbId: o.orbId, session: o.session, cx: o.cx, cy: o.cy, wasWorking: o.working }); else if (!process.argv.includes('--background')) showPicker(); }, 500);
   });
 }
