@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aidinal orb, talking</title>
+<meta name="claude:search" content="A live mock of the Aidinal desktop orb reacting to a voice. A glass water drop swells and flows like liquid as the voice gets louder or changes tone, and it sloshes when dragged. You can hold a button to talk with a simulated voice, play a recording, drag the orb, and change its color and size. An audio-reactive liquid blob.">
+<style>
+  /* Mock only. The drop, its skin and its slosh are Brady's code from water-terminal-mock.html. The voice is the new part. */
+  :root { --ink:#eef2ed; --sub:#b4c9bc; --mute:#8fa59a; --mint:#c2efd0; --edge:#3b5346; --panel:#0d1413; --line:#24322c; --d:190px; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { background:radial-gradient(ellipse at 37% 40%, #17343a, #0d1c23 53%, #091116 94%); color:var(--ink); font:14px/1.45 "Segoe UI",system-ui,sans-serif; overflow:hidden; user-select:none; -webkit-user-select:none; }
+  ::selection { background:var(--edge); color:#fff; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  button:focus-visible, label:focus-within, input:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  [hidden] { display:none !important; }
+
+  .intro { position:absolute; left:28px; top:24px; max-width:38ch; pointer-events:none; }
+  .intro h1 { margin:0 0 8px; font:400 30px/1.1 Georgia,serif; letter-spacing:-.02em; }
+  .intro p { margin:0; color:var(--sub); }
+
+  .orb { position:absolute; left:0; top:0; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); padding:0; border:0; border-radius:50%; background:none; cursor:grab; touch-action:none; will-change:transform; }
+  .orb.dragging { cursor:grabbing; }
+  .orb canvas { position:absolute; width:165%; height:165%; left:-32.5%; top:-32.5%; pointer-events:none; filter:drop-shadow(0 9px 8px #040e1780); }
+  .tag { position:absolute; left:50%; top:calc(100% + 22px); transform:translateX(-50%); width:280px; text-align:center; pointer-events:none; }
+  .tag span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); }
+  .tag b { display:block; font:600 12.5px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag small { display:block; font:10.5px/1.3 Consolas,monospace; color:var(--sub); white-space:nowrap; }
+  .orb.listening .tag small { color:#e5fff5; }
+
+  .dock { position:absolute; left:50%; bottom:22px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:12px; width:max-content; max-width:calc(100vw - 32px); }
+  .bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 10px; max-width:100%; padding:10px 14px; border-radius:18px; background:var(--panel); border:1px solid var(--edge); box-shadow:0 18px 40px rgba(0,0,0,.5); }
+  .btn { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:0 14px; border-radius:11px; border:1px solid var(--edge); background:#0a0f0e; font-size:13px; white-space:nowrap; transition:border-color .15s, background-color .15s; }
+  .btn:hover { border-color:#fff; }
+  .btn[aria-pressed="true"] { background:var(--mint); border-color:var(--mint); color:#13221a; font-weight:600; }
+  .btn.main { background:var(--mint); border-color:var(--mint); color:#13221a; font-weight:600; padding:0 18px; }
+  .btn.main:active, .btn.main.held { background:#fff; border-color:#fff; }
+  .btn input[type=file] { position:absolute; width:1px; height:1px; opacity:0; }
+  .btn input[type=range] { width:96px; accent-color:#baebcc; }
+  .sw { width:26px; height:26px; padding:0; border-radius:50%; border:2px solid transparent; background:var(--k); }
+  .sw[aria-pressed="true"] { border-color:#fff; }
+  .sep { width:1px; height:22px; background:var(--line); }
+  .note { max-width:100%; margin:0; color:var(--sub); font-size:12.5px; text-align:center; }
+  kbd { font:11.5px Consolas,monospace; padding:1px 6px 2px; border-radius:6px; border:1px solid var(--edge); background:#141d1b; }
+  @media (max-width:640px) { .intro h1 { font-size:24px; } .sep { display:none; } }
+  .hear { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px 10px; color:var(--mute); font-size:12px; }
+  .meter { position:relative; width:200px; height:6px; border-radius:3px; background:#1e3028; overflow:hidden; }
+  .meter i { position:absolute; inset:0; transform-origin:0 50%; transform:scaleX(0); background:#6f8f7e; }
+  .said { position:absolute; left:50%; top:calc(100% + 70px); transform:translateX(-50%); width:max-content; max-width:340px; padding:6px 14px 7px; border-radius:14px; border:1px solid var(--edge); background:var(--panel); font-size:13px; line-height:1.35; text-align:center; pointer-events:none; }
+  .said:empty { display:none; }
+</style>
+</head>
+<body>
+<header class="intro">
+  <h1>The orb, talking</h1>
+  <p>Left is the orb with the voice off. Right is the same orb while it listens. It moves when a word lands, not when there is noise. Drag either one, or press Move them around.</p>
+</header>
+
+<button class="orb" id="orb0" aria-label="The orb with the voice off. Drag it to move it."><canvas></canvas><span class="tag"><span><b>Voice off</b><small id="state0"></small></span></span></button>
+<button class="orb" id="orb1" aria-label="The orb with the voice on. Drag it to move it."><canvas></canvas><span class="tag"><span><b>Voice on</b><small id="state1"></small></span></span><span class="said" id="words" aria-live="polite"></span></button>
+
+<div class="dock">
+<p class="note" id="note" role="status"></p>
+<div class="hear"><span>Sound heard</span><div class="meter" role="img" aria-label="How loud the sound is right now"><i id="heardBar"></i></div><span>Sound alone does not move the orb. Words do.</span></div>
+<div class="bar" role="group" aria-label="Mock controls">
+  <button class="btn" id="keep" aria-pressed="true">Made-up dictation</button>
+  <button class="btn" id="mic" aria-pressed="false" hidden>Use my microphone</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button class="btn" id="circle" aria-pressed="false">Move them around</button>
+  <span class="sep" aria-hidden="true"></span>
+  <label class="btn">Jiggle<input type="range" id="jiggle" min="0" max="1.2" step="0.05" value="0.4"></label>
+  <label class="btn">Strength<input type="range" id="strength" min="0.2" max="2" step="0.05" value="1"></label>
+  <label class="btn">Size<input type="range" id="scale" min="80" max="260" step="2" value="170"></label>
+  <span class="sep" aria-hidden="true"></span>
+  <span id="swatches" style="display:inline-flex;gap:7px"></span>
+</div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const models = [{ name: 'Opus', color: '#7C3AED' }, { name: 'Fable', color: '#E2620E' }, { name: 'Sonnet', color: '#2563EB' }, { name: 'Qwen Coder', color: '#15803D' }].map(m => ({ ...m, rgb: [1, 3, 5].map(n => parseInt(m.color.slice(n, n + 2), 16)) }));
+let diameter = 190, paused = false, phase = 0, active = 0;
+
+/* ================= Brady's water drop, from water-terminal-mock.html =================
+   Surface tension breaks a moving drop into waves of different wavelengths.
+   Two components per mode allow an impact from any direction.
+   Added for the voice: a second, finer set of waves (VOICE) on the same skin. */
+const TAU = Math.PI * 2, samples = 128, VOICE = [3, 4, 5, 6, 7, 8, 9];
+const angles = Array.from({ length: samples }, (_, i) => {
+  const a = i * TAU / samples;
+  return { x: Math.cos(a), y: Math.sin(a), waves: [2, 3, 4, 5].map(k => [Math.cos(k * a), Math.sin(k * a)]), voice: VOICE.map(k => [Math.cos(k * a), Math.sin(k * a)]) };
+});
+function waterBody() {
+  return { x: NaN, y: NaN, vx: 0, vy: 0, sloshX: 0, sloshY: 0, flowX: 0, flowY: 0,
+    modes: [2, 3, 4, 5].map(n => ({ n, c: 0, s: 0, vc: 0, vs: 0 })),
+    voice: VOICE.map(n => ({ n, c: 0, s: 0, vc: 0, vs: 0 })) };
+}
+function disturb(p, angle, power) {
+  if (paused) return;
+  for (const m of p.modes) {
+    const gain = power / (m.n - 1) ** 1.5;
+    m.vc = clamp(m.vc + gain * Math.cos(m.n * angle), -.075, .075);
+    m.vs = clamp(m.vs + gain * Math.sin(m.n * angle), -.075, .075);
+  }
+}
+function integrateSkin(p, ax, ay, dt) {
+  const magnitude = Math.hypot(ax, ay), heading = Math.atan2(ay, ax);
+  disturb(p, heading, Math.min(.012, magnitude * .00135) * dt * jiggle);   // changed: scaled by the Jiggle slider. 1 is the water mock's own setting
+  for (const m of p.modes) {
+    const k = .022 * m.n ** 1.6, loss = Math.exp(-(.029 + m.n * .003) * dt * (2 - Math.min(1, jiggle)));   // changed: less jiggle also settles sooner
+    m.vc = (m.vc - k * m.c * dt) * loss; m.vs = (m.vs - k * m.s * dt) * loss;
+    m.c = clamp(m.c + m.vc * dt, -.34, .34); m.s = clamp(m.s + m.vs * dt, -.34, .34);
+  }
+  p.flowX = (p.flowX + (-.07 * p.sloshX - .032 * ax * jiggle) * dt) * Math.pow(.94, dt);
+  p.flowY = (p.flowY + (-.07 * p.sloshY - .032 * ay * jiggle) * dt) * Math.pow(.94, dt);
+  p.sloshX = clamp(p.sloshX + p.flowX * dt, -.6, .6); p.sloshY = clamp(p.sloshY + p.flowY * dt, -.6, .6);
+}
+function drawWater(canvas, p, i) {
+  const g = canvas.getContext('2d'), px = Math.ceil(diameter * 1.65 * Math.min(devicePixelRatio || 1, 1.8));
+  if (canvas.width !== px) { canvas.width = canvas.height = px; }
+  g.setTransform(px / 3.3, 0, 0, px / 3.3, px / 2, px / 2); g.clearRect(-1.65, -1.65, 3.3, 3.3);
+  const color = models[i].rgb.join(','), sx = p.sloshX, sy = p.sloshY;
+  const surface = angles.map((a, j) => {
+    let r = 1;
+    for (let k = 0; k < p.modes.length; k++) { const m = p.modes[k], [c, s] = a.waves[k]; r += m.c * c + m.s * s; }
+    for (let k = 0; k < p.voice.length; k++) { const m = p.voice[k], [c, s] = a.voice[k]; r += m.c * c + m.s * s; }   // added: the voice's waves
+    if (!paused) r += .014 * Math.sin(3 * j * TAU / samples + phase * 1.15 + i) + .007 * Math.cos(2 * j * TAU / samples - phase * .7 + i);
+    return clamp(r, .54, 1.49);
+  });
+  const volume = Math.sqrt(samples / surface.reduce((v, r) => v + r * r, 0));
+  const points = angles.map((a, j) => [a.x * surface[j] * volume, a.y * surface[j] * volume]);
+  const skin = new Path2D();
+  const last = points.at(-1); skin.moveTo((last[0] + points[0][0]) / 2, (last[1] + points[0][1]) / 2);
+  points.forEach(([x, y], j) => { const q = points[(j + 1) % samples]; skin.quadraticCurveTo(x, y, (x + q[0]) / 2, (y + q[1]) / 2); }); skin.closePath();
+  g.save(); g.clip(skin);
+  const fill = g.createRadialGradient(-.33 + sx * .18, -.48 + sy * .16, .02, .08, .18, 1.36);
+  fill.addColorStop(0, 'rgba(198,235,236,.82)'); fill.addColorStop(.21, 'rgba(' + color + ',.65)'); fill.addColorStop(.48, '#183339'); fill.addColorStop(.65, '#0c2027'); fill.addColorStop(.84, 'rgba(' + color + ',.85)'); fill.addColorStop(1, '#c7faff');
+  g.fillStyle = fill; g.fillRect(-1.7, -1.7, 3.4, 3.4);
+  // Refracted ribbons lag behind the outline, then wash back through the drop.
+  g.save(); g.translate(sx * .26, sy * .27); g.rotate(-.52 + sx * .5 + .09 * Math.sin(phase * .8 + i));
+  for (let j = 0; j < 3; j++) {
+    const t = j * .18 + .05 * Math.sin(phase * 1.3 + i + j), path = new Path2D();
+    path.moveTo(-1.5, -.76 + t); path.bezierCurveTo(-.65, -1.18 + t + sy * .65, -.49, .57 + t + sx * .4, .11, .46 + t);
+    path.bezierCurveTo(.68, .38 + t, 1.04, -.49 + t + sy * .45, 1.53, -.14 + t);
+    const shine = g.createLinearGradient(-1, -.3, 1, .3);
+    shine.addColorStop(0, 'transparent'); shine.addColorStop(.29, 'rgba(' + color + ',.62)'); shine.addColorStop(.58, 'rgba(228,255,254,' + (j === 0 ? .9 : .4) + ')'); shine.addColorStop(1, 'transparent');
+    g.strokeStyle = shine; g.lineWidth = j === 0 ? .105 : .027; g.stroke(path);
+  } g.restore();
+  const rim = g.createLinearGradient(-.8, -.95, 1, 1); rim.addColorStop(0, '#f0ffff'); rim.addColorStop(.27, 'rgba(188,226,231,.24)'); rim.addColorStop(.52, 'rgba(167,231,248,.07)'); rim.addColorStop(.84, 'rgba(' + color + ',.96)'); rim.addColorStop(1, '#d6fff4');
+  g.strokeStyle = rim; g.lineWidth = .13; g.stroke(skin);
+  g.restore(); g.strokeStyle = 'rgba(218,253,249,.58)'; g.lineWidth = .014; g.stroke(skin);
+}
+
+/* ================= new: words move the same skin =================
+   The orb does not listen to loudness. It moves when the dictation engine hands over a word.
+   Each word pushes once on a random side, a longer word a little harder. The swell then runs round the skin and dies away.
+   A cough, a door or a fan makes no word, so it moves nothing. */
+const TALK = { word: .06, letter: .004, top: .07, reach: .12, slosh: .06, big: .15 };
+let strength = 1, jiggle = .4;                                              // how much dragging shakes the skin. 1 is the water mock's own setting
+function pushVoice(p, angle, power) {
+  for (const m of p.voice) {
+    const gain = power / (m.n - 1) ** 1.3;
+    m.vc = clamp(m.vc + gain * Math.cos(m.n * angle), -TALK.top, TALK.top);
+    m.vs = clamp(m.vs + gain * Math.sin(m.n * angle), -TALK.top, TALK.top);
+  }
+}
+function integrateVoice(p, dt) {
+  for (const m of p.voice) {
+    const k = .03 * m.n ** 1.5, loss = Math.exp(-(.075 + m.n * .014) * dt);
+    m.vc = (m.vc - k * m.c * dt) * loss; m.vs = (m.vs - k * m.s * dt) * loss;
+    m.c = clamp(m.c + m.vc * dt, -TALK.reach, TALK.reach); m.s = clamp(m.s + m.vs * dt, -TALK.reach, TALK.reach);
+  }
+}
+function onWord(word) {
+  const p = bodies[1], a = Math.random() * TAU, power = (TALK.word + Math.min(word.length, 10) * TALK.letter) * strength;
+  pushVoice(p, a, power); disturb(p, a, power * TALK.big); p.flowX += Math.cos(a) * TALK.slosh * strength; p.flowY += Math.sin(a) * TALK.slosh * strength;
+  S.words = [...S.words, word].slice(-9); S.spoke = performance.now(); $('#words').textContent = S.words.join(' ');
+}
+
+/* ---------- where the words come from: a made-up dictation, or the browser's own speech recognizer ---------- */
+const LINES = ['put overhead and profit above tax in the summary', 'then show me the estimate for the kitchen', 'what is Brady working on right now'];
+let script = { line: 0, word: 0, next: 600 }, noise = { until: 0, next: 2500 };
+function madeUpWords(now) {
+  if (now < script.next) return;
+  const words = LINES[script.line].split(' ');
+  if (script.word === 0) { S.words = []; $('#words').textContent = ''; }
+  if (script.word >= words.length) { script = { line: (script.line + 1) % LINES.length, word: 0, next: now + 1500 }; return; }
+  onWord(words[script.word]); script = { ...script, word: script.word + 1, next: now + 240 + Math.random() * 260 };
+}
+// The meter only. In the made-up mode it also throws in a loud noise every few seconds, to show that noise does nothing.
+let ac = null, analyser = null, stream = null, rec = null, seen = 0; const wave = new Float32Array(1024);
+function heard(now) {
+  if (analyser) { analyser.getFloatTimeDomainData(wave); let sum = 0; for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i]; return clamp(Math.sqrt(sum / wave.length) * 4, 0, 1); }
+  if (!S.keep) return 0;
+  if (now > noise.next) noise = { until: now + 350, next: now + 2600 + Math.random() * 2400 };
+  return clamp(.04 * Math.random() + (now < noise.until ? .75 + .2 * Math.random() : 0) + Math.max(0, .5 - (now - S.spoke) / 400), 0, 1);
+}
+const Recognizer = window.SpeechRecognition || window.webkitSpeechRecognition;
+function stopMic() { const r = rec; rec = null; try { r && r.stop(); } catch { } stream && stream.getTracks().forEach(t => t.stop()); stream = analyser = null; seen = 0; }
+async function toggleMic() {
+  if (rec) { stopMic(); refresh(); return; }
+  if (!Recognizer) { refresh('This browser cannot turn speech into words. Try Chrome or Edge.'); return; }
+  try { ac = ac || new AudioContext(); await ac.resume(); stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(stream).connect(an); analyser = an;
+  } catch { stream = analyser = null; }                                       // the meter is optional; the words are what matter
+  const r = new Recognizer(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+  r.onresult = e => { const words = Array.from(e.results, x => x[0].transcript).join(' ').trim().split(/\s+/).filter(Boolean); for (let i = seen; i < words.length; i++) onWord(words[i]); seen = Math.max(seen, words.length); };
+  r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; stopMic(); refresh(e.error === 'not-allowed' ? 'The microphone was not allowed.' : 'The speech service stopped. Press the button to try again.'); };
+  r.onend = () => { if (rec === r) { seen = 0; try { r.start(); } catch { } } };
+  S.words = []; $('#words').textContent = ''; seen = 0; rec = r;
+  try { r.start(); refresh('Talk. The right orb moves when a word is written under it. This browser sends the sound to its speech service to get the words.'); } catch { stopMic(); refresh('The speech service could not start here.'); }
+}
+
+/* ---------- two copies of the same orb: the left one never hears anything ---------- */
+const LOCAL = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // a hosted page may not open the microphone
+const FREEZE = Number(new URLSearchParams(location.search).get('freeze')) || 0;                          // ?freeze=120 draws one still frame for a hidden check; add &move to have them moving
+const orbs = [$('#orb0'), $('#orb1')], bodies = orbs.map(() => ({ ...waterBody(), press: null }));
+const S = { keep: true, circle: false, ang: 0, stamp: 0, words: [], spoke: -1e9 };
+const sounding = () => S.keep || !!rec;
+function refresh(text) {
+  const on = sounding(), name = models[active].name;
+  $('#state0').textContent = name + ' · idle'; $('#state1').textContent = name + (on ? ' · listening' : ' · idle'); orbs[1].classList.toggle('listening', on);
+  $('#keep').setAttribute('aria-pressed', S.keep && !rec); $('#mic').setAttribute('aria-pressed', !!rec); $('#circle').setAttribute('aria-pressed', S.circle);
+  document.querySelectorAll('.sw').forEach((b, i) => b.setAttribute('aria-pressed', i === active));
+  $('#note').textContent = text || (rec ? 'The right orb is following your words.' : LOCAL ? 'The right orb is following a made-up dictation. Press Use my microphone to try your own words.' : 'The right orb is following a made-up dictation. The meter jumps on noise, and the orb ignores it. Open the copy in the repo folder to use your microphone.');
+}
+function spot(i) { const gap = Math.max(diameter * 1.9, Math.min(innerWidth * .36, 460)); return [innerWidth / 2 + (i ? gap / 2 : -gap / 2), innerHeight / 2 - 90]; }
+function home(i) { const p = bodies[i]; [p.hx, p.hy] = spot(i); if (isNaN(p.x)) { p.x = p.hx; p.y = p.hy; } }
+function bounds() { const pad = diameter * .7; return [pad, innerWidth - pad, pad, innerHeight - pad - 210]; }
+
+// The same motion as the water mock: the drop is pulled toward where you hold it, and its speeding up and slowing down shake the skin.
+function step(p, i, dt) {
+  const dragging = !!p.press || S.circle, [xmin, xmax, ymin, ymax] = bounds();
+  if (S.circle && !p.press) { const r = Math.min(innerWidth * .07, innerHeight * .1), [cx, cy] = spot(i), a = S.ang + i * 2.2; p.hx = cx + r * Math.cos(a); p.hy = cy + r * Math.sin(a); }
+  const oldX = p.vx, oldY = p.vy, stiffness = dragging ? .21 : .073, fx = (p.hx - p.x) * stiffness, fy = (p.hy - p.y) * stiffness, damping = Math.pow(dragging ? .76 : .875, dt);
+  p.vx = clamp((p.vx + fx * dt) * damping, -28, 28); p.vy = clamp((p.vy + fy * dt) * damping, -28, 28);
+  const x = p.x + p.vx * dt, y = p.y + p.vy * dt; p.x = clamp(x, xmin, xmax); p.y = clamp(y, ymin, ymax);
+  if (x !== p.x) p.vx *= -.43; if (y !== p.y) p.vy *= -.43;
+  integrateSkin(p, (p.vx - oldX) / dt, (p.vy - oldY) / dt, dt); integrateVoice(p, dt);
+}
+function paint() { bodies.forEach((p, i) => { orbs[i].style.transform = `translate3d(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px,0)`; drawWater(orbs[i].firstChild, p, active); }); }
+function frame(now) {
+  let dt = Math.min(2, (now - S.stamp) / 16.667); S.stamp = now; phase += dt / 60; if (S.circle) S.ang += dt * .045;
+  if (S.keep && !rec) madeUpWords(now);
+  while (dt > .001) { const s = Math.min(1, dt); bodies.forEach((p, i) => step(p, i, s)); dt -= s; }
+  paint(); $('#heardBar').style.transform = `scaleX(${heard(now).toFixed(3)})`; requestAnimationFrame(frame);
+}
+
+/* ---------- controls ---------- */
+$('#keep').onclick = () => { if (rec) stopMic(); else S.keep = !S.keep; if (!S.keep) { S.words = []; $('#words').textContent = ''; } refresh(); };
+$('#circle').onclick = () => { S.circle = !S.circle; if (!S.circle) bodies.forEach((_, i) => home(i)); refresh(); };
+$('#strength').oninput = e => { strength = Number(e.target.value); };
+$('#jiggle').oninput = e => { jiggle = Number(e.target.value); };
+$('#scale').oninput = e => { diameter = Number(e.target.value); document.documentElement.style.setProperty('--d', diameter + 'px'); if (!S.circle) bodies.forEach((p, i) => { if (!p.press) home(i); }); };
+$('#mic').onclick = toggleMic; $('#mic').hidden = !LOCAL;
+$('#swatches').append(...models.map((m, i) => { const b = document.createElement('button'); b.className = 'sw'; b.style.setProperty('--k', m.color); b.setAttribute('aria-label', m.name + ' color'); b.title = m.name; b.onclick = () => { active = i; refresh(); }; return b; }));
+
+// Pressing dents the drop where you touch it, dragging pulls it, and letting go flicks it, each scaled by the Jiggle slider.
+orbs.forEach((el, i) => { const p = bodies[i];
+  el.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('dragging');
+    const r = el.getBoundingClientRect(); disturb(p, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), -.052 * jiggle);
+    p.press = { id: e.pointerId, dx: p.x - e.clientX, dy: p.y - e.clientY }; });
+  el.addEventListener('pointermove', e => { if (!p.press || p.press.id !== e.pointerId) return; p.hx = e.clientX + p.press.dx; p.hy = e.clientY + p.press.dy; });
+  const drop = e => { if (!p.press || p.press.id !== e.pointerId) return; p.press = null; el.classList.remove('dragging'); disturb(p, Math.atan2(p.vy, p.vx), (.031 + Math.min(.055, Math.hypot(p.vx, p.vy) * .0028)) * jiggle); };
+  el.addEventListener('pointerup', drop); el.addEventListener('pointercancel', drop); });
+addEventListener('resize', () => { if (!S.circle) bodies.forEach((p, i) => { if (!p.press) home(i); }); if (FREEZE) paint(); });
+
+diameter = 170; document.documentElement.style.setProperty('--d', diameter + 'px'); bodies.forEach((_, i) => home(i)); refresh();
+if (FREEZE) setTimeout(() => { const moving = new URLSearchParams(location.search).has('move'), said = LINES[0].split(' '); S.circle = moving; bodies.forEach((p, i) => { home(i); p.x = p.hx; p.y = p.hy; });
+  for (let n = 0; n < FREEZE; n++) { if (n % 18 === 0 && n / 18 < said.length) onWord(said[n / 18]); if (moving) S.ang += .045; bodies.forEach((p, i) => step(p, i, 1)); }
+  phase = 1; paint(); $('#heardBar').style.transform = 'scaleX(.45)'; document.title = 'DBG ' + JSON.stringify(bodies.map(p => [...p.voice, ...p.modes].map(m => +Math.hypot(m.c, m.s).toFixed(3)))); }, 300);
+else { S.stamp = performance.now(); requestAnimationFrame(frame); }
+</script>
+</body>
+</html>
