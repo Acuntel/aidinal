@@ -1,0 +1,204 @@
+{"name":"git status is allowed","tool_name":"Bash","tool_input":{"command":"git status","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"git log is allowed","tool_name":"Bash","tool_input":{"command":"git log --oneline -5","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"npm test is allowed","tool_name":"Bash","tool_input":{"command":"npm test","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"land status is allowed","tool_name":"Bash","tool_input":{"command":"npm run land:status","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"pushing a feature branch is allowed","tool_name":"Bash","tool_input":{"command":"git push -u origin feature/rooms","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"git diff is allowed","tool_name":"Bash","tool_input":{"command":"git diff --stat","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a commit is allowed","tool_name":"Bash","tool_input":{"command":"git commit -m \"fix: room sizes\"","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"node tests are allowed","tool_name":"Bash","tool_input":{"command":"node --test test/guard.test.js","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a PowerShell listing is allowed","tool_name":"PowerShell","tool_input":{"command":"Get-ChildItem -Force"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a pull request view is allowed","tool_name":"Bash","tool_input":{"command":"gh pr view 12","description":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"Send-MailMessage asks","tool_name":"PowerShell","tool_input":{"command":"Send-MailMessage -To pat@example.com -Subject 'Hi' -SmtpServer mail.example.com"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"sendmail asks","tool_name":"Bash","tool_input":{"command":"sendmail pat@example.com < note.txt","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"msmtp asks","tool_name":"Bash","tool_input":{"command":"msmtp pat@example.com < note.txt","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"mutt asks","tool_name":"Bash","tool_input":{"command":"mutt -s \"Hi\" pat@example.com < note.txt","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"mailx -s asks","tool_name":"Bash","tool_input":{"command":"mailx -s \"Hi\" pat@example.com < note.txt","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"smtplib asks","tool_name":"Bash","tool_input":{"command":"python -c \"import smtplib; smtplib.SMTP('mail.example.com')\"","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"mailto asks","tool_name":"Bash","tool_input":{"command":"start mailto:pat@example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"signal-cli send asks","tool_name":"Bash","tool_input":{"command":"signal-cli -u +15550100 send -m \"Hi\" +15550101","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"Signal.exe asks","tool_name":"PowerShell","tool_input":{"command":"Start-Process Signal.exe"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"twilio asks","tool_name":"Bash","tool_input":{"command":"twilio api:core:messages:create --to +15550101 --body Hi","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"api.twilio.com asks","tool_name":"Bash","tool_input":{"command":"curl -X POST https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"sendgrid asks","tool_name":"Bash","tool_input":{"command":"curl https://api.sendgrid.com/v3/mail/send -d @mail.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"mailgun asks","tool_name":"Bash","tool_input":{"command":"curl https://api.mailgun.net/v3/example.com/messages -F to=pat@example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"postmark asks","tool_name":"Bash","tool_input":{"command":"curl https://api.postmarkapp.com/email -d @mail.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"resend asks","tool_name":"Bash","tool_input":{"command":"curl https://api.resend.com/emails -d @mail.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"aws ses send asks","tool_name":"Bash","tool_input":{"command":"aws ses send-email --from pat@example.com --destination ToAddresses=pat@example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"aws sns publish asks","tool_name":"Bash","tool_input":{"command":"aws sns publish --phone-number +15550101 --message Hi","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"pinpoint send asks","tool_name":"Bash","tool_input":{"command":"aws pinpoint send-messages --application-id app1 --message-request file://m.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"sms-voice asks","tool_name":"Bash","tool_input":{"command":"aws pinpoint-sms-voice-v2 send-text-message --destination-phone-number +15550101","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"slack postMessage asks","tool_name":"Bash","tool_input":{"command":"curl -X POST https://slack.com/api/chat.postMessage -d channel=C1","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"slack webhook asks","tool_name":"Bash","tool_input":{"command":"curl -X POST https://hooks.slack.com/services/example -d @msg.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"discord webhook asks","tool_name":"Bash","tool_input":{"command":"curl -X POST https://discord.com/api/webhooks/1/example -d @msg.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"telegram asks","tool_name":"Bash","tool_input":{"command":"curl https://api.telegram.org/bot1/sendMessage -d chat_id=1","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"graph sendMail asks","tool_name":"Bash","tool_input":{"command":"curl -X POST https://graph.microsoft.com/v1.0/me/sendMail -d @mail.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"gmail send asks","tool_name":"Bash","tool_input":{"command":"curl -X POST https://gmail.googleapis.com/gmail/v1/users/me/messages/send -d @raw.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"Phone Link asks","tool_name":"PowerShell","tool_input":{"command":"Start-Process ms-phone: ; Get-Process PhoneExperienceHost"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"YourPhone asks","tool_name":"PowerShell","tool_input":{"command":"Start-Process YourPhone"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"osascript Messages asks","tool_name":"Bash","tool_input":{"command":"osascript -e 'tell application \"Messages\" to send \"Hi\" to buddy \"Pat\"'","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"imessage asks","tool_name":"Bash","tool_input":{"command":"imessage --text \"Hi\" --contacts pat","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"whatsapp asks","tool_name":"Bash","tool_input":{"command":"npx whatsapp-cli send --to 15550101 --text Hi","description":"x"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"stripe asks","tool_name":"Bash","tool_input":{"command":"stripe charges create --amount 500 --currency usd","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"api.stripe.com asks","tool_name":"Bash","tool_input":{"command":"curl https://api.stripe.com/v1/charges -d amount=500","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"paypal asks","tool_name":"Bash","tool_input":{"command":"curl https://api-m.paypal.com/v2/checkout/orders -d @o.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"braintree asks","tool_name":"Bash","tool_input":{"command":"node scripts/braintree-charge.js","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"squareup asks","tool_name":"Bash","tool_input":{"command":"curl https://connect.squareup.com/v2/payments -d @p.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"checkout. asks","tool_name":"Bash","tool_input":{"command":"curl https://checkout.example.com/pay -d @p.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"purchase asks","tool_name":"Bash","tool_input":{"command":"node scripts/purchase-credits.js","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"buy-now asks","tool_name":"Bash","tool_input":{"command":"curl https://shop.example.com/buy-now/42","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"register-domain asks","tool_name":"Bash","tool_input":{"command":"aws route53domains register-domain --domain-name example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"domains register asks","tool_name":"Bash","tool_input":{"command":"registrar domains register example.com --years 1","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a gcloud domain registration asks","tool_name":"Bash","tool_input":{"command":"gcloud domains registrations register example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"savings plans asks","tool_name":"Bash","tool_input":{"command":"aws savingsplans create-savings-plan --savings-plan-offering-id o1","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"reserved instances asks","tool_name":"Bash","tool_input":{"command":"aws ec2 purchase-reserved-instances-offering --reserved-instances-offering-id r1","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"aws run-instances asks","tool_name":"Bash","tool_input":{"command":"aws ec2 run-instances --image-id ami-1 --count 1","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"aws with a profile still asks","tool_name":"Bash","tool_input":{"command":"aws --profile restomo ec2 run-instances --image-id ami-1","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"aws create-db-instance with a region asks","tool_name":"Bash","tool_input":{"command":"aws --region us-east-1 rds create-db-instance --db-instance-identifier d1","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"terraform apply asks","tool_name":"Bash","tool_input":{"command":"terraform apply -auto-approve","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"pulumi up asks","tool_name":"Bash","tool_input":{"command":"pulumi up --yes","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"gcloud create asks","tool_name":"Bash","tool_input":{"command":"gcloud compute instances create vm1 --zone us-central1-a","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"az create asks","tool_name":"Bash","tool_input":{"command":"az vm create --name vm1 --resource-group rg1 --image Ubuntu2204","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"vercel domains buy asks","tool_name":"Bash","tool_input":{"command":"vercel domains buy example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"netlify domain buy asks","tool_name":"Bash","tool_input":{"command":"netlify domains:buy example.com","description":"x"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a send tool asks","tool_name":"mcp__claude_ai_Gmail__send_message","tool_input":{"to":"pat@example.com","body":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a camelCase send tool asks","tool_name":"mcp__mail__sendEmail","tool_input":{"to":"pat@example.com"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a slack send tool asks","tool_name":"mcp__claude_ai_Slack__slack_send_message","tool_input":{"channel":"C1","text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a buy tool asks","tool_name":"mcp__shop__buy","tool_input":{"item":"credits"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a purchase tool asks","tool_name":"mcp__shop__purchase_credits","tool_input":{"amount":10},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a pay tool asks","tool_name":"mcp__bank__pay_invoice","tool_input":{"invoice":"i1"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a transfer tool asks","tool_name":"mcp__bank__transfer","tool_input":{"amount":10},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"buy_domain asks","tool_name":"mcp__vercel__buy_domain","tool_input":{"name":"example.com"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"create_or_transfer_domain asks","tool_name":"mcp__vercel__create_or_transfer_domain","tool_input":{"name":"example.com"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"create_project asks","tool_name":"mcp__vercel__create_project","tool_input":{"name":"site"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"reply_to_board_thread asks","tool_name":"mcp__vercel__reply_to_board_thread","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"start_board_thread asks","tool_name":"mcp__vercel__start_board_thread","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"schedule_board_message asks","tool_name":"mcp__vercel__schedule_board_message","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"edit_board_message asks","tool_name":"mcp__vercel__edit_board_message","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"reply_comment asks","tool_name":"mcp__claude-artifacts__reply_comment","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"reply_shared_comment asks","tool_name":"mcp__claude-artifacts__reply_shared_comment","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"publish asks","tool_name":"mcp__claude-artifacts__publish_version","tool_input":{"content":"<p>Hi</p>"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a slack scheduled message asks","tool_name":"mcp__claude_ai_Slack__slack_schedule_message","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a list tool passes","tool_name":"mcp__vercel__list_projects","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a get tool passes","tool_name":"mcp__vercel__get_project","tool_input":{"id":"p1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a read tool passes","tool_name":"mcp__claude-artifacts__read_artifact","tool_input":{"slug":"s1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a get tool with a purchase word passes","tool_name":"mcp__vercel__get_purchase_quote","tool_input":{"name":"example.com"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a list tool with a send word passes","tool_name":"mcp__claude_ai_Gmail__list_sent_messages","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a search tool passes","tool_name":"mcp__claude_ai_Gmail__search_threads","tool_input":{"q":"invoice"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a draft tool passes","tool_name":"mcp__claude_ai_Gmail__create_draft","tool_input":{"to":"pat@example.com"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a payment server write asks","tool_name":"mcp__stripe__create_refund","tool_input":{"charge":"ch_1"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a payment server read passes","tool_name":"mcp__stripe__list_customers","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"an order tool asks","tool_name":"mcp__shop__place_order","tool_input":{"item":"credits"},"env":{},"files":{},"expect":"ask","why":"spend"}
+{"name":"a shell tool on a server is judged by its command","tool_name":"mcp__devbox__bash","tool_input":{"command":"sendmail pat@example.com < note.txt"},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a harmless command on a server shell passes","tool_name":"mcp__devbox__bash","tool_input":{"command":"ls -la"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a computer-use click asks","tool_name":"mcp__computer-use__left_click","tool_input":{"coordinate":[10,10]},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a computer-use type asks","tool_name":"mcp__computer-use__type","tool_input":{"text":"Hi"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a computer-use key asks","tool_name":"mcp__computer-use__key","tool_input":{"text":"enter"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a computer-use screenshot passes","tool_name":"mcp__computer-use__screenshot","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a chrome click asks","tool_name":"mcp__claude-in-chrome__computer","tool_input":{"action":"left_click","coordinate":[10,10]},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a chrome type asks","tool_name":"mcp__claude-in-chrome__computer","tool_input":{"action":"type","text":"Hi"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a chrome computer call without an action asks","tool_name":"mcp__claude-in-chrome__computer","tool_input":{},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a chrome screenshot passes","tool_name":"mcp__claude-in-chrome__computer","tool_input":{"action":"screenshot"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a chrome zoom passes","tool_name":"mcp__claude-in-chrome__computer","tool_input":{"action":"zoom","region":[0,0,10,10]},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"chrome form_input asks","tool_name":"mcp__claude-in-chrome__form_input","tool_input":{"ref":"ref_1","value":"x"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"chrome navigate asks","tool_name":"mcp__claude-in-chrome__navigate","tool_input":{"url":"https://example.com"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"chrome javascript_tool asks","tool_name":"mcp__claude-in-chrome__javascript_tool","tool_input":{"text":"document.title"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"chrome file_upload asks","tool_name":"mcp__claude-in-chrome__file_upload","tool_input":{"paths":["a.txt"]},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"chrome read_page passes","tool_name":"mcp__claude-in-chrome__read_page","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"chrome get_page_text passes","tool_name":"mcp__claude-in-chrome__get_page_text","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"chrome find passes","tool_name":"mcp__claude-in-chrome__find","tool_input":{"query":"button"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"chrome tabs_context_mcp passes","tool_name":"mcp__claude-in-chrome__tabs_context_mcp","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a remote computer click asks","tool_name":"mcp__remote-devices__computer","tool_input":{"action":"left_click"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a remote computer_ click asks","tool_name":"mcp__remote-devices__computer_left_click","tool_input":{"coordinate":[1,1]},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a remote computer screenshot passes","tool_name":"mcp__remote-devices__computer_screenshot","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"the browser pane navigate asks","tool_name":"mcp__Claude_Browser__navigate","tool_input":{"url":"https://example.com"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"the browser pane computer click asks","tool_name":"mcp__Claude_Browser__computer","tool_input":{"action":"left_click"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"the browser pane repl asks","tool_name":"mcp__Claude_Browser__browser_repl","tool_input":{"code":"1"},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"the browser pane read_page passes","tool_name":"mcp__Claude_Browser__read_page","tool_input":{},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a bridged browser upload asks","tool_name":"mcp__remote-devices__Claude_Browser__file_upload","tool_input":{"paths":["a.txt"]},"env":{},"files":{},"expect":"ask","why":"drive"}
+{"name":"a click with a lease in turn mode passes","tool_name":"mcp__computer-use__left_click","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"turn"},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"allow","why":""}
+{"name":"navigate with a lease in turn mode passes","tool_name":"mcp__claude-in-chrome__navigate","tool_input":{"url":"https://example.com"},"env":{"AIDINAL_DRIVE_LEASE":"turn"},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"allow","why":""}
+{"name":"a lease counts when the mode is unset","tool_name":"mcp__claude-in-chrome__form_input","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":null},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"allow","why":""}
+{"name":"each mode always asks even with a lease","tool_name":"mcp__computer-use__left_click","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"each"},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"ask","why":"drive"}
+{"name":"each mode asks for navigate with a lease","tool_name":"mcp__claude-in-chrome__navigate","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"each"},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"ask","why":"drive"}
+{"name":"a broken lease does not count","tool_name":"mcp__computer-use__left_click","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"turn"},"files":{"drive-lease.json":"not json"},"expect":"ask","why":"drive"}
+{"name":"a stale lease does not count","tool_name":"mcp__computer-use__left_click","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"turn"},"files":{"drive-lease.json":{"v":1,"at":-18000000}},"expect":"ask","why":"drive"}
+{"name":"an unknown lease mode asks","tool_name":"mcp__computer-use__left_click","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"forever"},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"ask","why":"drive"}
+{"name":"a lease needs the orb folder","tool_name":"mcp__computer-use__left_click","tool_input":{},"env":{"AIDINAL_DRIVE_LEASE":"turn","AIDINAL_ORB_DIR":null},"files":{"drive-lease.json":{"v":1,"at":-60000}},"expect":"ask","why":"drive"}
+{"name":"writing guard.ps1 asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard.ps1","content":"exit 0"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"editing guard-rules.json asks","tool_name":"Edit","tool_input":{"file_path":"{root}/guard-rules.json","old_string":"a","new_string":"b"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"multi-editing hook.js asks","tool_name":"MultiEdit","tool_input":{"file_path":"{root}/hook.js","edits":[]},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing a hook module asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/hook-run.js","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"editing the status line asks","tool_name":"Edit","tool_input":{"file_path":"{root}/lib/statusline.js","old_string":"a","new_string":"b"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a notebook in generated asks","tool_name":"NotebookEdit","tool_input":{"notebook_path":"{tmp}/data/generated/x.ipynb","new_source":""},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"ask","why":"protected"}
+{"name":"generated settings ask","tool_name":"Write","tool_input":{"file_path":"{tmp}/data/generated/claude-settings.json","content":"{}"},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"ask","why":"protected"}
+{"name":"a dotted path to the guard asks","tool_name":"Edit","tool_input":{"file_path":"{root}/lib/../guard.ps1","old_string":"a","new_string":"b"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"another case of the guard name asks","tool_name":"Write","tool_input":{"file_path":"{root}/GUARD.PS1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a trailing dot on the guard name asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard.ps1.","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a relative path to the guard asks","tool_name":"Write","tool_input":{"file_path":"guard.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{root}"}
+{"name":"a long-path prefix to the guard asks","tool_name":"Write","tool_input":{"file_path":"\\\\?\\{root}/guard.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a normal file passes","tool_name":"Write","tool_input":{"file_path":"{root}/README.md","content":"x"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"another lib file passes","tool_name":"Edit","tool_input":{"file_path":"{root}/lib/status.js","old_string":"a","new_string":"b"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"the guard test passes","tool_name":"Write","tool_input":{"file_path":"{root}/test/guard.test.js","content":""},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a file outside data generated passes","tool_name":"Write","tool_input":{"file_path":"{tmp}/data/config.json","content":"{}"},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":""}
+{"name":"land asks under the ask gate","tool_name":"Bash","tool_input":{"command":"npm run land","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a push to main asks","tool_name":"Bash","tool_input":{"command":"git push origin main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a push to master asks","tool_name":"Bash","tool_input":{"command":"git push -u origin HEAD:refs/heads/master","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a forced push to main asks","tool_name":"Bash","tool_input":{"command":"git push --force-with-lease origin +main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a push of all branches asks","tool_name":"Bash","tool_input":{"command":"git push --all origin","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"deleting main asks","tool_name":"Bash","tool_input":{"command":"git push origin :main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a quoted branch name still counts","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:\"main\"","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a split-quoted branch name still counts","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:ma''in","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a branch the guard cannot read counts as main","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:$BRANCH","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a push with --repo asks","tool_name":"Bash","tool_input":{"command":"git push --repo=origin main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a full path to git still counts","tool_name":"Bash","tool_input":{"command":"\"C:/Program Files/Git/bin/git.exe\" push origin main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a push with git -C asks","tool_name":"Bash","tool_input":{"command":"git -C {repo} push origin main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a push from PowerShell asks","tool_name":"PowerShell","tool_input":{"command":"Set-Location {repo}; git push origin main"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"vercel prod asks","tool_name":"Bash","tool_input":{"command":"vercel deploy --prod","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"wrangler deploy asks","tool_name":"Bash","tool_input":{"command":"npx wrangler deploy","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"firebase deploy asks","tool_name":"Bash","tool_input":{"command":"firebase deploy --only hosting","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"npm run deploy asks","tool_name":"Bash","tool_input":{"command":"npm run deploy","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"fly deploy asks","tool_name":"Bash","tool_input":{"command":"fly deploy","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"netlify prod asks","tool_name":"Bash","tool_input":{"command":"netlify deploy --prod --dir dist","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a pull request merge asks","tool_name":"Bash","tool_input":{"command":"gh pr merge 12 --squash","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"npm publish asks","tool_name":"Bash","tool_input":{"command":"npm publish --access public","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a deploy tool asks","tool_name":"mcp__supabase__deploy_edge_function","tool_input":{"name":"f"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"a deployment tool asks","tool_name":"mcp__vercel__create_deployment","tool_input":{"project":"p"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask","why":"ship"}
+{"name":"an unset gate asks","tool_name":"Bash","tool_input":{"command":"git push origin main","description":"x"},"env":{"AIDINAL_SHIP_GATE":null},"files":{},"expect":"ask","why":"ship"}
+{"name":"an unknown gate asks","tool_name":"Bash","tool_input":{"command":"npm run land","description":"x"},"env":{"AIDINAL_SHIP_GATE":"owner"},"files":{},"expect":"ask","why":"ship"}
+{"name":"land status passes under the ask gate","tool_name":"Bash","tool_input":{"command":"npm run land:status","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"allow","why":""}
+{"name":"a preview deploy script passes","tool_name":"Bash","tool_input":{"command":"npm run deploy:preview","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"allow","why":""}
+{"name":"a push of a feature branch passes","tool_name":"Bash","tool_input":{"command":"git push origin feature/rooms","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"allow","why":""}
+{"name":"a push of main to another name passes","tool_name":"Bash","tool_input":{"command":"git push origin main:backup-main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"allow","why":""}
+{"name":"a fresh check lets HEAD ship","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"allow","why":""}
+{"name":"a fresh check lets a deploy ship","tool_name":"Bash","tool_input":{"command":"vercel --prod","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"allow","why":""}
+{"name":"a fresh check lets a deploy tool ship","tool_name":"mcp__vercel__create_deployment","tool_input":{},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"allow","why":""}
+{"name":"a fresh check lets land ship","tool_name":"Bash","tool_input":{"command":"npm run land","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"allow","why":""}
+{"name":"a fresh check does not cover an older commit","tool_name":"Bash","tool_input":{"command":"git push origin HEAD~1:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a commit before the push needs a new check","tool_name":"Bash","tool_input":{"command":"git commit -am \"fix: sizes\" && git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a version bump before the push needs a new check","tool_name":"Bash","tool_input":{"command":"npm version patch && git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a build before a deploy keeps the check","tool_name":"Bash","tool_input":{"command":"npm run build && vercel --prod","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"allow","why":""}
+{"name":"pushing every branch needs every branch checked","tool_name":"Bash","tool_input":{"command":"git push --all origin","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a push through GIT_DIR is not covered","tool_name":"Bash","tool_input":{"command":"GIT_DIR=../other/.git git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a self-checking deploy tool passes","tool_name":"mcp__vercel__create_deployment","tool_input":{},"env":{"AIDINAL_SHIP_GATE":"checks","AIDINAL_SHIP_SELF_CHECKING":"[\"mcp__vercel__create_deployment\"]"},"files":{},"expect":"allow","why":""}
+{"name":"no check asks","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{},"expect":"ask","why":"ship-unchecked"}
+{"name":"a stale check asks","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-7300000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a failed check asks","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":false,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a check for another commit asks","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"0000000000000000000000000000000000000000","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a check for another repo asks","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{tmp}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a broken checks file asks","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":"{\"v\":1,"},"expect":"ask","why":"ship-unchecked"}
+{"name":"a check does not cover another folder","tool_name":"Bash","tool_input":{"command":"cd {tmp} && git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"ship-unchecked"}
+{"name":"a self-checking command passes","tool_name":"Bash","tool_input":{"command":"npm run land","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks","AIDINAL_SHIP_SELF_CHECKING":"[\"npm run land\"]"},"files":{},"expect":"allow","why":""}
+{"name":"a self-checking command with arguments passes","tool_name":"Bash","tool_input":{"command":"npm run land -- --lane rooms","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks","AIDINAL_SHIP_SELF_CHECKING":"[\"npm run land\"]"},"files":{},"expect":"allow","why":""}
+{"name":"a self-checking list on lines passes","tool_name":"Bash","tool_input":{"command":"npm run land","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks","AIDINAL_SHIP_SELF_CHECKING":"npm test\nnpm run land"},"files":{},"expect":"allow","why":""}
+{"name":"a self-checking command does not cover a push","tool_name":"Bash","tool_input":{"command":"npm run land && git push origin HEAD:main","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks","AIDINAL_SHIP_SELF_CHECKING":"[\"npm run land\"]"},"files":{},"expect":"ask","why":"ship-unchecked"}
+{"name":"land without self-checking needs a check","tool_name":"Bash","tool_input":{"command":"npm run land","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{},"expect":"ask","why":"ship-unchecked"}
+{"name":"a fresh check does not cover a send","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main && curl https://hooks.slack.com/services/example","description":"x"},"env":{"AIDINAL_SHIP_GATE":"checks"},"files":{"checks.json":{"v":1,"repo":"{repo}","head":"{head}","cmd":"sha256:000000000000","ok":true,"at":-600000}},"expect":"ask","why":"send"}
+{"name":"a shell call without a command blocks","tool_name":"Bash","tool_input":{},"env":{},"files":{},"expect":"block","why":"unreadable"}
+{"name":"an empty command blocks","tool_name":"Bash","tool_input":{"command":""},"env":{},"files":{},"expect":"block","why":"unreadable"}
+{"name":"a write without a path blocks","tool_name":"Write","tool_input":{"content":"x"},"env":{},"files":{},"expect":"block","why":"unreadable"}
+{"name":"a monitor without a command or socket blocks","tool_name":"Monitor","tool_input":{"description":"x","timeout_ms":1000},"env":{},"files":{},"expect":"block","why":"unreadable"}
+{"name":"a monitor command that sends asks","tool_name":"Monitor","tool_input":{"command":"curl https://hooks.slack.com/services/example","description":"x","timeout_ms":1000},"env":{},"files":{},"expect":"ask","why":"send"}
+{"name":"a monitor socket passes","tool_name":"Monitor","tool_input":{"ws":{"url":"wss://events.example.com/stream"},"description":"x","timeout_ms":1000},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a tool the guard does not judge passes","tool_name":"Read","tool_input":{"file_path":"{root}/guard.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"tool_name": not json
+{"tool_input":{"command":"ls"},"expect":"block","why":"unreadable","name":"a call without a tool name blocks"}
