@@ -153,20 +153,33 @@ module.exports = function startHub(S) {
     const hit = list.find(o => o.key.toLowerCase() === want || o.name.toLowerCase() === want || o.label.toLowerCase() === want) || list.find(o => o.name.toLowerCase().startsWith(want) || o.label.toLowerCase().includes(want));
     return hit ? orbs.get(hit.key) : null; };
   // Words for an orb are typed, with Enter, once its Claude Code has started its session (ctx.typeWhenReady), never
-  // after a guessed wait.
-  const type = (r, words) => { if (!r.term) S.startTerm(r, TERM_COLS, TERM_ROWS); S.typeWhenReady(r, words, { enter: true }); };
+  // after a guessed wait. An orb whose Claude Code could not start is given nothing, and the answer says why:
+  // ensureStarted gives '' once Claude Code runs, else the sentence its start was refused with.
+  const ensureStarted = r => {
+    if (r.term) return '';
+    const refused = S.startTerm(r, TERM_COLS, TERM_ROWS);
+    return r.term ? '' : (typeof refused === 'string' ? refused : '');
+  };
+  const notStarted = (r, refused, words) => ({ error: `${r.boardName} could not start Claude Code${words ? ', so nothing was sent' : ''}.${refused ? ' ' + refused : ''}` });
   function act(cmd, b) {
     const a = String(b.a || ''), words = String(b.b || '').trim();
     if (cmd === 'list') return { say: brief() };
     if (cmd === 'open') {
       if (!cfg.models.some(m => m.id === a)) return { error: 'There is no model called ' + a + '. Ids: ' + cfg.models.map(m => m.id).join(', ') };
       const r = S.openOrb(a, { quiet: true });
-      S.startTerm(r, TERM_COLS, TERM_ROWS);
+      const refused = ensureStarted(r);
+      if (!r.term) return notStarted(r, refused, words);
       if (words) S.typeWhenReady(r, words, { enter: true });
       return { say: 'Started ' + r.boardName + (words ? ' and gave it the job.' : '.') };
     }
     const r = find(a); if (!r) return { error: 'No orb is called ' + a + '. Run list to see the names.' };
-    if (cmd === 'tell') { if (!words) return { error: 'Say what to tell it.' }; type(r, words); return { say: 'Sent to ' + r.boardName + '.' }; }
+    if (cmd === 'tell') {
+      if (!words) return { error: 'Say what to tell it.' };
+      const refused = ensureStarted(r);
+      if (!r.term) return notStarted(r, refused, words);
+      S.typeWhenReady(r, words, { enter: true });
+      return { say: 'Sent to ' + r.boardName + '.' };
+    }
     if (cmd === 'stop') { if (r.term) r.term.write('\x1b'); return { say: 'Stopped ' + r.boardName + '.' }; }
     if (cmd === 'close') { const name = r.boardName; r.win.close(); return { say: 'Closed ' + name + '.' }; }
     if (cmd === 'mock') { const f = S.openMock(r); return f ? { say: 'Opened ' + f } : { error: r.boardName + ' has not made a mock yet.' }; }

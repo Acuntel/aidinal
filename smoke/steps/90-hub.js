@@ -2,6 +2,8 @@
 // The Updates orb (the hub) lists the orbs that are open, answers its own door, and is drawn to hub.png. With the fake
 // Claude Code and a prompt allowed, an orb first does one job: its words wait for its session (typeWhenReady), and its
 // hooks report working, then done. With the real Claude Code, or with --no-prompt, nothing is started or typed.
+// As the last step, it notes what the shell found while it ran: the start gate, every problem and every notice. A part
+// that could not load or start fails it.
 const fs = require('fs');
 const path = require('path');
 
@@ -9,6 +11,8 @@ const MODEL = 'sonnet';
 const PROMPT = 'Reply with only the word: hello';
 const SESSION_FILE = 'session.json';
 const START_MS = 30000, JOB_MS = 45000;
+// The sentences lib/parts.js gives for a part that could not load or start.
+const PART_FAILED = /^(?:The part .+ (?:could not load|could not start|does not export a start function|failed after it started)|Aidinal could not read its parts folder)\b/;
 
 // The SessionStart hook writes the orb's session.json (lib/hook-run.js, from P09). Until that hook is in this build,
 // the step writes it once the fake shows its prompt, which is when that hook would have run.
@@ -53,16 +57,39 @@ async function hubSees(h, rec) {
   rec.ack = rec.stateSeen;
 }
 
+/** Notes the start gate, as its last check left it, and every problem and notice the shell has. */
+function noteShell(h) {
+  const { gate, problems, notices } = h.ctx;
+  h.note(gate.ok() ? 'The start gate lets orbs start.' : `The start gate refuses orbs: ${gate.refusal()}`);
+  h.note(problems.length ? `Problems: ${problems.join(' ')}` : 'Problems: none.');
+  h.note(notices.length ? `Notices: ${notices.join(' ')}` : 'Notices: none.');
+}
+
+/** The problems that say a part could not load or start. */
+const partFailures = ctx => ctx.problems.filter(p => PART_FAILED.test(p));
+
+async function orbAndHub(h) {
+  const { ctx } = h;
+  const rec = ctx.openOrb(MODEL, { quiet: true });
+  const prompt = !h.real && process.env.AIDINAL_SMOKE_NO_PROMPT !== '1';
+  if (prompt) await oneJob(h, rec);
+  else h.note('No prompt: nothing was started or typed.');
+  await hubSees(h, rec);
+  rec.win.close();
+  await h.until(() => !ctx.orbs.has(rec.key), { what: 'the orb to close' });
+}
+
 module.exports = {
   timeout: 110000,
   async run(h) {
-    const { ctx } = h;
-    const rec = ctx.openOrb(MODEL, { quiet: true });
-    const prompt = !h.real && process.env.AIDINAL_SMOKE_NO_PROMPT !== '1';
-    if (prompt) await oneJob(h, rec);
-    else h.note('No prompt: nothing was started or typed.');
-    await hubSees(h, rec);
-    rec.win.close();
-    await h.until(() => !ctx.orbs.has(rec.key), { what: 'the orb to close' });
+    try {
+      await orbAndHub(h);
+    } finally {
+      noteShell(h);
+    }
+    const failed = partFailures(h.ctx);
+    h.assert(!failed.length, `A part could not start: ${failed.join(' ')}`);
   },
+  noteShell,
+  partFailures,
 };

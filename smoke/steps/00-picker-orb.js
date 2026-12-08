@@ -35,8 +35,12 @@ async function pick(h) {
   return rec;
 }
 
+// The orb opens with Claude Code running; when it does not and the start gate refused it, the failure says why.
 async function opened(h, rec) {
-  await h.until(() => rec.mode === 'open' && rec.term, { timeout: START_MS, what: 'the orb to open with Claude Code running' });
+  await h.until(() => rec.mode === 'open' && rec.term, { timeout: START_MS, what: 'the orb to open with Claude Code running' }).catch(e => {
+    const refusal = h.ctx.gate.refusal();
+    throw new Error(refusal ? `${e.message} The start gate refused it: ${refusal}` : e.message);
+  });
   const b = rec.win.getBounds();
   h.assert(b.width === rec.size + 48 && b.height === rec.size + 78, `The open orb is ${b.width} by ${b.height}, not ${rec.size + 48} by ${rec.size + 78}.`);
   const grid = await h.until(() => h.js(rec.win, "typeof term !== 'undefined' && term ? term.cols + ' columns by ' + term.rows + ' rows' : ''"), { what: 'the terminal grid' });
@@ -80,4 +84,5 @@ module.exports = {
     await closeByButton(h, rec);
     h.note(h.real ? 'The real Claude Code ran in a temp folder and nothing was typed into it.' : 'The fake Claude Code ran and nothing was typed into it.');
   },
+  opened,
 };

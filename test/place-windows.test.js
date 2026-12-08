@@ -1,6 +1,7 @@
 'use strict';
 // lib/place.js (where an orb's window goes in each mode) and lib/windows.js (the one window factory), with a stand-in
-// for Electron's BrowserWindow, so no window is ever made. The static scan reads the app's own tracked files.
+// for Electron's BrowserWindow, so no window is ever made. The static scan reads the app's own tracked files. The focus
+// test starts main.js under plain Node (test/fixtures/seams/boot.js), where nothing is shown or focused for real.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -10,6 +11,7 @@ const { EventEmitter } = require('events');
 
 const place = require('../lib/place');
 const windows = require('../lib/windows');
+const { withApp, TIMEOUT } = require('./fixtures/seams/boot');
 
 const ROOT = path.join(__dirname, '..');
 const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -232,4 +234,35 @@ test('windows: a static scan finds new BrowserWindow only in lib/windows.js', ()
   assert.ok(files.includes('main.js') && files.includes('hub.js') && files.includes('lib/windows.js'), 'the scan did not see the app files');
   const found = files.filter(f => fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).some(line => MAKES_WINDOW.test(line)));
   assert.deepEqual(found, ['lib/windows.js']);
+});
+
+// ---------- focus: an orb that opens by itself never takes the keyboard ----------
+
+test('an orb that opens to its terminal by itself never takes the keyboard, and the person opening it still does', TIMEOUT, async t => {
+  await withApp(t, { smoke: false }, async app => {
+    const { ctx, electron } = app;
+    const rec = ctx.openOrb('opus', { quiet: true });
+    const focused = () => electron.log.filter(x => x === 'focus').length;
+    const mode = m => electron.ipc.invoke('mode', rec.win, m);
+    ctx.startTerm(rec, 80, 24);
+    ctx.typeWhenReady(rec, 'Ship the fix.', { enter: true });
+    app.tick(20100);
+    assert.equal(rec.win.sentOn('orb-open').length, 1, 'the orb did not open to its terminal');
+    // Its page opens when it hears orb-open, and asks again each time it is resized.
+    await mode('open');
+    await mode('open');
+    assert.equal(focused(), 0, 'the orb opening by itself took the keyboard');
+    // The person folds it and opens it again: that open takes the keyboard, once.
+    await mode('small');
+    await mode('open');
+    await mode('open');
+    assert.equal(focused(), 1);
+    // Words with Enter for an orb whose Claude Code is not running open it the same way.
+    await mode('small');
+    ctx.stopTerm(rec);
+    ctx.typeWhenReady(rec, 'Ship it now.', { enter: true });
+    assert.equal(rec.win.sentOn('orb-open').length, 2);
+    await mode('open');
+    assert.equal(focused(), 1, 'the orb opening for waiting words took the keyboard');
+  });
 });

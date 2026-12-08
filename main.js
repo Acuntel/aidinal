@@ -34,7 +34,9 @@ const SAVE_EVERY_MS = 15000;               // how often the open orbs are writte
 const HUB_AFTER_MS = 900, RESTORE_AFTER_MS = 500, QUIT_WAIT_MS = 2500;
 const DEFAULT_GRID = Object.freeze({ cols: 80, rows: 24 });
 const QUIET_GRID = Object.freeze({ cols: 53, rows: 18 });   // a small orb's Claude Code, started before its page opens
-const SESSION_FILE = 'session.json';       // written by the orb's SessionStart hook; its appearance means the orb is ready
+const SESSION_FILE = 'session.json';       // written by the orb's SessionStart hook; one from this start means the orb is ready
+const WORDS_WAIT = 'Press Enter to start Claude Code here. The words waiting for it are typed and sent once it is ready.';
+const WORDS_DROPPED = 'The words that were waiting for Claude Code here were not sent.';
 const PARTS_DIR = SMOKE && path.isAbsolute(String(process.env.AIDINAL_PARTS_DIR || '')) ? process.env.AIDINAL_PARTS_DIR : path.join(ROOT, 'parts');
 let port = 0, token = '', picker = null, tray = null, pty = null, hub = null, quitting = false;
 const orbs = new Map();                    // orb key -> its rec; several orbs may run the same model
@@ -117,7 +119,7 @@ const ctx = {
   rulesVars: rulesFile.createVars(),
   board: { file: BOARD, read: readBoard, write: writeBoard },
   context: { addSource: contextSources.add, sources: contextSources.all },
-  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, hub: null,
+  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, hub: null,
 };
 ctx.doors.handle('app.ping', '*', () => 'pong');
 
@@ -225,8 +227,28 @@ function quietNotices() {
   if (said) ctx.notice(said);
 }
 
+/**
+ * Saves new settings for this computer and uses them from now on: the next orb start and gate check read them, the
+ * hook settings and rules are written again, and the bus hears 'config'. Refused with a sentence when the settings
+ * file could not be read at start, or when a setting is not valid; nothing changes then.
+ * @param {object} next the whole config, as ctx.config gives it
+ * @returns {object} the config now in use
+ */
+function setConfig(next) {
+  if (configReadOnly) throw new Error('Aidinal could not read your settings file when it started, so it saves no settings until it starts again.');
+  const checked = configLib.validate(next);
+  // 'The setting workdir was not valid, so it is back to its default.' becomes '..., so the settings were not saved.'
+  const reason = checked.problems.length ? checked.problems[0].replace(/, so [^,]*\.$/, '').replace(/\.$/, '') : '';
+  if (reason) throw new Error(`${reason}, so the settings were not saved.`);
+  try { configLib.save(DATA, checked.config); } catch (e) { throw new Error(`Aidinal could not save your settings (${why(e)}).`); }
+  config = checked.config;
+  writeGenerated();
+  ctx.bus.emit('config', config);
+  return config;
+}
+
 // The hook settings and rules orbs and the main orb start with, written into userData at each start, after the parts
-// have added their rules values.
+// have added their rules values, and again when the settings change.
 function writeGenerated() {
   try {
     const settings = hookSettings.write(DATA, hookSettings.build({ root: ROOT, tools, dataDir: DATA, config, smoke: SMOKE }));
@@ -292,7 +314,7 @@ function openOrb(id, opt = {}) {
   const key = id + '#' + (++seq), same = [...orbs.values()].filter(o => o.id === id).length;
   const rec = { win, id, key, orbId, dir, size: at.size, pin: at.pin, name: '', boardName: modelOf(id).name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null,
     session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'),
-    stateSeen: '', ready: false, queued: [], queuedAt: 0, termAt: 0 };
+    stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0 };
   orbs.set(key, rec);
   // Each beat looks at what Claude Code's hooks say it is doing, and whether its session has started.
   rec.watch = setInterval(() => beat(rec), BEAT_MS);
@@ -301,8 +323,9 @@ function openOrb(id, opt = {}) {
   ctx.bus.emit('orb-open', rec);
   // Words sent here by voice from another orb are typed in once Claude Code is ready. They are not sent for you.
   if (opt.pending) typeWhenReady(rec, String(opt.pending) + ' ');
-  // It was in the middle of a job when the computer stopped: pick the same conversation back up and carry on.
-  if (opt.wasWorking && rec.session) { startTerm(rec, QUIET_GRID.cols, QUIET_GRID.rows); typeWhenReady(rec, 'Continue where you left off.', { enter: true }); }
+  // It was in the middle of a job when the computer stopped: pick the same conversation back up and carry on. The words
+  // are for this start only; a refused one leaves the orb to its person.
+  if (opt.wasWorking && rec.session && !startTerm(rec, QUIET_GRID.cols, QUIET_GRID.rows)) typeWhenReady(rec, 'Continue where you left off.', { enter: true });
   return rec;
 }
 
@@ -316,12 +339,15 @@ function orbClosed(rec) {
   if (!quitting) saveOpen();
 }
 
+// The board's session for an orb, from its last prompt, wins unless the orb's own SessionStart came later, as after
+// /clear or /resume in the orb.
+const boardSessionWins = (r, o) => typeof o.session === 'string' && o.session !== '' && (!r.sessionAt || Number(o.at) >= r.sessionAt);
 // Which orbs are open, and the conversation each one is in, so a restart or a crash can bring them back.
 function saveOpen() {
   const b = boardOrbs();
   const open = [...orbs.values()].map(r => {
     const o = asObject(b[r.key]);
-    if (typeof o.session === 'string' && o.session) r.session = o.session;
+    if (boardSessionWins(r, o)) r.session = o.session;
     return { id: r.id, orbId: r.orbId, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working' };
   });
   saved = { ...saved, open };
@@ -347,31 +373,50 @@ function place(rec) {
 // ---------- the beat: the state an orb shows, its session start, and words waiting for it ----------
 function beat(rec) {
   if (rec.win.isDestroyed()) return;
-  checkReady(rec);
+  checkSession(rec);
   showTerminalIfStuck(rec);
   showState(rec);
 }
 
-// The orb is ready once its SessionStart hook has written session.json. Then the words waiting for it are typed.
-function checkReady(rec) {
-  if (!rec.term || rec.ready) return;
-  const file = path.join(rec.dir, SESSION_FILE);
-  if (!fs.existsSync(file)) return;
+// The session this start's SessionStart hook wrote in session.json (formats.md), as {session, at}, or null while there
+// is none. A file from before this start never counts: a stopped start's hook may write it late, and another program
+// may keep it from being removed.
+function sessionOf(rec) {
+  const s = asObject(atomic.readJson(path.join(rec.dir, SESSION_FILE), null));
+  const at = Number(s.at);
+  if (s.v !== 1 || !Number.isFinite(at) || at < rec.startedAt) return null;
+  return { session: typeof s.session === 'string' ? s.session : '', at };
+}
+
+// The orb is ready once its SessionStart hook has run for this start, and the words waiting for it are then typed. A
+// later SessionStart (/clear or /resume in the orb) moves it to the session it names, without another orb-ready.
+function checkSession(rec) {
+  if (!rec.term) return;
+  const s = sessionOf(rec);
+  if (!s || (rec.ready && s.at <= rec.sessionAt)) return;
+  rec.sessionAt = s.at;
+  if (s.session) rec.session = s.session;
+  if (rec.ready) return;
   rec.ready = true;
-  const s = asObject(atomic.readJson(file, null));
-  if (typeof s.session === 'string' && s.session) rec.session = s.session;
   ctx.bus.emit('orb-ready', rec);
   typeNext(rec);
+}
+
+// Opens the orb to its terminal by itself. It never takes the keyboard from where the person is typing (the mode door
+// focuses only an open the person asked for), since Enter there could pick an answer to Claude Code's question.
+function flipToTerminal(rec) {
+  rec.view = 'terminal';
+  rec.autoOpen = rec.mode !== 'open';
+  sendTo(rec, 'orb-open');
 }
 
 // No session 20 s after Claude Code started (or after the words came, if later): it is waiting on a question, a
 // sign-in or a picker. The orb opens in Terminal so the person can answer, and the words stay queued.
 function showTerminalIfStuck(rec) {
   if (rec.ready || !rec.term || !rec.queued.length || rec.flipped) return;
-  if (Date.now() < Math.max(rec.termAt, rec.queuedAt) + READY_WAIT_MS) return;
+  if (Date.now() < Math.max(rec.startedAt, rec.queuedAt) + READY_WAIT_MS) return;
   rec.flipped = true;
-  rec.view = 'terminal';
-  sendTo(rec, 'orb-open');
+  flipToTerminal(rec);
 }
 
 const stateFromFile = rec => fs.promises.readFile(rec.stateFile, 'utf8').catch(() => '');
@@ -391,7 +436,9 @@ function showState(rec) {
 
 /**
  * Types words into an orb's Claude Code once its session has started (session.json), never on a timer. With enter,
- * Enter follows 600 ms later. Words for an orb that is not ready wait in order, through restarts of Claude Code.
+ * Enter follows 600 ms later. Words wait in order for the start that is running, or for the next one when none is; a
+ * restart keeps them, and an exit, a stop or a refused start drops them. Words with Enter for an orb whose Claude Code
+ * is not running open it to its terminal (waitForStart).
  * @param {object} rec the orb
  * @param {string} words
  * @param {{enter?: boolean}} [opts]
@@ -403,7 +450,25 @@ function typeWhenReady(rec, words, { enter = false } = {}) {
   if (!text && !enter) return rec.ready && rec.term ? 'typed' : 'queued';
   rec.queued = [...rec.queued, { words: text, enter: !!enter }];
   if (!rec.queuedAt) rec.queuedAt = Date.now();
-  return typeNext(rec) ? 'typed' : 'queued';
+  if (typeNext(rec)) return 'typed';
+  if (enter && !rec.term) waitForStart(rec);
+  return 'queued';
+}
+
+// The orb opens to its terminal for the words waiting for its Claude Code. A small orb's page starts Claude Code as it
+// opens. An open one starts it on Enter, so its terminal asks for that; a small one never does, since Enter pressed
+// once Claude Code has started by itself would answer its first question.
+function waitForStart(rec) {
+  if (rec.mode === 'open') sendTo(rec, 'term-data', `\r\n${WORDS_WAIT}\r\n`);
+  flipToTerminal(rec);
+}
+
+// Words never outlive the start they were queued for: when it ends or is refused they are dropped, and with tell the
+// orb's terminal says so.
+function dropWords(rec, tell) {
+  if (!rec.queued.length) return;
+  Object.assign(rec, { queued: [], queuedAt: 0 });
+  if (tell) sendTo(rec, 'term-data', `\r\n${WORDS_DROPPED}\r\n`);
 }
 
 function typeNext(rec) {
@@ -424,13 +489,30 @@ const gridOf = (cols, rows) => ({
   rows: Number.isFinite(rows) ? Math.max(6, Math.round(rows)) : DEFAULT_GRID.rows,
 });
 
-// A refusal ends the start as an exit does, so pressing Enter in the orb tries again.
-function refuseTerm(rec, say) { sendTo(rec, 'term-data', '\r\n' + say + '\r\n'); problem(say); sendTo(rec, 'term-exit', 0); }
+// A refusal ends the start as an exit does, so pressing Enter in the orb tries again; the words waiting for it go.
+function refuseTerm(rec, say) {
+  sendTo(rec, 'term-data', '\r\n' + say + '\r\n');
+  dropWords(rec, true);
+  problem(say);
+  sendTo(rec, 'term-exit', 0);
+  return say;
+}
 
-// The real Claude Code, started the way a terminal tab starts it, once the start gate, checked again now, has passed.
+// The session.json an earlier start left goes, so that only this start's SessionStart writes one. A file another
+// program holds stays and is named once; being older than this start, it never counts (sessionOf).
+function clearSession(rec) {
+  try { fs.rmSync(path.join(rec.dir, SESSION_FILE), { force: true }); }
+  catch (e) { problem(`Aidinal could not remove the session file an earlier start of ${rec.boardName} left (${why(e)}).`); }
+}
+
+/**
+ * Starts the real Claude Code in an orb, the way a terminal tab starts it, once the start gate, checked again now, has
+ * passed. One already running is only resized.
+ * @returns {string} '' when Claude Code runs, else the sentence its start was refused with
+ */
 function startTerm(rec, cols, rows) {
   const grid = gridOf(cols, rows);
-  if (rec.term) { try { rec.term.resize(grid.cols, grid.rows); } catch { } rec.grid = grid; return; }
+  if (rec.term) { try { rec.term.resize(grid.cols, grid.rows); } catch { } rec.grid = grid; return ''; }
   if (!doctor.canStartOrbs(startGate.run())) return refuseTerm(rec, startGate.refusal());
   const spec = launch.spawnSpec({ model: rec.id, cfg, config, tools, rec, workdir: work.dir, smoke: SMOKE,
     files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
@@ -438,31 +520,34 @@ function startTerm(rec, cols, rows) {
   rec.triedResume = true;                                    // the saved conversation is tried once
   const m = modelOf(rec.id);
   if (m.kind === 'local') unloadOthers(m.model);
-  // A session.json left from an earlier start must not count: this start's SessionStart writes a new one.
-  try { fs.rmSync(path.join(rec.dir, SESSION_FILE), { force: true }); } catch { }
+  clearSession(rec);
+  const startedAt = Date.now();                              // a session.json from before this moment never counts
   let term;
   try {
     term = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: grid.cols, rows: grid.rows, cwd: spec.cwd, env: spec.env });
   } catch (e) { return refuseTerm(rec, `Aidinal could not start Claude Code (${why(e)}).`); }
-  Object.assign(rec, { term, grid, ready: false, flipped: false, termAt: Date.now() });
+  Object.assign(rec, { term, grid, ready: false, flipped: false, startedAt, sessionAt: 0 });
   const titles = windows.createTitleFilter();               // a console's own title names its program; the orb's name never does
   term.onData(d => termData(rec, term, titles(d)));
   term.onExit(e => termExit(rec, term, e));
+  return '';
 }
 function termData(rec, term, out) {
   if (rec.term !== term || !out) return;
   sendTo(rec, 'term-data', out);
   ctx.bus.emit('term-data', rec, out);
 }
+// Claude Code ended by itself (a stop or a restart takes rec.term first): the words waiting for this start go too.
 function termExit(rec, term, e) {
   if (rec.term !== term) return;
   Object.assign(rec, { term: null, ready: false });
+  dropWords(rec, true);
   sendTo(rec, 'term-exit', 0);
   ctx.bus.emit('term-exit', rec, e && Number.isFinite(e.exitCode) ? e.exitCode : null);
 }
 
 /**
- * Stops an orb's Claude Code. The page hears that it ended unless quiet.
+ * Stops an orb's Claude Code, and the words waiting for it are dropped. The page hears that it ended unless quiet.
  * @returns {boolean} whether one was running
  */
 function stopTerm(rec, { quiet = false } = {}) {
@@ -470,19 +555,21 @@ function stopTerm(rec, { quiet = false } = {}) {
   if (!term) return false;
   Object.assign(rec, { term: null, ready: false });
   try { term.kill(); } catch { }
+  dropWords(rec, !quiet);
   if (!quiet) { sendTo(rec, 'term-exit', 0); ctx.bus.emit('term-exit', rec, null); }
   return true;
 }
 
 /**
- * Starts an orb's Claude Code again in the same conversation, at the same size; words waiting for it still wait.
+ * Starts an orb's Claude Code again in the same conversation, at the same size; words waiting for it wait for the new
+ * start.
  * @returns {boolean} whether it is running again
  */
 function restartTerm(rec) {
   if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed()) return false;
-  const grid = rec.grid || DEFAULT_GRID;
+  const grid = rec.grid || DEFAULT_GRID, waiting = { queued: rec.queued, queuedAt: rec.queuedAt };
   stopTerm(rec, { quiet: true });
-  rec.triedResume = false;
+  Object.assign(rec, waiting, { triedResume: false });
   startTerm(rec, grid.cols, grid.rows);
   return !!rec.term;
 }
@@ -544,7 +631,16 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 ipcMain.on('pick', (e, id) => { if (!cfg.models.some(m => m.id === id)) return; openOrb(id); if (picker && !picker.isDestroyed()) picker.close(); });
 ipcMain.on('move', (e, dx, dy) => { const r = byWin(e); if (!r || !isNum(dx) || !isNum(dy)) return; r.cx += dx; r.cy += dy; const b = r.win.getBounds(); r.win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height }); });
 ipcMain.on('settle', e => { const r = byWin(e); if (!r) return; const b = r.win.getBounds(); r.cx = b.x + b.width / 2; r.cy = b.y + b.height / 2; remember(r); });
-ipcMain.handle('mode', (e, mode) => { const r = byWin(e); if (!r) return 0; r.mode = modeFor(mode); place(r); if (r.mode === 'open' && !SMOKE) r.win.focus(); return placeLib.glassWidth(r); });   // answers the glass's width in pixels
+// Answers the glass's width in pixels. An orb takes the keyboard only as it opens because the person asked: never when
+// it opened by itself (flipToTerminal), and not again while it stays open (each resize asks for open again).
+ipcMain.handle('mode', (e, mode) => {
+  const r = byWin(e); if (!r) return 0;
+  const next = modeFor(mode), asked = next === 'open' && r.mode !== 'open' && !r.autoOpen;
+  r.autoOpen = false;
+  r.mode = next; place(r);
+  if (asked && !SMOKE) r.win.focus();
+  return placeLib.glassWidth(r);
+});
 ipcMain.on('picker', () => showPicker());
 // "Sonnet, check the login page" said into any orb goes to the Sonnet orb, opening one if there is none. The words
 // are typed once that orb's Claude Code is ready.

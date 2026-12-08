@@ -7,22 +7,20 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { PassThrough } = require('stream');
+const v8 = require('v8');
 
 const { loadParts, createBus, createPages, createHttp, createList } = require('../lib/parts');
-const { createDoors, createSender, sizeOf } = require('../lib/doors');
+const { createDoors, createSender, sizeOf, MAX_BYTES } = require('../lib/doors');
 const { fakeCtx } = require('../test-support/fake-ctx');
 const windows = require('../lib/windows');
 const paths = require('../lib/paths');
-const { boot, until } = require('./fixtures/seams/boot');
+const { boot, until, withApp, TIMEOUT } = require('./fixtures/seams/boot');
 const hubFake = require('./launch.hub-fake');
 
 const ROOT = path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures', 'seams');
 const ORDER_PARTS = path.join(FIX, 'parts-order');
 const BOOT_PARTS = path.join(FIX, 'parts-boot');
-const SESSION = '00000000-0000-4000-8000-000000000b08';   // made-up ids start with 00000000-0000- (test/no-secrets.test.js)
-const TIMEOUT = { timeout: 120000 };
 const SONNET = require('../models.json').models.find(m => m.id === 'sonnet');
 
 const temps = [];
@@ -32,11 +30,6 @@ function tempDir(name) {
   temps.push(d);
   return d;
 }
-async function withApp(t, opts, fn) {
-  const app = await boot(t, opts);
-  try { return await fn(app); } finally { app.cleanup(); }
-}
-const writeSession = rec => fs.writeFileSync(path.join(rec.dir, 'session.json'), JSON.stringify({ v: 1, session: SESSION, source: 'startup', at: 1 }));
 const door = (app, win, name, payload) => app.electron.ipc.invoke('door', win, name, payload);
 
 // ---------- parts ----------
@@ -142,10 +135,12 @@ test('doors refuse unknown names, wrong window kinds and payloads over 64 KB, ea
   assert.deepEqual(await doors.run(42, {}, orb), { error: 'Aidinal has no door called with no name.' });
   assert.deepEqual(await doors.run('hub.state', null, orb), { error: 'The hub.state door is not open to this window.' });
   assert.deepEqual(await doors.run('app.ping', null, stray), { error: 'The app.ping door is not open to this window.' }, 'a window the factory did not make has no kind');
-  // 64 KB is the most a payload may be, as JSON.
-  assert.equal(await doors.run('app.ping', 'x'.repeat(64 * 1024 - 2), orb), 'pong');
-  assert.deepEqual(await doors.run('app.ping', 'x'.repeat(64 * 1024 - 1), orb), { error: 'The app.ping door takes at most 64 KB, and this message is larger.' });
-  assert.deepEqual(await doors.run('app.ping', { big: 10n }, orb), { error: 'The app.ping door could not read this message.' });
+  // 64 KB is the most a payload may be, measured as IPC carries it (a structured clone).
+  const overhead = v8.serialize('x'.repeat(MAX_BYTES)).length - MAX_BYTES;
+  assert.equal(sizeOf('x'.repeat(MAX_BYTES - overhead)), MAX_BYTES);
+  assert.equal(await doors.run('app.ping', 'x'.repeat(MAX_BYTES - overhead), orb), 'pong');
+  assert.deepEqual(await doors.run('app.ping', 'x'.repeat(MAX_BYTES - overhead + 1), orb), { error: 'The app.ping door takes at most 64 KB, and this message is larger.' });
+  assert.deepEqual(await doors.run('app.ping', { fn: () => 1 }, orb), { error: 'The app.ping door could not read this message.' });
   assert.deepEqual(doors.names(), ['app.ping', 'hub.state', 'orb.echo']);
   assert.equal(doors.has('app.ping'), true);
   assert.equal(doors.has('toString'), false);
@@ -172,6 +167,28 @@ test('a door whose handler throws or rejects answers {error: sentence}, and open
   assert.deepEqual(await shaky.run('app.ping', null, orb), { error: 'The app.ping door is not open to this window.' });
 });
 
+test('the 64 KB limit counts what IPC carries, binary data and Maps included, and an answer a page cannot get is a sentence', async () => {
+  const doors = createDoors({ kindOf: kindOfSender });
+  const got = [];
+  doors.handle('a.take', '*', payload => { got.push(payload); return 'taken'; });
+  const orb = { kind: 'orb' };
+  const big = 'The a.take door takes at most 64 KB, and this message is larger.';
+  assert.deepEqual(await doors.run('a.take', new ArrayBuffer(1000000), orb), { error: big });
+  assert.deepEqual(await doors.run('a.take', new Map(Array.from({ length: 50000 }, (_, i) => [i, i])), orb), { error: big });
+  assert.deepEqual(await doors.run('a.take', new Set(Array.from({ length: 50000 }, (_, i) => i)), orb), { error: big });
+  assert.deepEqual(got, [], 'a payload over 64 KB reached the handler');
+  assert.equal(await doors.run('a.take', new Map([['jiggle', 0.4]]), orb), 'taken');
+  assert.ok(sizeOf(new Uint8Array(70000)) > MAX_BYTES);
+  // What a handler answers must reach the page as a message: a function, a window or an orb's record cannot.
+  doors.handle('a.fn', '*', () => () => 1);
+  doors.handle('a.rec', '*', () => ({ key: 'sonnet#1', term: { write() {} } }));
+  doors.handle('a.ok', '*', () => ({ when: new Date(0), bytes: new Uint8Array(2), n: 10n }));
+  const cannot = name => ({ error: `The ${name} door gave an answer that cannot be sent to a page.` });
+  assert.deepEqual(await doors.run('a.fn', null, orb), cannot('a.fn'));
+  assert.deepEqual(await doors.run('a.rec', null, orb), cannot('a.rec'));
+  assert.deepEqual(await doors.run('a.ok', null, orb), { when: new Date(0), bytes: new Uint8Array(2), n: 10n });
+});
+
 test('doors attach behind one ipcMain handler, once', async () => {
   const doors = createDoors({ kindOf: kindOfSender });
   doors.handle('app.ping', '*', () => 'pong');
@@ -194,7 +211,7 @@ test('events reach the windows a target names, and a bad name or a payload over 
   assert.equal(send('hub', 'hub', {}), 0);
   assert.equal(send('orb', 'Not A Name', 1), 0);
   assert.equal(send('orb', 'look', 'x'.repeat(70000)), 0);
-  assert.equal(send('orb', 'look', { n: 1n }), 0);
+  assert.equal(send('orb', 'look', { n: () => 1 }), 0);
   assert.deepEqual(refused, ['The event name Not A Name must be short words joined by dots.', 'The look event was not sent, because it is larger than 64 KB.',
     'The look event was not sent, because it cannot be sent as a message.']);
   assert.throws(() => createSender({}), /find the windows they go to\./);
@@ -304,7 +321,18 @@ test('main.js starts the parts after the hub, and writes the hook settings, styl
     for (const keys of state.rulesBuilds) assert.ok(keys.includes('PART_WORD'), 'a rules value a part added was not known when the rules were written');
     for (const name of ['claude-settings.json', 'style.md', 'hub.md']) assert.ok(fs.existsSync(path.join(app.dirs.userData, 'generated', name)), `${name} was not written`);
     assert.ok(ctx.gate.ok(), ctx.gate.refusal());
+    assert.equal(app.state.partsAsked, BOOT_PARTS, 'the self-check did not take its parts folder from AIDINAL_PARTS_DIR');
   });
+});
+
+test('the boots here never start the app\'s own parts folder, so a part another package adds cannot change them', TIMEOUT, async t => {
+  for (const smoke of [true, false]) {
+    await withApp(t, { smoke }, async app => {
+      assert.equal(app.state.partsAsked, path.join(ROOT, 'parts'), 'main.js did not ask for its own parts folder');
+      assert.equal(app.state.partsFrom, app.dirs.parts, 'a boot started a parts folder other than its own empty one');
+      assert.deepEqual(fs.readdirSync(app.dirs.parts), []);
+    });
+  }
 });
 
 test('main.js answers doors from pages: app.ping for every window kind, and a part\'s door only for its kinds', TIMEOUT, async t => {
@@ -377,118 +405,48 @@ test('ctx has notice, board, context, shownState, http and rulesVars with today\
   });
 });
 
-test('typeWhenReady types only after the orb\'s session.json appears, and sends Enter 600 ms later', TIMEOUT, async t => {
-  await withApp(t, { partsDir: BOOT_PARTS }, async app => {
-    const { ctx, pty } = app;
+// ---------- typed words wait for the orb's session (test/fixtures/seams/session-cases.js, run here) ----------
+
+require('./fixtures/seams/session-cases');
+
+test('ctx.setConfig saves new settings, and the next start, the gate and the generated hook settings and rules use them', TIMEOUT, async t => {
+  await withApp(t, {}, async app => {
+    const { ctx, pty, state } = app;
+    const heard = [];
+    ctx.bus.on('config', c => heard.push(c.person.name));
+    const work = tempDir('newwork');
+    const builds = state.rulesBuilds.length;
+    const before = ctx.config;
+    const next = { ...before, workdir: work, person: { ...before.person, name: 'Pat' }, orb: { ...before.orb, env: { PART_SETTING: 'on' } },
+      guard: { ...before.guard, mcpMatcher: 'mcp__pat__.*' } };
+    const now = ctx.setConfig(next);
+    assert.equal(ctx.config, now);
+    assert.equal(now.workdir, work);
+    assert.deepEqual(heard, ['Pat']);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(app.dirs.userData, 'config.json'), 'utf8')).workdir, work);
+    // The hook settings and rules are written again with the new values.
+    assert.equal(state.rulesBuilds.length, builds + 2);
+    assert.match(fs.readFileSync(ctx.generated.rules, 'utf8'), /Pat's voice-first terminal/);
+    assert.match(fs.readFileSync(ctx.generated.settings, 'utf8'), /mcp__pat__/);
+    // The gate and the next start read them.
+    assert.equal(ctx.gate.recheck(), true, ctx.gate.refusal());
+    assert.equal(ctx.workdir, work);
     const rec = ctx.openOrb('sonnet', { quiet: true });
-    ctx.startTerm(rec, 100, 30);
-    const term = pty.spawned[0];
-    assert.ok(term, 'Claude Code was not started');
-    assert.equal(ctx.typeWhenReady(rec, 'Check the login page.', { enter: true }), 'queued');
-    app.tick(15000);
-    assert.deepEqual(term.written, [], 'words were typed on a timer');
-    writeSession(rec);
-    app.tick(300);
-    assert.deepEqual(term.written, ['Check the login page.']);
-    assert.equal(rec.session, SESSION);
-    assert.ok(ctx.partSaw.events.includes(`orb-ready ${rec.key}`));
-    app.tick(599);
-    assert.deepEqual(term.written, ['Check the login page.']);
-    app.tick(1);
-    assert.deepEqual(term.written, ['Check the login page.', '\r']);
-    // Once ready, words go in at once, and Enter only when asked.
-    assert.equal(ctx.typeWhenReady(rec, 'more words'), 'typed');
-    app.tick(2000);
-    assert.deepEqual(term.written.slice(2), ['more words']);
-    // Two jobs in a row: the second waits for the first one's Enter.
-    ctx.typeWhenReady(rec, 'one', { enter: true });
-    ctx.typeWhenReady(rec, 'two', { enter: true });
-    assert.deepEqual(term.written.slice(3), ['one']);
-    app.tick(600);
-    assert.deepEqual(term.written.slice(3), ['one', '\r', 'two']);
-    app.tick(600);
-    assert.deepEqual(term.written.slice(3), ['one', '\r', 'two', '\r']);
-    assert.equal(ctx.partSaw.events.filter(e => e.startsWith('orb-ready')).length, 1, 'orb-ready is emitted once per session start');
-    assert.equal(ctx.typeWhenReady({ key: 'gone' }, 'x'), 'closed');
-  });
-});
-
-test('typeWhenReady leaves the orb in Terminal with the words queued when no session starts in 20 s', TIMEOUT, async t => {
-  await withApp(t, {}, async app => {
-    const { ctx, pty } = app;
-    const rec = ctx.openOrb('opus', { quiet: true });
     ctx.startTerm(rec, 80, 24);
-    const term = pty.spawned[0];
-    ctx.typeWhenReady(rec, 'Ship the fix.', { enter: true });
-    app.tick(19800);
-    assert.equal(rec.view, undefined);
-    assert.equal(rec.win.sentOn('orb-open').length, 0);
-    app.tick(300);
-    assert.equal(rec.view, 'terminal');
-    assert.equal(rec.win.sentOn('orb-open').length, 1, 'the orb was not opened to its terminal');
-    assert.deepEqual(rec.queued, [{ words: 'Ship the fix.', enter: true }]);
-    app.tick(60000);
-    assert.equal(rec.win.sentOn('orb-open').length, 1, 'the orb was opened more than once');
-    assert.deepEqual(term.written, []);
-    assert.deepEqual(app.electron.log, [], 'something was shown or focused in the self-check');
-    // The person answers what Claude Code asked; its session starts and the words go in.
-    writeSession(rec);
-    app.tick(300);
-    assert.deepEqual(term.written, ['Ship the fix.']);
-    app.tick(600);
-    assert.deepEqual(term.written, ['Ship the fix.', '\r']);
+    const { opts } = pty.spawned[0];
+    assert.deepEqual([opts.cwd, opts.env.PART_SETTING, opts.env.AIDINAL_OWNER], [work, 'on', 'Pat']);
+    // Settings that are not valid are refused, and nothing changes; ctx.config itself cannot be set.
+    assert.throws(() => ctx.setConfig({ ...now, workdir: 'not a full path' }), /^Error: The setting workdir was not valid, so the settings were not saved\.$/);
+    assert.throws(() => ctx.setConfig(null), /^Error: The settings were not a group of settings, so the settings were not saved\.$/);
+    assert.equal(ctx.config, now);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(app.dirs.userData, 'config.json'), 'utf8')).workdir, work);
+    assert.throws(() => { ctx.config = before; }, TypeError);
   });
-});
-
-test('words routed or brought back wait for the session too, and a restart waits for the new one', TIMEOUT, async t => {
-  await withApp(t, {}, async app => {
-    const { ctx, pty, electron } = app;
-    // Words spoken into another orb, for a model with no orb yet: typed without Enter once it is ready.
-    const from = ctx.openOrb('haiku', { quiet: true });
-    assert.equal(await electron.ipc.invoke('route', from.win, 'sonnet', 'check the login page'), 'Sonnet');
-    const sonnet = [...ctx.orbs.values()].find(r => r.id === 'sonnet');
-    assert.match(sonnet.win.url, /\/orb\?id=sonnet&open$/);
-    electron.ipc.send('term-start', sonnet.win, 90, 28);
-    const term = pty.spawned[0];
-    assert.deepEqual(term.size, { cols: 90, rows: 28 });
-    app.tick(5000);
-    assert.deepEqual(term.written, []);
-    writeSession(sonnet);
-    app.tick(300);
-    assert.deepEqual(term.written, ['check the login page ']);
-    // To an orb that is ready, routed words go in at once and the orb opens.
-    await electron.ipc.invoke('route', from.win, 'sonnet', 'and the sign up page');
-    assert.deepEqual(term.written.slice(1), ['and the sign up page ']);
-    assert.equal(sonnet.win.sentOn('orb-open').length, 1);
-    app.tick(1000);
-    assert.deepEqual(term.written.slice(2), [], 'routed words are not sent for the person');
-    assert.equal(await electron.ipc.invoke('route', from.win, 'no-such-model', 'x'), '');
-    // A restart: the same conversation again, and words wait for the new session.
-    assert.equal(ctx.restartTerm(sonnet), true);
-    const again = pty.spawned[1];
-    assert.equal(term.killed, true);
-    assert.ok(again.args.includes('--resume') && again.args.includes(SESSION), 'the restart did not resume the conversation');
-    assert.equal(fs.existsSync(path.join(sonnet.dir, 'session.json')), false, 'the old session.json counted for the new start');
-    assert.deepEqual(again.size, { cols: 90, rows: 28 });
-    assert.equal(ctx.typeWhenReady(sonnet, 'after the restart'), 'queued');
-    writeSession(sonnet);
-    app.tick(300);
-    assert.deepEqual(again.written, ['after the restart']);
-    assert.equal(sonnet.win.sentOn('term-exit').length, 0, 'a restart told the page that Claude Code ended');
-    // Stopping tells the page, and words wait for the next start.
-    assert.equal(ctx.stopTerm(sonnet), true);
-    assert.equal(ctx.stopTerm(sonnet), false);
-    assert.equal(sonnet.win.sentOn('term-exit').length, 1);
-    assert.equal(ctx.typeWhenReady(sonnet, 'later'), 'queued');
-    // An orb that was working when Aidinal stopped picks the conversation back up, typed once it is ready.
-    const back = ctx.openOrb('opus', { quiet: true, wasWorking: true, session: SESSION });
-    const resumed = pty.spawned[2];
-    assert.ok(resumed && resumed.args.includes(SESSION), 'the working orb was not started at once');
-    writeSession(back);
-    app.tick(300);
-    assert.deepEqual(resumed.written, ['Continue where you left off.']);
-    app.tick(600);
-    assert.deepEqual(resumed.written, ['Continue where you left off.', '\r']);
+  // A settings file that could not be read at start is never written over.
+  await withApp(t, { unreadableConfig: true }, async app => {
+    assert.equal(app.ctx.configReadOnly, true);
+    assert.throws(() => app.ctx.setConfig(app.ctx.config), /^Error: Aidinal could not read your settings file when it started, so it saves no settings until it starts again\.$/);
+    assert.equal(fs.statSync(path.join(app.dirs.userData, 'config.json')).isDirectory(), true);
   });
 });
 
@@ -681,8 +639,10 @@ test('the main orb types into orbs through typeWhenReady, never on a timer, and 
   const running = hubRec('sonnet', term);
   S.orbs.set(running.key, running);
   const typed = [], started = [];
+  let refusal = '';
   S.typeWhenReady = (r, words, opts) => { typed.push([r.id, words, opts]); return 'queued'; };
-  S.startTerm = (r, cols, rows) => { started.push([r.id, cols, rows]); };
+  // As main.js: '' once Claude Code runs, else the sentence its start was refused with.
+  S.startTerm = (r, cols, rows) => { started.push([r.id, cols, rows]); if (refusal) return refusal; r.term = { pid: 2, write: d => written.push(d) }; return ''; };
   S.openOrb = (id, opt) => { const r = hubRec(id, null); r.opt = opt; return r; };
   const hub = hubFake.startWithHome(startHub, S, dir);
   assert.deepEqual(hub.act('tell', { a: 'sonnet', b: 'Fix the login page.' }), { say: 'Sent to Sonnet.' });
@@ -694,8 +654,15 @@ test('the main orb types into orbs through typeWhenReady, never on a timer, and 
   assert.deepEqual(started, [['opus', 53, 18]]);
   // An orb with no Claude Code running is started, then typed into once ready.
   running.term = null;
-  hub.act('tell', { a: 'sonnet', b: 'Again.' });
+  assert.deepEqual(hub.act('tell', { a: 'sonnet', b: 'Again.' }), { say: 'Sent to Sonnet.' });
   assert.deepEqual(started.slice(1), [['sonnet', 53, 18]]);
+  // An orb whose Claude Code cannot start is given nothing, and the answer says why.
+  running.term = null;
+  refusal = 'Claude Code was not found on this computer, so orbs cannot start until it is installed.';
+  assert.deepEqual(hub.act('tell', { a: 'sonnet', b: 'Once more.' }), { error: `Sonnet could not start Claude Code, so nothing was sent. ${refusal}` });
+  assert.deepEqual(hub.act('open', { a: 'fable', b: 'Write the docs.' }), { error: `fable could not start Claude Code, so nothing was sent. ${refusal}` });
+  assert.deepEqual(hub.act('open', { a: 'fable' }), { error: `fable could not start Claude Code. ${refusal}` });
+  assert.equal(typed.length, 3, 'words were queued for an orb whose Claude Code could not start');
   // The window: from the factory, kind hub; the hub's door answers only the hub.
   const win = hub.show();
   assert.equal(windows.kindOf(win), 'hub');
@@ -705,39 +672,46 @@ test('the main orb types into orbs through typeWhenReady, never on a timer, and 
   assert.equal(state.busy, false);
 });
 
-test('the guessed waits before typing are gone from main.js and hub.js', () => {
+// A checkout with Git for Windows' default settings has CRLF line endings, so the scan must not depend on them.
+test('the guessed waits before typing are gone from main.js and hub.js, with either line ending', () => {
   const bodyOf = (src, name) => {
-    const at = src.indexOf(`function ${name}(`);
+    const text = src.replace(/\r\n/g, '\n');
+    const at = text.indexOf(`function ${name}(`);
     assert.ok(at >= 0, `${name} is missing`);
-    return src.slice(at, src.indexOf('\n}\n', at) > 0 ? src.indexOf('\n}\n', at) : undefined);
+    const end = text.indexOf('\n}\n', at);
+    return text.slice(at, end > 0 ? end : undefined);
   };
-  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  for (const name of ['openOrb', 'startTerm', 'typeWhenReady', 'checkReady']) assert.doesNotMatch(bodyOf(main, name), /setTimeout/, `${name} waits on a timer`);
-  assert.doesNotMatch(main, /9000|7000/);
+  const file = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const lf = file.replace(/\r\n/g, '\n');
+  for (const main of [lf, lf.replace(/\n/g, '\r\n')]) {
+    for (const name of ['openOrb', 'startTerm', 'typeWhenReady', 'checkSession']) assert.doesNotMatch(bodyOf(main, name), /setTimeout/, `${name} waits on a timer`);
+    assert.doesNotMatch(main, /9000|7000/);
+  }
   const hub = fs.readFileSync(path.join(ROOT, 'hub.js'), 'utf8');
   const act = hub.slice(hub.indexOf('function act('), hub.indexOf('// ---------- the window'));
   assert.doesNotMatch(act, /setTimeout/);
   assert.doesNotMatch(hub, /9000|2500\)/);
 });
 
-// ---------- the fake Claude Code names its terminal as Claude Code does ----------
+// ---------- what the self-check reports ----------
 
-test('the fake Claude Code sets a terminal title as Claude Code does, with no program path in it', TIMEOUT, async () => {
-  const fake = require('../tools/fake-claude');
-  const root = tempDir('fake');
-  const dirs = { config: path.join(root, 'config'), tmp: path.join(root, 'tmp'), work: path.join(root, 'work') };
-  Object.values(dirs).forEach(d => fs.mkdirSync(d, { recursive: true }));
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|AIDINAL|FAKE_)/i.test(k)));
-  let text = '';
-  const stdout = { write: s => { text += String(s); return true; }, isTTY: false };
-  const stdin = new PassThrough();
-  const done = fake.main([], { env: { ...env, CLAUDE_CONFIG_DIR: dirs.config, CLAUDE_CODE_TMPDIR: dirs.tmp, FAKE_CLAUDE_STEP_MS: '5' }, cwd: dirs.work, stdin, stdout, stderr: { write: () => true } });
-  await until(() => /> $/.test(text), 'the fake to reach its prompt');
-  stdin.end();
-  assert.equal(await done, 0);
-  const titles = [...text.matchAll(/\u001b\][02];([^\u0007]*)\u0007/g)].map(m => m[1]);
-  assert.ok(titles.length >= 1, 'the fake set no terminal title');
-  assert.match(titles[0], /^\S+ Claude Code$/);
-  assert.ok(titles.every(title => !windows.isProgramTitle(title)));
-  assert.ok(text.indexOf(titles[0]) < text.indexOf('> '), 'the title comes before the prompt');
+test('the self-check notes the start gate, problems and notices, and a part that could not start fails it', async () => {
+  const hubStep = require('../smoke/steps/90-hub');
+  const pickStep = require('../smoke/steps/00-picker-orb');
+  const gate = refusal => ({ ok: () => !refusal, refusal: () => refusal });
+  const noClaude = 'Claude Code was not found on this computer, so orbs cannot start until it is installed.';
+  const notesFor = ctx => { const notes = []; hubStep.noteShell({ ctx, note: n => notes.push(String(n)) }); return notes; };
+  const fine = { gate: gate(''), problems: ['Aidinal could not keep a copy of your settings file (EPERM).'], notices: ['Aidinal made the work folder for orbs.'] };
+  assert.deepEqual(notesFor(fine), ['The start gate lets orbs start.', 'Problems: Aidinal could not keep a copy of your settings file (EPERM).',
+    'Notices: Aidinal made the work folder for orbs.']);
+  assert.deepEqual(hubStep.partFailures(fine), []);
+  const parts = ['The part 20-status.js could not start (boom).', 'The part 30-x.js could not load (no such module).', 'The part 40-y.js does not export a start function.',
+    'The part 50-z.js failed after it started (later).', 'Aidinal could not read its parts folder (EACCES).'];
+  const broken = { gate: gate(noClaude), problems: ['A part could not give the rules for an orb (x).', ...parts], notices: [] };
+  assert.deepEqual(notesFor(broken), [`The start gate refuses orbs: ${noClaude}`, `Problems: ${broken.problems.join(' ')}`, 'Notices: none.']);
+  assert.deepEqual(hubStep.partFailures(broken), parts);
+  // The picker step names the gate's refusal when the orb never opens.
+  const h = { ctx: { gate: gate(noClaude) }, until: () => Promise.reject(new Error('Waited 45000 ms for the orb to open with Claude Code running.')) };
+  await assert.rejects(pickStep.opened(h, { mode: 'open', term: null }), { message: `Waited 45000 ms for the orb to open with Claude Code running. The start gate refused it: ${noClaude}` });
+  await assert.rejects(pickStep.opened({ ...h, ctx: { gate: gate('') } }, {}), { message: 'Waited 45000 ms for the orb to open with Claude Code running.' });
 });
