@@ -262,8 +262,12 @@ function credentialForms() {
   const hex = chars(32, HEX);
   const password = `Hunter2${chars(12)}`;
   const stripe = MAKERS.stripe();
+  const restricted = `rk_${'test'}_${chars(24)}`;
   const google = `AI${'za'}${chars(35)}`;
   const pgpBody = chars(64);
+  // No digit and one case, so only the flag rule can catch it, not the Bearer or token word rule.
+  const lowercase = chars(24, 'abcdefghijklmnopqrstuvwxyz');
+  const accountKey = `${chars(86, AWS_SECRET_CHARS)}==`;
   return [
     { name: 'AWS env export', text: `export AWS_SECRET_ACCESS_KEY=${aws}`, value: aws },
     { name: 'AWS credentials file', text: `[default]\naws_secret_access_key = ${aws}\nregion = us-east-1\n`, value: aws },
@@ -276,6 +280,13 @@ function credentialForms() {
     { name: 'password flag', text: `docker login --password ${password} registry.example.com`, value: password },
     { name: 'api key flag', text: `deploy --api-key ${hex} --yes`, value: hex },
     { name: 'quoted secret flag', text: `tool --client-secret "${password}" run`, value: password },
+    { name: 'passwd flag', text: `tool --passwd ${password} --host db`, value: password },
+    { name: 'secret flag', text: `tool --secret ${hex} write`, value: hex },
+    { name: 'token flag', text: `tool --token ${lowercase} list`, value: lowercase },
+    { name: 'passphrase', text: JSON.stringify({ passphrase: password }), value: password, json: true },
+    { name: 'access key', text: `ACCESS_KEY=${hex}`, value: hex },
+    { name: 'account key', text: `AZURE_STORAGE_ACCOUNT_KEY=${accountKey}`, value: accountKey },
+    { name: 'Stripe restricted key', text: `found ${restricted} in the log`, value: restricted },
     { name: 'cookie header', text: `curl -H "Cookie: theme=dark; sessionid=${hex}" https://example.com`, value: hex },
     { name: 'set-cookie header', text: `Set-Cookie: aidinal_phone=${hex}; HttpOnly; Secure`, value: hex },
     { name: 'custom cookie header', text: `X-Session-Cookie: ${hex}`, value: hex },
@@ -303,7 +314,7 @@ test('scrub-fixture removes every common credential form, and its output passes 
 
 test('the final check and the repo scan catch PGP blocks, AWS secret keys and Stripe keys', () => {
   const forms = new Map(credentialForms().map(form => [form.name, form.text]));
-  for (const name of ['AWS env export', 'AWS credentials file', 'aws configure set', 'aws sts output', 'Stripe env', 'PGP block']) {
+  for (const name of ['AWS env export', 'AWS credentials file', 'aws configure set', 'aws sts output', 'Stripe env', 'Stripe restricted key', 'PGP block']) {
     assert.ok(secretsIn(forms.get(name)).length > 0, `the repo scan missed ${name}`);
     assert.ok(findProblems(forms.get(name)).length > 0, `the final check missed ${name}`);
   }
