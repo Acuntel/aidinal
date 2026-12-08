@@ -266,10 +266,14 @@ function Read-Rules([string]$dir = $script:Root) {
 # --work-tree and --namespace may take a value after a space. Each option is read one way only (an atomic
 # group), so a long run of options cannot make matching slow.
 $script:GitOpts = '(?<pre>(?:\s+(?>-C\s+(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
+# A tool's name may end in .cmd, .exe or .ps1 (git.cmd, npm.cmd) and in the quote that closes a full path, as in guard-rules.json's {exe}.
+$script:ExeRx = '(?:\.(?:cmd|exe|ps1))?["'']?'
+# A package manager's options before its subcommand, each with or without a value, as in guard-rules.json's {opts}.
+$script:RunnerOpts = '(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-)[^\s;&|]+)?)*'
 # A push's arguments run to the end of its statement. An & or | that belongs to a redirection (2>&1, &>, >|) stays in.
-$script:PushRx = New-Regex ('\bgit(?:\.exe)?["'']?' + $script:GitOpts + '\s+push(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
+$script:PushRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+push(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
 # A command before the push that can move HEAD or a branch, so a check of HEAD no longer covers what is pushed.
-$script:MovesHeadRx = New-Regex ('\bgit(?:\.exe)?["'']?' + $script:GitOpts + '\s+(?:commit|merge|rebase|cherry-pick|am|reset|pull|checkout|switch|revert|update-ref|symbolic-ref|branch)(?![\w-])|\b(?:npm|yarn|pnpm)\s+version\b')
+$script:MovesHeadRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:commit|merge|rebase|cherry-pick|am|reset|pull|checkout|switch|revert|update-ref|symbolic-ref|branch)(?![\w-])|\b(?:npm|yarn|pnpm)' + $script:ExeRx + $script:RunnerOpts + '\s+version\b')
 $script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?<cd>cd|chdir|pushd|sl|Set-Location|Push-Location)(?:\s+/d)?\s+(?:-(?:Literal)?Path\s+)?(?<path>"[^"]*"|''[^'']*''|[^\s;&|)]+)'
 # Any word that changes the folder. One that CdRx did not follow ({ cd x; ...}, then cd x) leaves the folder unknown.
 $script:CdWordRx = New-Regex '(?<![\w.-])(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location)(?![\w.-])'
@@ -579,10 +583,11 @@ function Get-LeaseMode($ctx) {
 }
 
 # A lease counts only while no Approve window is open anywhere, so a driving orb's clicks and keys cannot
-# reach another window's Approve.
+# reach another window's Approve. Without AIDINAL_DATA the guard cannot see the open windows, so no lease counts.
 function Test-Lease($ctx) {
   $lease = Read-OrbJson $ctx 'drive-lease.json'
   if ($null -eq $lease -or -not (Test-IsOne (Get-Prop $lease 'v')) -or -not (Test-Recent (Get-Prop $lease 'at') $ctx $script:LEASE_MAX_AGE_MS)) { return $false }
+  if (-not (Get-MarkerDir $ctx)) { return $false }
   return ((Get-LiveMarkers $ctx).Count -eq 0)
 }
 
@@ -596,7 +601,9 @@ function Test-DriveCall([string]$kind, [string]$name, $toolInput, $rules, $ctx) 
   $mode = Get-LeaseMode $ctx
   if ($mode -eq 'turn' -and (Test-Lease $ctx)) { return (New-Verdict 'allow' '' '') }
   $say = if ($kind -eq 'screen') { $d.screenSay } else { $d.browserSay }
-  return @{ verdict = 'ask'; why = 'drive'; say = $say; lease = ($mode -eq 'turn'); kind = $kind }
+  # The window offers a lease only where one can be kept (AIDINAL_ORB_DIR) and can count (AIDINAL_DATA shows the open windows).
+  $canLease = ($mode -eq 'turn') -and [bool](Get-EnvValue $ctx 'AIDINAL_ORB_DIR').Trim() -and [bool](Get-MarkerDir $ctx)
+  return @{ verdict = 'ask'; why = 'drive'; say = $say; lease = $canLease; kind = $kind }
 }
 
 function Test-HasValue($v) {

@@ -62,9 +62,10 @@
     },
     "commands": [
       { "say": "land a change", "pattern": "\\bnpm{exe}{opts}\\s+run(?:-script)?{opts}\\s+land(?![\\w:.-])" },
-      { "say": "deploy", "pattern": "\\b(?:npm|pnpm|bun){exe}{opts}\\s+run(?:-script)?{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\b(?:npm|pnpm){exe}{opts}\\s+run(?:-script)?{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\bbun{exe}{opts}(?:\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bpnpm{exe}{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])(?<=\\s(?:--filter|-F)(?:=|\\s)[^\\n;&|]*)" },
-      { "say": "deploy", "pattern": "\\byarn{exe}{opts}(?:\\s+workspace\\s+[^\\s;&|]+(?:\\s+run)?{opts}|\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\byarn{exe}{opts}(?:\\s+workspace\\s+[^\\s;&|]+(?:\\s+run)?{opts}|\\s+workspaces(?:\\s+foreach)?{opts}(?:\\s+run{opts})?|\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bvercel{exe}[^\\n;&|]*\\s--prod(?![\\w-])" },
       { "say": "deploy", "pattern": "\\bvercel{exe}[^\\n;&|]*\\s--target[=\\s]+production\\b" },
       { "say": "deploy", "pattern": "\\bvercel{exe}{opts}\\s+(?:promote|rollback)(?![\\w-])", "checkable": false },

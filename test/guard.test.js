@@ -499,13 +499,29 @@ test('-RenderTo -Sample renders a driving request with a turn lease button', () 
   try {
     const sample = path.join(dir, 'call.json');
     fs.writeFileSync(sample, JSON.stringify({ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://example.com' } }));
-    const { report } = render({ AIDINAL_DRIVE_LEASE: 'turn', AIDINAL_ORB_MODEL: 'sonnet' }, ['-Sample', sample]);
+    const env = { AIDINAL_DRIVE_LEASE: 'turn', AIDINAL_ORB_MODEL: 'sonnet', AIDINAL_DATA: dir, AIDINAL_ORB_DIR: path.join(dir, 'orbs', 'own') };
+    const { report } = render(env, ['-Sample', sample]);
     assert.equal(report.parts.title.text, 'Sonnet wants to use your browser');
     assert.equal(report.parts.reason.text, 'This lets the orb click and type in your browser. ' +
       'One Approve lets it click and type on your screen and in your browser for the rest of this turn.');
     assert.equal(report.parts.approve.text, 'Approve for this turn');
     assert.equal(report.parts.note.text, 'Nothing on your screen is touched until you approve.');
     assert.match(report.parts.box.text, /navigate/);
+    assert.deepEqual(fs.readdirSync(dir), ['call.json'], 'drawing the window writes no lease and no marker');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a driving window offers only this step when no lease could count', () => {
+  const dir = tempDir('sample');
+  try {
+    const sample = path.join(dir, 'call.json');
+    fs.writeFileSync(sample, JSON.stringify({ tool_name: 'mcp__computer-use__left_click', tool_input: { coordinate: [10, 10] } }));
+    // Without AIDINAL_DATA the guard cannot see other open windows; without AIDINAL_ORB_DIR it has nowhere to keep a lease.
+    for (const env of [{ AIDINAL_ORB_DIR: path.join(dir, 'orb') }, { AIDINAL_DATA: dir }]) {
+      const { report } = render({ AIDINAL_DRIVE_LEASE: 'turn', ...env }, ['-Sample', sample]);
+      assert.equal(report.parts.approve.text, 'Approve this step', JSON.stringify(env));
+      assert.equal(report.parts.reason.text, 'This lets the orb click and type on your screen. Each step asks again.');
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
