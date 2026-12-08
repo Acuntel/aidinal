@@ -1,0 +1,16 @@
+node_modules/
+
+# Runtime state: conversations, logs, live boards. Never commit.
+state.json
+board.json
+*.log
+box/heartbeat.txt
+box/queue.json
+box/scorecard.jsonl
+box/inbox/
+box/tickets/
+# Replay tests are built from private repos.
+box/replay/
+
+# Local backups
+*.backup-*

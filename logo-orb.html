@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aidinal orb logo</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#090C0D; color:#EEF2ED; font:15px/22px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:32px 24px 40px; }
+  h1 { font:600 33px/40px "Segoe UI Variable Display","Segoe UI",sans-serif; letter-spacing:-.75px; margin:0 0 4px; }
+  .lead { margin:0 0 24px; color:#A9B8B1; }
+  .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+  .card { border:1px solid #26302E; border-radius:14px; overflow:hidden; background:#0E1413; display:grid; grid-template-rows:auto auto auto; }
+  .hero { height:240px; display:grid; place-items:center; background:radial-gradient(ellipse at 50% 45%, #18302B 0%, #101C19 45%, #0C1111 85%); }
+  .strip { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid #26302E; }
+  .strip > div { height:120px; display:grid; place-items:center; }
+  .strip .light { background:#F4F6F8; }
+  .lock { display:flex; align-items:center; gap:10px; font:600 24px/1 "Segoe UI Variable Display","Segoe UI",sans-serif; letter-spacing:-.8px; }
+  .light .lock { color:#0E141B; }
+  .app { width:76px; height:76px; border-radius:18px; background:linear-gradient(160deg,#1B2422,#0A0E0D); display:grid; place-items:center;
+         box-shadow:0 10px 24px -10px #000, inset 0 1px 0 rgba(255,255,255,.12); }
+  .words { padding:14px 18px 18px; border-top:1px solid #26302E; }
+  .words h2 { margin:0 0 4px; font:600 21px/28px "Segoe UI Variable Display","Segoe UI",sans-serif; letter-spacing:-.33px; }
+  .words p { margin:0; color:#A9B8B1; }
+  @media (max-width:860px) { .grid { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Aidinal orb logo</h1>
+  <p class="lead">Built from the glass orbs in your mock. The strands of light inside rise to a point and cross, so the orb quietly reads as an A. Three colors of the same mark.</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+let n = 0;
+// One orb. c = { deep, mid, glow:[three strand colors], core }
+function orb(size, c) {
+  const id = 'o' + (++n);
+  const strands = [
+    'M15 80 C27 62, 36 34, 49 15',          // left leg of the A
+    'M49 15 C60 33, 70 56, 83 77',          // right leg
+    'M11 60 C33 43, 60 73, 88 49'           // the crossing wave
+  ];
+  const draw = strands.map((d, i) => `
+      <path d="${d}" stroke="${c.glow[i]}" stroke-width="11" opacity=".55" filter="url(#${id}b)"/>
+      <path d="${d}" stroke="${c.glow[i]}" stroke-width="4.6" opacity=".95" filter="url(#${id}s)"/>
+      <path d="${d}" stroke="${c.core}" stroke-width="1.7"/>`).join('');
+  return `<svg width="${size}" height="${size}" viewBox="0 0 96 96" role="img" aria-label="Aidinal">
+    <defs>
+      <radialGradient id="${id}g" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="${c.mid}"/><stop offset=".55" stop-color="${c.deep}"/><stop offset="1" stop-color="#050707"/></radialGradient>
+      <radialGradient id="${id}v" cx="50%" cy="50%" r="50%"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></radialGradient>
+      <radialGradient id="${id}h" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+      <linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="${c.glow[0]}" stop-opacity=".5"/></linearGradient>
+      <filter id="${id}b" filterUnits="userSpaceOnUse" x="-12" y="-12" width="120" height="120"><feGaussianBlur stdDeviation="5"/></filter>
+      <filter id="${id}s" filterUnits="userSpaceOnUse" x="-12" y="-12" width="120" height="120"><feGaussianBlur stdDeviation="1.3"/></filter>
+      <clipPath id="${id}c"><circle cx="48" cy="48" r="44"/></clipPath>
+    </defs>
+    <circle cx="48" cy="48" r="44" fill="url(#${id}g)"/>
+    <g clip-path="url(#${id}c)" fill="none" stroke-linecap="round">${draw}
+      <circle cx="48" cy="48" r="44" fill="url(#${id}v)" stroke="none"/>
+      <ellipse cx="35" cy="24" rx="17" ry="9" fill="url(#${id}h)" stroke="none" opacity=".5" transform="rotate(-24 35 24)"/>
+    </g>
+    <circle cx="48" cy="48" r="43.4" fill="none" stroke="url(#${id}r)" stroke-width="1.2"/>
+  </svg>`;
+}
+const looks = [
+  { name: 'Ember', why: 'Restomo orange and copper. It ties Aidinal to your company.',
+    c: { deep:'#3B1D10', mid:'#8A4A26', glow:['#FF9A4D','#FFB877','#FF7A2E'], core:'#FFF3E4' } },
+  { name: 'Mint', why: 'The green from your mock. Calm, and it stands apart from Restomo.',
+    c: { deep:'#0F2F28', mid:'#2E6B5B', glow:['#7DF0C0','#A8F7D6','#4FE0B0'], core:'#F1FFF8' } },
+  { name: 'Aurora', why: 'Three colors, one per strand, for many models working as one.',
+    c: { deep:'#141A3A', mid:'#3A3F7A', glow:['#5AC8FA','#BF8BFF','#FF7FB0'], core:'#FFFFFF' } }
+];
+document.getElementById('grid').innerHTML = looks.map((l, i) => `
+  <section class="card">
+    <div class="hero">${orb(168, l.c)}</div>
+    <div class="strip">
+      <div><div class="lock">${orb(34, l.c)}<span>Aidinal</span></div></div>
+      <div class="light"><div class="lock">${orb(34, l.c)}<span>Aidinal</span></div></div>
+    </div>
+    <div class="strip">
+      <div><div class="app">${orb(58, l.c)}</div></div>
+      <div class="light"><div style="display:flex;gap:14px;align-items:center">${orb(48, l.c)}${orb(28, l.c)}${orb(18, l.c)}</div></div>
+    </div>
+    <div class="words"><h2>${i + 1}. ${l.name}</h2><p>${l.why}</p></div>
+  </section>`).join('');
+</script>
+</body>
+</html>

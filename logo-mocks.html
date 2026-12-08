@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aidinal logo mocks</title>
+<style>
+  :root { --ink:#0E141B; --ink2:#3A4657; --paper:#F4F6F8; --card:#FFFFFF; --line:rgba(15,23,42,.16); --orange:#E2620E; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  main { max-width:1120px; margin:0 auto; padding:32px 24px 40px; }
+  h1 { font-size:33px; line-height:40px; letter-spacing:-.75px; margin:0 0 4px; font-weight:600; }
+  p.lead { font-size:15px; line-height:22px; color:var(--ink2); margin:0 0 24px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; display:grid; grid-template-rows:auto auto; }
+  .stage { display:grid; grid-template-columns:1fr 1fr; }
+  .stage > div { display:grid; place-items:center; height:220px; }
+  .stage .dark { background:#0E141B; }
+  .words { padding:16px 20px 20px; border-top:1px solid var(--line); }
+  .words h2 { font-size:21px; line-height:28px; margin:0 0 4px; font-weight:600; letter-spacing:-.33px; }
+  .words p { font-size:15px; line-height:22px; margin:0; color:var(--ink2); }
+  .row { display:flex; align-items:center; gap:14px; }
+  .wm { font-family:"Segoe UI Variable Display","Segoe UI",sans-serif; font-weight:600; font-size:34px; letter-spacing:-1px; }
+  .dark .wm { color:#fff; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Aidinal logo mocks</h1>
+  <p class="lead">Four directions, each shown on light and on dark. All use Restomo orange as the one accent. Pick one, or name the parts you like.</p>
+
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <radialGradient id="orb" cx="34%" cy="28%" r="78%">
+        <stop offset="0" stop-color="#FFB37A"/><stop offset=".45" stop-color="#F0742A"/><stop offset="1" stop-color="#B84F0B"/>
+      </radialGradient>
+      <radialGradient id="orbSoft" cx="34%" cy="28%" r="78%">
+        <stop offset="0" stop-color="#FFD2B0"/><stop offset="1" stop-color="#F0742A"/>
+      </radialGradient>
+    </defs>
+  </svg>
+
+  <div class="grid">
+
+    <!-- 1. The voice orb -->
+    <section class="card">
+      <div class="stage">
+        <div><div class="row">
+          <svg width="92" height="92" viewBox="0 0 96 96" aria-label="Voice orb">
+            <circle cx="48" cy="48" r="44" fill="url(#orb)"/>
+            <g stroke="#fff" stroke-width="6" stroke-linecap="round">
+              <line x1="26" y1="54" x2="26" y2="62"/><line x1="37" y1="42" x2="37" y2="66"/>
+              <line x1="48" y1="24" x2="48" y2="70"/><line x1="59" y1="42" x2="59" y2="66"/>
+              <line x1="70" y1="54" x2="70" y2="62"/>
+            </g>
+          </svg><span class="wm">Aidinal</span></div></div>
+        <div class="dark"><div class="row">
+          <svg width="92" height="92" viewBox="0 0 96 96">
+            <circle cx="48" cy="48" r="44" fill="url(#orb)"/>
+            <g stroke="#fff" stroke-width="6" stroke-linecap="round">
+              <line x1="26" y1="54" x2="26" y2="62"/><line x1="37" y1="42" x2="37" y2="66"/>
+              <line x1="48" y1="24" x2="48" y2="70"/><line x1="59" y1="42" x2="59" y2="66"/>
+              <line x1="70" y1="54" x2="70" y2="62"/>
+            </g>
+          </svg><span class="wm">Aidinal</span></div></div>
+      </div>
+      <div class="words"><h2>1. The voice orb</h2><p>A sound wave that rises to a peak, so it reads as the letter A. It says voice first in one glance.</p></div>
+    </section>
+
+    <!-- 2. The orbit -->
+    <section class="card">
+      <div class="stage">
+        <div><div class="row">
+          <svg width="92" height="92" viewBox="0 0 96 96" aria-label="Orbit A">
+            <path d="M20 80 L48 14 L76 80" fill="none" stroke="#0E141B" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="48" cy="60" r="9" fill="url(#orb)"/>
+          </svg><span class="wm">Aidinal</span></div></div>
+        <div class="dark"><div class="row">
+          <svg width="92" height="92" viewBox="0 0 96 96">
+            <path d="M20 80 L48 14 L76 80" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="48" cy="60" r="9" fill="url(#orb)"/>
+          </svg><span class="wm">Aidinal</span></div></div>
+      </div>
+      <div class="words"><h2>2. The orb in the A</h2><p>A plain A with an orange orb where the bar would be. The orb is the agent, held inside your structure.</p></div>
+    </section>
+
+    <!-- 3. Shared context -->
+    <section class="card">
+      <div class="stage">
+        <div><div class="row">
+          <svg width="92" height="92" viewBox="0 0 96 96" aria-label="Three orbs">
+            <circle cx="48" cy="30" r="22" fill="#F0742A" opacity=".92"/>
+            <circle cx="31" cy="60" r="22" fill="#E2620E" opacity=".78"/>
+            <circle cx="65" cy="60" r="22" fill="#B84F0B" opacity=".78"/>
+            <circle cx="48" cy="50" r="6" fill="#fff"/>
+          </svg><span class="wm">Aidinal</span></div></div>
+        <div class="dark"><div class="row">
+          <svg width="92" height="92" viewBox="0 0 96 96">
+            <circle cx="48" cy="30" r="22" fill="#FFB37A" opacity=".92"/>
+            <circle cx="31" cy="60" r="22" fill="#F0742A" opacity=".8"/>
+            <circle cx="65" cy="60" r="22" fill="#E2620E" opacity=".8"/>
+            <circle cx="48" cy="50" r="6" fill="#fff"/>
+          </svg><span class="wm">Aidinal</span></div></div>
+      </div>
+      <div class="words"><h2>3. Shared context</h2><p>Three agents that overlap on one bright point. The point is what they all know. They sit in the shape of an A.</p></div>
+    </section>
+
+    <!-- 4. The wordmark -->
+    <section class="card">
+      <div class="stage">
+        <div>
+          <svg width="250" height="80" viewBox="0 0 250 80" aria-label="Aidinal wordmark">
+            <text x="0" y="58" font-family="Segoe UI Variable Display, Segoe UI, sans-serif" font-weight="600" font-size="60" letter-spacing="-2" fill="#0E141B">A<tspan dx="1">ı</tspan>d<tspan dx="1">ı</tspan>nal</text>
+            <circle cx="50.5" cy="13" r="7.5" fill="url(#orb)"/>
+            <circle cx="105" cy="13" r="7.5" fill="url(#orbSoft)"/>
+          </svg>
+        </div>
+        <div class="dark">
+          <svg width="250" height="80" viewBox="0 0 250 80">
+            <text x="0" y="58" font-family="Segoe UI Variable Display, Segoe UI, sans-serif" font-weight="600" font-size="60" letter-spacing="-2" fill="#fff">A<tspan dx="1">ı</tspan>d<tspan dx="1">ı</tspan>nal</text>
+            <circle cx="50.5" cy="13" r="7.5" fill="url(#orb)"/>
+            <circle cx="105" cy="13" r="7.5" fill="url(#orbSoft)"/>
+          </svg>
+        </div>
+      </div>
+      <div class="words"><h2>4. The wordmark</h2><p>The name alone. The two dots are orbs: you and the agent. It needs no symbol beside it.</p></div>
+    </section>
+
+  </div>
+</main>
+</body>
+</html>

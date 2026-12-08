@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aidinal</title>
+<link rel="icon" href="/icon.svg">
+<style>
+  /* One screen of orbs. Each orb is its own terminal. No header, no sidebar. */
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { background:#090c0d; color:#eef2ed; font:15px/1.5 "Segoe UI",sans-serif; overflow:hidden; }
+  button, textarea { font:inherit; }
+  button { cursor:pointer; color:inherit; background:none; border:0; }
+  button:focus-visible, textarea:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  [hidden] { display:none !important; }
+  .mono { font:11px "IBM Plex Mono",Consolas,monospace; letter-spacing:.04em; }
+
+  .stage { position:fixed; inset:0; overflow:hidden; isolation:isolate; background:radial-gradient(ellipse at 42% 46%,#18302b 0%,#101c19 42%,#0a0e0e 82%); }
+  .stage::before { position:absolute; inset:0; content:""; background-image:radial-gradient(#abc6ba55 .65px,transparent .8px); background-size:19px 19px; opacity:.3; }
+  .mark { position:absolute; left:18px; top:14px; z-index:2; display:flex; align-items:center; gap:8px; font-size:19px; font-weight:600; letter-spacing:-1px; pointer-events:none; }
+  .mark img { width:28px; height:28px; }
+  .mem { position:absolute; right:18px; top:18px; z-index:2; color:#a8bdb1; pointer-events:none; text-align:right; }
+  .hint { position:absolute; left:0; right:0; bottom:12px; z-index:2; text-align:center; color:#a8bdb1; pointer-events:none; }
+  .stage canvas#links, .layer { position:absolute; inset:0; width:100%; height:100%; }
+  .layer { pointer-events:none; }
+
+  .orb, .strand { pointer-events:auto; position:absolute; transform:translate(-50%,-50%); touch-action:none; user-select:none; -webkit-user-select:none; }
+  .orb { padding:0; border-radius:50%; aspect-ratio:1; display:grid; place-items:center; cursor:grab; z-index:3; }
+  .orb.dragging { cursor:grabbing; z-index:40; }
+  .orb canvas { width:100%; height:100%; border-radius:50%; filter:drop-shadow(0 8px 12px #0008); }
+  .orb:hover canvas { filter:drop-shadow(0 8px 12px #0008) brightness(1.12); }
+  .orb.away canvas { opacity:.45; }
+  .orb.open::after, .orb.listening::after, .orb.working::before { content:""; position:absolute; inset:-5px; border:1px solid #d1f9d5; border-radius:50%; pointer-events:none; }
+  .orb.listening::after { box-shadow:0 0 26px #bff4ce; border-color:#fff; }
+  .orb.working::before { inset:-9px; border-color:#9fe0b8; animation:ring 1.6s ease-in-out infinite; }
+  @keyframes ring { 0%,100% { opacity:.25; transform:scale(.96); } 50% { opacity:1; transform:scale(1.05); } }
+  .orb span { position:absolute; top:calc(100% + 7px); font:600 13px "Segoe UI",sans-serif; white-space:nowrap; text-shadow:0 1px 4px #000; text-align:center; }
+  .orb span small { display:block; color:#b4c9bc; font:10px Consolas,monospace; margin-top:3px; }
+  .strand { padding:0; width:22px; height:22px; display:grid; place-items:center; border-radius:50%; background:#0c1815; border:1px solid #769b8a; color:#b2c4ba; font:13px monospace; z-index:2; }
+  .strand:hover { border-color:#fff; } .strand.sel { background:#c4f3d3; color:#173124; border-color:#defde7; }
+
+  /* ---- an orb's own terminal: it opens beside the orb and moves with it ---- */
+  .term { pointer-events:auto; position:absolute; left:0; top:0; width:430px; height:440px; min-width:320px; min-height:240px; max-width:92vw; max-height:88vh;
+          display:flex; flex-direction:column; resize:both; overflow:hidden; z-index:10;
+          background:rgba(13,19,18,.94); border:1px solid #33443d; border-radius:14px; box-shadow:0 24px 60px -20px #000, 0 0 0 1px rgba(255,255,255,.03) inset; backdrop-filter:blur(10px); }
+  .term.front { z-index:30; border-color:var(--c,#5b7a6c); }
+  .term .hd { flex:none; display:flex; align-items:center; gap:10px; padding:9px 10px 9px 14px; border-bottom:1px solid #26332e; }
+  .term .hd i { width:10px; height:10px; border-radius:50%; background:var(--c); flex:none; box-shadow:0 0 10px var(--c); }
+  .term .hd b { font:normal 19px/1.1 Georgia,serif; letter-spacing:-.03em; }
+  .term .hd small { color:#a6d7b8; font:10px Consolas,monospace; flex:1; min-width:0; overflow-wrap:anywhere; }
+  .chip { white-space:nowrap; padding:5px 9px; background:#1e3028; border:1px solid #3b5346; border-radius:6px; font-size:12px; min-height:30px; }
+  .chip:hover { border-color:#fff; }
+  .out { flex:1 1 0; min-height:0; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:12px; overflow-wrap:anywhere; }
+  .greet { margin:auto; text-align:center; max-width:300px; color:#b9c8c0; font-size:14px; }
+  .me { color:#c8f2d1; font:13.5px/1.5 Consolas,"Cascadia Mono",monospace; white-space:pre-wrap; }
+  .me::before { content:"› "; color:#7fd3a4; }
+  .ai p { margin:0 0 8px; color:#dfe8e2; } .ai p:last-child { margin-bottom:0; }
+  .ai ul { margin:0 0 10px; padding-left:20px; color:#dfe8e2; } .ai li { margin:3px 0; }
+  .ai h4 { margin:12px 0 4px; font:600 12px "Segoe UI",sans-serif; color:#a6d7b8; letter-spacing:.06em; text-transform:uppercase; }
+  .ai h4:first-child { margin-top:0; }
+  .ai code { font:13px Consolas,monospace; background:#19251f; padding:1px 5px; border-radius:5px; }
+  .ai pre { margin:0 0 10px; background:#0b110f; border:1px solid #2a3733; border-radius:8px; padding:9px 11px; white-space:pre-wrap; }
+  .ai pre code { padding:0; background:none; }
+  .ai a { color:#a8e6c0; }
+  .note { font-size:13px; color:#ffc08f; }
+  .steps { font:12px Consolas,monospace; color:#a1b0aa; margin-bottom:8px; }
+  .steps summary { cursor:pointer; min-height:22px; } .steps div { padding:2px 0 2px 14px; }
+  .work { display:flex; align-items:center; gap:10px; min-height:22px; font:12px Consolas,monospace; margin-top:6px; }
+  .dots { display:flex; gap:4px; } .dots i { width:6px; height:6px; border-radius:50%; background:#9fe0b8; animation:drift 1.2s ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay:.15s; } .dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes drift { 0%,100% { transform:translateY(0); opacity:.5; } 50% { transform:translateY(-4px); opacity:1; } }
+  .shim { background:linear-gradient(90deg,#a1b0aa 0%,#a1b0aa 35%,#fff 50%,#a1b0aa 65%,#a1b0aa 100%); background-size:300% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:sweep 1.6s linear infinite; }
+  @keyframes sweep { from { background-position:100% 0; } to { background-position:0 0; } }
+  .in { flex:none; border-top:1px solid #26332e; padding:9px 10px 10px 14px; }
+  .line { display:flex; align-items:flex-end; gap:8px; }
+  .line > span { color:#7fd3a4; font:15px/34px Consolas,monospace; }
+  textarea { flex:1; min-width:0; min-height:34px; max-height:150px; border:0; background:none; color:#fff; resize:none; padding:6px 0; font:14px/1.5 Consolas,"Cascadia Mono",monospace; outline:none; }
+  textarea::placeholder { color:#7f9187; }
+  .send { flex:none; padding:0 14px; min-height:34px; background:#c2efd0; color:#13221a; border:1px solid #c2efd0; border-radius:8px; font-weight:600; font-size:13px; }
+  .send:hover { background:#defde7; } .send.stop { background:#1e3028; color:#eef2ed; border-color:#3b5346; } .send:disabled { opacity:.45; cursor:default; }
+  .say { color:#a6d7b8; font:11px Consolas,monospace; min-height:16px; margin-top:4px; }
+  .say.bad { color:#ffa9a0; }
+
+  .pop { pointer-events:auto; position:absolute; z-index:35; width:320px; max-height:260px; overflow:auto; padding:12px 14px; background:rgba(13,19,18,.96); border:1px solid #5b7a6c; border-radius:12px; box-shadow:0 20px 50px -20px #000; }
+  .pop h3 { font:normal 19px/1.2 Georgia,serif; letter-spacing:-.03em; margin:0 0 4px; }
+  .pop time { display:block; color:#9fb2a6; font:10px Consolas,monospace; margin-top:8px; }
+  .pop blockquote { margin:6px 0 4px; padding-left:10px; border-left:2px solid #a1dbb3; color:#e4efe8; font-size:14px; overflow-wrap:anywhere; }
+  .pop .top { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .pop small { color:#a1b0aa; font-size:11px; }
+  ::-webkit-scrollbar { width:9px; } ::-webkit-scrollbar-thumb { background:#2a3733; border-radius:8px; } ::-webkit-scrollbar-track { background:transparent; }
+  @media (prefers-reduced-motion:reduce) { .orb.working::before, .dots i, .shim { animation:none; } .shim { color:#a1b0aa; background:none; } }
+</style>
+</head>
+<body>
+<section class="stage" aria-label="Aidinal">
+  <div class="mark"><img src="/icon.svg" alt="">Aidinal</div>
+  <div class="mem mono" id="mem"></div>
+  <canvas id="links"></canvas><div class="layer" id="paths"></div><div class="layer" id="nodes"></div><div class="layer" id="terms"></div>
+  <div class="hint mono" id="hint">Tap an orb to open it · Hold it still to talk · Drag to move</div>
+</section>
+<script>
+const T = '__TOKEN__', Q = new URLSearchParams(location.search), still = Q.has('still'), picking = Q.has('pick') && !!window.aidinal;
+const $ = s => document.querySelector(s);
+const S = { agents:{}, notes:[], ollama:{up:false,live:{},disk:{}}, voice:{}, pulls:{}, memory:{}, step:{} };
+const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That did not work.'); return j; });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const node = (tag, cls = '', text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n)), distance = Math.hypot;
+
+/* ---------- small, safe markdown: turns a reply into bullets ---------- */
+function inline(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+  .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+  .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>'); }
+function md(text) {
+  const out = [], lines = String(text).split('\n'); let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>'); continue; }
+    if (/^\s*([-*]|\d+\.)\s+/.test(l)) { const it = []; while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) it.push('<li>' + inline(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, '')) + '</li>'); out.push('<ul>' + it.join('') + '</ul>'); continue; }
+    if (/^#{1,4}\s+/.test(l)) { out.push('<h4>' + inline(l.replace(/^#{1,4}\s+/, '')) + '</h4>'); i++; continue; }
+    if (/^\*\*[^*]+\*\*:?\s*$/.test(l)) { out.push('<h4>' + inline(l.replace(/\*\*/g, '').replace(/:\s*$/, '')) + '</h4>'); i++; continue; }
+    if (!l.trim()) { i++; continue; }
+    const p = []; while (i < lines.length && lines[i].trim() && !/^(```|\s*([-*]|\d+\.)\s+|#{1,4}\s+)/.test(lines[i])) p.push(lines[i++]);
+    out.push('<p>' + inline(p.join(' ')) + '</p>');
+  }
+  return out.join('');
+}
+
+/* ---------- the glass orbs (drawing and motion from the mock) ---------- */
+function glass(canvas, index) {
+  const n = 280; canvas.width = canvas.height = n; const c = canvas.getContext('2d'), im = c.createImageData(n, n), col = models[index].rgb;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + .5 - n / 2) / (n * .48), y = (j + .5 - n / 2) / (n * .48), a = Math.atan2(y, x), r = Math.hypot(x, y) / (1 + .027 * Math.sin(3 * a + index) + .012 * Math.cos(5 * a)); if (r >= 1) continue;
+    const z = Math.sqrt(1 - r * r), u = x + .37 * Math.sin(2.9 * y + 2 * z + index * .6), v = y + .31 * Math.sin(3 * x - 2 * z), wave = Math.sin(4 * u + 2.8 * v + 2.9 * z + 2 * Math.sin(v * 3.1 - u)), fold = .5 + .5 * wave;
+    const rim = Math.pow(1 - z, 2), light = Math.exp(-Math.pow((v + .43 + .27 * Math.sin(3 * u)) / .094, 2)) * .82, band = Math.pow(fold, 6), glint = Math.pow(fold, 30) * .59 + light;
+    const offset = (j * n + i) * 4;
+    for (let k = 0; k < 3; k++) { const pearl = [222, 244, 250][k], oil = [148, 112, 207][k]; im.data[offset + k] = 11 + col[k] * (.10 + .39 * band + .29 * rim + .20 * (1 - y) * z) + oil * .27 * (1 - fold) * (.5 + .5 * Math.sin(3 * v + z)) + pearl * (glint + rim * .54); }
+    im.data[offset + 3] = Math.min(255, (1 - r) * n * 220);
+  }
+  c.putImageData(im, 0, 0);
+}
+const stage = $('.stage'), ctx = $('#links').getContext('2d');
+const models = [], phys = [], orbs = [], terms = [], markers = [];
+let pairs = [], pairKey = null, press = null, w = 1, h = 1, stamp = 0, phase = 0, front = -1;
+let saved = {}; try { saved = JSON.parse(localStorage.getItem('aidinal-map-v4') || '{}') || {}; } catch {}
+const persist = () => { try { localStorage.setItem('aidinal-map-v4', JSON.stringify(saved)); } catch {} };
+const diameter = 96; let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function bounds() { return [diameter / 2 + 14, w - diameter / 2 - 14, 54 + diameter / 2, h - 74 - diameter / 2]; }
+function layout(reset = false) {
+  w = stage.clientWidth; h = stage.clientHeight;
+  const d = Math.min(devicePixelRatio || 1, 2); ctx.canvas.width = w * d; ctx.canvas.height = h * d; ctx.setTransform(d, 0, 0, d, 0, 0);
+  const [xmin, xmax, ymin, ymax] = bounds(), cols = w < 620 ? 2 : Math.min(5, Math.ceil(Math.sqrt(models.length * 1.9))), rows = Math.ceil(models.length / cols);
+  for (let i = 0; i < models.length; i++) {
+    const p = phys[i], s = saved[models[i].id], col = i % cols, row = Math.floor(i / cols), inRow = Math.min(cols, models.length - row * cols);
+    p.hx = clamp(s ? s[0] * w : xmin + (xmax - xmin) * (col + .5) / inRow, xmin, xmax); p.hy = clamp(s ? s[1] * h : ymin + (ymax - ymin) * (row + .5) / rows, ymin, ymax);
+    if (reset || !Number.isFinite(p.x)) { p.x = p.hx; p.y = p.hy; p.vx = p.vy = 0; }
+    orbs[i].style.width = diameter + 'px';
+  }
+  paint();
+}
+function pathPoint(p, k) { const a = phys[p.a], b = phys[p.b], dx = b.x - a.x, dy = b.y - a.y, dist = Math.max(1, distance(dx, dy)), bend = Math.min(36, dist * .16) * 4 * k * (1 - k); return [a.x + dx * k - dy / dist * bend, a.y + dy * k + dx / dist * bend]; }
+function paint() {
+  ctx.clearRect(0, 0, w, h);
+  pairs.forEach((p, i) => {
+    const on = p.key === pairKey;
+    for (let j = -1; j <= 1; j++) { ctx.beginPath(); for (let q = 0; q <= 36; q++) { const k = q / 36, [x, y] = pathPoint(p, k), dy = j * 3 * Math.sin(k * Math.PI) * Math.sin(phase * .4 + 6 * k); if (!q) ctx.moveTo(x, y + dy); else ctx.lineTo(x, y + dy); } ctx.strokeStyle = j ? '#6a9d8480' : on ? '#c9f4ce' : '#83a899'; ctx.lineWidth = j ? 1 : 1.6; ctx.stroke(); }
+    const [x, y] = pathPoint(p, .51); Object.assign(markers[i].style, { left: x + 'px', top: y + 'px' }); markers[i].classList.toggle('sel', on);
+    if (on) placePop(x, y);
+    const [px, py] = pathPoint(p, .18 + ((phase * .11 + i * .17) % 1) * .64); ctx.fillStyle = '#c8f2d1'; ctx.beginPath(); ctx.arc(px, py, 2.1, 0, 7); ctx.fill();
+  });
+  phys.forEach((p, i) => { const el = orbs[i]; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; const stretch = paused ? 0 : Math.min(.16, distance(p.vx, p.vy) * .013), angle = Math.atan2(p.vy, p.vx);
+    el.firstChild.style.transform = 'rotate(' + angle + 'rad) scale(' + (1 + stretch) + ',' + (1 - stretch * .8) + ') rotate(' + (-angle) + 'rad)';
+    const t = terms[i]; if (t.open) { const [x, y, cw, ch] = spot(i, t.side || 'r'); t.rect = { x, y, w: cw, h: ch }; t.el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)'; } });
+}
+// Where an orb's terminal sits: right of the orb, left, below or above. It takes the side that covers the least.
+function spot(i, side) {
+  const p = phys[i], el = terms[i].el, cw = el.offsetWidth, ch = el.offsetHeight, gap = diameter / 2 + 16;
+  let x = side === 'r' ? p.x + gap : side === 'l' ? p.x - gap - cw : p.x - cw / 2, y = side === 'b' ? p.y + gap + 34 : side === 'a' ? p.y - gap - ch : p.y - 70;
+  return [clamp(x, 8, Math.max(8, w - cw - 8)), clamp(y, 8, Math.max(8, h - ch - 8)), cw, ch];
+}
+function cover(ax, ay, aw, ah, bx, by, bw, bh) { return Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx)) * Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by)); }
+function chooseSide(i) {
+  const p = phys[i]; let best = 'r', low = Infinity;
+  for (const side of ['r', 'l', 'b', 'a']) { const [x, y, cw, ch] = spot(i, side); let score = cover(x, y, cw, ch, p.x - diameter / 2, p.y - diameter / 2, diameter, diameter + 36) * 4;
+    terms.forEach((t, j) => { if (j !== i && t.open && t.rect) score += cover(x, y, cw, ch, t.rect.x, t.rect.y, t.rect.w, t.rect.h); });
+    if (score < low) { low = score; best = side; } }
+  terms[i].side = best;
+}
+// An open terminal is solid: other orbs slide out from under it and come back when it closes.
+function clearOf(i, x, y, pass = 0) {
+  const m = diameter / 2 + 14; let moved = false;
+  for (let j = 0; j < terms.length; j++) { const t = terms[j]; if (j === i || !t.open || !t.rect) continue; const r = t.rect, l = r.x - m, rr = r.x + r.w + m, tp = r.y - m, bt = r.y + r.h + m + 30;
+    if (x > l && x < rr && y > tp && y < bt) { const dl = x - l, dr = rr - x, du = y - tp, dd = bt - y, mn = Math.min(dl, dr, du, dd); if (mn === dl) x = l; else if (mn === dr) x = rr; else if (mn === du) y = tp; else y = bt; moved = true; } }
+  if (moved && pass < 4) return clearOf(i, x, y, pass + 1);
+  return [x, y];
+}
+function stepPhys(dt) {
+  const [xmin, xmax, ymin, ymax] = bounds();
+  for (let i = 0; i < phys.length; i++) { const p = phys[i], [tx, ty] = clearOf(i, p.hx, p.hy); let fx = (tx - p.x) * .15, fy = (ty - p.y) * .15;
+    for (const q of phys) { if (q === p) continue; let dx = p.x - q.x, dy = p.y - q.y, d = distance(dx, dy); if (d < .01) { dx = i % 2 ? 1 : -1; d = 1; } if (d < diameter + 7) { const f = (diameter + 7 - d) * .19; fx += dx / d * f; fy += dy / d * f; } }
+    if (paused) { p.x = tx; p.y = ty; p.vx = p.vy = 0; continue; }
+    p.vx = (p.vx + fx * dt) * Math.pow(.78, dt); p.vy = (p.vy + fy * dt) * Math.pow(.78, dt);
+    p.x = clamp(p.x + p.vx * dt, xmin, xmax); p.y = clamp(p.y + p.vy * dt, ymin, ymax); }
+}
+function frame(now) { let dt = Math.min(2, (now - stamp) / 16.667); stamp = now; if (!paused) phase += dt / 60; while (dt > .001) { const s = Math.min(1, dt); stepPhys(s); dt -= s; } paint(); requestAnimationFrame(frame); }
+
+/* ---------- handoffs: a line appears when one model sends a note to another ---------- */
+const pop = node('div', 'pop'); pop.hidden = true;
+function placePop(x, y) { const pw = pop.offsetWidth || 320, ph = pop.offsetHeight || 120; pop.style.left = clamp(x + 16, 8, w - pw - 8) + 'px'; pop.style.top = clamp(y + 16, 8, h - ph - 8) + 'px'; }
+function setNotes() {
+  const map = new Map();
+  for (const n of S.notes) {
+    const a = models.findIndex(m => m.name === n.from); if (a < 0) continue;
+    const b = models.findIndex(m => n.text.startsWith('to ' + m.name + ': ')); if (b < 0 || a === b) continue;
+    const key = models[a].id + '>' + models[b].id; if (!map.has(key)) map.set(key, { a, b, key, records: [] });
+    map.get(key).records.push({ text: n.text.slice(('to ' + models[b].name + ': ').length), time: n.at ? new Date(n.at).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' }) : '' });
+  }
+  pairs = [...map.values()]; $('#paths').replaceChildren(); markers.length = 0; if (pairKey && !map.has(pairKey)) pairKey = null;
+  for (const p of pairs) { const m = node('button', 'strand', '›'); m.setAttribute('aria-label', 'Show what ' + models[p.a].name + ' sent to ' + models[p.b].name); m.onclick = () => { pairKey = pairKey === p.key ? null : p.key; paintPop(); }; markers.push(m); $('#paths').append(m); }
+  $('#paths').append(pop); paintPop();
+}
+function paintPop() {
+  const item = pairs.find(p => p.key === pairKey); pop.replaceChildren(); pop.hidden = !item; if (!item) return;
+  const top = node('div', 'top'); top.append(node('h3', '', models[item.a].name + ' → ' + models[item.b].name)); const x = node('button', 'chip', 'Close'); x.onclick = () => { pairKey = null; paintPop(); }; top.append(x); pop.append(top);
+  item.records.slice().reverse().forEach(r => pop.append(node('time', '', r.time), node('blockquote', '', r.text)));
+  pop.append(node('small', '', models[item.b].name + ' reads this at the start of its next turn.')); paint();
+}
+
+/* ---------- each orb is its own terminal ---------- */
+function need(m) { return m.kind === 'local' && S.ollama.up && S.ollama.disk[m.tag] === undefined; }
+function orbWord(m) { const a = S.agents[m.id];
+  if (S.pulls[m.id] !== undefined) return 'Downloading ' + S.pulls[m.id] + '%';
+  if (a && a.status === 'working') return 'Working';
+  if (m.kind === 'claude') return 'Cloud';
+  if (!S.ollama.up) return 'Local models off';
+  if (S.ollama.live[m.tag] !== undefined) return 'In memory · ' + S.ollama.live[m.tag] + ' GB';
+  if (S.ollama.disk[m.tag] !== undefined) return 'On disk · ' + S.ollama.disk[m.tag] + ' GB';
+  return 'Download · ' + m.size + ' GB'; }
+// In the picker: a model that is on this computer goes to the desktop. One that is not downloads first, right here.
+function choose(i) { const m = models[i]; if (need(m)) { if (S.pulls[m.id] === undefined) api('pull', { id: m.id }).catch(() => { }); $('#hint').textContent = m.full + ' is downloading (' + m.size + ' GB). Pick it again when it says On disk.'; return; } if (m.kind === 'local' && !S.ollama.up) { $('#hint').textContent = 'Local models are off. Start Ollama, then pick it again.'; return; } window.aidinal.pick(m.id); }
+function toFront(i) { front = i; terms.forEach((t, j) => t.el.classList.toggle('front', j === i)); }
+function openTerm(i, focus = true) { const t = terms[i]; if (!t) return; t.open = true; t.el.hidden = false; chooseSide(i); toFront(i); paintTerm(i); paintOrbs(); paint(); $('#hint').hidden = true; if (focus) t.box.focus({ preventScroll: true }); }
+function closeTerm(i) { const t = terms[i]; t.open = false; t.el.hidden = true; paintOrbs(); if (!terms.some(x => x.open)) $('#hint').hidden = false; }
+function say(i, text, bad = false) { const t = terms[i]; t.say.textContent = text; t.say.classList.toggle('bad', bad); t.said = !!text; }
+function paintOrbs() { models.forEach((m, i) => { const a = S.agents[m.id], b = orbs[i]; b.querySelector('small').textContent = orbWord(m);
+  b.classList.toggle('open', terms[i].open); b.setAttribute('aria-expanded', terms[i].open); b.classList.toggle('working', !!(a && a.status === 'working')); b.classList.toggle('away', need(m) && S.pulls[m.id] === undefined); }); }
+function paintTerm(i) {
+  const m = models[i], t = terms[i]; if (!t.open) return; const a = S.agents[m.id], working = !!(a && a.status === 'working'), th = t.out;
+  t.sub.textContent = working ? (S.step[m.id] || 'Working') : orbWord(m); t.fresh.hidden = !(a && a.messages.length);
+  const post = t.post; post.classList.toggle('stop', working);
+  if (working) { post.textContent = 'Stop'; post.disabled = false; }
+  else if (need(m)) { post.textContent = S.pulls[m.id] !== undefined ? 'Downloading ' + S.pulls[m.id] + '%' : 'Download ' + m.size + ' GB'; post.disabled = S.pulls[m.id] !== undefined; }
+  else { post.textContent = 'Send'; post.disabled = m.kind === 'local' && !S.ollama.up; }
+  if (!t.said) t.say.textContent = S.voice.on ? 'Hold the orb still to talk.' : '';
+  const stick = th.scrollHeight - th.scrollTop - th.clientHeight < 90;
+  if (!a || !a.messages.length) { th.innerHTML = '<div class="greet">' + (need(m) ? 'This model is listed but not on this computer yet. Download it once and it is ready.' : 'Type what you want done and press Enter. Or hold the orb still and say it.') + '</div>'; return; }
+  th.innerHTML = a.messages.map((x, k) => {
+    if (x.role === 'user') return '<div class="me">' + esc(x.text) + '</div>';
+    if (x.role === 'note') return '<div class="note">' + esc(x.text) + '</div>';
+    const live = working && k === a.messages.length - 1, n = (x.steps || []).length;
+    const steps = n ? '<details class="steps"><summary>' + (live ? 'Steps so far' : 'Worked through ' + n + (n === 1 ? ' step' : ' steps')) + '</summary>' + x.steps.map(s => '<div>' + esc(s) + '</div>').join('') + '</details>' : '';
+    const line = live ? '<div class="work"><span class="dots"><i></i><i></i><i></i></span><span class="shim">' + esc(S.step[m.id] || 'Thinking') + '</span></div>' : '';
+    return '<div class="ai">' + steps + md(x.text || '') + line + '</div>';
+  }).join('');
+  if (stick) th.scrollTop = th.scrollHeight;
+}
+function paintTop() { const live = models.filter(m => S.ollama.live[m.tag] !== undefined).map(m => m.name);
+  $('#mem').textContent = (S.memory.total ? 'Memory ' + S.memory.used + ' of ' + S.memory.total + ' GB' : '') + (live.length ? ' · in memory: ' + live.join(', ') : ''); }
+function paintAll() { paintOrbs(); terms.forEach((t, i) => paintTerm(i)); paintTop(); }
+async function go(i) {
+  const m = models[i], t = terms[i], a = S.agents[m.id]; say(i, '');
+  try {
+    if (a && a.status === 'working') { await api('stop', { id: m.id }); return; }
+    if (need(m)) { await api('pull', { id: m.id }); return; }
+    const text = t.box.value.trim(); if (!text) return;
+    t.box.value = ''; grow(t.box); await api('send', { id: m.id, text });
+  } catch (e) { say(i, e.message, true); }
+}
+function grow(b) { b.style.height = 'auto'; b.style.height = Math.min(150, Math.max(34, b.scrollHeight)) + 'px'; }
+
+/* ---------- hold an orb to talk: speech becomes text in that orb's own box, never sent on its own ---------- */
+async function transcribe(blob) {
+  const ac = new AudioContext(); let src; try { src = await ac.decodeAudioData(await blob.arrayBuffer()); } finally { await ac.close(); }
+  const n = Math.min(720000, Math.ceil(src.duration * 16000)), off = new OfflineAudioContext(1, n, 16000), source = off.createBufferSource(); source.buffer = src; source.connect(off.destination); source.start();
+  const samples = (await off.startRendering()).getChannelData(0), pcm = new DataView(new ArrayBuffer(n * 2));
+  for (let i = 0; i < n; i++) pcm.setInt16(i * 2, Math.round(clamp(samples[i], -1, 1) * 32767), true);
+  const bytes = new Uint8Array(pcm.buffer); let str = ''; for (let i = 0; i < bytes.length; i += 16384) str += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  return (await api('orb-transcribe', { pcm: btoa(str) })).text.trim();
+}
+async function dictate(p) {
+  const i = p.i, t = terms[i]; p.kind = 'voice'; openTerm(i, false); say(i, 'Asking for the microphone…');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); if (press !== p) { stream.getTracks().forEach(x => x.stop()); return; }
+    p.stream = stream; const rec = p.rec = new MediaRecorder(stream), chunks = [];
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => { stream.getTracks().forEach(x => x.stop()); if (p.cancel || !chunks.length) { say(i, ''); return; }
+      try { say(i, 'Turning your words into text…'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType }));
+        if (!text) { say(i, 'No speech heard. Hold the orb again to retry.', true); return; }
+        t.box.value = [t.box.value.trim(), text].filter(Boolean).join(' '); grow(t.box); t.box.focus({ preventScroll: true });
+        say(i, 'Your words are in the box. Read them, then press Enter.'); } catch (err) { say(i, err.message, true); } };
+    rec.start(); orbs[i].classList.add('listening'); say(i, 'Listening. Let go when you are done.'); p.limit = setTimeout(() => { if (press === p) finish(); }, 44500);
+  } catch { p.stream?.getTracks().forEach(x => x.stop()); if (press === p) { p.failed = true; say(i, 'The microphone is not available. Allow it for this window, or type.', true); } }
+}
+function finish(cancel = false) {
+  if (!press) return; const p = press; press = null; clearTimeout(p.timer); clearTimeout(p.limit); p.cancel = cancel; const orb = orbs[p.i], o = phys[p.i]; orb.classList.remove('dragging', 'listening');
+  if (p.kind === 'drag') { if (cancel) { o.hx = p.homeX; o.hy = p.homeY; } else { saved[models[p.i].id] = [o.hx / w, o.hy / h]; persist(); o.x = o.hx; o.y = o.hy; if (terms[p.i].open) chooseSide(p.i); } }
+  else if (p.kind === 'voice') { if (p.rec?.state === 'recording') p.rec.stop(); else if (!p.failed) say(p.i, 'Keep holding until it says Listening.'); }
+  else if (!cancel) { if (picking) choose(p.i); else if (terms[p.i].open && front === p.i) closeTerm(p.i); else openTerm(p.i); }
+}
+function build(list) {
+  models.push(...list.map(m => ({ ...m, rgb: [1, 3, 5].map(n => parseInt(m.color.slice(n, n + 2), 16)) })));
+  models.forEach((m, i) => {
+    // the orb
+    const b = node('button', 'orb'), c = node('canvas'); glass(c, i); const label = node('span', '', m.name); label.append(node('small', '', '')); b.append(c, label);
+    b.dataset.track = 'aidinal-orb-' + m.id; b.setAttribute('aria-label', m.full + '. Tap to open, hold to talk, drag to move.'); orbs.push(b); phys.push({ x: NaN, y: NaN, vx: 0, vy: 0 }); $('#nodes').append(b);
+    b.onpointerdown = e => { if (e.button !== 0 || press) return; e.preventDefault(); b.setPointerCapture(e.pointerId); const o = phys[i], p = press = { i, id: e.pointerId, sx: e.clientX, sy: e.clientY, x: o.x, y: o.y, homeX: o.hx, homeY: o.hy, kind: 'tap' }; if (!picking) p.timer = setTimeout(() => dictate(p), 450); };
+    b.onpointermove = e => { const p = press; if (!p || p.id !== e.pointerId || p.kind === 'voice') return; const dx = e.clientX - p.sx, dy = e.clientY - p.sy; if (p.kind === 'tap' && distance(dx, dy) < 8) return; clearTimeout(p.timer); p.kind = 'drag'; b.classList.add('dragging'); const [xmin, xmax, ymin, ymax] = bounds(); phys[i].hx = clamp(p.x + dx, xmin, xmax); phys[i].hy = clamp(p.y + dy, ymin, ymax); };
+    b.onpointerup = e => { if (press?.id === e.pointerId) finish(); }; b.onpointercancel = e => { if (press?.id === e.pointerId) finish(true); }; b.oncontextmenu = e => e.preventDefault(); b.onclick = e => { if (e.detail === 0) { if (picking) choose(i); else openTerm(i); } };
+    // its terminal
+    const el = node('div', 'term'); el.hidden = true; el.style.setProperty('--c', m.color); el.setAttribute('role', 'group'); el.setAttribute('aria-label', m.full + ' terminal');
+    const hd = node('div', 'hd'), sub = node('small', '', ''), fresh = node('button', 'chip', 'Start over'), close = node('button', 'chip', 'Close');
+    hd.append(node('i'), node('b', '', m.full), sub, fresh, close);
+    const out = node('div', 'out'), inn = node('div', 'in'), line = node('div', 'line'), box = node('textarea'), post = node('button', 'send', 'Send'), sayEl = node('div', 'say');
+    box.rows = 1; box.placeholder = 'Type an order for ' + m.name + '…'; box.setAttribute('aria-label', 'Message to ' + m.name); post.dataset.track = 'aidinal-send-' + m.id;
+    line.append(node('span', '', '›'), box, post); inn.append(line, sayEl); el.append(hd, out, inn); $('#terms').append(el);
+    const t = { el, sub, fresh, out, box, post, say: sayEl, open: false, said: false }; terms.push(t);
+    el.addEventListener('pointerdown', () => toFront(i));
+    post.onclick = () => go(i); box.oninput = () => grow(box);
+    box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(i); } else if (e.key === 'Escape') { closeTerm(i); orbs[i].focus(); } };
+    close.onclick = () => closeTerm(i);
+    let armed = 0; fresh.onclick = async () => { if (!armed) { fresh.textContent = 'Clear it?'; armed = setTimeout(() => { armed = 0; fresh.textContent = 'Start over'; }, 4000); return; } clearTimeout(armed); armed = 0; fresh.textContent = 'Start over'; await api('clear', { id: m.id }).catch(() => {}); };
+    new ResizeObserver(() => paint()).observe(el);
+  });
+}
+window.addEventListener('blur', () => { if (press) finish(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden) finish(true); });
+
+function listen() {
+  const es = new EventSource('/api/events?t=' + T);
+  es.onmessage = e => { const d = JSON.parse(e.data), i = models.findIndex(m => m.id === (d.id || d.agent?.id));
+    if (d.type === 'agent') { S.agents[d.agent.id] = d.agent; if (d.agent.status !== 'working') delete S.step[d.agent.id]; paintOrbs(); if (i >= 0) paintTerm(i); }
+    else if (d.type === 'delta') { const a = S.agents[d.id]; if (a && a.messages.length) { const last = a.messages[a.messages.length - 1]; if (last.role === 'assistant') last.text = (last.text || '') + d.text; } if (i >= 0) paintTerm(i); }
+    else if (d.type === 'step') { S.step[d.id] = d.step; const a = S.agents[d.id]; if (a && d.count && a.messages.length) { const last = a.messages[a.messages.length - 1]; if (last.role === 'assistant') { last.steps = last.steps || []; if (last.steps.length < d.count) last.steps.push(d.step); } } if (i >= 0) paintTerm(i); }
+    else if (d.type === 'notes') { S.notes = d.notes; setNotes(); }
+    else if (d.type === 'cleared') { delete S.agents[d.id]; paintAll(); }
+    else if (d.type === 'status') { S.ollama = d.ollama; S.voice = d.voice; S.pulls = d.pulls; S.memory = d.memory; paintAll(); } };
+}
+(async function boot() {
+  const s = await api('state'); Object.assign(S, { notes: Array.isArray(s.notes) ? s.notes : [], ollama: s.ollama, voice: s.voice, pulls: s.pulls, memory: s.memory });
+  for (const a of s.agents) S.agents[a.id] = a;
+  build(s.models); layout(true); setNotes(); paintAll();
+  if (Q.has('pick')) $('#hint').textContent = 'Pick a model. It moves to your desktop and this screen goes away.';
+  new ResizeObserver(() => layout()).observe(stage);
+  for (const id of (Q.get('open') || '').split(',').filter(Boolean)) { const i = models.findIndex(m => m.id === id); if (i >= 0) openTerm(i, false); }
+  if (still) { paused = true; setInterval(() => { stepPhys(1); paint(); }, 120); } else { requestAnimationFrame(frame); listen(); }
+})();
+</script>
+</body>
+</html>

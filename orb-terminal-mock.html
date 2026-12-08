@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icon.svg"><title>Aidinal — Orb terminal</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090c0d;color:#eef2ed;font:15px "Segoe UI",sans-serif}button,input,textarea{font:inherit}button{cursor:pointer;color:inherit;background:none;border:0}button:focus-visible,textarea:focus-visible{outline:2px solid #b9f4cf;outline-offset:4px}header,footer,.bar,.row{display:flex;align-items:center;justify-content:space-between}header{padding:18px 4vw;border-bottom:1px solid #26302e}.brand{font-size:23px;font-weight:600;letter-spacing:-1.3px}.logo{display:inline-grid;place-items:center;border-radius:10px;width:34px;height:34px;background:#bff3d3;color:#142a23;margin-right:12px;font: bold 22px monospace}.mono,small,.label,footer,.hint,.tag{font:11px "IBM Plex Mono",Consolas,monospace;letter-spacing:.04em}.muted,small,footer{color:#a1b0aa}.tag{border:1px solid #374741;border-radius:20px;padding:7px 12px;color:#c8e8d4}.tag:before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;background:#9fe0b8;border-radius:100%}main{max-width:1590px;padding:30px 4vw 16px;margin:auto}.bar{padding-bottom:22px}.label{color:#a3baa9;letter-spacing:.16em;text-transform:uppercase}h1{font:normal clamp(35px,4vw,65px)/1.04 Georgia,serif;letter-spacing:-.055em;margin:8px 0 0}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,29%);border:1px solid #2a3733;border-radius:17px;overflow:hidden}.stage{position:relative;min-height:470px;height:min(65vh,780px);background:radial-gradient(ellipse at 40% 48%,#18302b 0%,#101c19 42%,#0c1111 80%);isolation:isolate}.stage:before{position:absolute;inset:0;content:"";background-image:radial-gradient(#abc6ba55 .65px,transparent .8px);background-size:19px 19px;opacity:.34}.maptag,.pause,.hint{position:absolute;z-index:2}.maptag{top:18px;left:20px}.pause{right:16px;top:12px;font:12px Consolas,monospace;color:#b9c9c1;padding:6px;border:1px solid #33423c;border-radius:6px}.hint{bottom:12px;left:18px;color:#c0cdc6;font-size:10px}.stage canvas#links,.layer{position:absolute;inset:0;width:100%;height:100%}.layer{pointer-events:none}.orb,.strand{pointer-events:auto;position:absolute;transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-touch-callout:none}.orb{padding:0;border-radius:50%;aspect-ratio:1;display:grid;place-items:center}.orb canvas{width:100%;height:100%;border-radius:50%;filter:drop-shadow(0 8px 12px #0008)}.orb.selected:after,.orb.listening:after{content:"";position:absolute;inset:-5px;border:1px solid #d1f9d5;border-radius:50%}.orb.listening:after{box-shadow:0 0 24px #bff4ce}.orb span{position:absolute;top:calc(100% + 7px);font:600 13px "Segoe UI",sans-serif;white-space:nowrap;text-shadow:0 1px 4px #000}.strand{padding:0;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;background:#0c1815;border:1px solid #769b8a;color:#b2c4ba;font:13px monospace}.strand.sel{background:#c4f3d3;color:#173124;border-color:#defde7}.inspect{background:#111716;border-left:1px solid #2a3733;padding:24px;overflow:auto}.inspect h2{font:normal 32px/1.12 Georgia,serif;letter-spacing:-.045em;margin:18px 0 10px}.inspect p{color:#c1cec7;line-height:1.55;margin:6px 0 14px}.step{border-top:1px solid #304039;padding:14px 0 0}.step b{font-size:13px;color:#e2efe6}.step p{font-size:14px}.kicker{color:#a5d5b7;font-size:11px}.list{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.list button,.send{padding:6px 10px;background:#1e3028;border:1px solid #3b5346;border-radius:6px;font-size:12px}.send{background:#c2efd0;color:#13221a}textarea{width:100%;border:1px solid #496353;border-radius:8px;padding:10px;background:#0b110f;color:#fff;resize:vertical;margin:8px 0}.messages{max-height:185px;overflow:auto}.messages p{font-size:13px;background:#19251f;border-radius:6px;padding:8px;overflow-wrap:anywhere}.messages audio{width:100%}footer{padding:12px 0}.pause:hover,.strand:hover,.list button:hover{border-color:white}.orb:hover canvas{filter:brightness(1.12)}@media(max-width:780px){main{padding:20px 12px}.layout{grid-template-columns:1fr}.stage{height:55vh;min-height:360px}.inspect{border:0;border-top:1px solid #304039;padding:18px}.bar small{display:none}.maptag{left:12px}.hint{font-size:9px;left:10px}.orb span{font-size:12px}footer{font-size:9px}}
+
+/* The map and composer remain independent when inspecting a handoff. */
+.bar{gap:18px}.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.tools label{display:flex;align-items:center;gap:9px;font:12px Consolas,monospace}.tools input{width:100px;accent-color:#baebcc}.tools output{min-width:36px}.tools a,.tools button,.subnav a{color:#bcdbc8;text-decoration:none;font:12px Consolas,monospace}.tools button{border:1px solid #42594c;border-radius:6px;padding:6px 9px}.stage{height:clamp(500px,68vh,760px);overflow:hidden}.orb{cursor:grab}.orb.dragging{cursor:grabbing;z-index:5}.orb.selected:after{pointer-events:none}.orb small{display:block;color:#b4c9bc;font:10px Consolas,monospace;margin-top:3px}.inspect{padding:0;display:flex;flex-direction:column;overflow:visible}.detail,.terminal{padding:18px 20px}.detail{border-bottom:1px solid #324338;max-height:265px;overflow:auto}.detail h2,.terminal h2{font-size:24px;margin:8px 0}.detail blockquote{margin:10px 0 4px;padding-left:12px;border-left:2px solid #a1dbb3;color:#e4efe8;font-size:14px;line-height:1.5}.detail p,.terminal p{font-size:13px}.terminal{flex:1;min-height:250px;display:flex;flex-direction:column}.terminal .messages{flex:1;min-height:40px;max-height:180px}.terminal label{font-size:13px;display:block;margin-top:10px}.terminal textarea{margin:6px 0}.terminal .row small{font-size:10px}.terminal iframe{width:100%;height:390px;border:0;border-radius:7px;background:#fff}.terminal:has(iframe:not([hidden])){padding:10px}.subnav{display:flex;gap:16px}.voice-state{color:#a6d7b8;margin:5px 0;font-size:12px}.statusline{display:flex;justify-content:space-between;gap:8px;align-items:center}.statusline button{color:#b1d4be;font-size:12px}.detail time{color:#9fb2a6;font:10px Consolas,monospace}.stage:has(.orb:nth-child(5)){min-height:600px}.hint{right:10px}.detail [hidden], [hidden]{display:none!important}@media(max-width:780px){.bar{align-items:flex-start;flex-wrap:wrap}.stage{height:430px;min-height:430px}.terminal iframe{height:470px}.detail{max-height:220px}.tools{gap:7px}.stage:has(.orb:nth-child(5)){min-height:740px}}
+</style><header><div class="brand"><img src="icon.svg" alt="" width="39" height="39" style="vertical-align:middle;margin-right:9px">Aidinal</div><span class="tag" id="mode"></span></header>
+<main><div class="bar"><div><div class="label">Terminal workspace</div><h1>Orb terminal</h1></div><div class="tools"><label>Orb size <input id="scale" type="range" min="52" max="140" step="2" aria-label="Size of all orbs"><output id="size"></output></label><button id="reset">Reset layout</button></div></div>
+<div class="layout"><section class="stage" aria-label="Interactive team map"><span class="maptag label">Team board</span><button class="pause" id="pause"></button><canvas id="links"></canvas><div class="layer" id="paths"></div><div class="layer" id="nodes"></div><span class="hint">Drag to move · Tap to type · Hold still to talk</span></section>
+<aside class="inspect"><section class="detail"><div class="label">Handoff inspector</div><div id="detail"></div></section><section class="terminal"><div id="sample"><div class="label">Terminal</div><h2 id="name"></h2><div id="history" class="messages"></div><label id="address" for="box"></label><textarea id="box" rows="2" placeholder="Talk or type…"></textarea><div class="row"><small>Shift + Enter for a new line</small><button id="post" class="send">Send to preview ↵</button></div></div><iframe hidden id="real" title="Aidinal live conversation"></iframe><p class="voice-state" role="status" id="voice"></p></section></aside></div>
+<footer><span id="count"></span><span class="subnav" id="nav"></span></footer></main><script>
+// Shade a warped spherical surface against curved studio lights and narrow glass caustics.
+function glass(canvas,index){
+ const n=280;canvas.width=canvas.height=n;const c=canvas.getContext('2d'),im=c.createImageData(n,n),col=models[index].rgb;
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+ const x=(i+.5-n/2)/(n*.48),y=(j+.5-n/2)/(n*.48),a=Math.atan2(y,x),r=Math.hypot(x,y)/(1+.027*Math.sin(3*a+index)+.012*Math.cos(5*a));if(r>=1)continue;
+ const z=Math.sqrt(1-r*r),u=x+.37*Math.sin(2.9*y+2*z+index*.6),v=y+.31*Math.sin(3*x-2*z),wave=Math.sin(4*u+2.8*v+2.9*z+2*Math.sin(v*3.1-u)),fold=.5+.5*wave;
+ const rim=Math.pow(1-z,2),light=Math.exp(-Math.pow((v+.43+.27*Math.sin(3*u))/.094,2))*.82,band=Math.pow(fold,6),glint=Math.pow(fold,30)*.59+light;
+ const offset=(j*n+i)*4;
+ for(let k=0;k<3;k++){const pearl=[222,244,250][k],oil=[148,112,207][k];im.data[offset+k]=11+col[k]*(.10+.39*band+.29*rim+.20*(1-y)*z)+oil*.27*(1-fold)*(.5+.5*Math.sin(3*v+z))+pearl*(glint+rim*.54);}
+ im.data[offset+3]=Math.min(255,(1-r)*n*220);
+ }c.putImageData(im,0,0);
+}
+
+const $=s=>document.querySelector(s),stage=$('.stage'),ctx=$('#links').getContext('2d'),iframe=$('#real');
+const hosted=location.pathname==='/orbs'&&['localhost','127.0.0.1'].includes(location.hostname);
+const live=hosted&&new URLSearchParams(location.search).has('live'), token='__ORB_TOKEN__';
+const sampleModels=[['fable','Fable','#fa984e'],['sonnet','Sonnet','#71adfa'],['coder','Qwen Coder','#58e7b0'],['opus','Opus','#c18afa']].map(([id,name,color])=>({id,name,color}));
+const sampleNotes=[
+ {a:'fable',b:'sonnet',text:'Use the same diameter for every tab. Keep the message box addressed to the selected model when someone opens a handoff.',time:'10:42'},
+ {a:'sonnet',b:'coder',text:'I separated tapping from dragging at eight pixels. Please check that moving an orb cancels the microphone timer and leaves its draft alone.',time:'10:44'},
+ {a:'coder',b:'fable',text:'Moving a tab preserved its draft in the sample check. Please review how the connected strands follow it after release.',time:'10:47'},
+ {a:'fable',b:'opus',text:'If you pick up this ticket, keep the Send button separate from dictation. Releasing an orb should return text to its draft.',time:'10:49'}
+];
+const node=(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e};
+const models=[],phys=[],orbs=[],markers=[],drafts={},histories={};let handoffs=[],pairs=[],pairKey=null,active=0,press=null,bridge=null,signature='',w=1,h=1,stamp=0,phase=0;
+const storage='aidinal-map-v2-'+(live?'live':'review');let saved={};
+try{saved=JSON.parse(localStorage.getItem(storage)||'{}')||{}}catch{}
+const persist=()=>{try{localStorage.setItem(storage,JSON.stringify(saved))}catch{}};
+let diameter=Number(saved.size)||96,paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n)),distance=Math.hypot;
+function gestureBounds(){return [diameter/2+6,w-diameter/2-6,46+diameter/2,h-47-diameter/2]}
+function layout(reset=false){
+ w=stage.clientWidth;h=stage.clientHeight;
+ const d=Math.min(devicePixelRatio||1,2);ctx.canvas.width=w*d;ctx.canvas.height=h*d;ctx.setTransform(d,0,0,d,0,0);
+ const [xmin,xmax,ymin,ymax]=gestureBounds(),samplePos=[[.24,.43],[.66,.19],[.77,.74],[.25,.85]];
+ const cols=w<560?2:Math.min(4,Math.ceil(Math.sqrt(models.length*1.4))),rows=Math.ceil(models.length/cols);
+ for(let i=0;i<models.length;i++){const p=phys[i],s=saved[models[i].id],col=i%cols,row=Math.floor(i/cols),inRow=Math.min(cols,models.length-row*cols);
+ const norm=models.length===4?samplePos[i]:[(col+.5)/inRow,(row+.5)/rows];p.hx=clamp(s?s[0]*w:xmin+(xmax-xmin)*norm[0],xmin,xmax);p.hy=clamp(s?s[1]*h:ymin+(ymax-ymin)*norm[1],ymin,ymax);
+ if(reset||!Number.isFinite(p.x)){p.x=p.hx;p.y=p.hy;p.vx=p.vy=0}orbs[i].style.width=diameter+'px'}
+ $('#scale').value=diameter;$('#size').textContent=diameter+' px';paint();
+}
+function pick(i,focus=false){if(!models[i])return;active=i;orbs.forEach((b,j)=>{b.classList.toggle('selected',i===j);b.setAttribute('aria-pressed',i===j)});const m=models[i];
+ if(live){bridge?.select(m.id,focus);return}
+ $('#name').textContent=m.name;$('#address').textContent='Message to '+m.name;$('#box').value=drafts[m.id]||'';const hs=$('#history');hs.replaceChildren(...(histories[m.id]||[]).map(t=>node('p','',t)));renderClips();hs.scrollTop=hs.scrollHeight;if(focus)$('#box').focus({preventScroll:true});
+}
+$('#box').oninput=()=>drafts[models[active].id]=$('#box').value;
+$('#post').onclick=()=>{const id=models[active].id,msg=$('#box').value.trim();if(!msg)return;(histories[id]??=[]).push(msg);drafts[id]='';pick(active,true)};
+$('#box').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#post').click()}};
+function detail(){const item=pairs.find(p=>p.key===pairKey),el=$('#detail');el.replaceChildren();
+ if(!item){el.append(node('p','','Directed notes appear here after a model posts one to another tab.'));return}
+ const {a,b,records}=item;el.append(node('h2','',models[a].name+' → '+models[b].name));
+ records.slice().reverse().forEach(r=>el.append(node('time','',(live?'Posted ':'Sample · ')+r.time),node('blockquote','',r.text)));
+ el.append(node('small','','Included with the recipient’s next turn.'))}
+function setNotes(records){handoffs=records;const map=new Map();
+ for(const r of records){const a=models.findIndex(m=>m.id===r.a),b=models.findIndex(m=>m.id===r.b);if(a<0||b<0||a===b)continue;const key=r.a+'>'+r.b;if(!map.has(key))map.set(key,{a,b,key,records:[]});map.get(key).records.push(r)}
+ pairs=[...map.values()];$('#paths').replaceChildren();markers.length=0;if(!map.has(pairKey))pairKey=pairs.at(-1)?.key;
+ for(const p of pairs){const m=node('button','strand','›');m.setAttribute('aria-label','Inspect '+models[p.a].name+' to '+models[p.b].name);m.onclick=()=>inspect(p.key);markers.push(m);$('#paths').append(m)}
+ $('#count').textContent=models.length+' terminals · '+pairs.length+' directed connections';detail();paint()}
+function inspect(key){pairKey=key;detail();paint()}
+function pathPoint(p,k){const a=phys[p.a],b=phys[p.b],dx=b.x-a.x,dy=b.y-a.y,dist=Math.max(1,distance(dx,dy)),bend=Math.min(36,dist*.16)*4*k*(1-k);return [a.x+dx*k-dy/dist*bend,a.y+dy*k+dx/dist*bend]}
+function paint(){ctx.clearRect(0,0,w,h);pairs.forEach((p,i)=>{const on=p.key===pairKey;for(let j=-1;j<=1;j++){ctx.beginPath();for(let q=0;q<=36;q++){const k=q/36,[x,y]=pathPoint(p,k),dy=j*3*Math.sin(k*Math.PI)*Math.sin(phase*.4+6*k);if(!q)ctx.moveTo(x,y+dy);else ctx.lineTo(x,y+dy)}ctx.strokeStyle=j?'#6a9d8480':on?'#c9f4ce':'#83a899';ctx.lineWidth=j?1:1.6;ctx.stroke()}
+ const [x,y]=pathPoint(p,.51);Object.assign(markers[i].style,{left:x+'px',top:y+'px'});markers[i].classList.toggle('sel',on);
+ const [px,py]=pathPoint(p,.18+((phase*.11+i*.17)%1)*.64);ctx.fillStyle='#c8f2d1';ctx.beginPath();ctx.arc(px,py,2.1,0,7);ctx.fill()});
+ phys.forEach((p,i)=>{const el=orbs[i];el.style.left=p.x+'px';el.style.top=p.y+'px';const stretch=paused?0:Math.min(.16,distance(p.vx,p.vy)*.013),angle=Math.atan2(p.vy,p.vx);
+ el.firstChild.style.transform='rotate('+angle+'rad) scale('+(1+stretch)+','+(1-stretch*.8)+') rotate('+(-angle)+'rad)';});}
+function step(dt){const [xmin,xmax,ymin,ymax]=gestureBounds();
+ for(let i=0;i<phys.length;i++){const p=phys[i];let fx=(p.hx-p.x)*.15,fy=(p.hy-p.y)*.15;
+ for(const q of phys){if(q===p)continue;let dx=p.x-q.x,dy=p.y-q.y,d=distance(dx,dy);if(d<.01){dx=i%2?1:-1;d=1}if(d<diameter+7){const f=(diameter+7-d)*.19;fx+=dx/d*f;fy+=dy/d*f}}
+ if(paused){p.x=p.hx;p.y=p.hy;p.vx=p.vy=0;continue}p.vx=(p.vx+fx*dt)*Math.pow(.78,dt);p.vy=(p.vy+fy*dt)*Math.pow(.78,dt);
+ p.x=clamp(p.x+p.vx*dt,xmin,xmax);p.y=clamp(p.y+p.vy*dt,ymin,ymax);
+ }}
+function frame(now){let dt=Math.min(2,(now-stamp)/16.667);stamp=now;if(!paused)phase+=dt/60;while(dt>.001){const s=Math.min(1,dt);step(s);dt-=s}paint();requestAnimationFrame(frame)}
+$('#links').onclick=e=>{const r=stage.getBoundingClientRect();let best=15,key;for(const p of pairs)for(let i=1;i<60;i++){const [x,y]=pathPoint(p,i/60),d=distance(e.clientX-r.left-x,e.clientY-r.top-y);if(d<best){key=p.key;best=d}}if(key)inspect(key)};
+
+function status(text){$('#voice').textContent=text}
+async function transcribe(blob){const ac=new AudioContext();let src;try{src=await ac.decodeAudioData(await blob.arrayBuffer())}finally{await ac.close()}
+ const n=Math.min(720000,Math.ceil(src.duration*16000)),off=new OfflineAudioContext(1,n,16000),source=off.createBufferSource();source.buffer=src;source.connect(off.destination);source.start();const samples=(await off.startRendering()).getChannelData(0),pcm=new DataView(new ArrayBuffer(n*2));
+ for(let i=0;i<n;i++)pcm.setInt16(i*2,Math.round(clamp(samples[i],-1,1)*32767),true);
+ const bytes=new Uint8Array(pcm.buffer);let str='';for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384));
+ const res=await fetch('/api/orb-transcribe',{method:'POST',headers:{'content-type':'application/json','x-aidinal':token},body:JSON.stringify({pcm:btoa(str)})});const data=await res.json();if(!res.ok)throw Error(data.error);return data.text.trim()}
+async function dictate(p){const m=models[p.i];p.kind='voice';pick(p.i,false);status('Requesting microphone for '+m.name+'…');
+ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(press!==p){stream.getTracks().forEach(tr=>tr.stop());return}p.stream=stream;const rec=p.rec=new MediaRecorder(stream),chunks=[];
+ rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.onstop=async()=>{stream.getTracks().forEach(tr=>tr.stop());if(p.cancel||!chunks.length)return;
+ const blob=new Blob(chunks,{type:rec.mimeType});if(!hosted){const url=URL.createObjectURL(blob);(clips[m.id]??=[]).push(url);if(active===p.i)pick(p.i);status('Saved a local voice clip. Open the review in Aidinal for voice-to-text.');return}
+ try{status('Transcribing for '+m.name+'…');const text=await transcribe(blob);if(!text){status('No speech detected. Hold again to retry.');return}if(live)bridge.append(m.id,text);else{drafts[m.id]=[drafts[m.id],text].filter(Boolean).join(' ');if(active===p.i)$('#box').value=drafts[m.id]}status('Added to '+m.name+'’s draft. Review it before sending.')}catch(err){status(err.message)}
+ };rec.start();orbs[p.i].classList.add('listening');status('Listening to '+m.name+' · release to draft');p.limit=setTimeout(()=>{if(press===p)finish()},44500);
+ }catch{p.stream?.getTracks().forEach(tr=>tr.stop());if(press===p){p.failed=true;status('Microphone unavailable. Check browser permission or type in the box.')}}}
+const clips={};
+function finish(cancel=false){if(!press)return;const p=press;press=null;clearTimeout(p.timer);clearTimeout(p.limit);p.cancel=cancel;const orb=orbs[p.i],o=phys[p.i];orb.classList.remove('dragging','listening');
+ if(p.kind==='drag'){if(cancel){o.hx=p.homeX;o.hy=p.homeY}else{saved[models[p.i].id]=[o.hx/w,o.hy/h];persist()}}
+ else if(p.kind==='voice'){if(p.rec?.state==='recording')p.rec.stop();else if(!p.failed)status('Hold again after the microphone is ready.')}
+ else if(!cancel)pick(p.i,true)}
+function init(list){models.push(...list.map(m=>({...m,rgb:[1,3,5].map(n=>parseInt(m.color.slice(n,n+2),16))})));models.forEach((m,i)=>{const b=node('button','orb'),c=node('canvas');glass(c,i);const label=node('span','',m.name);if(live)label.append(node('small','',''));b.append(c,label);b.setAttribute('aria-label',m.name+' terminal. Tap to type, hold to talk, drag to move.');orbs.push(b);phys.push({x:NaN,y:NaN,vx:0,vy:0});$('#nodes').append(b);
+ b.onpointerdown=e=>{if(e.button!==0||press)return;e.preventDefault();b.setPointerCapture(e.pointerId);const o=phys[i],p=press={i,id:e.pointerId,sx:e.clientX,sy:e.clientY,x:o.x,y:o.y,homeX:o.hx,homeY:o.hy,kind:'tap'};p.timer=setTimeout(()=>dictate(p),450)};
+ b.onpointermove=e=>{const p=press;if(!p||p.id!==e.pointerId||p.kind==='voice')return;const dx=e.clientX-p.sx,dy=e.clientY-p.sy;if(p.kind==='tap'&&distance(dx,dy)<8)return;clearTimeout(p.timer);p.kind='drag';b.classList.add('dragging');const [xmin,xmax,ymin,ymax]=gestureBounds();phys[i].hx=clamp(p.x+dx,xmin,xmax);phys[i].hy=clamp(p.y+dy,ymin,ymax)};
+ b.onpointerup=e=>{if(press?.id===e.pointerId)finish()};b.onpointercancel=e=>{if(press?.id===e.pointerId)finish(true)};b.oncontextmenu=e=>e.preventDefault();b.onclick=e=>{if(e.detail===0)pick(i,true)};
+ });layout(true);pick(live?Math.max(0,models.findIndex(m=>m.id===bridge.state.sel)):0);setNotes(live?[]:sampleNotes);if(!live)inspect('fable>sonnet')}
+
+function renderClips(){if(live||!models.length)return;for(const u of clips[models[active].id]||[]){const audio=node('audio');audio.src=u;audio.controls=true;$('#history').append(audio)}}
+
+window.addEventListener('blur',()=>{if(press)finish(true)});document.addEventListener('visibilitychange',()=>{if(document.hidden)finish(true)});
+$('#scale').oninput=e=>{diameter=Number(e.target.value);saved.size=diameter;persist();layout()};
+$('#reset').onclick=()=>{saved={};diameter=96;persist();layout(true)};
+function motion(){$('#pause').textContent=paused?'▷ Motion':'Ⅱ Motion';$('#pause').setAttribute('aria-label',paused?'Resume motion':'Pause motion')}
+$('#pause').onclick=()=>{paused=!paused;motion()};motion();
+function link(text,url){const a=node('a','',text);a.href=url;$('#nav').append(a)}
+function syncLive(){const s=bridge.state;orbs.forEach((b,i)=>{const m=models[i],label=s.agents[m.id]?.status==='working'?'Working':m.kind==='claude'?'Cloud':s.ollama.disk[m.tag]!==undefined?'Local':'Offline';b.querySelector('small').textContent=label});
+ const sig=JSON.stringify(s.notes);if(signature===sig)return;signature=sig;
+ const records=[];for(const n of s.notes){const sender=models.find(m=>m.name===n.from);if(!sender)continue;const target=n.to?models.find(m=>m.id===n.to):models.find(m=>n.text.startsWith('to '+m.name+': '));if(!target)continue;
+ records.push({a:sender.id,b:target.id,text:n.message??n.text.slice(('to '+target.name+': ').length),time:new Date(n.at).toLocaleString()})}setNotes(records)}
+$('#mode').textContent=live?'Live Aidinal':'Sample workspace';const local='http://127.0.0.1:4327';
+if(live){link('Sample map','/orbs');link('Full team board','/');$('#sample').hidden=true;iframe.hidden=false;window.addEventListener('orb-pane-ready',()=>{bridge=iframe.contentWindow.orbReview;
+ const style=node('style');style.textContent='html,body{height:100%!important;overflow:hidden!important}.app,.cols{height:100%!important;min-height:0!important;display:block!important;padding:0!important}.app>header,.left{display:none!important}.talk{height:100%!important;min-height:0!important;box-shadow:none!important;border:0}.composer,.talk .hd{padding:8px!important}.voice{flex-wrap:wrap}.talk .hd .who{min-width:0}.talk .hd .who h2{font-size:15px}';iframe.contentDocument.head.append(style);init(bridge.state.models);syncLive();setInterval(syncLive,900)},{once:true});iframe.src='/?orb-pane';
+}else{link('Live terminals ↗',hosted?'/orbs?live':local+'/orbs?live');if(!hosted)link('Local dictation preview ↗',local+'/orbs');init(sampleModels)}
+new ResizeObserver(()=>layout()).observe(stage);requestAnimationFrame(frame);
+</script></html>

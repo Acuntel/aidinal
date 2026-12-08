@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 510 140" role="img" aria-label="Aidinal"><title>Aidinal</title>
+  <rect width="510" height="140" rx="22" fill="#101715"/>
+  <g transform="translate(17 19) scale(1.05)"><defs>
+    <linearGradient id="ribbon" x1=".09" y1=".92" x2=".91" y2=".12" gradientUnits="objectBoundingBox">
+      <stop stop-color="#E85F36"/><stop offset=".34" stop-color="#FF8D53"/><stop offset=".66" stop-color="#FFD6A5"/><stop offset="1" stop-color="#FFAA70"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1=".9" x2="1" y2=".2">
+      <stop stop-color="#963D30"/><stop offset=".48" stop-color="#E56C42"/><stop offset="1" stop-color="#FFB37E"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path fill="url(#fold)" d="M48 13c5-2 9 1 12 8l25 56c2 5-1 9-6 9h-8L50 37l-8-14z"/>
+    <path fill="url(#ribbon)" d="M12 76l26-55c3-6 6-9 12-9 6 0 10 5 12 12-6-5-10 0-13 7L32 68c9-7 19-12 34-12l5 11c-17-1-29 4-43 15-3 3-7 5-11 4-6-1-8-5-5-10z"/>
+  </g></g>
+  <g fill="none" stroke="#F7EEE3" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M189 60v37m0-19c0-25-38-25-38 0s38 25 38 0zM212 60v37M271 35v62m0-19c0-25-38-25-38 0s38 25 38 0zM294 60v37M318 60v37m0-19c0-24 35-25 35-2v21M414 60v37m0-19c0-25-38-25-38 0s38 25 38 0zM440 35v62"/>
+  </g>
+  <g fill="#F8B07E"><circle cx="212" cy="42" r="5.3"/><circle cx="294" cy="42" r="5.3"/></g>
+</svg>

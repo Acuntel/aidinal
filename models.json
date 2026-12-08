@@ -1,0 +1,104 @@
+{
+    "workdir":  "C:\\Users\\brady\\Claude",
+    "ollama":  "http://127.0.0.1:11434",
+    "models":  [
+                   {
+                       "id":  "fable",
+                       "name":  "Fable",
+                       "full":  "Claude Fable 5.2",
+                       "kind":  "claude",
+                       "model":  "claude-fable-5-2",
+                       "color":  "#E2620E",
+                       "note":  "Plans the work and writes the tickets"
+                   },
+                   {
+                       "id":  "opus",
+                       "name":  "Opus",
+                       "full":  "Claude Opus 5.5",
+                       "kind":  "claude",
+                       "model":  "claude-opus-5-5",
+                       "color":  "#7C3AED",
+                       "note":  "Takes over when Fable runs low"
+                   },
+                   {
+                       "id":  "sonnet",
+                       "name":  "Sonnet",
+                       "full":  "Claude Sonnet 5.5",
+                       "kind":  "claude",
+                       "model":  "claude-sonnet-5-5",
+                       "color":  "#2563EB",
+                       "note":  "Routine work at lower cost"
+                   },
+                   {
+                       "id":  "qwen27",
+                       "name":  "Qwen 27B",
+                       "full":  "Qwen 3.8 27B",
+                       "kind":  "local",
+                       "model":  "qwen3.8:27b-q8_0",
+                       "color":  "#0E9E90",
+                       "size":  29,
+                       "note":  "Local and free"
+                   },
+                   {
+                       "id":  "coder",
+                       "name":  "Qwen Coder",
+                       "full":  "Qwen 3 Coder Next",
+                       "kind":  "local",
+                       "model":  "qwen3-coder-next:latest",
+                       "color":  "#15803D",
+                       "size":  51,
+                       "note":  "Local and free"
+                   },
+                   {
+                       "id":  "oss120",
+                       "name":  "GPT OSS",
+                       "full":  "GPT OSS 120B",
+                       "kind":  "local",
+                       "model":  "gpt-oss:120b",
+                       "color":  "#BE185D",
+                       "size":  65,
+                       "note":  "Local and free"
+                   },
+                   {
+                       "id":  "glm",
+                       "name":  "GLM Flash",
+                       "full":  "GLM 4.7 Flash",
+                       "kind":  "local",
+                       "model":  "glm-4.7-flash:q8_0",
+                       "color":  "#0891B2",
+                       "size":  32,
+                       "note":  "Local and free"
+                   },
+                   {
+                       "id":  "qwen36",
+                       "name":  "Qwen 35B",
+                       "full":  "Qwen 3.6 35B",
+                       "kind":  "local",
+                       "model":  "qwen3.6:35b-a3b",
+                       "color":  "#4D7C0F",
+                       "size":  23,
+                       "note":  "Local and free"
+                   },
+                   {
+                       "id":  "gemma26",
+                       "name":  "Gemma 26B",
+                       "full":  "Gemma 4 26B",
+                       "kind":  "local",
+                       "model":  "gemma4:26b-a4b-it-qat",
+                       "color":  "#B45309",
+                       "size":  16,
+                       "note":  "Local and free"
+                   },
+                   {
+                       "id":  "gemma4",
+                       "name":  "Gemma Small",
+                       "full":  "Gemma 4 E4B",
+                       "kind":  "local",
+                       "model":  "gemma4:e4b-it-qat",
+                       "color":  "#64748B",
+                       "size":  6,
+                       "note":  "Small and fast"
+                   }
+               ],
+    "cleaner":  "gemma4:e4b-it-qat"
+}

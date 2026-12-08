@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aidinal walkthrough</title>
+<link rel="icon" href="../icon.svg">
+<style>
+  :root { --bg:#090C0D; --card:#111716; --ink:#EEF2ED; --ink2:#C1CEC7; --ink3:#A1B0AA; --line:#2A3733; --mint:#C2EFD0; --warn:#FFC08F; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:1080px; margin:0 auto; padding:28px 20px 56px; }
+  header { display:flex; align-items:center; gap:12px; padding-bottom:20px; border-bottom:1px solid var(--line); }
+  header img { width:40px; height:40px; }
+  header b { font-size:23px; letter-spacing:-1.2px; }
+  .label { font:11px Consolas,monospace; letter-spacing:.16em; text-transform:uppercase; color:#A3BAA9; }
+  h1 { font:normal clamp(34px,5vw,56px)/1.05 Georgia,serif; letter-spacing:-.05em; margin:26px 0 10px; }
+  .lead { color:var(--ink2); max-width:720px; margin:0 0 8px; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin:22px 0 8px; }
+  nav a { color:var(--ink); text-decoration:none; font:12px Consolas,monospace; border:1px solid #3B5346; background:#1E3028; border-radius:6px; padding:7px 10px; }
+  nav a:hover { border-color:#fff; }
+  section { border-top:1px solid var(--line); margin-top:36px; padding-top:26px; }
+  .n { display:inline-grid; place-items:center; width:30px; height:30px; border-radius:50%; background:var(--mint); color:#13221A; font:600 14px Consolas,monospace; margin-right:10px; vertical-align:middle; }
+  h2 { font:normal 32px/1.15 Georgia,serif; letter-spacing:-.04em; margin:0 0 14px; }
+  .shot { border:1px solid var(--line); border-radius:14px; overflow:hidden; background:#0C1111; margin:0 0 18px; }
+  .shot img { display:block; width:100%; height:auto; }
+  .crop { aspect-ratio:914/601; }
+  .crop img { width:153.2%; max-width:none; margin-left:-6.13%; margin-top:-22.65%; }
+  .crop.r { aspect-ratio:374/601; max-width:440px; }
+  .crop.r img { width:374.3%; margin-left:-259.4%; margin-top:-55.3%; }
+  .cols { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+  .box { border:1px solid var(--line); border-radius:12px; background:var(--card); padding:14px 16px; }
+  .box h3 { margin:0 0 6px; font:600 13px/1.3 "Segoe UI",sans-serif; color:#E2EFE6; }
+  .box ul { margin:0; padding-left:18px; color:var(--ink2); font-size:14.5px; }
+  .box li { margin:4px 0; }
+  .box.gap { border-color:#5A4636; } .box.gap h3 { color:var(--warn); }
+  .side { display:grid; grid-template-columns:minmax(0,440px) minmax(0,1fr); gap:18px; align-items:start; }
+  .side .cols { grid-template-columns:minmax(0,1fr); }
+  .tag { font:11px Consolas,monospace; color:var(--ink3); margin:-8px 0 14px; }
+  table { width:100%; border-collapse:collapse; font-size:14.5px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); color:var(--ink2); vertical-align:top; }
+  th { color:#E2EFE6; font-weight:600; }
+  .logo { background:#0C1111; padding:28px; display:grid; place-items:center; }
+  .logo img { max-width:440px; width:100%; }
+  @media (max-width:820px) { .cols, .side { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="../icon.svg" alt=""><b>Aidinal</b></header>
+  <div class="label" style="margin-top:26px">Walkthrough for review</div>
+  <h1>What Aidinal is now</h1>
+  <p class="lead">Nine steps, in the order you would meet them. Each one says what changed, how to try it, and what is not proven yet. Give feedback by step number, for example: "Step 4, make the hold shorter."</p>
+  <p class="lead">The pictures were taken from the real app on this computer on November 29, without opening it on your screen. Step 5 uses the mock's sample data, and says so.</p>
+  <nav>
+    <a href="#s1">1 Opening</a><a href="#s2">2 Orbs</a><a href="#s3">3 Type</a><a href="#s4">4 Talk</a><a href="#s5">5 Handoffs</a>
+    <a href="#s6">6 Team board</a><a href="#s7">7 Models</a><a href="#s8">8 Safety</a><a href="#s9">9 Logo</a><a href="#gaps">Open gaps</a>
+  </nav>
+
+  <section id="s1">
+    <h2><span class="n">1</span>Opening Aidinal</h2>
+    <div class="shot"><img src="live.png" alt="The Aidinal orb terminal with ten model orbs and a conversation panel"></div>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>One window. The model picker and the conversation are the same screen.</li><li>It opens on the dark orb screen from your mock.</li><li>The Windows Terminal tabs and the square tiles are gone.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Click the Aidinal icon on the desktop.</li><li>Close the window. Everything behind it should stop.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>Closing the window to stop the agents has not been seen working.</li><li>The desktop icon may show the old picture until Windows refreshes it.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s2">
+    <h2><span class="n">2</span>The orbs</h2>
+    <div class="shot crop"><img src="live.png" alt="Ten glass orbs, one per model, on the dark stage"></div>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>Each model is a glass orb with light moving through it, in its own color.</li><li>Under each name: Cloud, Local, Offline or Working.</li><li>Drag an orb and the others slide out of its way. It stays where you drop it.</li><li>Orb size slider, from 52 to 140 px. Reset layout puts them back.</li><li>The Motion button pauses all movement.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Drag Fable across the stage and let go.</li><li>Slide Orb size to both ends.</li><li>Press Reset layout.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>Dragging has not been tested by hand.</li><li>"Offline" means a local model that is listed but not downloaded. That word may read as broken.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s3">
+    <h2><span class="n">3</span>Tap an orb to type</h2>
+    <div class="side">
+      <div class="shot crop r"><img src="live.png" alt="The conversation panel for Fable"></div>
+      <div class="cols">
+        <div class="box"><h3>What changed</h3><ul><li>A tap picks that model. The panel on the right becomes its conversation.</li><li>Type and press Enter, or press Send. Shift and Enter makes a new line.</li><li>While it works you see words such as "Reading" or "Running", and Send becomes Stop.</li><li>Replies are short bullets: what it did, its questions, then links. Send the letter m for more.</li><li>Start over asks twice before it clears a conversation.</li><li>Conversations are saved and come back when you reopen Aidinal.</li></ul></div>
+        <div class="box"><h3>Try it</h3><ul><li>Tap Sonnet and ask it to list the files in a folder.</li><li>Send m after its reply.</li><li>Close Aidinal, open it again, and check the conversation is still there.</li></ul></div>
+        <div class="box gap"><h3>Not proven</h3><ul><li>The conversation box is small, about 390 px tall. Long replies need scrolling.</li><li>Your slash commands such as /awake have not been tried in this window.</li><li>One conversation per model. Two Fable agents at once is not built.</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="s4">
+    <h2><span class="n">4</span>Hold an orb to talk</h2>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>Hold an orb still for about half a second and it listens. A ring glows around it.</li><li>Let go and your words are turned into text on this computer, by Handy.</li><li>The text lands in that model's message box. It is not sent until you press Send.</li><li>One recording can run up to 45 seconds.</li><li>Moving more than 8 px turns the press into a drag, so a drag never starts the microphone.</li><li>Tapping Right Alt still works anywhere, as before.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Hold Opus, say one sentence, and let go.</li><li>Read the text in the box, fix it if needed, then Send.</li><li>The first time, the window will ask to use the microphone.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>Holding to talk has not been tested end to end.</li><li>It needs a speech model picked inside Handy. Without one it says dictation is unavailable.</li><li>No cleanup of misheard words yet.</li><li>Sending a message to a model by saying its name is not built.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s5">
+    <h2><span class="n">5</span>Agents hand work to each other</h2>
+    <p class="tag">This picture uses the mock's sample data. The live screen showed no lines yet, because no agent had messaged another in the saved session.</p>
+    <div class="shot"><img src="sample.png" alt="Sample view: lines between orbs and the handoff inspector showing a note from Fable to Sonnet"></div>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>When one agent sends a note to another, a line joins their orbs, with a dot moving in the direction it went.</li><li>Click a line and the Handoff inspector shows who sent it, when, and the exact words.</li><li>The other agent reads the note at the start of its next turn. Nothing wakes it up.</li><li>Every agent also gets a short summary of what the others were asked and what they last did.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Tell Sonnet: "Send Opus this message: check the login page."</li><li>Watch for a line from Sonnet to Opus, and click it.</li><li>Then ask Opus what message it got.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>The message itself works: I tested Sonnet to Opus. The line appearing on the live screen has not been seen.</li><li>Agents do not start work on their own when they get a note. You still send the next message.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s6">
+    <h2><span class="n">6</span>The full team board</h2>
+    <div class="shot"><img src="board.png" alt="The full team board page with orbs, the board list and a conversation"></div>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>A second page, reached from "Full team board" at the bottom right.</li><li>It lists each agent: what it was asked, and its last result.</li><li>It shows memory in use and which local model is loaded.</li><li>It is restyled dark to match the orb screen.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Open it after two agents have done some work.</li><li>Check that each row matches what you asked.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>It repeats much of the orb screen. One of the two should probably go.</li><li>Its orbs are the older plain kind, not the glass ones.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s7">
+    <h2><span class="n">7</span>Models</h2>
+    <div class="box">
+      <table>
+        <tr><th>Model</th><th>Where it runs</th><th>State on this computer</th></tr>
+        <tr><td>Fable, Opus, Sonnet</td><td>Claude, in the cloud</td><td>Ready</td></tr>
+        <tr><td>Qwen 27B, Qwen Coder, GPT OSS</td><td>This computer, free</td><td>Downloaded</td></tr>
+        <tr><td>GLM Flash, Qwen 35B, Gemma 26B, Gemma Small</td><td>This computer, free</td><td>Listed. Downloads when you ask (6 to 32 GB)</td></tr>
+      </table>
+    </div>
+    <div class="cols" style="margin-top:14px">
+      <div class="box"><h3>What changed</h3><ul><li>Ten models, up from six. GLM is in as GLM 4.7 Flash.</li><li>Opening a local model unloads the other local ones, so only your pick uses memory.</li><li>A listed model shows a Download button in place of Send.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Tap Gemma Small and press Download. It is the smallest, at 6 GB.</li><li>Then send it one message.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>No local model has been run inside the new window.</li><li>The first local answer took 141 seconds in my earlier test.</li><li>GLM 5.3 is not here. It is paid and cloud-only on Ollama.</li><li>No hosted OpenAI model.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s8">
+    <h2><span class="n">8</span>Safety</h2>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>Every agent has full access to this computer, with no permission prompts.</li><li>A command that looks like sending a message or spending money stops on a window with the whole command, and Approve and Deny.</li><li>Every choice is written to a log.</li></ul></div>
+      <div class="box"><h3>Try it</h3><ul><li>Ask an agent to email someone. The window should appear.</li><li>Press Deny, and check the agent shows you the draft.</li></ul></div>
+      <div class="box gap"><h3>Not proven</h3><ul><li>The window has not been shown on screen. Only its matching rules were tested.</li><li>It watches terminal commands only. A click in a browser gets past it.</li><li>It is a separate pop-up, not part of the orb screen.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="s9">
+    <h2><span class="n">9</span>The logo</h2>
+    <div class="shot logo"><img src="logo.png" alt="The Aidinal logo: an orange ribbon folded into an A, beside the name"></div>
+    <div class="cols">
+      <div class="box"><h3>What changed</h3><ul><li>An orange ribbon folded into an A, from the other session.</li><li>It is in the app header, the window icon and the desktop shortcut.</li></ul></div>
+      <div class="box"><h3>Decide</h3><ul><li>Keep the ribbon, or switch to one of the glass orb logos I made earlier.</li></ul></div>
+      <div class="box gap"><h3>Note</h3><ul><li>The header writes "Aidinal" with a capital A. The logo file writes "aidinal" in lower case.</li></ul></div>
+    </div>
+  </section>
+
+  <section id="gaps">
+    <h2>Open gaps, in one list</h2>
+    <div class="box"><ul>
+      <li>Not built: saying a model's name to switch, speech cleanup, the ticket runner and scorecard, automatic model updates, the two-hour day command, reading texts.</li>
+      <li>Needs your hands: dragging, hold to talk, closing the window, your slash commands, a local model in this window.</li>
+      <li>Design questions: the small conversation box, the word "Offline", two pages that overlap, the pop-up approval window.</li>
+    </ul></div>
+  </section>
+</main>
+</body>
+</html>
