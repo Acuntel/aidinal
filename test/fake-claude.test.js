@@ -195,6 +195,25 @@ test('isRealClaudeDir sees through a junction that leads into the real folder, f
   assert.equal(fake.isRealClaudeDir(sb.config, [home]), false);
 });
 
+test('a slot folder whose projects folder is a junction into the real <home>/.claude writes nothing there, and a temp folder inside it exits 3', TIMEOUT, async () => {
+  const sb = sandbox();
+  const home = path.join(sb.root, 'home');
+  const realProjects = path.join(home, '.claude', 'projects');
+  fs.mkdirSync(realProjects, { recursive: true });
+  // The layout an account slot has: its own folder, with projects joined to the real one.
+  const slot = path.join(home, '.claude-accounts', 'account-1');
+  fs.mkdirSync(slot, { recursive: true });
+  fs.symlinkSync(realProjects, path.join(slot, 'projects'), 'junction');
+  const r = await runFake(['-p', 'hello'], sb, { env: { CLAUDE_CONFIG_DIR: slot, USERPROFILE: home, HOME: home } });
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /will not write inside the real Claude Code folder\./);
+  assert.deepEqual(fs.readdirSync(realProjects), [], 'no transcript reached the real projects folder');
+  const tmp = await runFake(['-p', 'hello'], sb, { env: { CLAUDE_CODE_TMPDIR: path.join(home, '.claude', 'tmp'), USERPROFILE: home, HOME: home } });
+  assert.equal(tmp.code, 3);
+  assert.match(tmp.err, /will not use the real Claude Code folder/);
+  assert.equal(fs.existsSync(path.join(home, '.claude', 'tmp')), false);
+});
+
 // ---------- hooks as written ----------
 
 test('matchers: names, alternatives, regular expressions, star and empty', () => {
@@ -228,19 +247,30 @@ test('exec form runs the program with its args, and a matcher keeps a hook to it
   assert.equal(typeof i.session_id, 'string');
 });
 
+// Git Bash where Git for Windows installs it, found without asking the fake, so the test does not check the code against itself.
+function installedGitBash() {
+  if (process.platform !== 'win32') return '';
+  return [process.env.ProgramFiles, process.env.ProgramW6432].filter(Boolean).map(p => path.join(p, 'Git', 'bin', 'bash.exe')).find(f => fs.existsSync(f)) || '';
+}
+
 test('shell form runs through Git Bash when found, and through PowerShell otherwise', TIMEOUT, async () => {
-  const shellHook = { type: 'command', command: `node "${fwd(path.join(FIX, 'log-hook.js'))}" shell`, timeout: 30 };
+  // Git Bash turns $0 into its own path and PowerShell into nothing, so the tag the hook logs tells which shell ran it.
+  const shellHook = { type: 'command', command: `node "${fwd(path.join(FIX, 'log-hook.js'))}" "tag-$0"`, timeout: 30 };
   const settings = inlineSettings({ PreToolUse: [{ matcher: 'Bash', hooks: [shellHook] }] });
   const bash = sandbox();
   const viaBash = await runFake(['-p', '[bash]', '--settings', settings], bash);
   assert.equal(viaBash.code, 0, viaBash.err);
-  assert.deepEqual(readLog(bash.log).map(e => e.tag + ':' + e.event), ['shell:PreToolUse']);
+  const [first] = readLog(bash.log);
+  assert.equal(first.event, 'PreToolUse');
+  if (process.platform !== 'win32') assert.match(first.tag, /^tag-\S*sh$/);
+  else if (installedGitBash()) assert.match(first.tag, /^tag-\S*bash/i, 'Git Bash ran the hook');
   const ps = sandbox({ FAKE_CLAUDE_SHELL: 'powershell' });
   const viaPs = await runFake(['-p', '[bash]', '--settings', settings], ps);
   assert.equal(viaPs.code, 0, viaPs.err);
-  assert.deepEqual(readLog(ps.log).map(e => e.tag + ':' + e.event), ['shell:PreToolUse']);
+  const psTag = readLog(ps.log).map(e => e.tag + ':' + e.event);
+  if (process.platform === 'win32') assert.deepEqual(psTag, ['tag-:PreToolUse'], 'PowerShell ran the hook');
   assert.equal(fake.shellFor({ env: { ...cleanEnv(), FAKE_CLAUDE_SHELL: 'powershell' } }).name, process.platform === 'win32' ? 'powershell' : 'sh');
-  if (process.platform === 'win32') assert.equal(fake.shellFor({ env: cleanEnv() }).name, fake.findGitBash(cleanEnv()) ? 'bash' : 'powershell');
+  if (installedGitBash()) assert.equal(fake.shellFor({ env: cleanEnv() }).name, 'bash');
   if (process.platform === 'win32') assert.equal(fake.findGitBash({ PATH: '', CLAUDE_CODE_GIT_BASH_PATH: path.join(FIX, 'no-bash.exe') }), '');
 });
 
@@ -278,15 +308,20 @@ test('without onFailure the same failures pass, and the timed out hook is stoppe
   assert.equal(exit2.ran, false, 'exit 2 always blocks a PreToolUse call');
 });
 
-test('a hook asking to deny in JSON blocks, and an async hook never blocks yet still runs before exit', TIMEOUT, async () => {
+// Long enough that the Edit's PostToolUse hook is logged first even on a busy computer, unless the async hook is awaited.
+const ASYNC_HOOK_MS = 3000;
+
+test('a hook asking to deny in JSON blocks, and an async hook neither blocks nor holds up the call, yet still runs before exit', TIMEOUT, async () => {
   const sb = sandbox();
   const deny = { type: 'command', command: fwd(process.execPath), args: ['-e', 'process.stdin.resume();process.stdin.on("end",()=>process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Not today."}})))'], timeout: 10 };
-  const asyncSlow = { ...execHook('slow-hook.js', ['600']), async: true, onFailure: 'block' };
+  // Awaited, this hook would hold the Edit for ASYNC_HOOK_MS and then block it with exit 2.
+  const asyncSlow = { ...execHook('slow-hook.js', [String(ASYNC_HOOK_MS), '2']), async: true, onFailure: 'block' };
   const settings = inlineSettings({ PreToolUse: [{ matcher: 'Bash', hooks: [deny] }, { matcher: 'Edit', hooks: [asyncSlow] }], PostToolUse: [{ matcher: '*', hooks: [execHook('log-hook.js', ['exec'])] }] });
   const r = await runFake(['-p', '[bash] [edit]', '--settings', settings], sb);
   assert.equal(r.code, 0, r.err);
   const log = readLog(sb.log).map(e => e.event === 'PostToolUse' ? 'PostToolUse:' + e.input.tool_name : e.event);
-  assert.deepEqual(log.sort(), ['PostToolUse:Edit', 'slow-hook-finished']);
+  assert.deepEqual(log, ['PostToolUse:Edit', 'slow-hook-finished'], 'the Edit went on at once, and the fake waited for the async hook before it exited');
+  assert.equal(fs.readFileSync(path.join(sb.work, 'notes.md'), 'utf8'), 'A line written by the fake Claude Code.\n', 'the edit was applied');
   const denied = transcriptRecords(sb).find(rec => rec.type === 'user' && Array.isArray(rec.message.content) && rec.message.content[0].is_error);
   assert.match(denied.message.content[0].content, /Not today\./);
 });
@@ -445,6 +480,36 @@ test('[statusline] runs the status line command with model, tokens, cost and rat
   assert.equal(typeof p.cost.total_cost_usd, 'number');
   const none = await runFake(['-p', '[statusline]'], sandbox());
   assert.equal(none.code, 0);
+});
+
+test('[workflow x|2|1|off] keeps its agents quiet: no hook runs for them, yet the note and their files are there', TIMEOUT, async () => {
+  const sb = sandbox();
+  const settings = settingsFile(sb, 'settings-log.json');
+  const r = await runFake(['-p', '[workflow x|2|1|off]', '--settings', settings, '--output-format', 'json'], sb);
+  assert.equal(r.code, 0, r.err);
+  const log = readLog(sb.log);
+  const seq = log.map(label);
+  assert.deepEqual(log.filter(e => e.input && e.input.agent_type === 'workflow-subagent').map(label), [], seq.join('\n'));
+  assert.equal(seq.some(s => /^Subagent(Start|Stop)/.test(s)), false, seq.join('\n'));
+  assert.deepEqual(seq.filter(s => /ToolUse/.test(s)), ['PreToolUse:Workflow', 'PostToolUse:Workflow']);
+  assert.ok(log.some(e => e.event === 'note' && /<summary>Dynamic workflow "x" completed<\/summary>/.test(e.note)), seq.join('\n'));
+  const session = JSON.parse(r.out).session_id;
+  const runs = path.join(sb.config, 'projects', fake.projectKey(sb.work), session, 'subagents', 'workflows');
+  const files = walk(runs).map(f => path.basename(f));
+  assert.equal(files.filter(f => /^agent-a[0-9a-f]{16}\.jsonl$/.test(f)).length, 2, files.join('\n'));
+  assert.equal(files.filter(f => /^agent-a[0-9a-f]{16}\.meta\.json$/.test(f)).length, 2, files.join('\n'));
+});
+
+test('[keys elicitation] asks through an MCP elicitation: a Notification with notification_type elicitation_dialog', TIMEOUT, async () => {
+  const sb = sandbox();
+  const settings = settingsFile(sb, 'settings-log.json');
+  const r = await runFake(['-p', '[keys elicitation]', '--settings', settings], sb);
+  assert.equal(r.code, 0, r.err);
+  const log = readLog(sb.log);
+  // In print mode the person's answer is a fixed Decline, so the tool call fails as rejected.
+  assertInOrder(log.map(label), ['PreToolUse:mcp__example__ask', 'Notification', 'PostToolUseFailure:mcp__example__ask', 'Stop']);
+  const notes = log.filter(e => e.event === 'Notification').map(e => [e.input.notification_type, e.input.message]);
+  assert.deepEqual(notes, [['elicitation_dialog', 'An MCP server needs your input']]);
 });
 
 // ---------- files in the real layouts ----------

@@ -1,16 +1,24 @@
 'use strict';
 // The hidden self-check runner. It runs the steps in smoke/steps in file-name order, blocks and records every call that
 // could show, focus or open something, checks every window at each step end, and writes smoke.json and smoke.txt.
-// It never shows a window and never quits the app; the caller does that once run() resolves.
+// It never shows a window and never quits the app; the caller does that once run() resolves. The traps stay on after
+// that, unless ctx.restoreTraps, so a step still going after its time is up cannot reach the screen: what it tries then
+// is charged to it, and smoke.json and smoke.txt are written again with ok false.
+// A page's own alert() and confirm() boxes do not go through the dialog module, so no trap here stops them, even in a
+// hidden window. lib/windows.js must make every window with webPreferences.disableDialogs while the self-check runs;
+// a window without it fails the first step it is seen in.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { AsyncLocalStorage } = require('async_hooks');
 
 const STEP_TIMEOUT_MS = 120000;
 const WAIT_TIMEOUT_MS = 20000;
 const WAIT_EVERY_MS = 50;
 const STEP_FILE = /^\d.*\.js$/;
-const WINDOW_METHODS = ['show', 'showInactive', 'focus', 'moveTop', 'restore', 'maximize', 'setFullScreen', 'flashFrame'];
+const AFTER_STEPS = '(after the steps)';
+// minimize() puts even a hidden window on the taskbar, and setKiosk() goes full screen without setFullScreen().
+const WINDOW_METHODS = ['show', 'showInactive', 'focus', 'moveTop', 'restore', 'maximize', 'minimize', 'setFullScreen', 'setKiosk', 'flashFrame'];
 const DEVTOOLS_METHODS = ['openDevTools', 'toggleDevTools', 'inspectElement'];
 const optionsOf = args => (args.length > 1 ? args[1] : args[0]) || {};
 // The answer a person closing the box would give: cancelId, else the first Cancel or No button, else the first, as Electron does.
@@ -30,9 +38,11 @@ const SHELL_ANSWERS = { openPath: () => Promise.resolve(''), openExternal: () =>
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Every window that is open and visible right now. */
+const isMinimized = win => typeof win.isMinimized === 'function' && win.isMinimized();
+
+/** Every open window on screen right now: visible, or minimized to the taskbar, which Windows does not call visible. */
 function visibleWindows(BrowserWindow) {
-  return BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && w.isVisible());
+  return BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && (w.isVisible() || isMinimized(w)));
 }
 
 /** Replaces target[key] with make(original) and remembers how to put the original back. */
@@ -162,38 +172,68 @@ function helper(run, name, notes) {
   };
 }
 
+/** Loads a step and starts it, with its time limit. */
+function startStep(run, file, name, notes) {
+  const mod = require(path.join(run.stepsDir, file));
+  const fn = typeof mod === 'function' ? mod : mod && mod.run;
+  if (typeof fn !== 'function') throw new Error(`${file} does not export a step function.`);
+  const timeout = (mod && mod.timeout) || STEP_TIMEOUT_MS;
+  return withTimeout(fn(helper(run, name, notes)), timeout, `The step took longer than ${timeout} ms.`);
+}
+
 async function runStep(run, file) {
   const name = file.replace(/\.js$/, '');
   const notes = [];
   const t0 = Date.now();
   let ok = true;
   try {
-    const mod = require(path.join(run.stepsDir, file));
-    const fn = typeof mod === 'function' ? mod : mod && mod.run;
-    if (typeof fn !== 'function') throw new Error(`${file} does not export a step function.`);
-    const timeout = (mod && mod.timeout) || STEP_TIMEOUT_MS;
-    await withTimeout(fn(helper(run, name, notes)), timeout, `The step took longer than ${timeout} ms.`);
+    // The step runs in its own async context, so a call it makes after its time is up is still charged to it.
+    await run.stepOf.run(name, () => startStep(run, file, name, notes));
   } catch (e) {
     ok = false;
     notes.push(`Failed: ${e.message}`);
   }
-  return { name, ok, ms: Date.now() - t0, notes };
+  return { name, ok, ms: Date.now() - t0, notes: [...notes] };
 }
 
-/** After a step: windows outside the factory are strays, and any visible window fails the step. */
-function checkStep(run, step, before) {
-  run.Windows.getAllWindows().forEach(w => run.checkStray(w, step.name));
-  const visible = visibleWindows(run.Windows);
-  run.result.visibleAtEnd = Math.max(run.result.visibleAtEnd, visible.length);
-  visible.forEach(w => w.hide());
-  const shown = run.result.shown.slice(before.shown).map(e => e.what);
-  const strays = run.result.strayWindows.slice(before.strays).map(w => `"${w.title}"`);
+const lastPrefs = win => { try { return win.webContents.getLastWebPreferences() || {}; } catch { return {}; } };
+// A closing window's page can be gone before the window is; a page that is gone opens nothing.
+const pageGone = win => !win.webContents || (typeof win.webContents.isDestroyed === 'function' && win.webContents.isDestroyed());
+/** True the first time a window is seen whose page can open alert and confirm boxes: one made without disableDialogs. */
+function dialogsOpen(run, win) {
+  if (pageGone(win) || run.dialogsSeen.has(win) || lastPrefs(win).disableDialogs === true) return false;
+  run.dialogsSeen.add(win);
+  return true;
+}
+
+/** After a step: windows outside the factory are strays, any window on screen fails the step, and so does a window whose page can open dialogs. */
+function checkStep(run, step) {
+  const open = run.Windows.getAllWindows().filter(w => !w.isDestroyed());
+  open.forEach(w => run.checkStray(w, step.name));
+  // Hiding a minimized window takes it off the taskbar but leaves it minimized, so one hidden here counts again only once visible.
+  const onScreen = visibleWindows(run.Windows).filter(w => w.isVisible() || !run.hiddenMinimized.has(w));
+  const onScreenLabels = onScreen.map(w => label(run.kindOf, w) + (isMinimized(w) ? ' (minimized to the taskbar)' : ''));
+  const dialogs = open.filter(w => dialogsOpen(run, w)).map(w => label(run.kindOf, w));
+  run.result.visibleAtEnd = Math.max(run.result.visibleAtEnd, onScreen.length);
+  onScreen.forEach(w => { if (isMinimized(w)) run.hiddenMinimized.add(w); w.hide(); });
   const problems = [
-    visible.length ? `${visible.length} window${visible.length === 1 ? ' was' : 's were'} visible at the end of the step: ${visible.map(w => label(run.kindOf, w)).join(', ')}.` : '',
-    shown.length ? `This step tried to show or open something: ${[...new Set(shown)].join(', ')}.` : '',
-    strays.length ? `This step made a window outside lib/windows.js: ${strays.join(', ')}.` : '',
+    onScreen.length ? `${onScreen.length} window${onScreen.length === 1 ? ' was' : 's were'} visible at the end of the step: ${onScreenLabels.join(', ')}.` : '',
+    dialogs.length ? `${dialogs.length === 1 ? 'A window' : `${dialogs.length} windows`} without webPreferences.disableDialogs can open alert and confirm boxes that no trap stops: ${dialogs.join(', ')}.` : '',
   ].filter(Boolean);
   return problems.length ? { ...step, ok: false, notes: [...step.notes, ...problems] } : step;
+}
+
+/** Each step with what was charged to it, even after it ended: what it tried to show or open, and the stray windows it made. */
+function charged(result) {
+  return result.steps.map(step => {
+    const shown = [...new Set(result.shown.filter(e => e.step === step.name).map(e => e.what))];
+    const strays = result.strayWindows.filter(w => w.step === step.name).map(w => `"${w.title}"`);
+    const problems = [
+      shown.length ? `This step tried to show or open something: ${shown.join(', ')}.` : '',
+      strays.length ? `This step made a window outside lib/windows.js: ${strays.join(', ')}.` : '',
+    ].filter(Boolean);
+    return problems.length ? { ...step, ok: false, notes: [...step.notes, ...problems] } : step;
+  });
 }
 
 /** True when every step passed, nothing was shown, no window was a stray and none was visible at a step end. */
@@ -211,27 +251,40 @@ function summary(result) {
   return [head, ...steps, ...shown, ...strays].join('\n') + '\n';
 }
 
-function setup(ctx) {
-  const electron = ctx.electron || require('electron');
-  const outDir = ctx.outDir || process.env.AIDINAL_SMOKE_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-smoke-'));
-  const real = ctx.real !== undefined ? !!ctx.real : process.env.AIDINAL_SMOKE_REAL === '1';
-  const result = { ok: true, real, steps: [], shown: [], strayWindows: [], visibleAtEnd: 0, bench: {} };
-  const run = { ctx, electron, outDir, result, current: '(start)', stepsDir: ctx.stepsDir || path.join(__dirname, 'steps'), kindOf: ctx.kindOf || defaultKindOf(), strays: new WeakSet() };
-  // BaseWindow.getAllWindows also lists windows that are not BrowserWindows; older Electron has only BrowserWindow.
-  run.Windows = electron.BaseWindow && typeof electron.BaseWindow.getAllWindows === 'function' ? electron.BaseWindow : electron.BrowserWindow;
+/** Writes smoke.json and smoke.txt from what the run has found so far, and returns that result. */
+function save(run) {
+  const r = run.result;
+  const found = { ...r, steps: charged(r), shown: [...r.shown], strayWindows: [...r.strayWindows], bench: { ...r.bench } };
+  const res = { ...found, ok: passed(found) };
+  fs.writeFileSync(path.join(run.outDir, 'smoke.json'), JSON.stringify(res, null, 2));
+  fs.writeFileSync(path.join(run.outDir, 'smoke.txt'), summary(res));
+  run.saved = true;
+  return res;
+}
+
+/** What a run records: calls that were blocked, stray windows, and windows made visible. */
+function recorders(run) {
+  const { electron, result } = run;
+  // Once smoke.json is written, anything found later writes it again, with ok false.
+  const changed = () => {
+    if (!run.saved) return;
+    try { save(run); } catch (e) { process.stderr.write(`The self-check could not write its result again: ${e.message}\n`); }
+  };
   run.record = entry => {
     const target = entry.target && entry.target.webContents ? entry.target : electron.BrowserWindow.getAllWindows().find(w => entry.target && w.webContents === entry.target);
-    result.shown.push({ what: entry.what, step: entry.step || run.current, kind: target ? kindSafe(run.kindOf, target) : null, title: target ? titleSafe(target) : '' });
+    result.shown.push({ what: entry.what, step: entry.step || run.stepNow(), kind: target ? kindSafe(run.kindOf, target) : null, title: target ? titleSafe(target) : '' });
+    changed();
   };
   run.checkStray = (win, step) => {
     if (run.strays.has(win) || win.isDestroyed() || kindSafe(run.kindOf, win)) return;
     run.strays.add(win);
     result.strayWindows.push({ step, title: titleSafe(win) });
+    changed();
   };
   // A window made with show:true is on screen as soon as Electron builds it: hide it at once, and look again once the
   // code that made it has finished, when the factory has also tagged it.
   run.onCreated = (event, win) => {
-    const step = run.current;
+    const step = run.stepNow();
     const look = () => {
       if (win.isDestroyed() || !win.isVisible()) return;
       win.hide();
@@ -243,32 +296,64 @@ function setup(ctx) {
   return run;
 }
 
+function setup(ctx) {
+  const electron = ctx.electron || require('electron');
+  const outDir = ctx.outDir || process.env.AIDINAL_SMOKE_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-smoke-'));
+  // Made before the first step, so a step can save a picture there.
+  fs.mkdirSync(outDir, { recursive: true });
+  const real = ctx.real !== undefined ? !!ctx.real : process.env.AIDINAL_SMOKE_REAL === '1';
+  const result = { ok: true, real, steps: [], shown: [], strayWindows: [], visibleAtEnd: 0, bench: {} };
+  const run = {
+    ctx, electron, outDir, result, current: '(start)', saved: false, stepsDir: ctx.stepsDir || path.join(__dirname, 'steps'), kindOf: ctx.kindOf || defaultKindOf(),
+    stepOf: new AsyncLocalStorage(), strays: new WeakSet(), hiddenMinimized: new WeakSet(), dialogsSeen: new WeakSet(),
+  };
+  // BaseWindow.getAllWindows also lists windows that are not BrowserWindows; older Electron has only BrowserWindow.
+  run.Windows = electron.BaseWindow && typeof electron.BaseWindow.getAllWindows === 'function' ? electron.BaseWindow : electron.BrowserWindow;
+  // A call made inside a step's own code is charged to that step, even after its time is up; any other to the step running now.
+  run.stepNow = () => run.stepOf.getStore() || run.current;
+  return recorders(run);
+}
+
+// A run's traps stay on after it ends; the next run on the same electron takes them off before it puts on its own.
+const lingering = new WeakMap();
+/** Puts a run's traps on, after taking off any an earlier run left, and returns how to take them off. */
+function trapFor(r) {
+  const earlier = lingering.get(r.electron);
+  if (earlier) earlier();
+  const untrap = trap(r.electron, r.record);
+  r.electron.app.on('browser-window-created', r.onCreated);
+  let on = true;
+  const release = () => {
+    if (!on) return;
+    on = false;
+    if (lingering.get(r.electron) === release) lingering.delete(r.electron);
+    r.electron.app.removeListener('browser-window-created', r.onCreated);
+    untrap();
+  };
+  lingering.set(r.electron, release);
+  return release;
+}
+
 /**
- * Runs the self-check. ctx: { electron, stepsDir, outDir, only, real, kindOf, ...anything the steps need }.
+ * Runs the self-check. ctx: { electron, stepsDir, outDir, only, real, kindOf, restoreTraps, ...anything the steps need }.
+ * The traps stay on after it resolves unless ctx.restoreTraps is true.
  * @returns {Promise<object>} the result, also written to <outDir>/smoke.json and smoke.txt
  */
 async function run(ctx = {}) {
   const r = setup(ctx);
   const files = stepFiles(r.stepsDir, ctx.only !== undefined ? ctx.only : process.env.AIDINAL_SMOKE_ONLY);
-  const untrap = trap(r.electron, r.record);
-  r.electron.app.on('browser-window-created', r.onCreated);
+  const release = trapFor(r);
   try {
     if (!files.length) r.result.steps.push({ name: '(steps)', ok: false, ms: 0, notes: [ctx.only || process.env.AIDINAL_SMOKE_ONLY ? `No step matched ${ctx.only || process.env.AIDINAL_SMOKE_ONLY}.` : `No steps were found in ${r.stepsDir}.`] });
     for (const file of files) {
       r.current = file.replace(/\.js$/, '');
-      const before = { shown: r.result.shown.length, strays: r.result.strayWindows.length };
-      r.result.steps.push(checkStep(r, await runStep(r, file), before));
+      r.result.steps.push(checkStep(r, await runStep(r, file)));
     }
   } finally {
-    r.electron.app.removeListener('browser-window-created', r.onCreated);
-    untrap();
+    r.current = AFTER_STEPS;
+    if (ctx.restoreTraps) release();
   }
-  const found = r.result;
-  const res = { ...found, ok: passed(found) };
-  fs.mkdirSync(r.outDir, { recursive: true });
-  fs.writeFileSync(path.join(r.outDir, 'smoke.json'), JSON.stringify(res, null, 2));
-  fs.writeFileSync(path.join(r.outDir, 'smoke.txt'), summary(res));
-  return res;
+  return save(r);
 }
 
 module.exports = { run, trap, visibleWindows, until, summary, passed };

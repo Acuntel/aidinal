@@ -18,25 +18,37 @@ function create({ fixedExports = false } = {}) {
   app.quit = () => log('app.quit');
 
   class WebContents extends EventEmitter {
+    constructor(prefs) { super(); this.prefs = { ...prefs }; }
     openDevTools() { log('openDevTools'); }
     toggleDevTools() { log('toggleDevTools'); }
     inspectElement() { log('inspectElement'); }
     executeJavaScript(code) { return Promise.resolve(code); }
+    // In Electron's native bindings, not its typings: the webPreferences the window was made with.
+    getLastWebPreferences() {
+      if (this.destroyed) throw new Error('Object has been destroyed');
+      return { ...this.prefs };
+    }
+    isDestroyed() { return !!this.destroyed; }
   }
   class BaseWindow extends EventEmitter {
     static getAllWindows() { return windows.filter(w => !w.destroyed); }
   }
+  // Minimized windows behave as on Windows: minimize() puts even a hidden window on the taskbar, a minimized window is
+  // not called visible, and hide() takes it off the taskbar but leaves it minimized.
   Object.assign(BaseWindow.prototype, {
     show() { this.visible = true; log('show'); },
     showInactive() { this.visible = true; log('showInactive'); },
     focus() { log('focus'); },
     moveTop() { log('moveTop'); },
-    restore() { this.visible = true; log('restore'); },
+    restore() { this.visible = true; this.minimized = false; log('restore'); },
     maximize() { this.visible = true; log('maximize'); },
+    minimize() { this.visible = true; this.minimized = true; log('minimize'); },
     setFullScreen(on) { if (on) this.visible = true; log('setFullScreen'); },
+    setKiosk(on) { if (on) this.visible = true; log('setKiosk'); },
     flashFrame() { log('flashFrame'); },
     hide() { this.visible = false; },
-    isVisible() { return !!this.visible && !this.destroyed; },
+    isVisible() { return !!this.visible && !this.minimized && !this.destroyed; },
+    isMinimized() { return !!this.minimized && !this.destroyed; },
     isDestroyed() { return !!this.destroyed; },
     getTitle() { return this.title; },
     close() { this.destroyed = true; this.emit('closed'); },
@@ -48,7 +60,7 @@ function create({ fixedExports = false } = {}) {
       this.id = windows.length + 1;
       this.visible = opts.show !== false;
       this.title = opts.title || '';
-      this.webContents = new WebContents();
+      this.webContents = new WebContents(opts.webPreferences);
       windows.push(this);
       app.emit('browser-window-created', {}, this);
       app.emit('web-contents-created', {}, this.webContents);

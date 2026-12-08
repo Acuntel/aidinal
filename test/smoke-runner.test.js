@@ -26,11 +26,16 @@ function stepsDir(files) {
   return dir;
 }
 // The factory's tag, as lib/windows.js keeps it: windows made through makeWindow have a kind, every other one is a stray.
+// As lib/windows.js must in the self-check, it also turns off the page's own alert and confirm boxes.
 function factory(electron) {
   const kinds = new WeakMap();
   return {
     kindOf: win => kinds.get(win) || null,
-    make: (kind, opts = {}) => { const win = new electron.BrowserWindow({ show: false, ...opts }); kinds.set(win, kind); return win; },
+    make: (kind, opts = {}) => {
+      const win = new electron.BrowserWindow({ show: false, webPreferences: { disableDialogs: true }, ...opts });
+      kinds.set(win, kind);
+      return win;
+    },
   };
 }
 
@@ -95,6 +100,7 @@ const TRAPPED_STEP = `module.exports = async s => {
   const e = s.electron;
   const win = s.ctx.make('orb', { title: 'Orb one' });
   win.show(); win.showInactive(); win.focus(); win.moveTop(); win.restore(); win.maximize(); win.setFullScreen(true); win.flashFrame(true);
+  win.minimize(); win.setKiosk(true);
   e.Menu.buildFromTemplate([]).popup();
   void e.Tray.prototype.setToolTip;
   const tray = new e.Tray('icon.png'); tray.setToolTip('Aidinal'); tray.popUpContextMenu(); tray.displayBalloon({});
@@ -108,7 +114,7 @@ const TRAPPED_STEP = `module.exports = async s => {
   e.shell.beep(); e.app.focus();
 };`;
 const TRAPPED = ['BrowserWindow.show', 'BrowserWindow.showInactive', 'BrowserWindow.focus', 'BrowserWindow.moveTop', 'BrowserWindow.restore', 'BrowserWindow.maximize',
-  'BrowserWindow.setFullScreen', 'BrowserWindow.flashFrame', 'Menu.popup', 'Tray', 'Tray.popUpContextMenu', 'Tray.displayBalloon', 'dialog.showMessageBox', 'dialog.showMessageBoxSync',
+  'BrowserWindow.setFullScreen', 'BrowserWindow.flashFrame', 'BrowserWindow.minimize', 'BrowserWindow.setKiosk', 'Menu.popup', 'Tray', 'Tray.popUpContextMenu', 'Tray.displayBalloon', 'dialog.showMessageBox', 'dialog.showMessageBoxSync',
   'dialog.showOpenDialog', 'dialog.showOpenDialogSync', 'dialog.showSaveDialog', 'dialog.showSaveDialogSync', 'dialog.showErrorBox', 'Notification.show', 'webContents.openDevTools',
   'webContents.toggleDevTools', 'webContents.inspectElement', 'shell.openPath', 'shell.openExternal', 'shell.beep', 'app.focus'];
 
@@ -117,7 +123,7 @@ for (const fixedExports of [false, true]) {
     const electron = fakeElectron.create({ fixedExports });
     const f = factory(electron);
     const original = { Tray: electron.Tray, proto: electron.Tray.prototype };
-    const ctx = { electron, stepsDir: stepsDir({ '10-trapped.js': TRAPPED_STEP }), outDir: tempDir('out'), kindOf: f.kindOf, make: f.make };
+    const ctx = { electron, stepsDir: stepsDir({ '10-trapped.js': TRAPPED_STEP }), outDir: tempDir('out'), kindOf: f.kindOf, make: f.make, restoreTraps: true };
     const result = await smoke.run(ctx);
     const whats = [...new Set(result.shown.map(e => e.what.replace(/ \(.*\)$/, '')))];
     assert.deepEqual(whats.sort(), [...TRAPPED].sort());
@@ -134,7 +140,7 @@ for (const fixedExports of [false, true]) {
     const win = electron.BrowserWindow.getAllWindows()[0];
     win.show();
     electron.Menu.buildFromTemplate([]).popup();
-    assert.deepEqual(electron.calls.slice(-2), ['show', 'Menu.popup'], 'the traps come off when the run ends');
+    assert.deepEqual(electron.calls.slice(-2), ['show', 'Menu.popup'], 'with restoreTraps the traps come off when the run ends');
     assert.equal(electron.Tray, original.Tray);
     assert.equal(Object.getPrototypeOf(new electron.Tray('again')), original.proto);
   });
@@ -168,7 +174,7 @@ test('a window made outside lib/windows.js is a stray, a window made visible is 
     '40-visible.js': "module.exports = async s => { const w = s.ctx.make('hub', { title: 'Hub' }); w.visible = true; };",
     '50-closed.js': "module.exports = async s => { for (const w of s.windows()) w.close(); };",
   });
-  const result = await smoke.run({ electron, stepsDir: dir, outDir: tempDir('out'), kindOf: f.kindOf, make: f.make });
+  const result = await smoke.run({ electron, stepsDir: dir, outDir: tempDir('out'), kindOf: f.kindOf, make: f.make, restoreTraps: true });
   assert.deepEqual(result.strayWindows.map(w => [w.step, w.title]), [['20-stray', 'Loose']]);
   assert.deepEqual(result.shown.map(e => [e.what, e.step, e.title]), [['BrowserWindow created visible', '30-created-visible', 'Shown at birth'],
     ['BrowserWindow created visible', '35-shown-after-event', 'Shown after']]);
@@ -201,6 +207,112 @@ test('a clean run is ok, and a step can take pictures of hidden windows and run 
   assert.deepEqual(result.steps[0].notes, ['said 1 + 1', 'picture orb.png', 'shown so far 0, windows 1', 'Stopped on purpose.']);
   assert.equal(fs.readFileSync(path.join(out, 'orb.png'), 'utf8'), 'png');
   assert.match(fs.readFileSync(path.join(out, 'smoke.txt'), 'utf8'), /^The self-check passed/);
+});
+
+test('a step can take a picture before the result folder exists', async () => {
+  const electron = fakeElectron.create();
+  const f = factory(electron);
+  const out = path.join(tempDir('out'), 'made-by-the-run');
+  const dir = stepsDir({
+    '10-shot.js': `module.exports = async s => {
+      const w = s.ctx.make('orb', { title: 'Orb' });
+      w.webContents.capturePage = async () => ({ toPNG: () => Buffer.from('png') });
+      await s.shot(w, 'orb');
+    };`,
+  });
+  const result = await smoke.run({ electron, stepsDir: dir, outDir: out, kindOf: f.kindOf, make: f.make });
+  assert.equal(result.ok, true, JSON.stringify(result.steps));
+  assert.equal(fs.readFileSync(path.join(out, 'orb.png'), 'utf8'), 'png');
+});
+
+test('a step that goes on after it timed out is charged for what it shows later, and the step running then is not', async () => {
+  const electron = fakeElectron.create();
+  const f = factory(electron);
+  const dir = stepsDir({
+    '10-late.js': "module.exports = { timeout: 100, run: s => new Promise(() => { const w = s.ctx.make('orb', { title: 'Late' }); setTimeout(() => w.show(), 300); }) };",
+    '20-busy.js': 'module.exports = async s => { await s.wait(600); };',
+  });
+  const result = await smoke.run({ electron, stepsDir: dir, outDir: tempDir('out'), kindOf: f.kindOf, make: f.make, restoreTraps: true });
+  assert.deepEqual(result.shown.map(e => [e.what, e.step, e.title]), [['BrowserWindow.show', '10-late', 'Late']]);
+  assert.deepEqual(result.steps.map(s => [s.name, s.ok]), [['10-late', false], ['20-busy', true]]);
+  assert.match(result.steps[0].notes.join('\n'), /took longer than 100 ms[\s\S]*tried to show or open something: BrowserWindow\.show\./);
+  assert.deepEqual(electron.calls, [], 'the late call never reached the window');
+});
+
+test('the traps stay on after the run, so a call that comes later is blocked, charged to its step, and written again with ok false', async () => {
+  const electron = fakeElectron.create();
+  const f = factory(electron);
+  const out = tempDir('out');
+  const dir = stepsDir({
+    '10-quick.js': `module.exports = async s => {
+      const w = s.ctx.make('orb', { title: 'Later' });
+      s.ctx.win = w;
+      setTimeout(() => {
+        w.show();
+        s.electron.dialog.showMessageBoxSync({ buttons: ['OK'] });
+        s.ctx.picker = s.ctx.make('picker', { show: true, title: 'Late picker' });
+        s.ctx.lateDone = true;
+      }, 250);
+    };`,
+  });
+  const ctx = { electron, stepsDir: dir, outDir: out, kindOf: f.kindOf, make: f.make };
+  const result = await smoke.run(ctx);
+  assert.equal(result.ok, true, 'nothing was shown while the run went on');
+  await smoke.until(() => ctx.lateDone, { timeout: 10000, what: 'the late calls' });
+  await smoke.until(() => JSON.parse(fs.readFileSync(path.join(out, 'smoke.json'), 'utf8')).shown.length === 3, { timeout: 10000, what: 'the late window' });
+  assert.deepEqual(electron.calls, [], 'the late show and message box were blocked');
+  assert.deepEqual([ctx.win.isVisible(), ctx.picker.isVisible()], [false, false], 'the window made visible after the run was hidden');
+  assert.equal(result.shown.length, 0, 'the result already returned is not changed');
+  const saved = JSON.parse(fs.readFileSync(path.join(out, 'smoke.json'), 'utf8'));
+  assert.equal(saved.ok, false);
+  assert.deepEqual(saved.shown.map(e => [e.what, e.step]), [['BrowserWindow.show', '10-quick'], ['dialog.showMessageBoxSync', '10-quick'], ['BrowserWindow created visible', '10-quick']]);
+  assert.deepEqual(saved.steps.map(s => [s.name, s.ok]), [['10-quick', false]]);
+  assert.match(saved.steps[0].notes.join('\n'), /tried to show or open something: BrowserWindow\.show, dialog\.showMessageBoxSync, BrowserWindow created visible\./);
+  assert.match(fs.readFileSync(path.join(out, 'smoke.txt'), 'utf8'), /^The self-check failed[\s\S]*Shown: BrowserWindow\.show in 10-quick/);
+
+  // A later run on the same electron takes the traps over: the first run sees nothing of it.
+  const again = await smoke.run({ ...ctx, stepsDir: stepsDir({ '10-born-visible.js': "module.exports = async s => { s.ctx.make('picker', { show: true, title: 'Second run' }); };" }), outDir: tempDir('out') });
+  assert.deepEqual(again.shown.map(e => [e.what, e.step]), [['BrowserWindow created visible', '10-born-visible']]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'smoke.json'), 'utf8')).shown.length, 3, 'the first run did not take the second run\'s window');
+});
+
+test('a window minimized to the taskbar counts as on screen, is hidden at the step end, and is not blamed on later steps', async () => {
+  const loose = fakeElectron.create();
+  const mini = new loose.BrowserWindow({ show: false });
+  mini.minimize();
+  assert.deepEqual([mini.isVisible(), mini.isMinimized()], [false, true], 'as on Windows, a minimized window is not called visible');
+  assert.deepEqual(smoke.visibleWindows(loose.BrowserWindow), [mini]);
+
+  const electron = fakeElectron.create();
+  const f = factory(electron);
+  // As if minimize() were reached some way no trap can see, such as a copy taken before the run began.
+  const ctx = { electron, outDir: tempDir('out'), kindOf: f.kindOf, make: f.make, minimize: electron.BrowserWindow.prototype.minimize };
+  ctx.stepsDir = stepsDir({
+    '10-minimized.js': "module.exports = async s => { s.ctx.win = s.ctx.make('orb', { title: 'Mini' }); s.ctx.minimize.call(s.ctx.win); };",
+    '20-after.js': 'module.exports = async () => {};',
+  });
+  const result = await smoke.run(ctx);
+  assert.deepEqual(result.steps.map(s => [s.name, s.ok]), [['10-minimized', false], ['20-after', true]]);
+  assert.match(result.steps[0].notes.join('\n'), /1 window was visible at the end of the step: orb "Mini" \(minimized to the taskbar\)\./);
+  assert.equal(result.visibleAtEnd, 1);
+  assert.equal(ctx.win.visible, false, 'hidden, so it is off the taskbar');
+  assert.equal(result.ok, false);
+});
+
+test('a window whose page can still open alert or confirm boxes fails the first step it is seen in', async () => {
+  const electron = fakeElectron.create();
+  const f = factory(electron);
+  const dir = stepsDir({
+    '10-dialogs-on.js': "module.exports = async s => { s.ctx.make('viewer', { title: 'Viewer', webPreferences: {} }); };",
+    '20-still-open.js': 'module.exports = async () => {};',
+    '30-dialogs-off.js': "module.exports = async s => { s.ctx.make('orb', { title: 'Orb' }); };",
+    // As while Electron closes a window: its page is already gone, the window not yet.
+    '40-closing.js': "module.exports = async s => { s.ctx.make('orb', { title: 'Closing' }).webContents.destroyed = true; };",
+  });
+  const result = await smoke.run({ electron, stepsDir: dir, outDir: tempDir('out'), kindOf: f.kindOf, make: f.make });
+  assert.deepEqual(result.steps.map(s => [s.name, s.ok]), [['10-dialogs-on', false], ['20-still-open', true], ['30-dialogs-off', true], ['40-closing', true]]);
+  assert.match(result.steps[0].notes.join('\n'), /without webPreferences\.disableDialogs can open alert and confirm boxes that no trap stops: viewer "Viewer"\./);
+  assert.equal(result.ok, false);
 });
 
 // ---------- tools/smoke.js ----------
@@ -330,6 +442,25 @@ test('tools/smoke.js fails on a failed check, on a missing smoke.json, on a hang
   const d5 = deps({ spawn: () => { throw new Error('no such file'); } });
   assert.equal(await launcher.main(['--out', tempDir('out')], d5), 1);
   assert.match(d5.stderr.text(), /could not start/i);
+});
+
+test('tools/smoke.js fails when Electron crashes after writing a passing smoke.json, and names the exit code and the log', async () => {
+  const ACCESS_VIOLATION = 3221225477;
+  const crash = fakeSpawn((child, env) => {
+    writeResult(env, GOOD);
+    child.stderr.write('node-pty could not stop its terminal\n');
+    setTimeout(() => exitWith(child, ACCESS_VIOLATION), 20);
+  });
+  const out = tempDir('out');
+  const d = deps({ spawn: crash.spawn });
+  assert.equal(await launcher.main(['--out', out], d), 1);
+  const saved = JSON.parse(fs.readFileSync(path.join(out, 'smoke.json'), 'utf8'));
+  assert.equal(saved.ok, false);
+  assert.deepEqual(saved.steps.map(s => [s.name, s.ok]), [['10-orb', true], ['electron', false]]);
+  assert.match(saved.steps[1].notes[0], new RegExp(`Electron exited with code ${ACCESS_VIOLATION} after it wrote smoke\\.json\\.`));
+  assert.ok(saved.steps[1].notes.includes('node-pty could not stop its terminal'), 'the end of the log is kept');
+  assert.match(fs.readFileSync(path.join(out, 'smoke.txt'), 'utf8'), /^The self-check failed[\s\S]*electron failed/);
+  assert.match(d.stdout.text(), /^The self-check failed/);
 });
 
 test('findClaude looks on PATH and in the usual install folder of the profile it is given', () => {

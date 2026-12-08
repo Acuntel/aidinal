@@ -15,6 +15,7 @@ const FAKE = path.join(__dirname, 'fake-claude.js');
 const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 const KILL_WAIT_MS = 5000;
 const LOG_KEEP_CHARS = 4000;
+const LOG_TAIL_LINES = 5;
 // Inherited settings that would point the app at real state, at a key that can spend money, or make Electron act as
 // plain Node. Git Bash's path stays, since Claude Code on Windows needs it.
 const DROP = /^(ELECTRON_RUN_AS_NODE|CLAUDECODE|CLAUDE_CODE_\w*|CLAUDE_CONFIG_DIR|ANTHROPIC_\w*|AIDINAL_\w*|TEMP|TMP)$/i;
@@ -114,11 +115,20 @@ function readResult(out) {
   const shaped = r && typeof r === 'object' && Array.isArray(r.steps) && Array.isArray(r.shown) && Array.isArray(r.strayWindows) && typeof r.visibleAtEnd === 'number';
   return shaped ? r : null;
 }
+const logTail = log => String(log || '').trim().split('\n').slice(-LOG_TAIL_LINES).filter(Boolean);
 function failure(exit, opts, timeoutMs) {
   const why = exit.error ? `Electron could not start: ${exit.error}.` : exit.timedOut ? `Electron did not finish in ${timeoutMs} ms and was stopped.`
     : `Electron exited with code ${exit.code} without a readable smoke.json.`;
-  const tail = String(exit.log || '').trim().split('\n').slice(-5).filter(Boolean);
-  return { ok: false, real: opts.real, steps: [{ name: 'electron', ok: false, ms: 0, notes: [why, ...tail] }], shown: [], strayWindows: [], visibleAtEnd: 0, bench: {} };
+  return { ok: false, real: opts.real, steps: [{ name: 'electron', ok: false, ms: 0, notes: [why, ...logTail(exit.log)] }], shown: [], strayWindows: [], visibleAtEnd: 0, bench: {} };
+}
+/** This run's result: its smoke.json, failed by an electron step when Electron did not then exit with code 0; else a failure. */
+function resultOf(exit, out, opts, timeoutMs) {
+  const found = !exit.timedOut && !exit.error ? readResult(out) : null;
+  if (!found) return failure(exit, opts, timeoutMs);
+  if (exit.code === 0) return found;
+  const how = exit.code === null || exit.code === undefined ? 'without an exit code' : `with code ${exit.code}`;
+  const crashed = { name: 'electron', ok: false, ms: 0, notes: [`Electron exited ${how} after it wrote smoke.json.`, ...logTail(exit.log)] };
+  return { ...found, ok: false, steps: [...found.steps, crashed] };
 }
 
 /**
@@ -137,9 +147,10 @@ async function main(argv, deps = {}) {
 `); return 1; }
   try {
     const exit = await launch(d, p);
-    const result = (!exit.timedOut && !exit.error && readResult(p.out)) || failure(exit, opts, d.timeoutMs);
+    const result = resultOf(exit, p.out, opts, d.timeoutMs);
     if (exit.error) d.stderr.write(result.steps[0].notes[0] + '\n');
     fs.writeFileSync(path.join(p.out, 'smoke.json'), JSON.stringify(result, null, 2));
+    fs.writeFileSync(path.join(p.out, 'smoke.txt'), summary(result));
     d.stdout.write(summary(result) + `The results are in ${p.out}.\n`);
     return result.ok === true && passed(result) ? 0 : 1;
   } finally {
