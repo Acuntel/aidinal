@@ -1,0 +1,1248 @@
+{
+  "about": "Made-up hook inputs, each with the exact event line lib/hook-run.js toEvent gives for it. facts are what main finds on disk before it calls toEvent. Every value is made up: the session is a made-up UUID, the user is example and the paths are placeholders. source says where each shape comes from.",
+  "now": 1765000000000,
+  "fixtures": [
+    {
+      "name": "pre: background Bash",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "pre",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm run build",
+          "description": "Run the build in the background",
+          "run_in_background": true
+        },
+        "tool_use_id": "toolu_01Fixture000000000001"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "pre",
+        "id": "toolu_01Fixture000000000001",
+        "tool": "Bash",
+        "say": "Run the build in the background",
+        "bg": true
+      }
+    },
+    {
+      "name": "post: background Bash with backgroundOutputPath (2.1.334 and later)",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm run build",
+          "description": "Run the build in the background",
+          "run_in_background": true
+        },
+        "tool_response": {
+          "stdout": "",
+          "stderr": "",
+          "interrupted": false,
+          "isImage": false,
+          "noOutputExpected": false,
+          "backgroundTaskId": "b1a2c3d4e",
+          "backgroundOutputPath": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b1a2c3d4e.output"
+        },
+        "tool_use_id": "toolu_01Fixture000000000001"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000001",
+        "tool": "Bash",
+        "say": "Run the build in the background",
+        "ok": true,
+        "bg": true,
+        "bgId": "b1a2c3d4e",
+        "out": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b1a2c3d4e.output"
+      }
+    },
+    {
+      "name": "post: background Bash without backgroundOutputPath (older versions), the file found in the temp folder",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm run build",
+          "description": "Run the build in the background",
+          "run_in_background": true
+        },
+        "tool_response": {
+          "stdout": "",
+          "stderr": "",
+          "interrupted": false,
+          "isImage": false,
+          "noOutputExpected": false,
+          "backgroundTaskId": "b1a2c3d4e"
+        },
+        "tool_use_id": "toolu_01Fixture000000000001"
+      },
+      "facts": {
+        "output": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b1a2c3d4e.output",
+        "startedAt": 1764999998500
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000001",
+        "tool": "Bash",
+        "say": "Run the build in the background",
+        "ok": true,
+        "ms": 1500,
+        "bg": true,
+        "bgId": "b1a2c3d4e",
+        "out": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b1a2c3d4e.output"
+      }
+    },
+    {
+      "name": "post: background Bash without backgroundOutputPath, the file not found",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm run build",
+          "description": "Run the build in the background",
+          "run_in_background": true
+        },
+        "tool_response": {
+          "stdout": "",
+          "stderr": "",
+          "interrupted": false,
+          "isImage": false,
+          "noOutputExpected": false,
+          "backgroundTaskId": "b1a2c3d4e"
+        },
+        "tool_use_id": "toolu_01Fixture000000000001"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000001",
+        "tool": "Bash",
+        "say": "Run the build in the background",
+        "ok": true,
+        "bg": true,
+        "bgId": "b1a2c3d4e"
+      }
+    },
+    {
+      "name": "post: Bash moved to the background while it ran",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm run test:all",
+          "description": "Run the long tests",
+          "timeout": 300000
+        },
+        "tool_response": {
+          "stdout": "",
+          "stderr": "",
+          "interrupted": false,
+          "isImage": false,
+          "noOutputExpected": false,
+          "backgroundTaskId": "b5e6f7a8b",
+          "timedOutAfterMs": 300000,
+          "backgroundOutputPath": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b5e6f7a8b.output"
+        },
+        "tool_use_id": "toolu_01Fixture000000000002"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000002",
+        "tool": "Bash",
+        "say": "Run the long tests",
+        "ok": true,
+        "bg": true,
+        "bgId": "b5e6f7a8b",
+        "out": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b5e6f7a8b.output",
+        "moved": true
+      }
+    },
+    {
+      "name": "post: foreground Bash, its output kept in the shell file",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm test",
+          "description": "Run the tests"
+        },
+        "tool_response": {
+          "stdout": "12 passing",
+          "stderr": "",
+          "interrupted": false,
+          "isImage": false,
+          "noOutputExpected": false
+        },
+        "tool_use_id": "toolu_01Fixture000000000003"
+      },
+      "facts": {
+        "shellOut": "C:\\Users\\example\\AppData\\Roaming\\aidinal\\orbs\\pc1_orb1\\shells\\toolu_01Fixture000000000003.out",
+        "startedAt": 1764999999200
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000003",
+        "tool": "Bash",
+        "say": "Run the tests",
+        "ok": true,
+        "ms": 800,
+        "out": "C:\\Users\\example\\AppData\\Roaming\\aidinal\\orbs\\pc1_orb1\\shells\\toolu_01Fixture000000000003.out"
+      }
+    },
+    {
+      "name": "post: background Agent",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Agent",
+        "tool_input": {
+          "description": "Research in the background",
+          "prompt": "Research in the background.",
+          "subagent_type": "general-purpose",
+          "run_in_background": true
+        },
+        "tool_response": {
+          "agentId": "a0000aaaabbbbcccc",
+          "canContinueAgent": true,
+          "canReadOutputFile": true,
+          "description": "Research in the background",
+          "isAsync": true,
+          "outputFile": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\a0000aaaabbbbcccc.output",
+          "prompt": "Research in the background.",
+          "resolvedModel": "claude-fable-5",
+          "status": "async_launched"
+        },
+        "tool_use_id": "toolu_01Fixture000000000004"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000004",
+        "tool": "Agent",
+        "say": "Asking a helper: Research in the background",
+        "ok": true,
+        "bg": true,
+        "bgId": "a0000aaaabbbbcccc",
+        "out": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\a0000aaaabbbbcccc.output"
+      }
+    },
+    {
+      "name": "post: foreground Agent",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Agent",
+        "tool_input": {
+          "description": "Look through the code",
+          "prompt": "Look through the code.",
+          "subagent_type": "Explore"
+        },
+        "tool_response": {
+          "agentId": "a0000aaaabbbbcccc",
+          "agentType": "Explore",
+          "status": "completed",
+          "totalDurationMs": 4000,
+          "totalTokens": 1260
+        },
+        "tool_use_id": "toolu_01Fixture000000000005"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000005",
+        "tool": "Agent",
+        "say": "Asking a helper: Look through the code",
+        "ok": true
+      }
+    },
+    {
+      "name": "post: Workflow",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Workflow",
+        "tool_input": {
+          "script": "// review the change in three parts\n"
+        },
+        "tool_response": {
+          "runId": "wf_0a1b2c3d-4e5",
+          "scriptPath": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\workflows\\scripts\\review.js",
+          "status": "async_launched",
+          "summary": "Started workflow \"review\"",
+          "taskId": "w1a2b3c4d",
+          "taskType": "local_workflow",
+          "transcriptDir": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\workflows\\wf_0a1b2c3d-4e5",
+          "workflowName": "review"
+        },
+        "tool_use_id": "toolu_01Fixture000000000006"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000006",
+        "tool": "Workflow",
+        "say": "Running a workflow",
+        "ok": true,
+        "bg": true,
+        "bgId": "w1a2b3c4d",
+        "wf": {
+          "taskId": "w1a2b3c4d",
+          "runId": "wf_0a1b2c3d-4e5"
+        }
+      }
+    },
+    {
+      "name": "pre: Monitor",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "pre",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Monitor",
+        "tool_input": {
+          "command": "tail -f build.log",
+          "description": "Watch the build log",
+          "timeout_ms": 600000
+        },
+        "tool_use_id": "toolu_01Fixture000000000007"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "pre",
+        "id": "toolu_01Fixture000000000007",
+        "tool": "Monitor",
+        "say": "Watch the build log",
+        "bg": true,
+        "monitor": true
+      }
+    },
+    {
+      "name": "post: Monitor, its output file found in the temp folder",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Monitor",
+        "tool_input": {
+          "command": "tail -f build.log",
+          "description": "Watch the build log",
+          "timeout_ms": 600000
+        },
+        "tool_response": {
+          "persistent": false,
+          "taskId": "b9f8e7d6c",
+          "timeoutMs": 600000
+        },
+        "tool_use_id": "toolu_01Fixture000000000007"
+      },
+      "facts": {
+        "output": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b9f8e7d6c.output"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000007",
+        "tool": "Monitor",
+        "say": "Watch the build log",
+        "ok": true,
+        "bg": true,
+        "bgId": "b9f8e7d6c",
+        "out": "C:\\Users\\example\\AppData\\Local\\Temp\\claude\\0f1e2d3c4b5a6978\\00000000-0000-4000-8000-000000000001\\tasks\\b9f8e7d6c.output",
+        "monitor": true
+      }
+    },
+    {
+      "name": "fail: Bash, its error kept only in the shell file",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "fail",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm test",
+          "description": "Run the tests"
+        },
+        "tool_use_id": "toolu_01Fixture000000000008",
+        "error": "Exit code 1\n3 failing",
+        "is_interrupt": false
+      },
+      "facts": {
+        "shellOut": "C:\\Users\\example\\AppData\\Roaming\\aidinal\\orbs\\pc1_orb1\\shells\\toolu_01Fixture000000000008.out"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "fail",
+        "id": "toolu_01Fixture000000000008",
+        "tool": "Bash",
+        "say": "Run the tests did not work.",
+        "ok": false,
+        "intr": false,
+        "out": "C:\\Users\\example\\AppData\\Roaming\\aidinal\\orbs\\pc1_orb1\\shells\\toolu_01Fixture000000000008.out"
+      }
+    },
+    {
+      "name": "fail: Edit interrupted",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "fail",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "C:\\Users\\example\\work\\shop\\web\\a.ts",
+          "old_string": "a",
+          "new_string": "b"
+        },
+        "tool_use_id": "toolu_01Fixture000000000009",
+        "error": "Interrupted by user",
+        "is_interrupt": true
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "fail",
+        "id": "toolu_01Fixture000000000009",
+        "tool": "Edit",
+        "say": "Writing web/a.ts did not work.",
+        "ok": false,
+        "intr": true,
+        "files": [
+          "C:\\Users\\example\\work\\shop\\web\\a.ts"
+        ]
+      }
+    },
+    {
+      "name": "stop: background_tasks with shell, monitor and workflow entries",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "stop",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "Moved tax to the summary.\n\n**Did**\n- Moved tax to the summary row.\n- Ran the tests.\n\n**Questions**\n- Should the summary show tax per room?\n\n**For the team**\n- @Price book: the tax row moved.\n",
+        "background_tasks": [
+          {
+            "id": "b1a2c3d4e",
+            "type": "shell",
+            "status": "running",
+            "description": "Run the build in the background"
+          },
+          {
+            "id": "b9f8e7d6c",
+            "type": "monitor",
+            "status": "running",
+            "description": "Watch the build log"
+          },
+          {
+            "id": "w1a2b3c4d",
+            "type": "workflow",
+            "status": "running",
+            "description": "review"
+          }
+        ],
+        "session_crons": []
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "stop",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "did": [
+          "Moved tax to the summary row.",
+          "Ran the tests."
+        ],
+        "questions": [
+          "Should the summary show tax per room?"
+        ],
+        "bgTasks": [
+          {
+            "id": "b1a2c3d4e",
+            "type": "shell",
+            "status": "running"
+          },
+          {
+            "id": "b9f8e7d6c",
+            "type": "monitor",
+            "status": "running"
+          },
+          {
+            "id": "w1a2b3c4d",
+            "type": "workflow",
+            "status": "running"
+          }
+        ]
+      }
+    },
+    {
+      "name": "stop: background_tasks named by task type",
+      "source": "made up here: the type names are not known from a real record, so they are normalized by kind",
+      "word": "stop",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "Done.",
+        "background_tasks": [
+          {
+            "id": "b1a2c3d4e",
+            "type": "local_bash",
+            "status": "running"
+          },
+          {
+            "id": "a0000aaaabbbbcccc",
+            "type": "local_agent",
+            "status": "running"
+          },
+          {
+            "id": "w1a2b3c4d",
+            "type": "local_workflow",
+            "status": "running"
+          },
+          {
+            "id": "b9f8e7d6c",
+            "type": "monitor_mcp",
+            "status": "running"
+          },
+          {
+            "id": "../bad",
+            "type": "shell"
+          }
+        ]
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "stop",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "bgTasks": [
+          {
+            "id": "b1a2c3d4e",
+            "type": "shell",
+            "status": "running"
+          },
+          {
+            "id": "a0000aaaabbbbcccc",
+            "type": "agent",
+            "status": "running"
+          },
+          {
+            "id": "w1a2b3c4d",
+            "type": "workflow",
+            "status": "running"
+          },
+          {
+            "id": "b9f8e7d6c",
+            "type": "monitor",
+            "status": "running"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pre: AskUserQuestion with options",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "pre",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "AskUserQuestion",
+        "tool_input": {
+          "questions": [
+            {
+              "question": "Which column is the list price?",
+              "header": "Column",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Column A",
+                  "description": "The first column."
+                },
+                {
+                  "label": "Column B",
+                  "description": "The second column."
+                }
+              ]
+            }
+          ]
+        },
+        "tool_use_id": "toolu_01Fixture000000000010"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "pre",
+        "id": "toolu_01Fixture000000000010",
+        "tool": "AskUserQuestion",
+        "say": "Asking you a question",
+        "ask": "Which column is the list price?",
+        "options": [
+          "Column A",
+          "Column B"
+        ]
+      }
+    },
+    {
+      "name": "stopfail: sign in again",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "stopfail",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "StopFailure",
+        "error": "authentication_failed",
+        "error_details": "OAuth token has expired.",
+        "last_assistant_message": "Please run /login."
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "stopfail",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "err": "auth"
+      }
+    },
+    {
+      "name": "stopfail: usage limit",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "stopfail",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "StopFailure",
+        "error": "rate_limit",
+        "error_details": "Claude usage limit reached.",
+        "last_assistant_message": "The limit was reached."
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "stopfail",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "err": "limit"
+      }
+    },
+    {
+      "name": "stopfail: another error",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "stopfail",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "StopFailure",
+        "error": "api_error",
+        "error_details": "Overloaded."
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "stopfail",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "err": "other"
+      }
+    },
+    {
+      "name": "notify: permission prompt",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "notify",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Notification",
+        "message": "Claude needs your permission to use Bash",
+        "notification_type": "permission_prompt"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "notify",
+        "kind": "permission_prompt"
+      }
+    },
+    {
+      "name": "notify: elicitation dialog",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "notify",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Notification",
+        "message": "An MCP server needs your input",
+        "notification_type": "elicitation_dialog"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "notify",
+        "kind": "elicitation_dialog"
+      }
+    },
+    {
+      "name": "notify: idle prompt is ignored",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "notify",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Notification",
+        "message": "Claude is waiting for your input",
+        "notification_type": "idle_prompt"
+      },
+      "line": null
+    },
+    {
+      "name": "notify: auth success is ignored",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "notify",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Notification",
+        "message": "Signed in.",
+        "notification_type": "auth_success"
+      },
+      "line": null
+    },
+    {
+      "name": "task: TaskCreated with task_subject",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "task",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "TaskCreated",
+        "task_id": "3",
+        "task_subject": "Wire the totals",
+        "task_description": "Wire the totals into the summary."
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "task",
+        "plan": {
+          "op": "create",
+          "taskId": "3",
+          "subject": "Wire the totals"
+        }
+      }
+    },
+    {
+      "name": "task: TaskCompleted",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "task",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "TaskCompleted",
+        "task_id": "3",
+        "task_subject": "Wire the totals",
+        "task_description": "Wire the totals into the summary."
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "task",
+        "plan": {
+          "op": "complete",
+          "taskId": "3",
+          "subject": "Wire the totals"
+        }
+      }
+    },
+    {
+      "name": "session: startup",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "session",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+        "model": "claude-fable-5"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "session",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "source": "startup"
+      }
+    },
+    {
+      "name": "session: resume",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "session",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SessionStart",
+        "source": "resume",
+        "model": "claude-fable-5"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "session",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "source": "resume"
+      }
+    },
+    {
+      "name": "session: clear",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "session",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SessionStart",
+        "source": "clear",
+        "model": "claude-fable-5"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "session",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "source": "clear"
+      }
+    },
+    {
+      "name": "session: compact",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "session",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SessionStart",
+        "source": "compact",
+        "model": "claude-fable-5"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "session",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "source": "compact"
+      }
+    },
+    {
+      "name": "prompt: the task in its first 160 characters",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "prompt",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Wire the room quantities into the estimate and keep the summary in the order estimators know."
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "prompt",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "task": "Wire the room quantities into the estimate and keep the summary in the order estimators know."
+      }
+    },
+    {
+      "name": "substart: a plain agent, its meta file read",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "substart",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SubagentStart",
+        "agent_id": "a0000aaaabbbbcccc",
+        "agent_type": "general-purpose"
+      },
+      "facts": {
+        "meta": {
+          "atp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\agent-a0000aaaabbbbcccc.jsonl",
+          "model": "claude-fable-5"
+        }
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "substart",
+        "agent": "a0000aaaabbbbcccc",
+        "atype": "general-purpose",
+        "atp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\agent-a0000aaaabbbbcccc.jsonl",
+        "model": "claude-fable-5"
+      }
+    },
+    {
+      "name": "substart: a workflow agent",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "substart",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SubagentStart",
+        "agent_id": "a0000ddddeeeeffff",
+        "agent_type": "workflow-subagent"
+      },
+      "facts": {
+        "meta": {
+          "atp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\workflows\\wf_0a1b2c3d-4e5\\agent-a0000ddddeeeeffff.jsonl",
+          "model": "claude-fable-5",
+          "runId": "wf_0a1b2c3d-4e5"
+        }
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "substart",
+        "agent": "a0000ddddeeeeffff",
+        "atype": "workflow-subagent",
+        "atp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\workflows\\wf_0a1b2c3d-4e5\\agent-a0000ddddeeeeffff.jsonl",
+        "model": "claude-fable-5",
+        "wf": {
+          "taskId": "",
+          "runId": "wf_0a1b2c3d-4e5"
+        }
+      }
+    },
+    {
+      "name": "substop: a workflow agent",
+      "source": "the 2.1.339 binary's hook input strings (field names and values)",
+      "word": "substop",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "SubagentStop",
+        "agent_id": "a0000ddddeeeeffff",
+        "agent_type": "workflow-subagent",
+        "agent_transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\workflows\\wf_0a1b2c3d-4e5\\agent-a0000ddddeeeeffff.jsonl",
+        "stop_hook_active": false,
+        "last_assistant_message": "Part 1 of 3 is done. The rest follows.",
+        "background_tasks": [],
+        "session_crons": []
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "substop",
+        "agent": "a0000ddddeeeeffff",
+        "atype": "workflow-subagent",
+        "atp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001\\subagents\\workflows\\wf_0a1b2c3d-4e5\\agent-a0000ddddeeeeffff.jsonl",
+        "wf": {
+          "taskId": "",
+          "runId": "wf_0a1b2c3d-4e5"
+        },
+        "did": [
+          "Part 1 of 3 is done."
+        ]
+      }
+    },
+    {
+      "name": "pre: Bash inside a sub-agent",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "pre",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PreToolUse",
+        "agent_id": "a0000aaaabbbbcccc",
+        "agent_type": "general-purpose",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm run build",
+          "description": "Check the build"
+        },
+        "tool_use_id": "toolu_01Fixture000000000011"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "pre",
+        "id": "toolu_01Fixture000000000011",
+        "tool": "Bash",
+        "say": "Check the build",
+        "agent": "a0000aaaabbbbcccc",
+        "atype": "general-purpose"
+      }
+    },
+    {
+      "name": "post: Edit names the file it wrote",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "C:\\Users\\example\\work\\shop\\web\\a.ts",
+          "old_string": "a",
+          "new_string": "b",
+          "replace_all": false
+        },
+        "tool_response": {
+          "filePath": "C:\\Users\\example\\work\\shop\\web\\a.ts",
+          "oldString": "a",
+          "newString": "b",
+          "structuredPatch": [],
+          "userModified": false,
+          "replaceAll": false
+        },
+        "tool_use_id": "toolu_01Fixture000000000012"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000012",
+        "tool": "Edit",
+        "say": "Writing web/a.ts",
+        "ok": true,
+        "files": [
+          "C:\\Users\\example\\work\\shop\\web\\a.ts"
+        ]
+      }
+    },
+    {
+      "name": "post: TaskCreate adds a plan step with its id",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "TaskCreate",
+        "tool_input": {
+          "subject": "Step 1",
+          "description": "Step 1 of the plan.",
+          "activeForm": "Working on step 1"
+        },
+        "tool_response": {
+          "task": {
+            "id": "1",
+            "subject": "Step 1"
+          }
+        },
+        "tool_use_id": "toolu_01Fixture000000000013"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000013",
+        "tool": "TaskCreate",
+        "say": "Adding a step to the plan",
+        "ok": true,
+        "plan": {
+          "op": "create",
+          "taskId": "1",
+          "subject": "Step 1"
+        }
+      }
+    },
+    {
+      "name": "post: TaskUpdate completes a plan step",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "TaskUpdate",
+        "tool_input": {
+          "taskId": "1",
+          "status": "completed"
+        },
+        "tool_response": {
+          "success": true,
+          "taskId": "1",
+          "updatedFields": [
+            "status"
+          ],
+          "statusChange": {
+            "from": "pending",
+            "to": "completed"
+          }
+        },
+        "tool_use_id": "toolu_01Fixture000000000014"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000014",
+        "tool": "TaskUpdate",
+        "say": "Updating a step of the plan",
+        "ok": true,
+        "plan": {
+          "op": "update",
+          "taskId": "1",
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "name": "post: TodoWrite gives the plan as statuses only",
+      "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
+      "word": "post",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "TodoWrite",
+        "tool_input": {
+          "todos": [
+            {
+              "content": "Read the scan",
+              "status": "completed",
+              "activeForm": "Reading the scan"
+            },
+            {
+              "content": "Wire the totals",
+              "status": "in_progress",
+              "activeForm": "Wiring the totals"
+            },
+            {
+              "content": "Check the summary",
+              "status": "pending",
+              "activeForm": "Checking the summary"
+            }
+          ]
+        },
+        "tool_response": {
+          "oldTodos": [],
+          "newTodos": []
+        },
+        "tool_use_id": "toolu_01Fixture000000000015"
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "post",
+        "id": "toolu_01Fixture000000000015",
+        "tool": "TodoWrite",
+        "say": "Updating the plan",
+        "ok": true,
+        "plan": {
+          "op": "todo",
+          "todos": [
+            {
+              "s": "completed"
+            },
+            {
+              "s": "in_progress"
+            },
+            {
+              "s": "pending"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
