@@ -393,7 +393,8 @@ const server = http.createServer(async (req, res) => {
     return res.end(global.aidinalHub.page().replace('__TOKEN__', TOKEN));
   }
   // The terminal screen's own files, served from this folder only.
-  const X = { '/x/xterm.js': ['node_modules/@xterm/xterm/lib/xterm.js', 'text/javascript'], '/x/xterm.css': ['node_modules/@xterm/xterm/css/xterm.css', 'text/css'], '/x/fit.js': ['node_modules/@xterm/addon-fit/lib/addon-fit.js', 'text/javascript'] };
+  const X = { '/x/xterm.js': ['node_modules/@xterm/xterm/lib/xterm.js', 'text/javascript'], '/x/xterm.css': ['node_modules/@xterm/xterm/css/xterm.css', 'text/css'], '/x/fit.js': ['node_modules/@xterm/addon-fit/lib/addon-fit.js', 'text/javascript'],
+    '/x/water.js': ['lib/water.js', 'text/javascript'], '/x/water-loop.js': ['lib/water-loop.js', 'text/javascript'] };   // the water, until P10's /x route serves every page-safe module
   if (req.method === 'GET' && X[url.pathname]) { res.writeHead(200, { 'content-type': X[url.pathname][1] + '; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(path.join(ROOT, X[url.pathname][0]))); }
   if (req.method === 'GET' && url.pathname === '/build') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(BUILD); }
   if (req.method === 'GET' && url.pathname === '/icon.svg') {
