@@ -1,0 +1,14 @@
+- [Brady](user-brady.md) — founder of Restomo and StolenMule; repos, people, hardware
+- [Aidinal project](project-aidinal.md) — voice-first orbs + Updates orb hub (built 12-06): decisions, files, self-check, what is not built
+- [Communication style](feedback-communication-style.md) — blunt, short, challenge his ideas, end on one question
+- [Repo rules first](feedback-repo-rules-first.md) — every agent reads and follows the repo's CLAUDE.md at origin/main; written into the four global rule files
+- [Windows dev environment](reference-windows-dev-env.md) — Node path, headless Chrome, CRLF and heredoc traps, reading the app at origin/main
+- [Taskbar pinning](reference-taskbar-pinning.md) — new pins need Brady's right-click; where credentials live
+- [Tab keeper](reference-tab-keeper.md) — /restart and `restart`: where it lives, check it only with -DryRun, awake keeps screen on
+- [/asleep = lid hibernates](feedback-asleep-means-lid-hibernate.md) — never power off; lid close hibernates, no battery drain
+- [No screen-takeover tests](feedback-no-screen-takeover-tests.md) — never open windows or send keys on his screen to test; test invisibly or let him try
+- [Open mocks on screen](feedback-open-mocks-on-screen.md) — every mock I make or update gets opened on his screen in the same turn, not just linked
+- [Romo owner report](project-romo-owner-report.md) — Romo next version: approved decisions, owner report landed 12-02 (Monday 8 am), recording switch still off
+- [Mac build link](reference-mac-build-link.md) — SSH host restomo-mac for TestFlight builds; exact remote command; blocked on campus Wi-Fi without Tailscale
+- [ptt-dictate on the PC](reference-ptt-dictate-windows.md) — dictation is the NessoTalk Windows port on Right Alt; install folder, control commands, rollback
+- [Move-in browser agent](project-move-in-agent.md) — the Encircle "browser agent": where it lives, audit result, no cost ask, approve-once goal
