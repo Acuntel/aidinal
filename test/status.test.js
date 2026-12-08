@@ -2,6 +2,7 @@
 // lib/status.js: the main agent, plan steps, the rule of spec line 82, the counts line and the public view.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const S = require('../lib/status.js');
 
 const ORB = { id: 'pc1_orb1', name: 'Estimates: room quantities', owner: 'sam', computer: 'pc1', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo' };
@@ -360,6 +361,36 @@ test('secret detection catches labelled values, AWS secret keys and dotted token
   assert.ok(looksSecret(label('__', 'PASSWORD=x9')));
   assert.ok(looksSecret(label('build_', 'TOKEN: x9')));
   assert.ok(!looksSecret('a_'.repeat(300) + 'x'));
+});
+
+test('secret detection catches keys that end a sentence or follow a name, and keeps plain relative paths', () => {
+  const { looksSecret, safeText } = S.text;
+  const awsKey = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/');
+  const dotted = ['MTIzNDU2Nzg5MDEyMzQ1Njc4', 'GhIjKl', 'MnOpQrStUvWxYz0123AbCdEfGhI'].join('.');
+  const label = (...p) => p.join('');
+  const said = [
+    'Used ' + awsKey + '.', 'The bot runs on ' + dotted + '.', 'Set aws_key=' + awsKey + ' in the env.', 'Set aws_key=' + awsKey + '.',
+    label('Set SECRET_', 'KEY=abc123 in the env.'), label('Saved STRIPE_SECRET_', 'KEY=rk_test_51Hx in the vault.'),
+    label('Set dbPass', 'word=Winter2026 in the env.'), label('Saved client', 'Secret: rk_test_51HxYz in the vault.'),
+    label('Saved stripe', 'SecretKey=rk_test_51Hx in the vault.'), label('Set aws', 'SecretAccessKey=abc123 now.'),
+  ];
+  for (const text of said) {
+    assert.ok(looksSecret(text), text);
+    assert.equal(safeText(text, 120), '', text);
+  }
+  // A 40-character relative path of plain words is a path at a sentence end too, and so is a file name.
+  const path40 = 'packages/ui/src/Button2/variants/primary';
+  assert.equal(path40.length, 40);
+  const plain = ['Edited ' + path40 + ' today.', 'Edited ' + path40 + '.', 'Edited ' + path40 + '.ts now.', 'Raised maxTokens: 4000 for the run.', 'Raised max_tokens: 4000 for the run.'];
+  for (const text of plain) {
+    assert.ok(!looksSecret(text), text);
+    assert.equal(safeText(text, 120), text);
+  }
+  // Keys made from hashes (base64, so '/' and '+' appear) are all still caught: none passes for a plain path.
+  const keys = Array.from({ length: 4000 }, (_, i) => crypto.createHash('sha256').update('made-up key ' + i).digest('base64').slice(0, 40))
+    .filter(k => k.includes('/') && /[a-z]/.test(k) && /[A-Z]/.test(k) && /\d/.test(k));
+  assert.ok(keys.length > 1500, String(keys.length));
+  for (const k of keys) assert.ok(looksSecret('Used ' + k + ' today.') && looksSecret('Used ' + k + '.'), k);
 });
 
 test('stripPaths keeps spaced, OneDrive and bare home folders on the computer', () => {
