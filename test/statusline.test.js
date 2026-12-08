@@ -58,9 +58,10 @@ test('toMeter keeps the model, tokens, cost and limits in the meter shape', () =
 });
 
 test('toMeter keeps no account, email or odd value, and fills what is missing plainly', () => {
+  const email = 'pat@example.com';
   const odd = {
-    ...SAMPLE, account: { email: 'pat@example.org', name: 'Pat' }, model: { id: 'claude-fable-5-2', display_name: 'pat@example.org' },
-    rate_limits: { five_hour: { used_percentage: 12, owner: 'pat@example.org', note: 'x'.repeat(500), deep: { a: { b: { c: 1 } } } }, 'bad key!': 1 },
+    ...SAMPLE, account: { email, name: 'Pat' }, model: { id: 'claude-fable-5-2', display_name: email },
+    rate_limits: { five_hour: { used_percentage: 12, owner: email, note: 'x'.repeat(500), deep: { a: { b: { c: 1 } } } }, 'bad key!': 1 },
   };
   const meter = statusline.toMeter(odd, 1);
   assert.ok(!JSON.stringify(meter).includes('@'));
