@@ -1,11 +1,15 @@
 // Aidinal's desktop shell. The picker shows the orbs. Pick one and the picker goes away: that orb then lives on the
 // desktop as its own small window, always on top. Tap it and it opens into a round terminal that runs the real
 // Claude Code, the same program a terminal tab runs, so everything a tab can do works here.
+// Later packages add to the shell through ctx instead of editing this file: parts in parts/, doors, pages, routes,
+// menus, layouts and the bus. Every window comes from lib/windows.js.
 'use strict';
-const { app, BrowserWindow, ipcMain, Menu, Tray, screen, session, nativeImage, shell, clipboard } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, screen, session, nativeImage, shell, clipboard } = electron;
 const path = require('path');
 const net = require('net');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 const paths = require('./lib/paths');
 const configLib = require('./lib/config');
@@ -14,23 +18,34 @@ const launch = require('./lib/launch');
 const doctor = require('./lib/doctor');
 const rulesFile = require('./lib/rules-file');
 const atomic = require('./lib/atomic');
+const windows = require('./lib/windows');
+const placeLib = require('./lib/place');
+const parts = require('./lib/parts');
+const { createDoors, createSender } = require('./lib/doors');
 
 const ROOT = __dirname;
 const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8'));
-const SMALL = { w: 230, h: 204 };          // the orb at rest
 const SIZES = [460, 540, 640];             // the open orb's side: small, normal, large
 const SMOKE = process.env.AIDINAL_SMOKE === '1';   // a hidden self-check: nothing is shown on screen
-let port = 0, token = '', picker = null, tray = null, pty = null, hub = null;
-const orbs = new Map();                    // orb key -> { win, id, key, size, mode, term }; several orbs may run the same model
-const os = require('os');
+const BEAT_MS = 300;                       // how often each orb's state and session start are looked at
+const READY_WAIT_MS = 20000;               // words wait this long for a session before the orb shows its terminal
+const ENTER_AFTER_MS = 600;                // Enter follows typed words after this long
+const SAVE_EVERY_MS = 15000;               // how often the open orbs are written down
+const HUB_AFTER_MS = 900, RESTORE_AFTER_MS = 500, QUIT_WAIT_MS = 2500;
+const DEFAULT_GRID = Object.freeze({ cols: 80, rows: 24 });
+const QUIET_GRID = Object.freeze({ cols: 53, rows: 18 });   // a small orb's Claude Code, started before its page opens
+const SESSION_FILE = 'session.json';       // written by the orb's SessionStart hook; its appearance means the orb is ready
+const PARTS_DIR = SMOKE && path.isAbsolute(String(process.env.AIDINAL_PARTS_DIR || '')) ? process.env.AIDINAL_PARTS_DIR : path.join(ROOT, 'parts');
+let port = 0, token = '', picker = null, tray = null, pty = null, hub = null, quitting = false;
+const orbs = new Map();                    // orb key -> its rec; several orbs may run the same model
 let seq = 0;
-const PAD = 48, LABEL = 30;                // room around an open orb for its jiggle, and under it for its title
 if (process.env.AIDINAL_USERDATA) app.setPath('userData', process.env.AIDINAL_USERDATA);   // a hidden self-check runs beside the real app, with its own settings
 const DATA = app.getPath('userData');                      // this computer's own files: config, generated hook settings and rules, orb folders
 const PREFS = path.join(DATA, 'orbs.json');
-let saved = {}; try { saved = JSON.parse(fs.readFileSync(PREFS, 'utf8')); } catch { }
+const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+let saved = asObject(atomic.readJson(PREFS, {}));          // where each model's orb was, and which orbs were open
 const keep = () => { try { fs.writeFileSync(PREFS, JSON.stringify(saved)); } catch { } };
-const remember = r => { saved[r.id] = { cx: r.cx, cy: r.cy, size: r.size, pin: !!r.pin }; keep(); };
+const remember = r => { saved = { ...saved, [r.id]: { cx: r.cx, cy: r.cy, size: r.size, pin: !!r.pin } }; keep(); };
 
 // This computer, read by prepare() once the single-instance lock is held: its config, the tools found on it, the work
 // folder, and the hook settings and rules generated for orbs. The start gate checks again before each orb start and
@@ -41,12 +56,19 @@ const startGate = doctor.createGate({ check: gateNow, lookAgain });
 
 // The team board: what each orb was asked, what it did, and notes between them. hook.js reads and writes it too.
 const BOARD = process.env.AIDINAL_BOARD_FILE || path.join(ROOT, 'board.json');
-const STOPPED = path.join(ROOT, 'stopped.flag');           // written when the person quits on purpose, so the watchdog leaves it closed
-function board(change) { let b; try { b = JSON.parse(fs.readFileSync(BOARD, 'utf8')); } catch { b = {}; } b.orbs = b.orbs || {}; b.inbox = b.inbox || {}; b.notes = Array.isArray(b.notes) ? b.notes : []; change(b); try { fs.writeFileSync(BOARD, JSON.stringify(b)); } catch { } }
+// Written when the person quits on purpose, so the watchdog leaves it closed. Tests point it at a temp file.
+const STOPPED = process.env.AIDINAL_STOPPED_FILE || path.join(ROOT, 'stopped.flag');
+function readBoard() {
+  const b = asObject(atomic.readJson(BOARD, {}));
+  return { ...b, orbs: asObject(b.orbs), inbox: asObject(b.inbox), notes: Array.isArray(b.notes) ? b.notes : [] };
+}
+function writeBoard(change) { const b = readBoard(); change(b); try { fs.writeFileSync(BOARD, JSON.stringify(b)); } catch { } }
+// The board's orbs as ctx.board reads them, so a part that keeps the board elsewhere is read too.
+function boardOrbs() { try { return asObject(asObject(ctx.board.read()).orbs); } catch { return {}; } }
 // Only the local model you are using stays in memory, unless another open orb is running a different one.
 async function unloadOthers(model) {
   try {
-    const inUse = new Set([...orbs.values()].filter(o => o.term).map(o => (cfg.models.find(x => x.id === o.id) || {}).model)); inUse.add(model); if (cfg.cleaner) inUse.add(cfg.cleaner);   // the small speech tidy-up model stays
+    const inUse = new Set([...orbs.values()].filter(o => o.term).map(o => modelOf(o.id).model)); inUse.add(model); if (cfg.cleaner) inUse.add(cfg.cleaner);   // the small speech tidy-up model stays
     const ps = await (await fetch(cfg.ollama + '/api/ps', { signal: AbortSignal.timeout(2000) })).json();
     for (const l of ps.models || []) if (!inUse.has(l.name)) fetch(cfg.ollama + '/api/generate', { method: 'POST', body: JSON.stringify({ model: l.name, keep_alive: 0 }) }).catch(() => { });
   } catch { }
@@ -61,11 +83,14 @@ function freePort() {
 const url = p => `http://127.0.0.1:${port}${p}`;
 const prefs = { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 const icon = () => nativeImage.createFromPath(path.join(ROOT, 'aidinal.ico'));
+const modelOf = id => cfg.models.find(x => x.id === id) || { id, name: id };
 
-// The shell context later parts reach the app through (P08 completes it). The seams are lists parts add to.
-const seams = { extendState: [], orbEnv: [], rulesFileFor: [] };
+// The shell context parts reach the app through. Its tables (doors, pages, routes, menus, layouts, rules values,
+// context sources) start empty and parts fill them; board, notice and the state seams start with today's behaviour.
+const seams = { extendState: [], orbEnv: [], rulesFileFor: [], shownState: null };
 const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
 const problem = line => { if (line && !ctx.problems.includes(line)) ctx.problems.push(line); };
+const contextSources = parts.createList('context source');
 const ctx = {
   ROOT, SMOKE, cfg, dataDir: DATA, orbs, url, prefs, icon,
   get config() { return config; }, get tools() { return tools; }, get workdir() { return work.dir; }, get generated() { return generated; },
@@ -74,6 +99,14 @@ const ctx = {
   notice: line => { if (line && !ctx.notices.includes(line)) ctx.notices.push(line); },
   // ok, refusal and results give the last check; recheck checks again now and says whether orbs may start.
   gate: { ok: () => startGate.ok(), refusal: () => startGate.refusal(), results: () => startGate.results(), recheck: () => doctor.canStartOrbs(startGate.run()) },
+  bus: parts.createBus(problem),                           // orb-open, orb-closed, orb-ready, term-data, term-exit, status, quit
+  doors: createDoors({ kindOf: x => kindOf(x), callerOf: sender => callerOf(sender) }),
+  // send(target, name, payload): an event to pages; target is a window kind, a window, an orb's rec, or a list of them.
+  send: createSender({ windowsOf: target => windowsOf(target), onRefuse: problem }),
+  pages: parts.createPages(), http: parts.createHttp(), menus: { tray: [], orb: [] }, layouts: Object.create(null),
+  openWindow, kindOf,
+  // The state an orb shows: fn(rec, fromFile) gives its state word, or a promise of it. The last one given wins.
+  shownState: fn => { if (typeof fn !== 'function') throw new Error('The shown state must be a function.'); seams.shownState = fn; },
   extendState: fn => { seams.extendState.push(fn); },
   stateExtras: rec => seams.extendState.reduce((all, fn) => {
     try { const x = fn(rec); return x && typeof x === 'object' ? { ...all, ...x } : all; }
@@ -82,9 +115,58 @@ const ctx = {
   orbEnv: fn => { seams.orbEnv.push(fn); },
   rulesFileFor: fn => { seams.rulesFileFor.push(fn); },
   rulesVars: rulesFile.createVars(),
-  board: { file: BOARD, write: board },
-  openOrb, startTerm, openMock, place, showPicker, hub: null,
+  board: { file: BOARD, read: readBoard, write: writeBoard },
+  context: { addSource: contextSources.add, sources: contextSources.all },
+  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, hub: null,
 };
+ctx.doors.handle('app.ping', '*', () => 'pong');
+
+// ---------- windows: what kind each one is, and which orb it belongs to ----------
+function hubWindow() { try { return ctx.hub && typeof ctx.hub.window === 'function' ? ctx.hub.window() : null; } catch { return null; } }
+function winOf(x) {
+  if (!x || typeof x !== 'object') return null;
+  if (x.webContents) return x;
+  try { return BrowserWindow.fromWebContents(x) || null; } catch { return null; }
+}
+/** The kind of a window or its page: the factory's tag, else 'hub' for the main orb's window, else null. */
+function kindOf(x) {
+  const tagged = windows.kindOf(x) || windows.kindOf(winOf(x));
+  if (tagged) return tagged;
+  const win = winOf(x), hw = hubWindow();
+  return win && hw && win === hw ? 'hub' : null;
+}
+const recOf = win => (win ? [...orbs.values()].find(r => r.win === win) || null : null);
+function callerOf(sender) { const win = winOf(sender); return { win, rec: recOf(win) }; }
+const byWin = e => recOf(winOf(e && e.sender));
+function windowsOf(target) {
+  if (typeof target === 'string') return BrowserWindow.getAllWindows().filter(w => kindOf(w) === target);
+  if (Array.isArray(target)) return target.flatMap(windowsOf);
+  if (target && target.win) return [target.win];
+  return target && target.webContents ? [target] : [];
+}
+const sendTo = (rec, channel, value) => { if (!rec.win.isDestroyed()) rec.win.webContents.send(channel, value); };
+function bringUp(rec) { if (SMOKE || rec.win.isDestroyed()) return; if (rec.win.isMinimized()) rec.win.restore(); rec.win.show(); rec.win.focus(); }
+function loading(what, promise) {
+  Promise.resolve(promise).catch(e => { if (!/ERR_ABORTED/.test(String(e && e.message))) problem(`The ${what} could not load its page (${why(e)}).`); });
+}
+
+/**
+ * A window for a part: made hidden by the factory with the app's preload, then loaded from a file or an app path.
+ * With show, it appears once drawn, never in the self-check.
+ * @param {{kind: string, file?: string, path?: string, opts?: object, show?: boolean}} spec
+ * @returns {object} the window
+ */
+function openWindow({ kind, file, path: page, opts = {}, show = false } = {}) {
+  if (!file === !page) throw new Error('A window opens either a file or an app page.');
+  if (file && (typeof file !== 'string' || !path.isAbsolute(file))) throw new Error('A window file must be a full path.');
+  if (page && (typeof page !== 'string' || !page.startsWith('/'))) throw new Error('An app page must start with a slash.');
+  const given = asObject(opts);
+  const base = { backgroundColor: '#090c0d', title: 'Aidinal', icon: icon(), autoHideMenuBar: true };
+  const win = windows.makeWindow({ kind, smoke: SMOKE, electron, opts: { ...base, ...given, webPreferences: { ...asObject(given.webPreferences), ...prefs } } });
+  loading(`${kind} window`, file ? win.loadFile(file) : win.loadURL(url(page)));
+  if (show && !SMOKE) win.once('ready-to-show', () => win.show());
+  return win;
+}
 
 // Everything orbs need on this computer, read at start. Each problem becomes one sentence in ctx.problems.
 function prepare() {
@@ -95,9 +177,8 @@ function prepare() {
   tools = paths.findTools();
   if (loaded.created && !SMOKE) quietNotices();
   claudeJson = atomic.readJson(SMOKE ? path.join(process.env.AIDINAL_SMOKE_CLAUDE_CONFIG, '.claude.json') : path.join(os.homedir(), '.claude.json'), null);
-  writeGenerated();
-  for (const r of startGate.run()) if (!r.ok) (r.required ? problem : ctx.notice)(r.say);
 }
+function runGate() { for (const r of startGate.run()) if (!r.ok) (r.required ? problem : ctx.notice)(r.say); }
 
 // The start gate as it is now: the work folder found again, doctor's checks, and every program and file the generated
 // hook settings name, read back from disk. Orbs in the self-check never load user settings.
@@ -144,7 +225,8 @@ function quietNotices() {
   if (said) ctx.notice(said);
 }
 
-// The hook settings and rules orbs and the main orb start with, written into userData at each start.
+// The hook settings and rules orbs and the main orb start with, written into userData at each start, after the parts
+// have added their rules values.
 function writeGenerated() {
   try {
     const settings = hookSettings.write(DATA, hookSettings.build({ root: ROOT, tools, dataDir: DATA, config, smoke: SMOKE }));
@@ -165,13 +247,39 @@ function rulesFor(rec) {
 }
 
 function showPicker() {
-  if (picker && !picker.isDestroyed()) { picker.show(); picker.focus(); return; }
-  picker = new BrowserWindow({ width: 1180, height: 720, minWidth: 760, minHeight: 520, backgroundColor: '#090c0d', title: 'Aidinal',
-    icon: icon(), autoHideMenuBar: true, show: false, webPreferences: prefs });
-  picker.removeMenu();
-  picker.loadURL(url('/?pick'));
-  picker.once('ready-to-show', () => { if (!SMOKE) picker.show(); });
+  if (picker && !picker.isDestroyed()) { if (!SMOKE) { picker.show(); picker.focus(); } return picker; }
+  picker = openWindow({ kind: 'picker', path: '/?pick', show: true, opts: { width: 1180, height: 720, minWidth: 760, minHeight: 520 } });
   picker.on('closed', () => { picker = null; });
+  return picker;
+}
+
+// Where a new orb goes and how big it opens: given, else where this model's orb was last (unless one is already open),
+// else the middle of the screen, a little further along for each orb already open.
+function orbPlace(id, opt) {
+  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const was = asObject(saved[id]), twin = [...orbs.values()].some(o => o.id === id), n = orbs.size;
+  const pick = (given, before, fallback) => (Number.isFinite(given) ? given : Number.isFinite(before) && !twin ? before : fallback);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+  return {
+    size: SIZES.includes(was.size) ? was.size : SIZES[1], pin: !!was.pin,
+    cx: clamp(pick(opt.cx, was.cx, wa.x + wa.width / 2 + n * 44), wa.x + 60, wa.x + wa.width - 60),
+    cy: clamp(pick(opt.cy, was.cy, wa.y + wa.height / 2 + n * 26), wa.y + 60, wa.y + wa.height - 60),
+  };
+}
+
+function orbWindow(id, at, opt) {
+  const small = placeLib.SMALL;
+  const win = windows.makeWindow({ kind: 'orb', smoke: SMOKE, electron, opts: {
+    x: Math.round(at.cx - small.w / 2), y: Math.round(at.cy - small.h / 2), width: small.w, height: small.h, frame: false, transparent: true,
+    backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, minimizable: true, fullscreenable: false, alwaysOnTop: at.pin,
+    skipTaskbar: false, title: modelOf(id).full || 'Aidinal', icon: icon(), webPreferences: prefs } });
+  // An orb is an ordinary window: other windows can cover it. The star pins it above everything.
+  if (at.pin) win.setAlwaysOnTop(true, 'floating');
+  // A newly picked orb arrives the way a new terminal tab does: open, in front, and ready to type in.
+  // An orb brought back after a restart returns quietly as a small orb, without taking the screen.
+  loading('orb', win.loadURL(url('/orb?id=' + encodeURIComponent(id) + (opt.quiet ? '' : '&open'))));
+  win.once('ready-to-show', () => { if (SMOKE) return; if (opt.quiet) { win.showInactive(); return; } win.show(); win.moveTop(); win.focus(); });
+  return win;
 }
 
 function openOrb(id, opt = {}) {
@@ -179,76 +287,209 @@ function openOrb(id, opt = {}) {
   // so an id that cannot be made never leaves a window behind.
   const orbId = paths.isOrbId(opt.orbId) ? opt.orbId : paths.newOrbId(config.computer || 'pc'), dir = paths.orbDir(DATA, orbId);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Aidinal could not make the folder for an orb (${why(e)}).`); }
-  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const was = saved[id] || {};
-  const size = SIZES.includes(was.size) ? was.size : SIZES[1];
-  const n = orbs.size, key = id + '#' + (++seq), twin = [...orbs.values()].some(o => o.id === id);
-  // The orb's middle is what is remembered, so it stays put when it opens and folds.
-  let cx = Number.isFinite(opt.cx) ? opt.cx : Number.isFinite(was.cx) && !twin ? was.cx : wa.x + wa.width / 2 + n * 44, cy = Number.isFinite(opt.cy) ? opt.cy : Number.isFinite(was.cy) && !twin ? was.cy : wa.y + wa.height / 2 + n * 26;
-  cx = Math.max(wa.x + 60, Math.min(cx, wa.x + wa.width - 60)); cy = Math.max(wa.y + 60, Math.min(cy, wa.y + wa.height - 60));
-  const win = new BrowserWindow({ x: Math.round(cx - SMALL.w / 2), y: Math.round(cy - SMALL.h / 2), width: SMALL.w, height: SMALL.h, frame: false, transparent: true,
-    backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, minimizable: true, fullscreenable: false, alwaysOnTop: !!was.pin,
-    skipTaskbar: false, title: (cfg.models.find(x => x.id === id) || {}).full || 'Aidinal', icon: icon(), show: false, webPreferences: prefs });
-  // An orb is an ordinary window: other windows can cover it. The star pins it above everything.
-  if (was.pin) win.setAlwaysOnTop(true, 'floating');
-  // A newly picked orb arrives the way a new terminal tab does: open, in front, and ready to type in.
-  // An orb brought back after a restart returns quietly as a small orb, without taking the screen.
-  win.loadURL(url('/orb?id=' + encodeURIComponent(id) + (opt.quiet ? '' : '&open')));
-  win.once('ready-to-show', () => { if (SMOKE) return; if (opt.quiet) { win.showInactive(); return; } win.show(); win.moveTop(); win.focus(); });
-  const mdl = cfg.models.find(x => x.id === id) || { name: id }, same = [...orbs.values()].filter(o => o.id === id).length;
-  const rec = { win, id, key, orbId, dir, size, pin: !!was.pin, name: '', boardName: mdl.name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null, session: opt.session || '', pending: opt.pending || '', cx, cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'), stateSeen: '' };
+  const at = orbPlace(id, opt);
+  const win = orbWindow(id, at, opt);
+  const key = id + '#' + (++seq), same = [...orbs.values()].filter(o => o.id === id).length;
+  const rec = { win, id, key, orbId, dir, size: at.size, pin: at.pin, name: '', boardName: modelOf(id).name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null,
+    session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'),
+    stateSeen: '', ready: false, queued: [], queuedAt: 0, termAt: 0 };
   orbs.set(key, rec);
-  // Claude Code's own hooks write what it is doing to this file: working, done, or waiting on the person.
-  rec.watch = setInterval(() => { fs.readFile(rec.stateFile, 'utf8', (err, t) => { if (err || t === rec.stateSeen || win.isDestroyed()) return; rec.stateSeen = t; win.webContents.send('orb-state', t.split(' ')[0]); }); }, 300);
+  // Each beat looks at what Claude Code's hooks say it is doing, and whether its session has started.
+  rec.watch = setInterval(() => beat(rec), BEAT_MS);
   win.on('close', () => { remember(rec); });
-  win.on('closed', () => { clearInterval(rec.watch); fs.unlink(rec.stateFile, () => { }); if (rec.term) { try { rec.term.kill(); } catch { } rec.term = null; } orbs.delete(key); board(b => { delete b.orbs[key]; delete b.inbox[key]; }); if (!quitting) saveOpen(); });
+  win.on('closed', () => orbClosed(rec));
+  ctx.bus.emit('orb-open', rec);
+  // Words sent here by voice from another orb are typed in once Claude Code is ready. They are not sent for you.
+  if (opt.pending) typeWhenReady(rec, String(opt.pending) + ' ');
   // It was in the middle of a job when the computer stopped: pick the same conversation back up and carry on.
-  if (opt.wasWorking && opt.session) setTimeout(() => { if (win.isDestroyed()) return; startTerm(rec, 53, 18); setTimeout(() => { if (rec.term) rec.term.write('Continue where you left off.'); setTimeout(() => { if (rec.term) rec.term.write('\r'); }, 600); }, 9000); }, 2500);
+  if (opt.wasWorking && rec.session) { startTerm(rec, QUIET_GRID.cols, QUIET_GRID.rows); typeWhenReady(rec, 'Continue where you left off.', { enter: true }); }
   return rec;
 }
 
-// Which orbs are open, and the conversation each one is in, so a restart or a crash can bring them back.
-let quitting = false;
-function saveOpen() {
-  let b = {}; try { b = JSON.parse(fs.readFileSync(BOARD, 'utf8')).orbs || {}; } catch { }
-  saved.open = [...orbs.values()].map(r => { const o = b[r.key] || {}; if (o.session) r.session = o.session; return { id: r.id, orbId: r.orbId, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working' }; });
-  keep();
+function orbClosed(rec) {
+  clearInterval(rec.watch);
+  fs.unlink(rec.stateFile, () => { });
+  stopTerm(rec, { quiet: true });
+  orbs.delete(rec.key);
+  ctx.board.write(b => { delete b.orbs[rec.key]; delete b.inbox[rec.key]; });
+  ctx.bus.emit('orb-closed', rec);
+  if (!quitting) saveOpen();
 }
 
-// Open or fold an orb around its own middle. An open orb is pulled back on screen if it would hang off an edge.
-function place(rec) {
-  const open = rec.mode === 'open', w = open ? rec.size + PAD : SMALL.w, h = open ? rec.size + PAD + LABEL : SMALL.h;
-  const wa = screen.getDisplayNearestPoint({ x: Math.round(rec.cx), y: Math.round(rec.cy) }).workArea;
-  let x = rec.cx - w / 2, y = rec.cy - h / 2;
-  if (open) { x = Math.max(wa.x, Math.min(x, wa.x + wa.width - w)); y = Math.max(wa.y, Math.min(y, wa.y + wa.height - h)); }
-  rec.win.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h });
+// Which orbs are open, and the conversation each one is in, so a restart or a crash can bring them back.
+function saveOpen() {
+  const b = boardOrbs();
+  const open = [...orbs.values()].map(r => {
+    const o = asObject(b[r.key]);
+    if (typeof o.session === 'string' && o.session) r.session = o.session;
+    return { id: r.id, orbId: r.orbId, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working' };
+  });
+  saved = { ...saved, open };
+  keep();
 }
+// The orbs written down at the last stop that can come back: known models only, from any version of orbs.json.
+function reopenable() {
+  return (Array.isArray(saved.open) ? saved.open : []).filter(o => o && typeof o === 'object' && cfg.models.some(m => m.id === o.id))
+    .map(o => ({ id: o.id, quiet: true, orbId: o.orbId, session: typeof o.session === 'string' ? o.session : '', cx: o.cx, cy: o.cy, wasWorking: o.working === true }));
+}
+
+// Open or fold an orb around its own middle, in the bounds lib/place.js gives its mode. A part's layout that fails is
+// reported once, and the orb takes today's bounds instead.
+function place(rec) {
+  const area = screen.getDisplayNearestPoint({ x: Math.round(rec.cx), y: Math.round(rec.cy) }).workArea;
+  let b;
+  try { b = placeLib.bounds(rec, area, ctx.layouts); }
+  catch (e) { problem(e.message); b = placeLib.bounds({ ...rec, mode: rec.mode === 'open' ? 'open' : 'small' }, area); }
+  rec.win.setBounds(b);
+  return b;
+}
+
+// ---------- the beat: the state an orb shows, its session start, and words waiting for it ----------
+function beat(rec) {
+  if (rec.win.isDestroyed()) return;
+  checkReady(rec);
+  showTerminalIfStuck(rec);
+  showState(rec);
+}
+
+// The orb is ready once its SessionStart hook has written session.json. Then the words waiting for it are typed.
+function checkReady(rec) {
+  if (!rec.term || rec.ready) return;
+  const file = path.join(rec.dir, SESSION_FILE);
+  if (!fs.existsSync(file)) return;
+  rec.ready = true;
+  const s = asObject(atomic.readJson(file, null));
+  if (typeof s.session === 'string' && s.session) rec.session = s.session;
+  ctx.bus.emit('orb-ready', rec);
+  typeNext(rec);
+}
+
+// No session 20 s after Claude Code started (or after the words came, if later): it is waiting on a question, a
+// sign-in or a picker. The orb opens in Terminal so the person can answer, and the words stay queued.
+function showTerminalIfStuck(rec) {
+  if (rec.ready || !rec.term || !rec.queued.length || rec.flipped) return;
+  if (Date.now() < Math.max(rec.termAt, rec.queuedAt) + READY_WAIT_MS) return;
+  rec.flipped = true;
+  rec.view = 'terminal';
+  sendTo(rec, 'orb-open');
+}
+
+const stateFromFile = rec => fs.promises.readFile(rec.stateFile, 'utf8').catch(() => '');
+function showState(rec) {
+  if (rec.reading) return;
+  rec.reading = true;
+  const shown = seams.shownState || stateFromFile;
+  Promise.resolve().then(() => shown(rec, stateFromFile)).then(text => {
+    rec.reading = false;
+    if (typeof text !== 'string' || !text || text === rec.stateSeen || rec.win.isDestroyed()) return;
+    rec.stateSeen = text;
+    const word = text.split(' ')[0];
+    sendTo(rec, 'orb-state', word);
+    ctx.bus.emit('status', rec, word);
+  }, e => { rec.reading = false; problem(`A part could not give the state an orb shows (${why(e)}).`); });
+}
+
+/**
+ * Types words into an orb's Claude Code once its session has started (session.json), never on a timer. With enter,
+ * Enter follows 600 ms later. Words for an orb that is not ready wait in order, through restarts of Claude Code.
+ * @param {object} rec the orb
+ * @param {string} words
+ * @param {{enter?: boolean}} [opts]
+ * @returns {'typed'|'queued'|'closed'}
+ */
+function typeWhenReady(rec, words, { enter = false } = {}) {
+  if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed()) return 'closed';
+  const text = words === undefined || words === null ? '' : String(words);
+  if (!text && !enter) return rec.ready && rec.term ? 'typed' : 'queued';
+  rec.queued = [...rec.queued, { words: text, enter: !!enter }];
+  if (!rec.queuedAt) rec.queuedAt = Date.now();
+  return typeNext(rec) ? 'typed' : 'queued';
+}
+
+function typeNext(rec) {
+  if (rec.typing || !rec.ready || !rec.term || !rec.queued.length) return false;
+  const [item, ...rest] = rec.queued, term = rec.term;
+  rec.queued = rest;
+  if (!rest.length) rec.queuedAt = 0;
+  if (item.words) term.write(item.words);
+  if (!item.enter) { typeNext(rec); return true; }
+  rec.typing = true;
+  setTimeout(() => { rec.typing = false; if (rec.term === term) term.write('\r'); typeNext(rec); }, ENTER_AFTER_MS);
+  return true;
+}
+
+// ---------- Claude Code in the orb ----------
+const gridOf = (cols, rows) => ({
+  cols: Number.isFinite(cols) ? Math.max(20, Math.round(cols)) : DEFAULT_GRID.cols,
+  rows: Number.isFinite(rows) ? Math.max(6, Math.round(rows)) : DEFAULT_GRID.rows,
+});
+
+// A refusal ends the start as an exit does, so pressing Enter in the orb tries again.
+function refuseTerm(rec, say) { sendTo(rec, 'term-data', '\r\n' + say + '\r\n'); problem(say); sendTo(rec, 'term-exit', 0); }
 
 // The real Claude Code, started the way a terminal tab starts it, once the start gate, checked again now, has passed.
 function startTerm(rec, cols, rows) {
-  if (rec.term) { rec.term.resize(Math.max(20, cols), Math.max(6, rows)); return; }
-  const send = (ch, v) => { if (!rec.win.isDestroyed()) rec.win.webContents.send(ch, v); };
-  // A refusal ends the start as an exit does, so pressing Enter in the orb tries again.
-  const refuse = say => { send('term-data', '\r\n' + say + '\r\n'); problem(say); send('term-exit', 0); };
-  if (!doctor.canStartOrbs(startGate.run())) return refuse(startGate.refusal());
+  const grid = gridOf(cols, rows);
+  if (rec.term) { try { rec.term.resize(grid.cols, grid.rows); } catch { } rec.grid = grid; return; }
+  if (!doctor.canStartOrbs(startGate.run())) return refuseTerm(rec, startGate.refusal());
   const spec = launch.spawnSpec({ model: rec.id, cfg, config, tools, rec, workdir: work.dir, smoke: SMOKE,
     files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
-  if (spec.error) return refuse(spec.error);
+  if (spec.error) return refuseTerm(rec, spec.error);
   rec.triedResume = true;                                    // the saved conversation is tried once
-  const m = cfg.models.find(x => x.id === rec.id);
+  const m = modelOf(rec.id);
   if (m.kind === 'local') unloadOthers(m.model);
+  // A session.json left from an earlier start must not count: this start's SessionStart writes a new one.
+  try { fs.rmSync(path.join(rec.dir, SESSION_FILE), { force: true }); } catch { }
+  let term;
   try {
-    rec.term = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: Math.max(20, cols), rows: Math.max(6, rows), cwd: spec.cwd, env: spec.env });
-  } catch (e) { refuse(`Aidinal could not start Claude Code (${why(e)}).`); return; }
-  rec.term.onData(d => send('term-data', d));
-  // Words sent here by voice from another orb are typed in once Claude Code is ready. They are not sent for you.
-  if (rec.pending) { const words = rec.pending; rec.pending = ''; setTimeout(() => { if (rec.term) rec.term.write(words + ' '); }, 7000); }
-  rec.term.onExit(() => { rec.term = null; send('term-exit', 0); });
+    term = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: grid.cols, rows: grid.rows, cwd: spec.cwd, env: spec.env });
+  } catch (e) { return refuseTerm(rec, `Aidinal could not start Claude Code (${why(e)}).`); }
+  Object.assign(rec, { term, grid, ready: false, flipped: false, termAt: Date.now() });
+  const titles = windows.createTitleFilter();               // a console's own title names its program; the orb's name never does
+  term.onData(d => termData(rec, term, titles(d)));
+  term.onExit(e => termExit(rec, term, e));
+}
+function termData(rec, term, out) {
+  if (rec.term !== term || !out) return;
+  sendTo(rec, 'term-data', out);
+  ctx.bus.emit('term-data', rec, out);
+}
+function termExit(rec, term, e) {
+  if (rec.term !== term) return;
+  Object.assign(rec, { term: null, ready: false });
+  sendTo(rec, 'term-exit', 0);
+  ctx.bus.emit('term-exit', rec, e && Number.isFinite(e.exitCode) ? e.exitCode : null);
+}
+
+/**
+ * Stops an orb's Claude Code. The page hears that it ended unless quiet.
+ * @returns {boolean} whether one was running
+ */
+function stopTerm(rec, { quiet = false } = {}) {
+  const term = rec && rec.term;
+  if (!term) return false;
+  Object.assign(rec, { term: null, ready: false });
+  try { term.kill(); } catch { }
+  if (!quiet) { sendTo(rec, 'term-exit', 0); ctx.bus.emit('term-exit', rec, null); }
+  return true;
+}
+
+/**
+ * Starts an orb's Claude Code again in the same conversation, at the same size; words waiting for it still wait.
+ * @returns {boolean} whether it is running again
+ */
+function restartTerm(rec) {
+  if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed()) return false;
+  const grid = rec.grid || DEFAULT_GRID;
+  stopTerm(rec, { quiet: true });
+  rec.triedResume = false;
+  startTerm(rec, grid.cols, grid.rows);
+  return !!rec.term;
 }
 
 // The last mock an orb made (hook.js notes every page it writes). A double-click on the orb opens it.
 function openMock(rec) {
-  let f = ''; try { f = (JSON.parse(fs.readFileSync(BOARD, 'utf8')).orbs[rec.key] || {}).mock || ''; } catch { }
+  const f = String(asObject(boardOrbs()[rec.key]).mock || '');
   if (!f || !fs.existsSync(f)) return '';
   if (!SMOKE) shell.openPath(f); return f;
 }
@@ -258,128 +499,149 @@ function resize(rec, step) {
   const i = Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(rec.size) + step)); if (SIZES[i] === rec.size) return;
   rec.size = SIZES[i]; if (rec.mode === 'open') place(rec); remember(rec);
 }
+const modeFor = mode => (mode === 'open' || mode === 'small' ? mode : typeof mode === 'string' && typeof ctx.layouts[mode] === 'function' ? mode : 'small');
 
-const byWin = e => { const w = BrowserWindow.fromWebContents(e.sender); for (const r of orbs.values()) if (r.win === w) return r; return null; };
+// ---------- menus: today's items, then the ones parts add to ctx.menus ----------
+function menuItem(item, rec) {
+  const ask = (fn, fallback) => { try { return typeof fn === 'function' ? !!fn(rec) : fallback; } catch { return fallback; } };
+  const box = typeof item.checked === 'function' ? { type: 'checkbox', checked: ask(item.checked, false) } : {};
+  return { label: item.label.slice(0, 80), enabled: ask(item.enabled, true), ...box,
+    click: () => { try { item.click(rec); } catch (e) { problem(`The menu item ${item.label} could not run (${why(e)}).`); } } };
+}
+function partItems(list, rec) {
+  const good = item => item && typeof item === 'object' && typeof item.label === 'string' && item.label.trim() && typeof item.click === 'function';
+  const items = Array.isArray(list) ? list : [];
+  if (items.some(i => !good(i))) problem('A part added a menu item without a label and a click function, so it is left out.');
+  return items.filter(good).map(item => menuItem(item, rec));
+}
+const separator = () => ({ type: 'separator' });
+function orbMenu(r) {
+  const added = partItems(ctx.menus.orb, r);
+  return [
+    { label: 'Keep on top of other windows', type: 'checkbox', checked: r.pin, click: () => setPin(r, !r.pin) },
+    { label: 'Minimize to the taskbar', click: () => { if (!r.win.isDestroyed()) r.win.minimize(); } },
+    separator(),
+    { label: 'Make this orb bigger', enabled: r.size < SIZES[SIZES.length - 1], click: () => resize(r, 1) },
+    { label: 'Make this orb smaller', enabled: r.size > SIZES[0], click: () => resize(r, -1) },
+    ...(added.length ? [separator(), ...added] : []),
+    separator(),
+    { label: 'Open another model', click: showPicker },
+    { label: 'Close this orb', click: () => { if (!r.win.isDestroyed()) r.win.close(); } },
+    separator(),
+    { label: 'Quit Aidinal', click: quit },
+  ];
+}
+// The tray lists every orb that is running, so a minimized or covered one is one click away.
+function trayMenu() {
+  const running = [...orbs.values()].map(o => ({ label: (o.name || modelOf(o.id).full || o.id) + (o.win.isMinimized() ? '  (minimized)' : ''), click: () => bringUp(o) }));
+  const added = partItems(ctx.menus.tray, null);
+  return Menu.buildFromTemplate([...running, ...(orbs.size ? [separator()] : []), ...(added.length ? [...added, separator()] : []),
+    { label: 'Show the Updates orb', click: () => hub.show() }, { label: 'Open a model', click: showPicker }, separator(), { label: 'Quit Aidinal', click: quit }]);
+}
 
-ipcMain.on('pick', (e, id) => { openOrb(String(id)); if (picker && !picker.isDestroyed()) picker.close(); });
-ipcMain.on('move', (e, dx, dy) => { const r = byWin(e); if (!r) return; r.cx += dx; r.cy += dy; const b = r.win.getBounds(); r.win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height }); });
+// ---------- what pages ask the shell (the doors in lib/doors.js are the way for new ones) ----------
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+ipcMain.on('pick', (e, id) => { if (!cfg.models.some(m => m.id === id)) return; openOrb(id); if (picker && !picker.isDestroyed()) picker.close(); });
+ipcMain.on('move', (e, dx, dy) => { const r = byWin(e); if (!r || !isNum(dx) || !isNum(dy)) return; r.cx += dx; r.cy += dy; const b = r.win.getBounds(); r.win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height }); });
 ipcMain.on('settle', e => { const r = byWin(e); if (!r) return; const b = r.win.getBounds(); r.cx = b.x + b.width / 2; r.cy = b.y + b.height / 2; remember(r); });
-ipcMain.handle('mode', (e, mode) => { const r = byWin(e); if (!r) return 0; r.mode = mode === 'open' ? 'open' : 'small'; place(r); if (r.mode === 'open' && !SMOKE) r.win.focus(); return r.mode === 'open' ? r.size - 22 : 116; });   // answers the glass's width in pixels
+ipcMain.handle('mode', (e, mode) => { const r = byWin(e); if (!r) return 0; r.mode = modeFor(mode); place(r); if (r.mode === 'open' && !SMOKE) r.win.focus(); return placeLib.glassWidth(r); });   // answers the glass's width in pixels
 ipcMain.on('picker', () => showPicker());
-// "Sonnet, check the login page" said into any orb goes to the Sonnet orb, opening one if there is none.
+// "Sonnet, check the login page" said into any orb goes to the Sonnet orb, opening one if there is none. The words
+// are typed once that orb's Claude Code is ready.
 ipcMain.handle('route', (e, id, text) => {
   const from = byWin(e), m = cfg.models.find(x => x.id === id); if (!m) return '';
-  let r = [...orbs.values()].find(o => o.id === id && o !== from);
-  if (r) { if (r.term) r.term.write(String(text) + ' '); else r.pending = String(text); if (r.win.isMinimized()) r.win.restore(); r.win.show(); r.win.webContents.send('orb-open'); r.win.focus(); }
-  else openOrb(id, { pending: String(text) });
+  const words = text === undefined || text === null ? '' : String(text);
+  const r = [...orbs.values()].find(o => o.id === id && o !== from);
+  if (!r) { openOrb(id, { pending: words }); return m.name; }
+  typeWhenReady(r, words + ' ');
+  bringUp(r);
+  sendTo(r, 'orb-open');
   return m.name;
 });
 ipcMain.handle('pin', (e, on) => { const r = byWin(e); if (!r) return false; if (typeof on === 'boolean') setPin(r, on); return r.pin; });
 ipcMain.on('minimize', e => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.minimize(); });
-ipcMain.on('title', (e, t) => { const r = byWin(e); if (!r || r.win.isDestroyed()) return; r.name = String(t || '').slice(0, 80); r.win.setTitle(r.name || 'Aidinal'); });
+ipcMain.on('title', (e, t) => { const r = byWin(e); if (!r || r.win.isDestroyed()) return; r.name = windows.cleanTitle(t); r.win.setTitle(r.name || 'Aidinal'); });
 ipcMain.on('close', e => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.close(); });
 ipcMain.on('through', (e, on) => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.setIgnoreMouseEvents(!!on, { forward: true }); });
 ipcMain.on('term-start', (e, cols, rows) => { const r = byWin(e); if (r) startTerm(r, cols, rows); });
 ipcMain.on('term-write', (e, data) => { const r = byWin(e); if (r && r.term) r.term.write(String(data)); });
-ipcMain.on('term-resize', (e, cols, rows) => { const r = byWin(e); if (r && r.term) { try { r.term.resize(Math.max(20, cols), Math.max(6, rows)); } catch { } } });
+ipcMain.on('term-resize', (e, cols, rows) => { const r = byWin(e); if (!r || !r.term) return; const grid = gridOf(cols, rows); r.grid = grid; try { r.term.resize(grid.cols, grid.rows); } catch { } });
 ipcMain.on('seen', e => { const r = byWin(e); if (r) r.ack = r.stateSeen; });
 ipcMain.handle('mock', e => { const r = byWin(e); if (!r) return ''; r.ack = r.stateSeen; return openMock(r); });
 ipcMain.handle('clip', () => ({ text: clipboard.readText(), image: !clipboard.readImage().isEmpty() }));
 ipcMain.on('copy', (e, text) => clipboard.writeText(String(text)));
-ipcMain.on('menu', e => {
-  const r = byWin(e); if (!r) return;
-  Menu.buildFromTemplate([
-    { label: 'Keep on top of other windows', type: 'checkbox', checked: r.pin, click: () => setPin(r, !r.pin) },
-    { label: 'Minimize to the taskbar', click: () => { if (!r.win.isDestroyed()) r.win.minimize(); } },
-    { type: 'separator' },
-    { label: 'Make this orb bigger', enabled: r.size < SIZES[SIZES.length - 1], click: () => resize(r, 1) },
-    { label: 'Make this orb smaller', enabled: r.size > SIZES[0], click: () => resize(r, -1) },
-    { type: 'separator' },
-    { label: 'Open another model', click: showPicker },
-    { label: 'Close this orb', click: () => { if (!r.win.isDestroyed()) r.win.close(); } },
-    { type: 'separator' },
-    { label: 'Quit Aidinal', click: quit }
-  ]).popup({ window: r.win });
-});
+ipcMain.on('menu', e => { const r = byWin(e); if (r) Menu.buildFromTemplate(orbMenu(r)).popup({ window: r.win }); });
 
-function quit() { quitting = true; saveOpen(); if (!SMOKE) { try { fs.writeFileSync(STOPPED, new Date().toISOString()); } catch { } } for (const r of orbs.values()) if (r.term) { try { r.term.kill(); } catch { } }
+function quit() {
+  quitting = true; saveOpen();
+  if (!SMOKE) { try { fs.writeFileSync(STOPPED, new Date().toISOString()); } catch { } }
+  for (const r of orbs.values()) stopTerm(r, { quiet: true });
+  ctx.bus.emit('quit');
   // The self-check's own temp Claude Code folder goes before the server stops the process.
   if (smokeClaude) { try { fs.rmSync(smokeClaude, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { } }
-  process.emit('SIGINT'); setTimeout(() => app.exit(0), 2500);
+  process.emit('SIGINT'); setTimeout(() => app.exit(0), QUIT_WAIT_MS);
+}
+
+// This app may use the microphone (hold to talk). Nothing else is granted, and pages never open other windows.
+function guardPages() {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc.getURL().startsWith(url('/'))));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => permission === 'media' && String(origin).startsWith(`http://127.0.0.1:${port}`));
+  app.on('web-contents-created', (e, wc) => {
+    wc.setWindowOpenHandler(({ url: u }) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); return { action: 'deny' }; });
+    wc.on('will-navigate', (ev, u) => { if (!u.startsWith(url('/'))) ev.preventDefault(); });
+  });
+}
+
+// The parts start after the hub, so they can reach it; one that fails is named in ctx.problems.
+function startParts() { for (const f of parts.loadParts(PARTS_DIR, ctx, problem).failed) problem(f.error); }
+
+// The hidden self-check: the steps in smoke/steps, run by smoke/index.js with this ctx, then the app quits.
+async function runSmoke() {
+  try {
+    await require('./smoke').run(Object.assign(Object.create(ctx), { electron, kindOf }));
+  } catch (e) {
+    process.stderr.write(`The self-check could not run: ${why(e)}.\n`);
+  }
+  quit();
+}
+
+// With every orb closed and no picker, Aidinal stays in the tray by the clock so a model is one click away.
+function startTray() {
+  tray = new Tray(icon()); tray.setToolTip('Aidinal');
+  tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
+  tray.on('click', () => { if (orbs.size) tray.popUpContextMenu(trayMenu()); else showPicker(); });
+  try { fs.unlinkSync(STOPPED); } catch { }
+  setInterval(() => { if (!quitting) saveOpen(); }, SAVE_EVERY_MS);
+  setTimeout(() => hub.show(), HUB_AFTER_MS);                // the Updates orb is always there, in the middle
+  // Bring back the orbs that were open when Aidinal last stopped. With none, show the picker, unless this is a quiet start.
+  const again = reopenable();
+  setTimeout(() => { if (again.length) again.forEach(o => openOrb(o.id, o)); else if (!process.argv.includes('--background')) showPicker(); }, RESTORE_AFTER_MS);
+}
+
+async function start() {
+  pty = require('node-pty');
+  if (SMOKE) isolateSmoke();                                 // before anything can start Claude Code
+  prepare();                                                 // config, tools and the work folder's trust
+  ctx.board.write(b => { b.orbs = {}; b.inbox = {}; b.notes = b.notes.slice(-10); });   // a fresh start: no orbs are running yet
+  port = await freePort(); token = crypto.randomBytes(18).toString('hex');
+  process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token; process.env.AIDINAL_NO_WINDOW = '1';
+  require('./server.js');                                    // the picker's page, model status and local speech-to-text
+  hub = ctx.hub = global.aidinalHub = require('./hub.js')(ctx);   // the Updates orb
+  guardPages();
+  ctx.doors.attach(ipcMain);
+  startParts();
+  writeGenerated();                                          // after the parts, so the rules values they added are known
+  runGate();
+  if (SMOKE) return runSmoke();
+  return startTray();
 }
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   app.on('second-instance', (e, argv) => { if (!argv.includes('--background')) showPicker(); });
-  // With every orb closed and no picker, Aidinal stays in the tray by the clock so a model is one click away.
   app.on('window-all-closed', () => { });
-  app.whenReady().then(async () => {
-    pty = require('node-pty');
-    if (SMOKE) isolateSmoke();                               // before anything can start Claude Code
-    prepare();                                               // config, tools, generated settings and rules, work folder, start gate
-    board(b => { b.orbs = {}; b.inbox = {}; b.notes = b.notes.slice(-10); });   // a fresh start: no orbs are running yet
-    port = await freePort(); token = crypto.randomBytes(18).toString('hex');
-    process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token; process.env.AIDINAL_NO_WINDOW = '1';
-    require('./server.js');                                  // the picker's page, model status and local speech-to-text
-    hub = ctx.hub = global.aidinalHub = require('./hub.js')(ctx);   // the Updates orb
-    // This app may use the microphone (hold to talk). Nothing else is granted.
-    session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc.getURL().startsWith(url('/'))));
-    session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => permission === 'media' && String(origin).startsWith(`http://127.0.0.1:${port}`));
-    app.on('web-contents-created', (e, wc) => {
-      wc.setWindowOpenHandler(({ url: u }) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); return { action: 'deny' }; });
-      wc.on('will-navigate', (ev, u) => { if (!u.startsWith(url('/'))) ev.preventDefault(); });
-    });
-    if (SMOKE) {
-      const out = process.env.AIDINAL_SMOKE_DIR || ROOT, note = [], wait = ms => new Promise(r => setTimeout(r, ms));
-      const js = (win, code) => win.webContents.executeJavaScript(code);
-      setTimeout(async () => {
-        try {
-          showPicker(); await wait(3500); note.push('picker orbs: ' + await js(picker, "document.querySelectorAll('.orb').length"));
-          await js(picker, "window.aidinal.pick('sonnet'); 1"); await wait(3000);
-          note.push('picker gone: ' + (picker === null)); const rec = [...orbs.values()][0]; note.push('small ' + JSON.stringify(rec.win.getBounds()));
-          await wait(8000);   // it opens by itself now
-          note.push('open ' + JSON.stringify(rec.win.getBounds()) + ' terminal running: ' + !!rec.term);
-          note.push('grid: ' + await js(rec.win, "term.cols + ' columns by ' + term.rows + ' rows'"));
-          note.push('screen:\n' + await js(rec.win, "(() => { const b = term.buffer.active, l = []; for (let i = 0; i < term.rows; i++) { const t = b.getLine(b.viewportY + i); if (t) l.push(t.translateToString(true)); } return l.filter(x => x.trim()).slice(0, 14).join('\\n'); })()"));
-          // With AIDINAL_SMOKE_NO_PROMPT=1 nothing is typed, so the real Claude Code is started and nothing is spent.
-          if (process.env.AIDINAL_SMOKE_NO_PROMPT === '1' || !rec.term) note.push('no prompt sent');
-          else {
-            const seen = []; const t0 = Date.now(); rec.term.write('Reply with only the word: hello'); await wait(600); if (rec.term) rec.term.write('\r');
-            while (Date.now() - t0 < 40000) { await wait(400); const st = rec.stateSeen.split(' ')[0]; if (st && seen[seen.length - 1] !== st) seen.push(st); if (st === 'done') break; }
-            note.push('states from hooks: ' + (seen.join(' > ') || 'none'));
-          }
-          note.push('title: ' + await js(rec.win, "document.querySelector('#title').textContent"));
-          note.push('bottom line: ' + await js(rec.win, "document.querySelector('#say').textContent"));
-          note.push('on top at start: ' + rec.win.isAlwaysOnTop()); await js(rec.win, "document.querySelector('#pin').click(); 1"); await wait(500); note.push('after the star: on top ' + rec.win.isAlwaysOnTop() + ', star lit ' + await js(rec.win, "document.querySelector('#pin').classList.contains('lit')"));
-          await js(rec.win, "document.querySelector('#pin').click(); 1"); await wait(400); note.push('star off again: on top ' + rec.win.isAlwaysOnTop() + ', taskbar title: ' + rec.win.getTitle());
-          if (process.env.AIDINAL_SMOKE_HUB === '1') {
-            const hw = hub.show(); await wait(2500); const first = hub.look()[0]; note.push('hub sees: ' + JSON.stringify(first && { name: first.name, state: first.state, needs: first.needs, line: first.line, mb: first.mb }));
-            note.push('hub list rows: ' + await js(hw, "document.querySelectorAll('#list .orb').length") + ', orange messages: ' + await js(hw, "document.querySelectorAll('.msg.needs').length") + ', lines: ' + await js(hw, "document.querySelectorAll('#lines line').length") + ', hub orange: ' + await js(hw, "document.body.classList.contains('needs')"));
-            note.push('hub message: ' + await js(hw, "(document.querySelector('.msg.needs') || {}).textContent || ''"));
-            try { fs.writeFileSync(path.join(out, 'hub.png'), (await hw.webContents.capturePage()).toPNG()); } catch (e) { note.push('hub picture failed: ' + e.message); }
-            if (process.env.AIDINAL_SMOKE_ASK) { const said = await hub.ask(process.env.AIDINAL_SMOKE_ASK); note.push('hub answered: ' + said); await wait(800); note.push('hub feed shows: ' + await js(hw, "[...document.querySelectorAll('.msg')].map(x => x.textContent).join(' | ')")); try { fs.writeFileSync(path.join(out, 'hub-after.png'), (await hw.webContents.capturePage()).toPNG()); } catch { } }
-            rec.ack = rec.stateSeen; await wait(900); note.push('after it is seen, hub orange: ' + await js(hw, "document.body.classList.contains('needs')"));
-          }
-          await js(rec.win, 'foldOrb().then(() => 1)'); await wait(700); note.push('folded ' + JSON.stringify(rec.win.getBounds()) + ' terminal still running: ' + !!rec.term);
-          await js(rec.win, "document.querySelector('#close').click(); 1").catch(() => { }); await wait(900); note.push('closed by its button: ' + (orbs.size === 0));
-        } catch (e) { note.push('ERROR ' + e.message); }
-        note.push('start gate: ' + (startGate.ok() ? 'orbs can start' : startGate.refusal()));
-        note.push('problems: ' + JSON.stringify(ctx.problems)); note.push('notices: ' + JSON.stringify(ctx.notices));
-        fs.writeFileSync(path.join(out, 'smoke.txt'), note.join('\n')); quit();
-      }, 1200);
-      return;
-    }
-    tray = new Tray(icon()); tray.setToolTip('Aidinal');
-    // The tray lists every orb that is running, so a minimized or covered one is one click away.
-    const trayMenu = () => Menu.buildFromTemplate([...[...orbs.values()].map(o => ({ label: (o.name || (cfg.models.find(x => x.id === o.id) || {}).full || o.id) + (o.win.isMinimized() ? '  (minimized)' : ''), click: () => { if (o.win.isMinimized()) o.win.restore(); o.win.show(); o.win.focus(); } })),
-      ...(orbs.size ? [{ type: 'separator' }] : []), { label: 'Show the Updates orb', click: () => hub.show() }, { label: 'Open a model', click: showPicker }, { type: 'separator' }, { label: 'Quit Aidinal', click: quit }]);
-    tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
-    tray.on('click', () => { if (orbs.size) tray.popUpContextMenu(trayMenu()); else showPicker(); });
-    try { fs.unlinkSync(STOPPED); } catch { }
-    setInterval(() => { if (!quitting) saveOpen(); }, 15000);
-    setTimeout(() => hub.show(), 900);                       // the Updates orb is always there, in the middle
-    // Bring back the orbs that were open when Aidinal last stopped. With none, show the picker, unless this is a quiet start.
-    const again = Array.isArray(saved.open) ? saved.open.filter(o => cfg.models.some(m => m.id === o.id)) : [];
-    setTimeout(() => { if (again.length) for (const o of again) openOrb(o.id, { quiet: true, orbId: o.orbId, session: o.session, cx: o.cx, cy: o.cy, wasWorking: o.working }); else if (!process.argv.includes('--background')) showPicker(); }, 500);
+  app.whenReady().then(start).catch(e => {
+    process.stderr.write(`Aidinal could not start: ${why(e)}.\n`);
+    if (SMOKE) app.exit(1);
   });
 }

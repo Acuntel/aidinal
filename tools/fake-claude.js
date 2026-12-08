@@ -12,6 +12,8 @@ const SOURCES = ['user', 'project', 'local']; const FORMATS = ['text', 'json', '
 const BLOCKING = new Set(['PreToolUse', 'UserPromptSubmit', 'Stop', 'SubagentStop', 'TaskCreated', 'TaskCompleted']);
 const TASK_TYPES = { shell: 'local_bash', monitor: 'local_bash', agent: 'local_agent', workflow: 'local_workflow' };
 const EDIT_LINE = 'A line written by the fake Claude Code.\n'; const PASTE_START = '\x1b[200~'; const PASTE_END = '\x1b[201~';
+// Claude Code names its terminal with an OSC 0 title as it starts, never with a program path.
+const TITLE = '\x1b]0;✳ Claude Code\x07';
 const REAL_HOME = 'The fake Claude Code will not use the real Claude Code folder. Give it a temp folder in CLAUDE_CONFIG_DIR.';
 const FAILURES = {
   limit: { error: 'rate_limit', text: 'API Error: 429 This account has reached its usage limit. It resets at 6pm.', details: '429 rate_limit_error: This request would exceed the rate limit for this account.' },
@@ -758,7 +760,7 @@ async function interactiveMode(ctx, first) {
     if (ctx.stdin.isTTY && ctx.stdin.setRawMode) ctx.stdin.setRawMode(false);
     if (ctx.stdin.pause) ctx.stdin.pause();
   };
-  t.fail = e => { t.detach(); t.resolveExit(crashed(ctx, e)); }; ctx.stdout.write(`Claude Code ${ctx.version} (fake)\r\n${ctx.cwd}\r\n\x1b[?2004h`);
+  t.fail = e => { t.detach(); t.resolveExit(crashed(ctx, e)); }; ctx.stdout.write(`${TITLE}Claude Code ${ctx.version} (fake)\r\n${ctx.cwd}\r\n\x1b[?2004h`);
   await sessionStart(ctx, ctx.session.source);
   if (ctx.stdin.isTTY && ctx.stdin.setRawMode) ctx.stdin.setRawMode(true);
   if (ctx.stdin.setEncoding) ctx.stdin.setEncoding('utf8');
