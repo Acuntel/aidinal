@@ -27,7 +27,7 @@ function seededRandom(seed) {
 const CTX_METHODS = new Set(['save', 'restore', 'setTransform', 'resetTransform', 'transform', 'translate', 'rotate', 'scale',
   'clearRect', 'fillRect', 'strokeRect', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'arc', 'ellipse', 'rect',
   'quadraticCurveTo', 'bezierCurveTo', 'fill', 'stroke', 'clip', 'drawImage', 'fillText', 'strokeText', 'setLineDash']);
-const PATH_METHODS = ['moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo', 'closePath', 'arc', 'ellipse', 'rect'];
+const PATH_METHODS = ['moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo', 'closePath', 'arc', 'ellipse', 'rect', 'addPath'];
 
 // One recording session: every context call, property set, gradient stop, canvas size and Path2D command, in order.
 function makeRecorder() {
@@ -41,7 +41,7 @@ function makeRecorder() {
     constructor() { this.__path = ++paths; log.push(['Path2D', this.__path]); }
   }
   for (const name of PATH_METHODS) {
-    Path2D.prototype[name] = function (...args) { log.push(['path.' + name, this.__path, ...args]); };
+    Path2D.prototype[name] = function (...args) { log.push(['path.' + name, this.__path, ...args.map(ref)]); };   // addPath logs { path }
   }
   const ref = v => (v instanceof Path2D ? { path: v.__path } : v && v.__gradient ? { gradient: v.__gradient } : v);
   const gradient = (kind, args) => {

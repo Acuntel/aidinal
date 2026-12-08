@@ -26,9 +26,15 @@
 //                    [{ at, count }]; page.paints holds when each frame reached the harness
 //   kit.write(name, data)       writes JSON (objects) or text into out
 //   kit.fail(sentence)          marks the run failed; the harness exits 1 after the screen finishes
+//   kit.blocked()               what the kit refused so far (see below), as sentences, and clears them; whatever is
+//                                left at the end fails the run, so only a screen that tries these on purpose takes them
 // Pages are served as server.js serves them: / is app.html, /<name> is <name>.html, /x/xterm.js, /x/xterm.css and
 // /x/fit.js come from node_modules, /x/<name>.js from lib/<name>.js when its first line is // page-safe, /web/<file>
 // from web/, and images and styles from the repo root. __TOKEN__ in a page becomes the harness's token.
+//
+// Native windows: alert, confirm and prompt answer at once and show nothing (disableDialogs). Every page served gets
+// a first script that refuses print, the file and colour pickers and the file system pickers; a download is cancelled;
+// a window's show, focus, maximize and the like are refused. Each refusal is reported and fails the run.
 //
 // The scale: pages draw at devicePixelRatio --scale (1.8 by default) through offscreen.deviceScaleFactor, which is what
 // sets it for offscreen windows. The hidden native window behind each one is held at scale 1 with
@@ -63,6 +69,11 @@ const VENDOR = Object.freeze({ '/x/xterm.js': 'node_modules/@xterm/xterm/lib/xte
   '/x/fit.js': 'node_modules/@xterm/addon-fit/lib/addon-fit.js' });
 const ROOT_ASSETS = new Set(['.svg', '.png', '.ico', '.css']);
 const KEY = /^[a-z0-9]{6,32}$/;
+// What a page or a screen tried that would have put a native window on screen. Each report starts with these words.
+const BLOCKED = 'The render harness blocked ';
+const GUARD_PATH = '/__render/guard.js';
+const GUARD_TAG = '<script src="' + GUARD_PATH + '"></script>';
+const WINDOW_CALLS = Object.freeze(['show', 'showInactive', 'focus', 'maximize', 'minimize', 'restore', 'setFullScreen', 'setKiosk']);
 
 function parseArgs(argv) {
   const opts = { ...DEFAULTS, screen: '', out: '', args: [] };
@@ -109,20 +120,53 @@ function send(res, status, type, body) {
 }
 function answer(res, out) {
   if (out && out.sse) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write('retry: 60000\n\n'); return; }
-  if (typeof out === 'string') return send(res, 200, out.trimStart().startsWith('<') ? 'text/html' : 'text/plain', out);
-  if (out && out.body !== undefined) return send(res, out.status || 200, out.type || 'application/json', typeof out.body === 'string' ? out.body : JSON.stringify(out.body));
+  if (typeof out === 'string') return out.trimStart().startsWith('<') ? send(res, 200, 'text/html', withInjections(out, [])) : send(res, 200, 'text/plain', out);
+  if (out && out.body !== undefined) {
+    const type = out.type || 'application/json', body = typeof out.body === 'string' ? out.body : JSON.stringify(out.body);
+    return send(res, out.status || 200, type, /^text\/html\b/.test(type) ? withInjections(body, []) : body);
+  }
   return send(res, 200, 'application/json', JSON.stringify(out === undefined ? {} : out));
 }
+// The page guard goes first, then the screen's scripts, at the top of <head> (after the doctype when there is no head).
 function withInjections(html, scripts) {
-  const tags = scripts.map(code => '<script>' + code + '</script>').join('');
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + tags) : tags + html;
+  const tags = GUARD_TAG + scripts.map(code => '<script>' + code + '</script>').join('');
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + tags);
+  const doctype = html.match(/^\s*<!doctype[^>]*>/i);
+  return doctype ? doctype[0] + tags + html.slice(doctype[0].length) : tags + html;
 }
+
+// Runs first in every page the harness serves. Print and the pickers open native windows that no offscreen setting
+// holds back, so each is refused here and reported on the console, which the harness turns into a failure. A click the
+// page sends a picker itself is stopped before it is sent; one it does not send (a label passing it on, a key) is
+// cancelled on its way down, before the dialog would open.
+function pageGuard(blocked) {
+  if (window.__renderGuard) return;
+  Object.defineProperty(window, '__renderGuard', { value: true });
+  const say = what => { console.error(blocked + what); };
+  const mark = fn => Object.defineProperty(fn, '__renderGuard', { value: true });
+  const kind = el => (el instanceof HTMLLabelElement ? kind(el.control) : el instanceof HTMLInputElement && (el.type === 'file' || el.type === 'color') ? el.type : '');
+  const clicked = el => 'a click on a ' + kind(el) + ' input, which opens a native dialog.';
+  window.print = mark(() => say('window.print, which opens the print dialog.'));
+  for (const name of ['showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker']) {
+    window[name] = mark(() => { say(name + ', which opens a file dialog.'); return Promise.reject(new DOMException('The render harness opens no file dialogs.', 'AbortError')); });
+  }
+  const click = HTMLElement.prototype.click, showPicker = HTMLInputElement.prototype.showPicker, dispatch = EventTarget.prototype.dispatchEvent;
+  HTMLElement.prototype.click = mark(function () { return kind(this) ? say(clicked(this)) : click.call(this); });
+  if (showPicker) HTMLInputElement.prototype.showPicker = mark(function () { return kind(this) ? say('showPicker on a ' + kind(this) + ' input, which opens a native dialog.') : showPicker.call(this); });
+  EventTarget.prototype.dispatchEvent = mark(function (event) {
+    if (event && event.type === 'click' && kind(this)) { say(clicked(this)); return false; }
+    return dispatch.call(this, event);
+  });
+  window.addEventListener('click', e => { if (kind(e.target)) { e.preventDefault(); say(clicked(e.target)); } }, true);
+}
+const GUARD_SCRIPT = '(' + pageGuard.toString() + ')(' + JSON.stringify(BLOCKED) + ');';
 
 function makeServer({ token, routes, injections }) {
   let port = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (req.headers.host !== '127.0.0.1:' + port) return send(res, 403, 'text/plain', 'Only this computer.');
+    if (req.method === 'GET' && url.pathname === GUARD_PATH) return send(res, 200, 'text/javascript', GUARD_SCRIPT);   // no route can take its place
     const route = routes.get(req.method + ' ' + url.pathname);
     if (route) return answer(res, route(url, req));
     if (req.method !== 'GET') return send(res, 405, 'application/json', '{}');
@@ -168,7 +212,7 @@ function consoleLine(e) {
   return { level, message: String(e && e.message !== undefined ? e.message : '') };
 }
 
-function makePage({ win, out, key }) {
+function makePage({ win, out, key, block }) {
   const wc = win.webContents, paints = [], painted = [], logs = [];
   let frames = '';
   wc.on('paint', e => {
@@ -179,7 +223,7 @@ function makePage({ win, out, key }) {
     painted.push({ at: info.timestamp / 1000, count: meta.frameCount });
     e.texture.release();   // textures are few: hand each back at once
   });
-  wc.on('console-message', e => { logs.push(consoleLine(e)); });
+  wc.on('console-message', e => { const line = consoleLine(e); logs.push(line); if (line.message.startsWith(BLOCKED)) block(line.message); });   // any frame's
   wc.on('render-process-gone', (e, d) => { logs.push({ level: 'error', message: 'The page stopped: ' + (d && d.reason) }); });
   const page = {
     win, key, paints, painted, logs, viewport: null,
@@ -204,7 +248,7 @@ function makePage({ win, out, key }) {
   return page;
 }
 
-function makeKit({ opts, base, token, routes, injections, windows, failures }) {
+function makeKit({ opts, base, token, routes, injections, windows, failures, blocked }) {
   let opened = 0;
   return {
     root: ROOT, out: opts.out, scale: opts.scale, fps: opts.fps, args: opts.args, token, base,
@@ -213,13 +257,15 @@ function makeKit({ opts, base, token, routes, injections, windows, failures }) {
     shell: config => '(' + stubShell.toString() + ')(' + JSON.stringify(config || {}) + ');',
     write(name, data) { fs.writeFileSync(path.join(opts.out, name), typeof data === 'string' ? data : JSON.stringify(data, null, 2) + '\n'); },
     fail(sentence) { failures.push(String(sentence)); },
+    blocked: () => blocked.splice(0),
     async open({ path: at = '/', width = 800, height = 600, transparent = false, background = '#090c0d', inject = [], texture = false } = {}) {
       const key = 'w' + (++opened) + crypto.randomBytes(4).toString('hex');
       injections.set(key, inject);
       const win = new BrowserWindow({ width, height, useContentSize: true, show: false, frame: false, transparent, backgroundColor: transparent ? '#00000000' : background,
-        webPreferences: { offscreen: { deviceScaleFactor: opts.scale, useSharedTexture: !!texture }, backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+        webPreferences: { offscreen: { deviceScaleFactor: opts.scale, useSharedTexture: !!texture }, backgroundThrottling: false, contextIsolation: true, nodeIntegration: false,
+          sandbox: true, disableDialogs: true } });
       windows.push(win);
-      const page = makePage({ win, out: opts.out, key });
+      const page = makePage({ win, out: opts.out, key, block: sentence => blocked.push(sentence) });
       win.webContents.setFrameRate(opts.fps);
       await win.loadURL(base + at + (at.includes('?') ? '&' : '?') + '__render=' + key);
       page.viewport = await page.js('[innerWidth, innerHeight, devicePixelRatio]');
@@ -230,17 +276,34 @@ function makeKit({ opts, base, token, routes, injections, windows, failures }) {
   };
 }
 
-// Hold the line: nothing leaves this computer, no window opens or navigates away, no permission is granted.
-function lockDown(base) {
+// A window's own calls that would put it on screen are refused and reported. Electron announces each new window from
+// inside its constructor, so these are in place before kit.open or a screen holds the window. One that shows anyway
+// is destroyed and the run stops.
+function guardWindow(win, block) {
+  for (const name of WINDOW_CALLS) {
+    const refuse = () => { block(BLOCKED + 'BrowserWindow.' + name + ', which puts a window on screen.'); };
+    win[name] = Object.defineProperty(refuse, '__renderGuard', { value: true });
+  }
+  win.on('show', () => { win.destroy(); stop('a window tried to show itself on screen.'); });
+}
+
+// Hold the line: nothing leaves this computer, no window opens, shows or navigates away, no permission is granted and
+// no download starts (each would open a Save As dialog).
+function lockDown(base, block) {
   const allowed = url => url === base || url.startsWith(base + '/') || url.startsWith('data:') || url.startsWith('blob:');
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => cb({ cancel: !allowed(details.url) }));
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.on('will-download', (e, item) => {
+    const url = item.getURL();
+    e.preventDefault();
+    block(BLOCKED + 'a download of ' + url + ', which opens a Save As dialog.');
+  });
   app.on('web-contents-created', (e, wc) => {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', (ev, url) => { if (!allowed(url)) ev.preventDefault(); });
   });
-  app.on('browser-window-created', (e, win) => win.on('show', () => { win.destroy(); stop('a window tried to show itself on screen.'); }));
+  app.on('browser-window-created', (e, win) => guardWindow(win, block));
 }
 
 // Electron holds its profile until it exits, so a small hidden helper removes it once this process is gone.
@@ -250,11 +313,11 @@ function removeLater(dir) {
   spawn(process.execPath, ['-e', script, dir, String(process.pid)], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).unref();
 }
 
-async function runScreen(opts, failures) {
+async function runScreen(opts, failures, blocked) {
   const token = crypto.randomBytes(18).toString('hex'), routes = new Map(), injections = new Map(), windows = [];
   const server = makeServer({ token, routes, injections }), port = await server.listen(), base = 'http://127.0.0.1:' + port;
-  lockDown(base);
-  const kit = makeKit({ opts, base, token, routes, injections, windows, failures });
+  lockDown(base, sentence => blocked.push(sentence));
+  const kit = makeKit({ opts, base, token, routes, injections, windows, failures, blocked });
   kit.route('GET /api/state', () => madeUpState());
   kit.route('GET /api/usage', () => ({}));
   kit.route('GET /api/events', () => ({ sse: true }));
@@ -286,11 +349,12 @@ function main() {
   // A last line of defence: whatever hangs, the run ends a little after its own time limit.
   setTimeout(() => stop('the run went past ' + (opts.timeout + HARD_STOP_S) + ' seconds.'), (opts.timeout + HARD_STOP_S) * 1000);
   fs.mkdirSync(opts.out, { recursive: true });
-  const failures = [];
-  app.whenReady().then(() => runScreen(opts, failures)).then(summary => {
-    say(1, JSON.stringify({ screen: opts.screen, out: opts.out, ok: failures.length === 0, failures, summary: summary || null }, null, 2));
+  const failures = [], blocked = [];
+  app.whenReady().then(() => runScreen(opts, failures, blocked)).then(summary => {
+    const all = [...failures, ...blocked];   // a refusal no screen took is a failure
+    say(1, JSON.stringify({ screen: opts.screen, out: opts.out, ok: all.length === 0, failures: all, summary: summary || null }, null, 2));
     removeLater(profileDir);
-    app.exit(failures.length ? 1 : 0);
+    app.exit(all.length ? 1 : 0);
   }, e => stop(e.message, e));
 }
 

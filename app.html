@@ -158,7 +158,11 @@ function facts() {
   return { hidden: document.hidden, reducedMotion: paused, dragging: !!(press && press.kind === 'drag'), listening: orbs.some(b => b.classList.contains('listening')),
     working: busy, moving: settle > 0 || speed > SPEED_AT_REST || pairs.length > 0, energy: Math.max(0, ...skins.map(WATER.energy)) };
 }
-function run(frames = 0) { settle = Math.max(settle, frames); if (frameId || still || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
+function run(frames = 0) {
+  settle = Math.max(settle, frames);
+  if (paused && !still) { stepPhys(1); paint(); return; }   // reduced motion: no frames, but every orb goes where it is put at once
+  if (frameId || still || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame);
+}
 document.addEventListener('visibilitychange', () => run(FRAMES_TO_SETTLE));
 function bounds() { return [diameter / 2 + 14, w - diameter / 2 - 14, 54 + diameter / 2, h - 74 - diameter / 2]; }
 function layout(reset = false) {
@@ -330,7 +334,7 @@ function finish(cancel = false) {
   if (!press) return; const p = press; press = null; clearTimeout(p.timer); clearTimeout(p.limit); p.cancel = cancel; const orb = orbs[p.i], o = phys[p.i]; orb.classList.remove('dragging', 'listening');
   // Letting go flicks the drop with the orb's own speed. The board moves the orb, so its skin keeps no speed of its own.
   skins[p.i] = { ...WATER.release({ ...skins[p.i], vx: o.vx, vy: o.vy }, { jiggle: look.jiggle, paused }), vx: 0, vy: 0 }; paint(); run(FRAMES_TO_SETTLE);
-  if (p.kind === 'drag') { if (cancel) { o.hx = p.homeX; o.hy = p.homeY; } else { saved[models[p.i].id] = [o.hx / w, o.hy / h]; persist(); o.x = o.hx; o.y = o.hy; if (terms[p.i].open) chooseSide(p.i); } }
+  if (p.kind === 'drag') { if (cancel) { o.hx = p.homeX; o.hy = p.homeY; } else { saved[models[p.i].id] = [o.hx / w, o.hy / h]; persist(); o.x = o.hx; o.y = o.hy; if (terms[p.i].open) chooseSide(p.i); } run(FRAMES_TO_SETTLE); }
   else if (p.kind === 'voice') { if (p.rec?.state === 'recording') p.rec.stop(); else if (!p.failed) say(p.i, 'Keep holding until it says Listening.'); }
   else if (!cancel) { if (picking) choose(p.i); else if (terms[p.i].open && front === p.i) closeTerm(p.i); else openTerm(p.i); }
 }

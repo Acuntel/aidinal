@@ -15,6 +15,8 @@ const PENDING = Object.freeze({ 'hub.html': 'P16' });
 const FAMILIES = new Set(['georgia', 'segoe ui', 'consolas']);
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'inherit', 'initial', 'unset']);
 const NUMBERS = /\.(num|count|meter)\b/;
+// Consolas sets numbers only when every selector in the rule's list is marked; commas inside :is() and the like stay.
+const numbersOnly = selector => selector.split(/,(?![^()]*\))/).every(s => NUMBERS.test(s));
 const MINT = '#c2efd0', ORANGE = '#ff8a1f';
 const STATES = [[/\.working\b/, MINT], [/\.(done|waiting|needs|question)\b/, ORANGE]];
 const COLOR_PROPS = /^(color|background|background-color|border|border-color|border-top-color|border-bottom-color|outline|outline-color|box-shadow|text-shadow|fill|stroke|caret-color|accent-color)$/;
@@ -52,12 +54,17 @@ function rulesOf(css) {
   }
   return out;
 }
-function cssOf(file) {
-  const text = read(file);
-  if (file.endsWith('.css')) return { rules: rulesOf(text), text };
+// The rules in a style sheet's text, or in a page's <style> blocks and style attributes.
+function cssIn(text, isPage) {
+  if (!isPage) return rulesOf(text);
   const blocks = [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]);
   const inline = [...text.matchAll(/\sstyle="([^"]*)"/g)].map(m => ({ selector: '[style]', decls: declarations(m[1]) }));
-  return { rules: [...blocks.flatMap(rulesOf), ...inline], text };
+  return [...blocks.flatMap(rulesOf), ...inline];
+}
+const isPage = file => !file.endsWith('.css');
+function cssOf(file) {
+  const text = read(file);
+  return { rules: cssIn(text, isPage(file)), text };
 }
 
 // ---------- fonts ----------
@@ -77,20 +84,22 @@ function scriptFonts(text) {
   for (const m of text.matchAll(/\.font\s*=\s*(['"`])(.*?)\1/g)) found.push({ where: 'script', families: familiesOf('font', m[2]) });
   return found;
 }
-function fontsOf(file) {
-  const { rules, text } = cssOf(file);
-  const css = rules.flatMap(r => r.decls.map(([p, v]) => ({ where: r.selector, families: familiesOf(p, v) })));
-  return [...css, ...(file.endsWith('.html') ? scriptFonts(text) : [])].filter(f => f.families.length);
+function fontsIn(text, page) {
+  const css = cssIn(text, page).flatMap(r => r.decls.map(([p, v]) => ({ where: r.selector, families: familiesOf(p, v) })));
+  return [...css, ...(page ? scriptFonts(text) : [])].filter(f => f.families.length);
 }
-function fontProblems(file) {
+const fontsOf = file => fontsIn(read(file), isPage(file));
+// What breaks the finish in one page or style sheet, given its text; name only labels the problems.
+function fontProblemsIn(name, text, page) {
   const out = [];
-  for (const f of fontsOf(file)) {
+  for (const f of fontsIn(text, page)) {
     const odd = f.families.filter(n => !FAMILIES.has(n) && !GENERIC.has(n));
-    if (odd.length) out.push(`${file} ${f.where}: ${odd.join(', ')}`);
-    if (f.families.includes('consolas') && f.where !== 'xterm option' && !NUMBERS.test(f.where)) out.push(`${file} ${f.where}: Consolas outside numbers`);
+    if (odd.length) out.push(`${name} ${f.where}: ${odd.join(', ')}`);
+    if (f.families.includes('consolas') && f.where !== 'xterm option' && !numbersOnly(f.where)) out.push(`${name} ${f.where}: Consolas outside numbers`);
   }
   return out;
 }
+const fontProblems = file => fontProblemsIn(file, read(file), isPage(file));
 
 // ---------- state colours ----------
 const rgbOf = c => {
@@ -151,12 +160,17 @@ test('the reader catches what the finish rules out', () => {
   assert.deepEqual(rulesOf('@media (x) { .a { font:10px Consolas } } @keyframes k { to { opacity:1 } } .b{color:red}').map(r => r.selector), ['.a', '.b']);
   const sample = path.join(ROOT, 'test', 'fixtures', 'water');
   assert.ok(fs.existsSync(sample));
-  const bad = [{ where: '.tag small', families: ['consolas', 'monospace'] }, { where: '.mono', families: ['ibm plex mono', 'consolas'] }];
-  const flagged = bad.flatMap(f => [
-    ...f.families.filter(n => !FAMILIES.has(n) && !GENERIC.has(n)),
-    ...(f.families.includes('consolas') && !NUMBERS.test(f.where) ? ['consolas outside numbers'] : [])
-  ]);
-  assert.deepEqual(flagged, ['consolas outside numbers', 'ibm plex mono', 'consolas outside numbers']);
+  const sheet ='.num, .tag small { font:10.5px/1.3 Consolas,monospace } .label { font-family:Consolas } ' +
+    '.count, .meter { font:11px Consolas,monospace } :is(.num, .count) b { font-family:Consolas } .mono { font-family:"IBM Plex Mono",Consolas }';
+  assert.deepEqual(fontProblemsIn('sheet.css', sheet, false), [
+    'sheet.css .num, .tag small: Consolas outside numbers',
+    'sheet.css .label: Consolas outside numbers',
+    'sheet.css .mono: ibm plex mono',
+    'sheet.css .mono: Consolas outside numbers'
+  ], 'a selector list counts as numbers only when every selector in it is marked');
+  const page = '<style>.num { font-family:Consolas }</style><p style="font:12px Consolas">x</p>' +
+    "<script>pen.font = '12px Consolas'; term = new Terminal({ fontFamily: 'Consolas, monospace' })</script>";
+  assert.deepEqual(fontProblemsIn('page.html', page, true), ['page.html [style]: Consolas outside numbers', 'page.html script: Consolas outside numbers']);
   assert.deepEqual(colorsIn('0 0 8px var(--o)', { '--o': '#ff8a1f' }), ['#ff8a1f']);
   assert.equal(rgbOf('rgba(194, 239, 208, .5)'), rgbOf(MINT));
   assert.equal(scriptFonts("term = new Terminal({ fontSize: 11, fontFamily: 'Consolas, monospace' })")[0].where, 'xterm option');

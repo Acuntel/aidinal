@@ -105,6 +105,6 @@ test('nextLevel never changes the counters it was given and shrugs off bad input
 
 test('the loop module is page-safe', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'water-loop.js'), 'utf8');
-  assert.equal(source.split('\n')[0], '// page-safe');
+  assert.equal(source.split(/\r?\n/, 1)[0], '// page-safe', 'the first line, read the same on an LF or a CRLF checkout');
   assert.doesNotMatch(source, /require\(|process\.|console\.log/);
 });

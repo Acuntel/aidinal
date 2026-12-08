@@ -55,25 +55,32 @@ test('the skin keeps its area however it is shaken', () => {
   }
 });
 
-// The open orb, dragged about for 300 frames while words arrive at the mock's own pace (every 18 frames).
+// The open orb, dragged about for 300 frames while words arrive at the mock's own pace (every 18 frames). Each frame's
+// skin is drawn twice, with the open range and without it, to count the points the range had to hold in.
+const RANGE_HOLDS_UNDER = 0.05;   // depth 0.3 leaves the range at most 1.8 percent of points; depth 1 gives it 38 to 45
 function openRun(size, seed) {
   const view = W.orbView({ open: true, look: W.readLook({}), diameter: size - 22, side: size + 48 }), rng = seededRandom(seed);
-  let body = { ...W.waterBody(), x: 0, y: 0 }, lo = Infinity, hi = 0;
+  let body = { ...W.waterBody(), x: 0, y: 0 }, lo = Infinity, hi = 0, held = 0, points = 0;
   for (let f = 0; f < 300; f++) {
     if (f % 18 === 0) body = W.wordPush(body, LINES[(f / 18) % LINES.length].length, {}, rng);
     const loop = f < 150 ? { x: 180 * Math.cos(f * .105), y: 140 * Math.sin(f * .13) } : { x: f < 230 ? (f - 150) * 14 : 1120, y: 0 };
     body = W.stepBody(body, { ...loop, dragging: f < 230 }, 1, { jiggle: W.LOOK.jiggle });
-    const r = radii(W.skinPoints(body, null, { ...view, phase: f / 60, index: 1 }));
+    const o = { ...view, phase: f / 60, index: 1 }, r = radii(W.skinPoints(body, null, o)), free = radii(W.skinPoints(body, null, { ...o, range: null }));
     lo = Math.min(lo, ...r); hi = Math.max(hi, ...r);
+    held += r.filter((x, j) => Math.abs(x - free[j]) > 1e-12).length; points += r.length;
   }
-  return { lo, hi, view };
+  return { lo, hi, view, held: held / points };
 }
 
 test('open depth 0.3 keeps the skin within 0.934 to 1.084 of the radius through 300 frames of dragging and words at 460, 540 and 640', () => {
+  assert.equal(W.orbView({ open: true, look: W.readLook({}) }).depth, 0.3, 'an open orb moves 0.3 as much as a small one');
+  assert.equal(W.orbView({ open: true, look: W.readLook({ look: { openDepth: 0.5 } }) }).depth, 0.5, 'the look sets the open depth');
   for (const size of SIZES) {
     for (let seed = 1; seed <= 40; seed++) {
-      const { lo, hi, view } = openRun(size, seed), radius = (size - 22) / 2;
-      assert.ok(lo >= 0.934 && hi <= 1.084, `size ${size} seed ${seed}: ${lo.toFixed(4)} to ${hi.toFixed(4)}`);
+      const { lo, hi, view, held } = openRun(size, seed), radius = (size - 22) / 2, at = `size ${size} seed ${seed}`;
+      assert.ok(lo >= 0.934 && hi <= 1.084, `${at}: ${lo.toFixed(4)} to ${hi.toFixed(4)}`);
+      assert.ok(hi - lo > 0.05, `${at}: the open skin still moves (${(hi - lo).toFixed(4)})`);
+      assert.ok(held < RANGE_HOLDS_UNDER, `${at}: the depth keeps the skin in the band and the range only holds in odd points (${(held * 100).toFixed(2)} percent)`);
       assert.ok(lo > W.FACE, 'the face never shows outside the water');
       assert.ok(hi * radius + 0.007 * radius < (size + 48) / 2, 'the water never leaves the window');
       assert.ok(view.extent * (size - 22) <= size + 48 + 1e-9, 'the canvas is no wider than the window');
@@ -164,8 +171,23 @@ test('drawWater sizes its canvas like the mock and draws an open orb no wider th
 function glowOf(state, diameter, view, body = W.waterBody()) {
   const rec = makeRecorder(), o = { ...view, diameter, dpr: 1.8, phase: 1, Path2D: rec.Path2D };
   const points = W.drawWater(rec.ctx, body, o), from = rec.log.length, drew = W.drawGlow(rec.ctx, body, state, { ...o, points });
-  const log = rec.log.slice(from);
-  return { drew, log, points, sets: Object.fromEntries(log.filter(e => e[0] === 'set').map(e => [e[1], e[2]])), perPx: rec.canvas.width / (2 * view.extent) / (diameter / 2) };
+  const log = rec.log.slice(from), width = rec.canvas.width, unit = width / (2 * view.extent);
+  return { drew, log, points, width, unit, sets: Object.fromEntries(log.filter(e => e[0] === 'set').map(e => [e[1], e[2]])), perPx: unit / (diameter / 2) };
+}
+
+// Plays a recorded drawing back: at each fill and stroke, what was set, how far it was moved and which clips held.
+function replay(log) {
+  const stack = [], draws = [];
+  let at = { sets: {}, tx: 0, ty: 0, clips: [] };
+  for (const [op, ...args] of log) {
+    if (op === 'save') stack.push(at);
+    else if (op === 'restore') at = stack.pop();
+    else if (op === 'set') at = { ...at, sets: { ...at.sets, [args[0]]: args[1] } };
+    else if (op === 'translate') at = { ...at, tx: at.tx + args[0], ty: at.ty + args[1] };
+    else if (op === 'clip') at = { ...at, clips: [...at.clips, args] };
+    else if (op === 'fill' || op === 'stroke') draws.push({ op, path: args[0] && args[0].path, ...at });
+  }
+  return draws;
 }
 
 test('drawGlow strokes the skin in mint #c2efd0 for working and orange #ff8a1f for needs you', () => {
@@ -209,6 +231,34 @@ test('the glow is as fine on an open orb as on a small one: 2 px, 3 px when it n
   assert.ok(wide.sets.lineWidth > 0);
 });
 
+// OrbStates.png has the glow at about 45 percent just outside the ring, falling off over some 26 px: the whole outline
+// casts it, as the old CSS halo's box cast its box-shadow. tools/render/screens/orb.js measures those pixels.
+test('the glow is cast by the whole outline, outward only, and glows 26 px (34 while listening) like the old halo', () => {
+  const cases = [['done', 116, W.orbView({ open: false }), '#ff8a1f', 26], ['working', 518, W.orbView({ open: true, diameter: 518, side: 588 }), '#c2efd0', 26],
+    ['listening', 96, W.orbView({ open: false }), '#bff4ce', 34]];
+  for (const [state, diameter, view, shadow, blur] of cases) {
+    const { log, points, width, unit, perPx } = glowOf(state, diameter, view, shaken(4)), gap = 1 + 6 / (diameter / 2);
+    const draws = replay(log), halo = draws.find(d => d.op === 'fill'), line = draws.find(d => d.op === 'stroke');
+    assert.ok(halo && line, `${state}: a halo, then the line`);
+    assert.ok(draws.indexOf(halo) < draws.indexOf(line), `${state}: the line is drawn over its halo`);
+    assert.equal(halo.path, line.path, `${state}: the halo comes from the same outline the line follows`);
+    assert.equal(halo.sets.shadowColor, shadow, state);
+    assert.ok(Math.abs(halo.sets.shadowBlur - blur * perPx) < 1e-9, `${state}: the halo glows ${blur} px`);
+    // the outline is filled away from the canvas and only its shadow is brought back, exactly over the outline
+    assert.ok(halo.ty === 0 && !halo.sets.shadowOffsetY && Math.abs(halo.sets.shadowOffsetX + halo.tx * unit) < 1e-9, `${state}: the light lands on the outline`);
+    const leftmost = width / 2 + Math.min(...points.map(([x]) => x * gap)) * unit;
+    assert.ok(leftmost + halo.tx * unit > width, `${state}: the fill itself never lands on the canvas`);
+    // it falls only outside the outline: an even-odd clip of the whole canvas and the outline
+    assert.equal(halo.clips.length, 1);
+    const [{ path: outside }, rule] = halo.clips[0], e = view.extent;
+    assert.equal(rule, 'evenodd');
+    assert.ok(log.some(x => x[0] === 'path.rect' && x[1] === outside && [-e, -e, 2 * e, 2 * e].every((v, k) => Math.abs(x[2 + k] - v) < 1e-12)), `${state}: the clip covers the canvas`);
+    assert.ok(log.some(x => x[0] === 'path.addPath' && x[1] === outside && x[2].path === line.path), `${state}: and cuts the outline out of it`);
+    // the line itself keeps no clip and no offset
+    assert.ok(line.clips.length === 0 && line.tx === 0 && !line.sets.shadowOffsetX, `${state}: the line is drawn where the skin is`);
+  }
+});
+
 test('every function falls back to its defaults when it is given less', () => {
   const body = { ...W.waterBody(), x: 0, y: 0 };
   const pushed = W.wordPush(body, 5);
@@ -232,7 +282,7 @@ test('every function falls back to its defaults when it is given less', () => {
 test('there is no wake, ring or drawWakes anywhere in the water', () => {
   assert.doesNotMatch(SOURCE, /drawWakes|\bwakes?\b|\brings?\b|lastWake/i);
   assert.ok(!Object.keys(W).some(k => /wake|ring/i.test(k)), 'nothing exported for wakes');
-  assert.equal(SOURCE.split('\n')[0], '// page-safe');
+  assert.equal(SOURCE.split(/\r?\n/, 1)[0], '// page-safe', 'the first line, read the same on an LF or a CRLF checkout');
 });
 
 test('the energy of a still drop is zero and grows with any motion', () => {
