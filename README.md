@@ -2,7 +2,7 @@
 
 Model orbs that live on the desktop. Each orb is a real terminal session (Claude Code, Codex or a local model), and one "Updates" orb in the middle runs the others and reports in plain English.
 
-Windows on ARM64, Electron. Early and personal: paths are hard-coded to one machine.
+Windows on Arm64 and x64, Electron. The launchers and the watchdog find their own folder, so the repo can live anywhere.
 
 ## Run
 
@@ -11,7 +11,7 @@ npm install
 npx electron .
 ```
 
-`aidinal.vbs` starts it without a console window.
+`aidinal.vbs` starts it without a console window. `watchdog.vbs` runs `watchdog.ps1` with no window; `powershell -NoProfile -File watchdog.ps1 -Plan` prints what the watchdog would do, as JSON, and starts nothing.
 
 ## Map
 
@@ -26,9 +26,14 @@ npx electron .
 | `accounts.ps1` | Account slots |
 | `box/` | Ticket runner, judge and scorecard for local models |
 | `models.json` | The models an orb can run |
-| `context/` | Saved memory: decisions, preferences, what is built |
-| `setup/` | Agent rules, slash commands, terminal tabs, tab keeper, dictation helpers |
+| `aidinal.vbs`, `aidinal-quiet.vbs` | Start the app from the folder they are in, in front or in the background |
+| `watchdog.vbs`, `watchdog.ps1` | Every five minutes: keeps the app and Ollama up, starts the students, leaves a heartbeat |
+| `lib/copy.js` | The copy rules for words a model wrote, applied when they are shown |
+| `tools/scrub-fixture.js` | Turns a real hook input or transcript record into a test fixture with made-up values |
+| `docs/notes-format.md` | The format of saved notes, which live in a private repo |
+| `context/` | A pointer to Brady's saved notes in the private memory repo |
+| `setup/` | Terminal tabs, tab keeper, dictation helpers and PC helpers |
 
 ## Rules
 
-Nothing is sent to a person and no money is spent without a human pressing Approve. No keys in this repo, ever.
+Nothing is sent to a person and no money is spent without a human pressing Approve. No keys in this repo, ever, and no user folder paths, emails or real ids either: the tests check every tracked file. Words a model wrote are shown through `lib/copy.js`, so Plain, Needs, chat and the phone have no em dashes, no exclamation marks and no emoji.
