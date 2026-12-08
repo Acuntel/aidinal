@@ -144,9 +144,9 @@ test('an unknown option is refused the way the real command line refuses it', as
 
 test('an unknown --resume says No conversation found, and a known one resumes the same transcript', async () => {
   const sb = sandbox();
-  const lost = await runFake(['-p', 'hello', '--resume', '0b1c2d3e-0000-4000-8000-000000000000'], sb);
+  const lost = await runFake(['-p', 'hello', '--resume', '00000000-0000-4000-8000-0000000000ff'], sb);
   assert.equal(lost.code, 1);
-  assert.match(lost.err, /No conversation found with session ID: 0b1c2d3e-0000-4000-8000-000000000000/);
+  assert.match(lost.err, /No conversation found with session ID: 00000000-0000-4000-8000-0000000000ff/);
   const settings = settingsFile(sb, 'settings-log.json');
   const first = await runFake(['-p', 'first turn', '--settings', settings, '--output-format', 'json'], sb);
   const id = JSON.parse(first.out).session_id;
@@ -520,7 +520,7 @@ test('files in the real layouts: transcript, sub-agent and workflow files, outpu
   assert.equal(r.code, 0, r.err);
   const session = JSON.parse(r.out).session_id;
   const proj = path.join(sb.config, 'projects', fake.projectKey(sb.work));
-  assert.equal(fake.projectKey(path.win32.join('C:', 'Users', 'pat', 'work')), 'C--Users-pat-work');
+  assert.equal(fake.projectKey(path.win32.join('C:', 'Users', 'pat', 'work')), ['C', '', 'Users', 'pat', 'work'].join('-'));
   assert.ok(fs.existsSync(path.join(proj, session + '.jsonl')));
   const files = walk(path.join(proj, session)).map(f => path.relative(path.join(proj, session), f).split(path.sep).join('/'));
   const plain = files.filter(f => /^subagents\/agent-a[0-9a-f]{16}\.jsonl$/.test(f));
