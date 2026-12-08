@@ -52,28 +52,35 @@
     }
   ],
   "ship": {
+    "about": "{exe} and {opts} in a pattern stand for the parts below: an optional .cmd, .exe or .ps1 after the tool's name, and any options, with or without a value. A command marked checkable false never ships the local HEAD, so a local check cannot cover it. placeOptions name another folder or config, which a local check does not cover either.",
     "branches": ["main", "master"],
     "pushSay": "push to {branch}",
+    "placeOptions": ["--cwd", "--prefix", "--config", "--dir", "-C", "-c"],
+    "parts": {
+      "exe": "(?:\\.(?:cmd|exe|ps1))?(?![\\w.-])[\"']?",
+      "opts": "(?:\\s+--?\\w[\\w-]*(?:=\\S+|\\s+(?!-)[^\\s;&|]+)?)*"
+    },
     "commands": [
-      { "say": "land a change", "pattern": "\\bnpm\\s+run(-script)?\\s+land(?![\\w:.-])" },
-      { "say": "deploy", "pattern": "\\b(npm|pnpm|bun)\\s+run(-script)?\\s+deploy(:prod(uction)?)?(?![\\w:.-])" },
-      { "say": "deploy", "pattern": "\\byarn\\s+(run\\s+)?deploy(:prod(uction)?)?(?![\\w:.-])" },
-      { "say": "deploy", "pattern": "\\bvercel\\b[^\\n;&|]*\\s--prod(?![\\w-])" },
-      { "say": "deploy", "pattern": "\\bvercel\\b[^\\n;&|]*\\s--target[=\\s]+production\\b" },
-      { "say": "deploy", "pattern": "\\bvercel\\s+(promote|rollback)\\b" },
-      { "say": "deploy", "pattern": "\\bnetlify\\s+deploy\\b[^\\n;&|]*\\s--prod(?![\\w-])" },
-      { "say": "deploy", "pattern": "\\bwrangler\\s+(pages\\s+)?(deploy|publish)\\b" },
-      { "say": "deploy", "pattern": "\\bfirebase\\s+deploy\\b" },
-      { "say": "deploy", "pattern": "\\bfly(ctl)?\\s+deploy\\b" },
-      { "say": "deploy", "pattern": "\\brailway\\s+up\\b" },
-      { "say": "deploy", "pattern": "\\b(serverless|sls)\\s+deploy\\b" },
-      { "say": "deploy", "pattern": "\\b(cdk|sam)\\s+deploy\\b" },
-      { "say": "deploy", "pattern": "\\bamplify\\s+publish\\b" },
-      { "say": "deploy", "pattern": "\\beb\\s+deploy\\b" },
-      { "say": "deploy", "pattern": "\\bgcloud\\s+(app|run|functions)\\s+deploy\\b" },
-      { "say": "deploy", "pattern": "\\baz\\s+webapp\\s+(deploy|up)\\b" },
-      { "say": "publish a package", "pattern": "\\bnpm\\s+publish\\b" },
-      { "say": "merge a pull request", "pattern": "\\bgh\\s+pr\\s+merge\\b" }
+      { "say": "land a change", "pattern": "\\bnpm{exe}{opts}\\s+run(?:-script)?{opts}\\s+land(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\b(?:npm|pnpm|bun){exe}{opts}\\s+run(?:-script)?{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\bpnpm{exe}{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])(?<=\\s(?:--filter|-F)(?:=|\\s)[^\\n;&|]*)" },
+      { "say": "deploy", "pattern": "\\byarn{exe}{opts}(?:\\s+workspace\\s+[^\\s;&|]+(?:\\s+run)?{opts}|\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\bvercel{exe}[^\\n;&|]*\\s--prod(?![\\w-])" },
+      { "say": "deploy", "pattern": "\\bvercel{exe}[^\\n;&|]*\\s--target[=\\s]+production\\b" },
+      { "say": "deploy", "pattern": "\\bvercel{exe}{opts}\\s+(?:promote|rollback)(?![\\w-])", "checkable": false },
+      { "say": "deploy", "pattern": "\\bnetlify{exe}{opts}\\s+deploy\\b[^\\n;&|]*\\s--prod(?![\\w-])" },
+      { "say": "deploy", "pattern": "\\bwrangler{exe}{opts}\\s+(?:pages\\s+)?(?:deploy|publish)\\b" },
+      { "say": "deploy", "pattern": "\\bfirebase{exe}{opts}\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\bfly(?:ctl)?{exe}{opts}\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\brailway{exe}{opts}\\s+up\\b" },
+      { "say": "deploy", "pattern": "\\b(?:serverless|sls){exe}{opts}\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\b(?:cdk|sam){exe}{opts}\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\bamplify{exe}{opts}\\s+publish\\b" },
+      { "say": "deploy", "pattern": "\\beb{exe}{opts}\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\bgcloud{exe}{opts}\\s+(?:app|run|functions)\\s+deploy\\b" },
+      { "say": "deploy", "pattern": "\\baz{exe}{opts}\\s+webapp\\s+(?:deploy|up)\\b" },
+      { "say": "publish a package", "pattern": "\\bnpm{exe}{opts}\\s+publish\\b" },
+      { "say": "merge a pull request", "pattern": "\\bgh{exe}{opts}\\s+pr\\s+merge\\b", "checkable": false }
     ]
   },
   "connectors": {
@@ -99,12 +106,23 @@
       "start_board_thread": { "why": "send", "say": "start a thread" },
       "schedule_board_message": { "why": "send", "say": "schedule a message" },
       "edit_board_message": { "why": "send", "say": "edit a sent message" },
+      "edit_version": { "why": "send", "say": "publish a new version" },
       "create_deployment": { "why": "ship", "say": "deploy" },
-      "merge_pull_request": { "why": "ship", "say": "merge a pull request" }
+      "merge_pull_request": { "why": "ship", "say": "merge a pull request" },
+      "request_rollback": { "why": "ship", "say": "deploy" },
+      "assign_alias": { "why": "ship", "say": "deploy" },
+      "start_rolling_release": { "why": "ship", "say": "deploy" },
+      "approve_rolling_release_stage": { "why": "ship", "say": "deploy" },
+      "complete_rolling_release": { "why": "ship", "say": "deploy" },
+      "push_files": { "why": "ship", "say": "push to {branch}", "branchInput": "branch" },
+      "create_or_update_file": { "why": "ship", "say": "push to {branch}", "branchInput": "branch" }
     },
     "pairs": [
       { "all": ["schedule", "message"], "why": "send", "say": "schedule a message" },
       { "all": ["edit", "message"], "why": "send", "say": "edit a sent message" },
+      { "all": ["update", "message"], "why": "send", "say": "edit a sent message" },
+      { "all": ["create", "event"], "when": "attendees", "why": "send", "say": "send a calendar invite" },
+      { "all": ["update", "event"], "when": "attendees", "why": "send", "say": "send a calendar invite" },
       { "all": ["start", "thread"], "why": "send", "say": "start a thread" },
       { "all": ["place", "order"], "why": "spend", "say": "place an order" },
       { "all": ["submit", "order"], "why": "spend", "say": "place an order" }
@@ -128,8 +146,12 @@
     "browserSay": "use your browser"
   },
   "protected": {
+    "about": "root is beside the guard, data is under AIDINAL_DATA, orb is under AIDINAL_ORB_DIR, and anywhere matches the end of any path.",
     "root": ["guard.ps1", "guard-rules.json", "hook.js", "lib/hook-*.js", "lib/statusline.js"],
-    "data": ["generated", "generated/*"],
-    "say": "change one of Aidinal's own files"
+    "data": ["generated", "generated/*", "config.json", "orbs/*/drive-lease.json", "orbs/*/checks.json", "workspaces/*/repo/workspace.json"],
+    "orb": ["drive-lease.json", "checks.json"],
+    "anywhere": [".claude/settings.json", ".claude/settings.local.json"],
+    "say": "change one of Aidinal's own files",
+    "anywhereSay": "change a Claude Code settings file"
   }
 }

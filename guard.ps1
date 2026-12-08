@@ -8,7 +8,8 @@
 #   guard.ps1 -RenderTo out.png  test only: draws the Approve window off screen (-Sample call.json picks the call)
 # AIDINAL_GUARD_HEADLESS=1 blocks without loading WPF. AIDINAL_GUARD_FORCE_ERROR=build makes the window
 # step throw (tests only). The log is <AIDINAL_DATA>/guard-log.txt, moved to guard-log.txt.old past 1 MB,
-# and it never holds the command itself, only a sha256 prefix of it.
+# and it never holds the command itself, only a sha256 prefix of it. Dot-sourcing the file (tests only)
+# loads its functions and runs nothing.
 param([string]$Check = '', [string]$RenderTo = '', [string]$Sample = '')
 
 $ErrorActionPreference = 'Stop'
@@ -16,10 +17,15 @@ Set-StrictMode -Version 2.0
 
 $script:Root = $PSScriptRoot
 $script:CHECK_MAX_AGE_MS = 2 * 60 * 60 * 1000     # a passing check counts for 2 hours
-$script:LEASE_MAX_AGE_MS = 4 * 60 * 60 * 1000     # a driving lease never outlives 4 hours, even if a Stop was missed
+# A driving lease never outlives 15 minutes, because a turn the person interrupts runs no Stop to end it.
+$script:LEASE_MAX_AGE_MS = 15 * 60 * 1000
 $script:CLOCK_SKEW_MS = 60 * 1000
 $script:ANSWER_LIMIT_S = 840                       # the hook times out at 900 s; deny cleanly before that
-$script:APPROVE_DELAY_MS = 600                     # Approve wakes up after the window is drawn, so a stray click cannot land on it
+# Approve wakes up this long after its window is drawn or activated, so a stray or doubled click cannot land on it.
+$script:APPROVE_DELAY_MS = 600
+$script:WINDOW_STEP_PX = 44                        # each open window moves the next one this far, more than a button's height
+$script:WINDOW_MAX_STEPS = 6
+$script:EMPTY_RUN_MIN = 3                          # this many empty lines in a row fold into one visible note
 $script:BOX_MAX_CHARS = 100000
 $script:GIT_TIMEOUT_MS = 5000
 $script:REGEX_TIMEOUT = [TimeSpan]::FromSeconds(2)
@@ -144,24 +150,43 @@ function New-Regex([string]$pattern) {
   return (New-Object System.Text.RegularExpressions.Regex($pattern, $opts, $script:REGEX_TIMEOUT))
 }
 
+# Like Get-Prop, but a list comes back whole, so an empty list stays a list. Assign it; never wrap it in @().
+function Get-RawProp($obj, [string]$name) {
+  if ($obj -is [System.Collections.IDictionary]) { if ($obj.Contains($name)) { return , $obj[$name] }; return $null }
+  if ($obj -isnot [System.Management.Automation.PSCustomObject]) { return $null }
+  $p = $obj.PSObject.Properties[$name]
+  if ($null -eq $p) { return $null }
+  return , $p.Value
+}
+
+# A key the rules file must hold. An empty list is a value: it turns that rule off. Assign the result; never wrap it in @().
 function Get-Need($obj, [string]$name) {
-  $v = Get-Prop $obj $name
+  $v = Get-RawProp $obj $name
   if ($null -eq $v) { throw "The rules file has no $name." }
-  return $v
+  return , $v
 }
 
 # Returns the array itself (never unrolled): assign it or loop over it, do not wrap it in @().
 function Get-NeedList($obj, [string]$name) {
-  $v = @(Get-Need $obj $name)
+  $v = Get-Need $obj $name
+  if ($v -isnot [array]) { throw "The rules file has a bad entry in $name." }
   foreach ($x in $v) { if ($x -isnot [string] -or -not $x) { throw "The rules file has a bad entry in $name." } }
   return , $v
 }
 
-# A connector rule says what kind of ask it is (send, spend or ship) and what the orb wants to do.
+# A connector rule says what kind of ask it is (send, spend or ship) and what the orb wants to do. It may also
+# hold "when" (ask only when that input is not empty) or "branchInput" (ask only when that input names a
+# branch that ships, or is missing).
 function Get-Ask($entry, [string]$name) {
   $why = Get-Str $entry 'why'; $say = Get-Str $entry 'say'
   if (-not $say -or $why -notin 'send', 'spend', 'ship') { throw "The rules file has a bad entry in $name." }
-  return @{ why = $why; say = $say }
+  $ask = @{ why = $why; say = $say; when = ''; branchInput = '' }
+  foreach ($k in 'when', 'branchInput') {
+    if ($null -eq (Get-RawProp $entry $k)) { continue }
+    $ask[$k] = [string](Get-Str $entry $k)
+    if (-not $ask[$k]) { throw "The rules file has a bad entry in $name." }
+  }
+  return $ask
 }
 
 function Get-NeedMap($obj, [string]$name) {
@@ -172,7 +197,7 @@ function Get-NeedMap($obj, [string]$name) {
 
 function Read-CommandRules($json) {
   $groups = @()
-  foreach ($g in @(Get-Need $json 'commands')) {
+  foreach ($g in (Get-Need $json 'commands')) {
     $why = Get-Str $g 'why'
     if ($why -ne 'send' -and $why -ne 'spend') { throw 'The rules file has a command group that is not a send or a spend.' }
     $regex = @(foreach ($p in (Get-NeedList $g 'patterns')) { New-Regex $p })
@@ -182,17 +207,32 @@ function Read-CommandRules($json) {
   return , $groups
 }
 
+# A ship command with "checkable": false never ships the local HEAD, so a passing local check cannot cover it.
+# {name} in a pattern stands for ship.parts.name, such as {exe} for a .cmd, .exe or .ps1 after a tool's name.
+function Read-ShipCommand($entry, $parts) {
+  $checkable = Get-RawProp $entry 'checkable'
+  if ($null -ne $checkable -and $checkable -isnot [bool]) { throw 'The rules file has a bad entry in ship commands.' }
+  $pattern = [string](Get-Need $entry 'pattern')
+  foreach ($k in $parts.Keys) { $pattern = $pattern.Replace('{' + $k + '}', $parts[$k]) }
+  return @{ say = [string](Get-Need $entry 'say'); regex = (New-Regex $pattern); checkable = ($null -eq $checkable -or $checkable) }
+}
+
 function Read-ShipRules($json) {
   $ship = Get-Need $json 'ship'
-  $cmds = @(Get-Need $ship 'commands' | ForEach-Object { @{ say = [string](Get-Need $_ 'say'); regex = (New-Regex ([string](Get-Need $_ 'pattern'))) } })
+  $parts = @{}
+  foreach ($p in (Get-Need $ship 'parts').PSObject.Properties) {
+    if ($p.Value -isnot [string] -or -not $p.Value) { throw 'The rules file has a bad entry in ship parts.' }
+    $parts[$p.Name] = $p.Value
+  }
+  $cmds = @(foreach ($s in (Get-Need $ship 'commands')) { Read-ShipCommand $s $parts })
   $branches = Get-NeedList $ship 'branches'
   if ($branches.Count -eq 0) { throw 'The rules file names no branch that ships.' }
-  return @{ branches = $branches; pushSay = [string](Get-Need $ship 'pushSay'); commands = $cmds }
+  return @{ branches = $branches; pushSay = [string](Get-Need $ship 'pushSay'); commands = $cmds; placeOptions = (Get-NeedList $ship 'placeOptions') }
 }
 
 function Read-ConnectorRules($json) {
   $c = Get-Need $json 'connectors'
-  $pairs = @(Get-Need $c 'pairs' | ForEach-Object { (Get-Ask $_ 'pairs') + @{ all = (Get-NeedList $_ 'all') } })
+  $pairs = @(foreach ($p in (Get-Need $c 'pairs')) { (Get-Ask $p 'pairs') + @{ all = (Get-NeedList $p 'all') } })
   return @{ readVerbs = (Get-NeedList $c 'readVerbs'); verbs = (Get-NeedMap $c 'verbs'); names = (Get-NeedMap $c 'names'); pairs = $pairs
     spendServers = (Get-NeedList $c 'spendServers'); spendServerSay = [string](Get-Need $c 'spendServerSay') }
 }
@@ -214,19 +254,52 @@ function Read-Rules([string]$dir = $script:Root) {
   $prot = Get-Need $json 'protected'
   $rules = @{ ShellTools = (Get-NeedList $json 'shellTools'); WriteTools = (Get-NeedList $json 'writeTools'); Commands = (Read-CommandRules $json)
     Ship = (Read-ShipRules $json); Connectors = (Read-ConnectorRules $json); Drive = (Read-DriveRules $json)
-    Protected = @{ root = (Get-NeedList $prot 'root'); data = (Get-NeedList $prot 'data'); say = [string](Get-Need $prot 'say') } }
+    Protected = @{ root = (Get-NeedList $prot 'root'); data = (Get-NeedList $prot 'data'); orb = (Get-NeedList $prot 'orb')
+      anywhere = (Get-NeedList $prot 'anywhere'); say = [string](Get-Need $prot 'say'); anywhereSay = [string](Get-Need $prot 'anywhereSay') } }
   $script:Stage = 'decide'
   return $rules
 }
 
 # ---------- git, for the ship gate ----------
 
-$script:GitOpts = '(?<pre>(?:\s+(?:-C\s+(?:"[^"]*"|''[^'']*''|\S+)|-c\s+\S+|--?[\w-]+(?:=\S+)?))*)'
-$script:PushRx = New-Regex ('\bgit(?:\.exe)?["'']?' + $script:GitOpts + '\s+push(?![\w-])(?<rest>[^\n;&|)]*)')
+# git's own options before the subcommand. -C, -c (the same pattern, as every pattern ignores case), --git-dir,
+# --work-tree and --namespace may take a value after a space. Each option is read one way only (an atomic
+# group), so a long run of options cannot make matching slow.
+$script:GitOpts = '(?<pre>(?:\s+(?>-C\s+(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
+# A push's arguments run to the end of its statement. An & or | that belongs to a redirection (2>&1, &>, >|) stays in.
+$script:PushRx = New-Regex ('\bgit(?:\.exe)?["'']?' + $script:GitOpts + '\s+push(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
 # A command before the push that can move HEAD or a branch, so a check of HEAD no longer covers what is pushed.
 $script:MovesHeadRx = New-Regex ('\bgit(?:\.exe)?["'']?' + $script:GitOpts + '\s+(?:commit|merge|rebase|cherry-pick|am|reset|pull|checkout|switch|revert|update-ref|symbolic-ref|branch)(?![\w-])|\b(?:npm|yarn|pnpm)\s+version\b')
-$script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?:cd|chdir|pushd|sl|Set-Location|Push-Location)(?:\s+/d)?\s+(?:-(?:Literal)?Path\s+)?("[^"]*"|''[^'']*''|[^\s;&|)]+)'
+$script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?<cd>cd|chdir|pushd|sl|Set-Location|Push-Location)(?:\s+/d)?\s+(?:-(?:Literal)?Path\s+)?(?<path>"[^"]*"|''[^'']*''|[^\s;&|)]+)'
+# Any word that changes the folder. One that CdRx did not follow ({ cd x; ...}, then cd x) leaves the folder unknown.
+$script:CdWordRx = New-Regex '(?<![\w.-])(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location)(?![\w.-])'
+# A shell started with a command string (bash -c, cmd /c, pwsh -Command), or a command run on another computer
+# through ssh. What runs there is out of the guard's sight. An ssh that only sets git's key (GIT_SSH_COMMAND="ssh -i k") is not one.
+# The command-string flag is looked for within SHELL_FLAG_REACH characters of the shell's name, so a long command stays quick to read.
+$script:SHELL_FLAG_REACH = 300
+$script:NestedShellRx = New-Regex ('(?<![\w.-])(?:bash|sh|zsh|dash|ksh|cmd|powershell|pwsh)(?:\.exe)?["'']?[^\n;&|]{0,' + $script:SHELL_FLAG_REACH + '}?\s(?:-[a-z]*c|-com\w*|-e|-enc\w*|/[ckr])(?![\w-])|(?<![\w.-]|=["'']?)ssh(?:\.exe)?["'']?\s')
 $script:RefRx = New-Regex '^[\w./@{}^~-]+$'
+# One shell word at a time: a # that starts a word (a comment), a redirection operator, a word with its quotes, or an unclosed quote to the end.
+$script:ShellTokenRx = New-Regex '\G\s*(?:(?<hash>(?<![^\s])#.*)|(?<redir>(?:\d+|[&*])?(?:<<<|<<-?|<>|<&|>>|>\||>&|<|>))|(?<word>(?:"[^"]*"|''[^'']*''|[\\`][<>"''#]|[^\s"''<>])+)|(?<word>["''].*))'
+# A statement from a given point to the first newline, ;, &, | or ) outside quotes.
+$script:StatementRx = New-Regex '\G(?:"[^"]*"|''[^'']*''|[^\n;&|)])*'
+
+# A statement's words as a shell reads them: quotes stay in each word; redirections (2>&1, > log, 2>$null)
+# drop out with their targets; a # that starts a word ends the statement.
+function Split-ShellWords([string]$s) {
+  $words = New-Object System.Collections.ArrayList; $target = $false
+  foreach ($m in $script:ShellTokenRx.Matches($s)) {
+    if ($m.Groups['hash'].Success) { break }
+    if ($m.Groups['redir'].Success) { $target = $true; continue }
+    if ($target) { $target = $false; continue }
+    [void]$words.Add($m.Groups['word'].Value)
+  }
+  return , @($words)
+}
+
+# A \ (Bash) or ` (PowerShell) that ends a line continues the command. Here each one and its line break become
+# spaces of the same length, so every index still points at the same place in the original.
+function Get-FlatCommand([string]$cmd) { return ($cmd -replace '[\\`]\r\n', '   ' -replace '[\\`][\r\n]', '  ') }
 
 function Join-Args([string[]]$list) {
   $quoted = foreach ($a in $list) {
@@ -277,31 +350,40 @@ function Resolve-CommandDir([string]$cmd, [int]$index, $ctx) {
   $dir = $ctx.Cwd
   foreach ($m in $script:CdRx.Matches($cmd)) {
     if ($m.Index -ge $index -or $null -eq $dir) { break }
-    $dir = Resolve-PathFrom $dir $m.Groups[1].Value
+    $dir = Resolve-PathFrom $dir $m.Groups['path'].Value
   }
   return $dir
 }
 
+# Whether a word that changes the folder comes before $index where CdRx did not follow it.
+function Test-UnplacedCd([string]$cmd, [int]$index) {
+  $placed = @{}
+  foreach ($m in $script:CdRx.Matches($cmd)) { $placed[$m.Groups['cd'].Index] = $true }
+  foreach ($m in $script:CdWordRx.Matches($cmd.Substring(0, $index))) { if (-not $placed.ContainsKey($m.Index)) { return $true } }
+  return $false
+}
+
 # ---------- ship ----------
 
-# git push [options] [<remote> [<refspec>...]]: whether it pushes every branch, and its refspecs.
+# git push [options] [<remote> [<refspec>...]]: whether it pushes every branch, whether it deletes, and its refspecs.
 function Read-PushArgs([string[]]$toks) {
-  $pos = New-Object System.Collections.ArrayList; $all = $false; $skip = $false; $repo = $false
+  $pos = New-Object System.Collections.ArrayList; $all = $false; $skip = $false; $repo = $false; $delete = $false
   foreach ($t in $toks) {
     if ($skip) { $skip = $false; continue }
     if ($t -in '--all', '--mirror', '--branches') { $all = $true; continue }
+    if ($t -in '-d', '--delete') { $delete = $true; continue }
     if ($t -like '--repo*') { $repo = $true; $skip = ($t -eq '--repo'); continue }
     if ($t -in '-o', '--push-option', '--receive-pack', '--exec') { $skip = $true; continue }
     if ($t.StartsWith('-')) { continue }
     [void]$pos.Add($t)
   }
-  return @{ all = $all; specs = @($pos | Select-Object -Skip $(if ($repo) { 0 } else { 1 })) }
+  return @{ all = $all; delete = $delete; specs = @($pos | Select-Object -Skip $(if ($repo) { 0 } else { 1 })) }
 }
 
-# Which protected branches a push reaches, and the local refs it would send there.
+# Which protected branches a push reaches, the local refs it would send there, and whether it deletes one.
 # A branch name the guard cannot read, such as $BRANCH, counts as main.
 function Get-PushTargets($spec, [string]$dir, $rules, $ctx) {
-  $branches = $rules.Ship.branches
+  $branches = $rules.Ship.branches; $deletes = $spec.delete
   $hit = New-Object System.Collections.ArrayList; $refs = New-Object System.Collections.ArrayList
   if ($spec.all) { [void]$hit.Add($branches[0]); $refs.AddRange(@($branches)) }
   $specs = @($spec.specs)
@@ -314,28 +396,48 @@ function Get-PushTargets($spec, [string]$dir, $rules, $ctx) {
     if ($dst -notmatch '^[\w./-]+$') { $dst = $null }
     if ($null -ne $dst -and $branches -notcontains $dst) { continue }
     [void]$hit.Add($(if ($dst) { $dst } else { $branches[0] }))
-    if ($src -and $src -ne 'HEAD' -and $src -ne '@') { [void]$refs.Add($src) }
+    if (-not $src) { $deletes = $true } elseif ($src -ne 'HEAD' -and $src -ne '@') { [void]$refs.Add($src) }
   }
-  return @{ branches = @($hit); refs = @($refs) }
+  return @{ branches = @($hit); refs = @($refs); deletes = $deletes }
+}
+
+# The push's words. A PowerShell block comment (<# ... #>) can hide a refspec from a reader that stops at #,
+# so then every word counts, as it did before redirections and comments were read.
+function Get-PushWords([string]$rest) {
+  $words = if ($rest.Contains('<#')) { @([regex]::Matches($rest, '(?:"[^"]*"|''[^'']*''|[^\s"''])+') | ForEach-Object { $_.Value }) } else { Split-ShellWords $rest }
+  return , @(foreach ($t in $words) { $w = $t -replace '["''\\`]', ''; if ($w) { $w } })
 }
 
 function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
   $pre = $m.Groups['pre'].Value
-  $words = [regex]::Matches($m.Groups['rest'].Value, '(?:"[^"]*"|''[^'']*''|[^\s"''])+')
-  $toks = @(foreach ($t in $words) { $t.Value -replace '["''\\`]', '' })
   $dir = Resolve-CommandDir $cmd $m.Index $ctx
   $c = [regex]::Match($pre, '-C\s+("[^"]*"|''[^'']*''|\S+)')
   if ($c.Success -and $dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value }
   if ($pre -match '--(git-dir|work-tree)' -or $cmd -match '\bGIT_(DIR|WORK_TREE)\b') { $dir = $null }
-  $target = Get-PushTargets (Read-PushArgs $toks) $dir $rules $ctx
+  $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx
   if ($target.branches.Count -eq 0) { return $null }
-  return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs }
+  return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes) }
+}
+
+# Whether a ship command names another folder or config: an argument that is a path, or an option such as
+# --cwd, --prefix or --config. A check of this folder's HEAD does not cover that.
+function Test-OtherPlace([string]$cmd, [int]$index, $rules) {
+  $words = Split-ShellWords $script:StatementRx.Match($cmd, $index).Value
+  foreach ($w in @($words | Select-Object -Skip 1)) {
+    $t = $w -replace '["'']', ''
+    if ($rules.Ship.placeOptions -contains ($t -split '=', 2)[0]) { return $true }
+    if ($t -match '[\\/]' -or $t -eq '..' -or $t.StartsWith('~')) { return $true }
+  }
+  return $false
 }
 
 function Find-Ships([string]$cmd, $rules, $ctx) {
   $found = New-Object System.Collections.ArrayList
   foreach ($s in $rules.Ship.commands) {
-    foreach ($m in $s.regex.Matches($cmd)) { [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @() }) }
+    foreach ($m in $s.regex.Matches($cmd)) {
+      $checkable = $s.checkable -and -not (Test-OtherPlace $cmd $m.Index $rules)
+      [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @(); checkable = $checkable })
+    }
   }
   foreach ($m in $script:PushRx.Matches($cmd)) { $p = Get-PushShip $m $cmd $rules $ctx; if ($p) { [void]$found.Add($p) } }
   return , @($found | Sort-Object { $_.index })
@@ -374,9 +476,12 @@ function Read-OrbJson($ctx, [string]$name) {
 }
 
 # checks.json passes only when ok, under 2 hours old, and for the HEAD of the repo the command runs in,
-# and only when nothing earlier in the same command can move HEAD before the ship runs.
+# and only when nothing earlier in the same command can move HEAD before the ship runs, change the folder
+# where the guard cannot follow, or hand the ship to another shell.
 function Test-FreshCheck($ship, [string]$cmd, $ctx) {
-  if ($script:MovesHeadRx.IsMatch($cmd.Substring(0, $ship.index))) { return $false }
+  if (-not $ship.checkable) { return $false }
+  $before = $cmd.Substring(0, $ship.index)
+  if ($script:MovesHeadRx.IsMatch($before) -or $script:NestedShellRx.IsMatch($before) -or (Test-UnplacedCd $cmd $ship.index)) { return $false }
   $checks = Read-OrbJson $ctx 'checks.json'
   if ($null -eq $checks -or -not (Test-IsOne (Get-Prop $checks 'v'))) { return $false }
   $ok = Get-Prop $checks 'ok'
@@ -392,26 +497,41 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx) {
   return $true
 }
 
-function Test-ShipGate($ships, [string]$cmd, $ctx) {
+# Under the checks gate a ship passes when it is listed as self-checking, or when a fresh passing check covers
+# exactly what it ships. A ship that runs on another computer ($remote, a server's shell) is never covered.
+function Test-ShipGate($ships, [string]$cmd, $ctx, [bool]$remote = $false) {
   $gate = (Get-EnvValue $ctx 'AIDINAL_SHIP_GATE').Trim().ToLowerInvariant()
   if ($gate -ne 'checks') { return (New-Verdict 'ask' 'ship' $ships[0].say) }
   $self = Get-SelfChecking $ctx
   foreach ($s in $ships) {
     if (Test-SelfChecking $cmd $s.index $self) { continue }
-    if (-not (Test-FreshCheck $s $cmd $ctx)) { return (New-Verdict 'ask' 'ship-unchecked' $s.say) }
+    if ($remote -or -not (Test-FreshCheck $s $cmd $ctx)) { return (New-Verdict 'ask' 'ship-unchecked' $s.say) }
   }
   return (New-Verdict 'allow' '' '')
 }
 
 # ---------- deciding ----------
 
-function Test-Command([string]$cmd, $rules, $ctx) {
+function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote) {
   foreach ($group in $rules.Commands) {
-    foreach ($rx in $group.regex) { if ($rx.IsMatch($cmd)) { return (New-Verdict 'ask' $group.why $group.say) } }
+    foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return (New-Verdict 'ask' $group.why $group.say) } }
   }
-  $ships = Find-Ships $cmd $rules $ctx
+  $ships = Find-Ships $text $rules $ctx
   if ($ships.Count -eq 0) { return (New-Verdict 'allow' '' '') }
-  return (Test-ShipGate $ships $cmd $ctx)
+  return (Test-ShipGate $ships $text $ctx $remote)
+}
+
+# A command with continued lines is read twice: with each continuation as spaces (PowerShell reads a ` line
+# break as a space), and with it removed (Bash joins a word split by \ and a line break). Either can ask.
+function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false) {
+  $flat = Get-FlatCommand $cmd
+  $texts = @($flat)
+  if ($flat -cne $cmd) { $texts += ($cmd -replace '[\\`]\r?\n', '') }
+  foreach ($text in $texts) {
+    $v = Test-CommandText $text $rules $ctx $remote
+    if ($v.verdict -ne 'allow') { return $v }
+  }
+  return (New-Verdict 'allow' '' '')
 }
 
 function Test-ShellCall([string]$tool, $toolInput, $rules, $ctx) {
@@ -421,17 +541,24 @@ function Test-ShellCall([string]$tool, $toolInput, $rules, $ctx) {
   return (Test-Command $cmd $rules $ctx)
 }
 
-function Test-Protected([string]$full, $rules, $ctx) {
+# What the orb wants to do when it writes a protected file, or $null: one of Aidinal's own files (beside the
+# guard), a file the guard relies on to allow a call (in AIDINAL_DATA or the orb's folder), or, anywhere, a
+# Claude Code settings file, whose env and hooks can turn the gates off.
+function Get-ProtectedSay([string]$full, $rules, $ctx) {
   $sets = @(@{ base = $script:Root; globs = $rules.Protected.root })
-  $data = Get-EnvValue $ctx 'AIDINAL_DATA'
-  if ($data) { $sets += , @{ base = (Resolve-PathFrom $ctx.Cwd $data); globs = $rules.Protected.data } }
+  foreach ($k in @(@('AIDINAL_DATA', 'data'), @('AIDINAL_ORB_DIR', 'orb'))) {
+    $dir = Get-EnvValue $ctx $k[0]
+    if ($dir) { $sets += , @{ base = (Resolve-PathFrom $ctx.Cwd $dir); globs = $rules.Protected[$k[1]] } }
+  }
   foreach ($s in $sets) {
     if (-not $s.base) { continue }
     $rel = Get-RelativePath $s.base $full
     if (-not $rel) { continue }
-    foreach ($g in $s.globs) { if ($rel -like $g) { return $true } }
+    foreach ($g in $s.globs) { if ($rel -like $g) { return $rules.Protected.say } }
   }
-  return $false
+  $slashed = $full.Replace('\', '/')
+  foreach ($end in $rules.Protected.anywhere) { if ($slashed.EndsWith('/' + $end, [StringComparison]::OrdinalIgnoreCase)) { return $rules.Protected.anywhereSay } }
+  return $null
 }
 
 function Test-WriteCall($toolInput, $rules, $ctx) {
@@ -440,7 +567,8 @@ function Test-WriteCall($toolInput, $rules, $ctx) {
   if ([string]::IsNullOrWhiteSpace($p)) { return (New-Verdict 'block' 'unreadable' '') }
   $full = Resolve-PathFrom $ctx.Cwd $p
   if (-not $full) { return (New-Verdict 'block' 'unreadable' '') }
-  if (Test-Protected $full $rules $ctx) { return (New-Verdict 'ask' 'protected' $rules.Protected.say) }
+  $say = Get-ProtectedSay $full $rules $ctx
+  if ($say) { return (New-Verdict 'ask' 'protected' $say) }
   return (New-Verdict 'allow' '' '')
 }
 
@@ -450,9 +578,12 @@ function Get-LeaseMode($ctx) {
   return 'each'
 }
 
+# A lease counts only while no Approve window is open anywhere, so a driving orb's clicks and keys cannot
+# reach another window's Approve.
 function Test-Lease($ctx) {
   $lease = Read-OrbJson $ctx 'drive-lease.json'
-  return ($null -ne $lease -and (Test-IsOne (Get-Prop $lease 'v')) -and (Test-Recent (Get-Prop $lease 'at') $ctx $script:LEASE_MAX_AGE_MS))
+  if ($null -eq $lease -or -not (Test-IsOne (Get-Prop $lease 'v')) -or -not (Test-Recent (Get-Prop $lease 'at') $ctx $script:LEASE_MAX_AGE_MS)) { return $false }
+  return ((Get-LiveMarkers $ctx).Count -eq 0)
 }
 
 # A screen or browser tool: reads pass; anything that acts asks, unless this turn already has a lease.
@@ -468,16 +599,45 @@ function Test-DriveCall([string]$kind, [string]$name, $toolInput, $rules, $ctx) 
   return @{ verdict = 'ask'; why = 'drive'; say = $say; lease = ($mode -eq 'turn'); kind = $kind }
 }
 
-function Find-ConnectorVerdict([string]$server, [string]$name, $rules) {
+function Test-HasValue($v) {
+  if ($null -eq $v) { return $false }
+  if ($v -is [string]) { return [bool]$v.Trim() }
+  if ($v -is [array]) { return ($v.Count -gt 0) }
+  if ($v -is [System.Management.Automation.PSCustomObject]) { return (@($v.PSObject.Properties).Count -gt 0) }
+  return $true
+}
+
+# The branch a connector commit lands on when it is one that ships: its branch input, or the first shipping
+# branch when the input is missing or unreadable. $null for any other branch.
+function Get-ShipBranch($v, $rules) {
+  $branches = $rules.Ship.branches
+  if ($v -isnot [string] -or -not $v.Trim()) { return $branches[0] }
+  $b = $v.Trim() -replace '^refs/heads/', ''
+  foreach ($x in $branches) { if ($x -eq $b) { return $x } }
+  return $null
+}
+
+# A rule's verdict for this call, or $null when the rule's condition does not hold.
+function Resolve-Ask($ask, $toolInput, $rules) {
+  if ($ask.when -and -not (Test-HasValue (Get-RawProp $toolInput $ask.when))) { return $null }
+  if (-not $ask.branchInput) { return (New-Verdict 'ask' $ask.why $ask.say) }
+  $branch = Get-ShipBranch (Get-RawProp $toolInput $ask.branchInput) $rules
+  if (-not $branch) { return $null }
+  return (New-Verdict 'ask' $ask.why $ask.say.Replace('{branch}', $branch))
+}
+
+function Find-ConnectorVerdict([string]$server, [string]$name, $toolInput, $rules) {
   $c = $rules.Connectors; $key = $name.ToLowerInvariant()
-  if ($c.names.ContainsKey($key)) { return (New-Verdict 'ask' $c.names[$key].why $c.names[$key].say) }
+  if ($c.names.ContainsKey($key)) { $v = Resolve-Ask $c.names[$key] $toolInput $rules; if ($v) { return $v } }
   $words = @(Split-Words $name)
   foreach ($w in $words) {
     if ($c.readVerbs -contains $w) { return (New-Verdict 'allow' '' '') }
-    if ($c.verbs.ContainsKey($w)) { return (New-Verdict 'ask' $c.verbs[$w].why $c.verbs[$w].say) }
+    if ($c.verbs.ContainsKey($w)) { $v = Resolve-Ask $c.verbs[$w] $toolInput $rules; if ($v) { return $v } }
   }
   foreach ($p in $c.pairs) {
-    if (@($p.all | Where-Object { $words -notcontains $_ }).Count -eq 0) { return (New-Verdict 'ask' $p.why $p.say) }
+    if (@($p.all | Where-Object { $words -notcontains $_ }).Count -gt 0) { continue }
+    $v = Resolve-Ask $p $toolInput $rules
+    if ($v) { return $v }
   }
   $serverWords = @(Split-Words $server)
   foreach ($s in $c.spendServers) { if ($serverWords -contains $s) { return (New-Verdict 'ask' 'spend' $c.spendServerSay) } }
@@ -490,7 +650,50 @@ function Split-McpName([string]$tool) {
   return @{ server = $rest.Substring(0, $i); name = $rest.Substring($i + 2) }
 }
 
+# One argument of a program run without a shell, as one word for the guard's shell reader: anything but plain
+# characters is quoted, so a # or a > inside it is not read as a comment or a redirection.
+function Format-ExecArg([string]$a) {
+  if ($a -match '^[\w./:@=+,%^~-]+$') { return $a }
+  return '"' + ($a -replace '"', "'") + '"'
+}
+
+# The commands a connector tool would run: each string command, cmd or script input, followed by its args or
+# arguments list when it has one, at the top level or one object down (some servers wrap it in requestBody).
+function Get-McpCommandTexts($toolInput) {
+  $objs = @($toolInput)
+  if ($toolInput -is [System.Management.Automation.PSCustomObject]) {
+    $objs += @($toolInput.PSObject.Properties | Where-Object { $_.Value -is [System.Management.Automation.PSCustomObject] } | ForEach-Object { $_.Value })
+  }
+  $texts = New-Object System.Collections.ArrayList
+  foreach ($o in $objs) {
+    foreach ($k in 'command', 'cmd', 'script') {
+      $s = Get-Str $o $k
+      if ([string]::IsNullOrWhiteSpace($s)) { continue }
+      foreach ($listName in 'args', 'arguments') {
+        $list = Get-RawProp $o $listName
+        if ($list -isnot [array]) { continue }
+        $words = @($list | Where-Object { $_ -is [string] -or $_ -is [ValueType] } | ForEach-Object { Format-ExecArg ([string]$_) })
+        if ($words.Count -gt 0) { $s += ' ' + ($words -join ' ') }
+      }
+      [void]$texts.Add($s)
+    }
+  }
+  return , @($texts)
+}
+
+# Every command a connector tool would run is judged like a shell command, whatever the tool is called. It runs
+# on another computer, so its ships are never covered by a local check. $null when nothing asks.
+function Test-McpCommands($toolInput, $rules, $ctx) {
+  foreach ($s in (Get-McpCommandTexts $toolInput)) {
+    $v = Test-Command $s $rules $ctx $true
+    if ($v.verdict -ne 'allow') { return $v }
+  }
+  return $null
+}
+
 function Test-McpCall([string]$tool, $toolInput, $rules, $ctx) {
+  $shell = Test-McpCommands $toolInput $rules $ctx
+  if ($shell) { return $shell }
   $d = $rules.Drive; $n = Split-McpName $tool; $pre = $d.bridgeScreenPrefix
   if ($d.bridgeServers -contains $n.server) {
     if ($n.name.Contains('__')) { $n = Split-McpName ('mcp__' + $n.name) }
@@ -499,11 +702,10 @@ function Test-McpCall([string]$tool, $toolInput, $rules, $ctx) {
   }
   if ($d.screenServers -contains $n.server) { return (Test-DriveCall 'screen' $n.name $toolInput $rules $ctx) }
   if ($d.browserServers -contains $n.server) { return (Test-DriveCall 'browser' $n.name $toolInput $rules $ctx) }
-  $cmd = Get-Str $toolInput 'command'
-  if ($cmd -and @(Split-Words $n.name | Where-Object { $_ -in 'bash', 'shell', 'powershell' }).Count -gt 0) { return (Test-Command $cmd $rules $ctx) }
-  $v = Find-ConnectorVerdict $n.server $n.name $rules
+  $v = Find-ConnectorVerdict $n.server $n.name $toolInput $rules
   if ($v.why -ne 'ship') { return $v }
-  return (Test-ShipGate @(@{ say = $v.say; index = 0; dir = $ctx.Cwd; refs = @() }) $tool $ctx)
+  # A connector ships from somewhere else, so only AIDINAL_SHIP_SELF_CHECKING can let it pass the checks gate.
+  return (Test-ShipGate @(@{ say = $v.say; index = 0; dir = $ctx.Cwd; refs = @(); checkable = $false }) $tool $ctx)
 }
 
 function Get-Decision($call, $rules, $ctx) {
@@ -547,7 +749,8 @@ function Get-Words($d) {
   $w = $script:Words[$d.why]
   if ($d.why -ne 'drive') { return @{ reason = $w.reason; shown = $w.reason; note = $w.note; approve = $w.approve; next = $w.next } }
   $reason = $w.reason.Replace('{where}', $(if ($d['kind'] -eq 'screen') { 'on your screen' } else { 'in your browser' }))
-  $span = if ($d.lease) { 'One Approve covers the rest of this turn.' } else { 'Each step asks again.' }
+  # The lease has no kind yet, so one Approve covers screen and browser tools alike; the words say so.
+  $span = if ($d.lease) { 'One Approve lets it click and type on your screen and in your browser for the rest of this turn.' } else { 'Each step asks again.' }
   $approve = if ($d.lease) { $w.approve } else { 'Approve this step' }
   return @{ reason = $reason; shown = "$reason $span"; note = $w.note; approve = $approve; next = $w.next }
 }
@@ -601,8 +804,64 @@ function Clear-DriveLeases($ctx) {
   }
   foreach ($f in $files) {
     try { if (Test-Path -LiteralPath $f -PathType Leaf) { Remove-Item -LiteralPath $f -Force } }
-    catch { Write-Stream 'The guard could not end a driving lease, so it still ends at the next stop or after 4 hours.' $true }
+    catch { throw 'A driving lease could not be ended, so the window stayed closed' }
   }
+}
+
+# While an Approve window is open, <AIDINAL_DATA>/guard-open/<process id> holds that process's start time,
+# so a marker left by a process that ended, or whose id was reused, never counts.
+function Get-ProcessStamp($proc) {
+  try { return [string]$proc.StartTime.ToUniversalTime().Ticks } catch { return '' }
+}
+
+function Get-MarkerDir($ctx) {
+  $data = Get-EnvValue $ctx 'AIDINAL_DATA'
+  if (-not $data.Trim()) { return $null }
+  $base = Resolve-PathFrom $ctx.Cwd $data
+  if (-not $base) { return $null }
+  return (Join-Path $base 'guard-open')
+}
+
+function Test-MarkerLive([string]$file) {
+  $id = 0
+  if (-not [int]::TryParse([IO.Path]::GetFileName($file), [ref]$id)) { return $false }
+  try { $proc = [Diagnostics.Process]::GetProcessById($id) } catch { return $false }
+  try { if ($proc.HasExited) { return $false } } catch { $null = $_ }
+  try { $stamp = [IO.File]::ReadAllText($file, $script:Utf8).Trim() } catch { return $true }
+  $now = Get-ProcessStamp $proc
+  return (-not $now -or -not $stamp -or $now -eq $stamp)
+}
+
+# The markers of Approve windows open right now. Assign the result; never wrap it in @().
+function Get-LiveMarkers($ctx) {
+  $dir = Get-MarkerDir $ctx
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return , @() }
+  return , @([IO.Directory]::GetFiles($dir) | Where-Object { Test-MarkerLive $_ })
+}
+
+# How far this window moves from the center, one step for each other Approve window already open.
+function Get-WindowOffset($ctx) {
+  $live = Get-LiveMarkers $ctx
+  $others = @($live | Where-Object { [IO.Path]::GetFileName($_) -ne [string]$PID }).Count
+  return ([math]::Min($others, $script:WINDOW_MAX_STEPS) * $script:WINDOW_STEP_PX)
+}
+
+# Writes this process's marker (and clears markers of processes that ended). Returns its path, or $null without AIDINAL_DATA.
+function Open-WindowMarker($ctx) {
+  $dir = Get-MarkerDir $ctx
+  if (-not $dir) { return $null }
+  [void][IO.Directory]::CreateDirectory($dir)
+  foreach ($f in [IO.Directory]::GetFiles($dir)) {
+    if (-not (Test-MarkerLive $f)) { try { [IO.File]::Delete($f) } catch { $null = $_ } }
+  }
+  $file = Join-Path $dir ([string]$PID)
+  [IO.File]::WriteAllText($file, (Get-ProcessStamp ([Diagnostics.Process]::GetCurrentProcess())), $script:Utf8)
+  return $file
+}
+
+function Close-WindowMarker($file) {
+  if (-not $file) { return }
+  try { [IO.File]::Delete($file) } catch { Write-Stream 'The guard could not remove its open-window marker. It stops counting when this run ends.' $true }
 }
 
 function Write-DriveLease($ctx) {
@@ -665,12 +924,50 @@ function Get-OrbIdentity($ctx, [bool]$sample) {
   return @{ header = $header; who = $who; color = $color }
 }
 
+# Control and format characters other than tab and newline (bidi marks, zero-width characters, and the
+# invisible tag characters outside the BMP) and lone surrogates are shown as <U+202E>-style escapes, so the
+# text cannot be reordered or hide anything. A pair from outside the BMP is checked whole; any other stays.
+$script:HiddenCharRx = New-Regex '[\p{Cc}\p{Cf}\p{Zl}\p{Zp}-[\t\n]]|[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]'
+$script:EscapeChar = [System.Text.RegularExpressions.MatchEvaluator]{
+  param($m)
+  $v = $m.Value
+  if ($v.Length -eq 1) { return ('<U+{0:X4}>' -f [int][char]$v) }
+  if ([Globalization.CharUnicodeInfo]::GetUnicodeCategory($v, 0) -ne [Globalization.UnicodeCategory]::Format) { return $v }
+  return ('<U+{0:X4}>' -f [char]::ConvertToUtf32($v, 0))
+}
+
+# The text's lines (a CRLF is one break), without the empty lines at its end. Assign it; never wrap it in @().
+function Get-BoxLines([string]$text) {
+  $lines = ($text -replace '\r\n', "`n").Split("`n")
+  $end = $lines.Count
+  while ($end -gt 1 -and -not $lines[$end - 1].Trim()) { $end-- }
+  return , @($lines[0..($end - 1)])
+}
+
+# What the box shows: hidden characters escaped, and each run of 3 or more empty lines folded into one visible
+# note such as (14 empty lines), so the end of a long command cannot sit unseen below the fold.
+function Format-Box([string]$text) {
+  $lines = Get-BoxLines $script:HiddenCharRx.Replace(($text -replace '\r\n', "`n"), $script:EscapeChar)
+  $out = New-Object System.Collections.ArrayList; $run = 0
+  for ($i = 0; $i -le $lines.Count; $i++) {
+    if ($i -lt $lines.Count -and -not $lines[$i].Trim()) { $run++; continue }
+    if ($run -ge $script:EMPTY_RUN_MIN) { [void]$out.Add("($run empty lines)") } else { for ($k = 0; $k -lt $run; $k++) { [void]$out.Add('') } }
+    $run = 0
+    if ($i -lt $lines.Count) { [void]$out.Add($lines[$i]) }
+  }
+  return ($out -join "`n")
+}
+
+# The window's words. The log keeps the hash of the original subject, never this shown text.
 function New-DialogView($d, [string]$subject, $ctx, [bool]$sample) {
   $id = Get-OrbIdentity $ctx $sample
-  $box = $subject
-  if ($box.Length -gt $script:BOX_MAX_CHARS) { $box = $box.Substring(0, $script:BOX_MAX_CHARS) + "`n(" + ($subject.Length - $script:BOX_MAX_CHARS) + ' more characters are not shown here.)' }
+  $long = $subject.Length -gt $script:BOX_MAX_CHARS
+  $box = Format-Box $(if ($long) { $subject.Substring(0, $script:BOX_MAX_CHARS) } else { $subject })
+  if ($long) { $box += "`n(" + ($subject.Length - $script:BOX_MAX_CHARS) + ' more characters are not shown here.)' }
+  $count = (Get-BoxLines $subject).Count
   $w = Get-Words $d
-  return @{ header = $id.header; color = $id.color; title = "$($id.who) wants to $($d.say)"; reason = $w.shown; box = $box; note = $w.note; approve = $w.approve }
+  return @{ header = $id.header; color = $id.color; title = "$($id.who) wants to $($d.say)"; reason = $w.shown; box = $box
+    lines = $(if ($count -eq 1) { '1 line' } else { "$count lines" }); note = $w.note; approve = $w.approve }
 }
 
 # ---------- the Approve window (the Guard screen's dark finish) ----------
@@ -721,7 +1018,10 @@ $script:DialogXaml = @'
         <StackPanel Margin="22,21,22,18">
           <TextBlock x:Name="Title" FontFamily="Georgia" FontSize="22" Foreground="#EEF2ED" TextWrapping="Wrap"/>
           <TextBlock x:Name="Reason" Margin="0,8,0,0" FontFamily="Segoe UI" FontSize="13" LineHeight="19" Foreground="#B4C9BC" TextWrapping="Wrap"/>
-          <TextBlock x:Name="BoxLabel" Margin="0,15,0,7" FontFamily="Segoe UI" FontSize="13" Foreground="#8FA59A" Text="Exactly what will run"/>
+          <DockPanel Margin="0,15,0,7" LastChildFill="True">
+            <TextBlock x:Name="BoxLines" DockPanel.Dock="Right" Margin="12,0,2,0" VerticalAlignment="Bottom" FontFamily="Consolas" FontSize="12" Foreground="#8FA59A"/>
+            <TextBlock x:Name="BoxLabel" FontFamily="Segoe UI" FontSize="13" Foreground="#8FA59A" Text="Exactly what will run"/>
+          </DockPanel>
           <Border x:Name="Box" Background="#0A0F0E" BorderBrush="#24322C" BorderThickness="1" CornerRadius="8" Padding="12,9,4,9">
             <TextBox x:Name="Exact" FontFamily="Consolas" FontSize="13" Foreground="#EEF2ED" Background="Transparent" BorderThickness="0" Padding="0,0,6,0"
                      IsReadOnly="True" TextWrapping="Wrap" MaxHeight="190" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -730,7 +1030,8 @@ $script:DialogXaml = @'
           <TextBlock x:Name="Note" Margin="0,14,0,0" FontFamily="Segoe UI" FontSize="12.5" Foreground="#8FA59A" TextWrapping="Wrap"/>
           <StackPanel Margin="0,14,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="Deny" Style="{StaticResource GuardButton}" Margin="0,0,8,0" Background="#0A0F0E" Foreground="#EEF2ED" BorderBrush="#3B5346" BorderThickness="1" IsDefault="True" IsCancel="True" Content="Deny"/>
-            <Button x:Name="Approve" Style="{StaticResource GuardButton}" Background="#C2EFD0" Foreground="#13221A" BorderThickness="0" Padding="21,0,21,1"/>
+            <!-- Approve takes no keyboard focus, so no key press can reach it: only a mouse click approves. -->
+            <Button x:Name="Approve" Style="{StaticResource GuardButton}" Background="#C2EFD0" Foreground="#13221A" BorderThickness="0" Padding="21,0,21,1" Focusable="False" IsTabStop="False"/>
           </StackPanel>
         </StackPanel>
       </StackPanel>
@@ -749,6 +1050,7 @@ function New-DialogRoot($view) {
   $root.FindName('Title').Text = $view.title
   $root.FindName('Reason').Text = $view.reason
   $root.FindName('Exact').Text = $view.box
+  $root.FindName('BoxLines').Text = $view.lines
   $root.FindName('Note').Text = $view.note
   $root.FindName('Approve').Content = $view.approve
   return $root
@@ -761,10 +1063,14 @@ function New-Timer([int]$ms, [scriptblock]$onTick) {
   return $t
 }
 
-# Shows the window and waits. Returns approve, deny or timeout. Deny is the default for Enter and Esc.
-function Show-Dialog($view) {
+function Restart-Wake { $script:GuardApprove.IsEnabled = $false; $script:WakeTimer.Stop(); $script:WakeTimer.Start() }
+
+# Builds the window without showing it. It opens at the center, moved $offset down and right so it never sits
+# exactly on a window already open, and Approve sleeps again each time the window is activated, so a second
+# click meant for the window above cannot press it.
+function New-GuardWindow($view, [int]$offset) {
   $root = New-DialogRoot $view
-  $script:GuardAnswer = 'deny'
+  $script:GuardAnswer = 'deny'; $script:GuardOffset = $offset
   $script:GuardWin = New-Object System.Windows.Window
   $w = $script:GuardWin
   $w.Title = 'Aidinal: approve or deny'; $w.Content = $root
@@ -778,7 +1084,15 @@ function Show-Dialog($view) {
   $root.FindName('Header').Add_MouseLeftButtonDown({ try { $script:GuardWin.DragMove() } catch { $null = $_ } })
   $script:WakeTimer = New-Timer $script:APPROVE_DELAY_MS { $script:WakeTimer.Stop(); $script:GuardApprove.IsEnabled = $true }
   $script:LimitTimer = New-Timer ($script:ANSWER_LIMIT_S * 1000) { $script:LimitTimer.Stop(); $script:GuardAnswer = 'timeout'; $script:GuardWin.Close() }
-  $w.Add_ContentRendered({ $script:GuardWin.Activate(); [void]$script:GuardDeny.Focus(); $script:WakeTimer.Start(); $script:LimitTimer.Start() })
+  $w.Add_Activated({ Restart-Wake })
+  $w.Add_Loaded({ if ($script:GuardOffset -gt 0) { $script:GuardWin.Left += $script:GuardOffset; $script:GuardWin.Top += $script:GuardOffset } })
+  $w.Add_ContentRendered({ $script:GuardWin.Activate(); [void]$script:GuardDeny.Focus(); Restart-Wake; $script:LimitTimer.Start() })
+  return $w
+}
+
+# Shows the window and waits. Returns approve, deny or timeout. Deny is the default for Enter and Esc.
+function Show-Dialog($view, [int]$offset = 0) {
+  $w = New-GuardWindow $view $offset
   [void]$w.ShowDialog()
   $script:WakeTimer.Stop(); $script:LimitTimer.Stop()
   return $script:GuardAnswer
@@ -798,14 +1112,17 @@ function Get-Part($root, [string]$name) {
   $pt = $el.TransformToAncestor($root).Transform((New-Object System.Windows.Point 0, 0))
   $part = [ordered]@{ x = [math]::Round($pt.X, 1); y = [math]::Round($pt.Y, 1); w = [math]::Round($el.ActualWidth, 1); h = [math]::Round($el.ActualHeight, 1) }
   if ($el -is [System.Windows.Controls.TextBlock] -or $el -is [System.Windows.Controls.TextBox]) { $part.text = $el.Text; $part.font = $el.FontFamily.Source }
-  if ($el -is [System.Windows.Controls.Button]) { $part.text = [string]$el.Content; $part.font = $el.FontFamily.Source; $part.background = Get-Hex $el.Background }
+  if ($el -is [System.Windows.Controls.Button]) {
+    $part.text = [string]$el.Content; $part.font = $el.FontFamily.Source; $part.background = Get-Hex $el.Background
+    $part.focusable = $el.Focusable; $part.tabStop = $el.IsTabStop; $part.isDefault = $el.IsDefault; $part.isCancel = $el.IsCancel
+  }
   return $part
 }
 
 function Get-RenderReport($root, $size, [string]$png) {
   $sources = 0
   foreach ($s in [System.Windows.PresentationSource]::CurrentSources) { $sources++ }
-  $names = [ordered]@{ header = 'Who'; right = 'Right'; title = 'Title'; reason = 'Reason'; boxLabel = 'BoxLabel'; box = 'Exact'
+  $names = [ordered]@{ header = 'Who'; right = 'Right'; title = 'Title'; reason = 'Reason'; boxLabel = 'BoxLabel'; boxLines = 'BoxLines'; box = 'Exact'
     note = 'Note'; deny = 'Deny'; approve = 'Approve'; card = 'Card'; dot = 'Dot' }
   $parts = [ordered]@{}
   foreach ($k in $names.Keys) { $parts[$k] = Get-Part $root $names[$k] }
@@ -937,11 +1254,17 @@ function Stop-Call($ctx, $d, [string]$text) {
   return 2
 }
 
+# While the window is open its marker stops every driving lease from counting, and leases are ended first,
+# so a driving orb cannot click or type into it. If a lease cannot be ended, the window does not open.
 function Invoke-Ask($d, [string]$subject, $ctx) {
   $script:Stage = 'window'
-  Clear-DriveLeases $ctx
-  if ((Get-EnvValue $ctx 'AIDINAL_GUARD_FORCE_ERROR') -eq 'build') { throw 'The window step was told to fail for a test.' }
-  $answer = Show-Dialog (New-DialogView $d $subject $ctx $false)
+  $offset = Get-WindowOffset $ctx
+  $marker = Open-WindowMarker $ctx
+  try {
+    Clear-DriveLeases $ctx
+    if ((Get-EnvValue $ctx 'AIDINAL_GUARD_FORCE_ERROR') -eq 'build') { throw 'The window step was told to fail for a test.' }
+    $answer = Show-Dialog (New-DialogView $d $subject $ctx $false) $offset
+  } finally { Close-WindowMarker $marker }
   $script:Stage = 'decide'
   if ($answer -eq 'approve') {
     if ($d.why -eq 'drive' -and $d.lease) { Write-DriveLease $ctx }
@@ -984,14 +1307,20 @@ function Write-Failure($err) {
   Write-Stream "$first Tell $(Get-Owner $script:LogCtx $false) the guard needs a look. The error was: $msg." $true
 }
 
-$script:Mode = 'hook'
-try {
-  if ($Check) { $code = Invoke-CheckFile $Check }
-  elseif ($RenderTo) { $code = Invoke-Render $RenderTo $Sample }
-  else { $code = Invoke-Hook }
-  if ($code -isnot [int]) { throw 'The guard reached no clear answer.' }
-  exit $code
-} catch {
-  Write-Failure $_
-  exit 2
+# Runs the hook or a test mode and returns the exit code. Anything that goes wrong blocks with 2.
+function Invoke-Main {
+  $script:Mode = 'hook'
+  try {
+    if ($Check) { $code = Invoke-CheckFile $Check }
+    elseif ($RenderTo) { $code = Invoke-Render $RenderTo $Sample }
+    else { $code = Invoke-Hook }
+    if ($code -isnot [int]) { throw 'The guard reached no clear answer.' }
+    return $code
+  } catch {
+    Write-Failure $_
+    return 2
+  }
 }
+
+# Dot-sourcing (tests only) loads the functions above and runs nothing.
+if ($MyInvocation.InvocationName -ne '.') { exit (Invoke-Main) }
