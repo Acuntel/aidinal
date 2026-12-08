@@ -71,7 +71,10 @@ const ctx = {
   notice: line => { if (line && !ctx.notices.includes(line)) ctx.notices.push(line); },
   gate: { ok: () => doctor.canStartOrbs(gate), refusal: () => doctor.refusal(gate), results: () => gate },
   extendState: fn => { seams.extendState.push(fn); },
-  stateExtras: rec => seams.extendState.reduce((all, fn) => { try { const x = fn(rec); return x && typeof x === 'object' ? { ...all, ...x } : all; } catch { return all; } }, {}),
+  stateExtras: rec => seams.extendState.reduce((all, fn) => {
+    try { const x = fn(rec); return x && typeof x === 'object' ? { ...all, ...x } : all; }
+    catch (e) { problem(`A part could not add its state for an orb (${why(e)}).`); return all; }
+  }, {}),
   orbEnv: fn => { seams.orbEnv.push(fn); },
   rulesFileFor: fn => { seams.rulesFileFor.push(fn); },
   rulesVars: rulesFile.createVars(),

@@ -13,7 +13,10 @@ const launch = require('./lib/launch');
 function keepFile(S) {
   if (process.env.AIDINAL_HUB_KEEP) return process.env.AIDINAL_HUB_KEEP;
   const file = path.join(S.dataDir, 'hub.json'), old = path.join(S.ROOT, 'hub.json');
-  if (!fs.existsSync(file) && fs.existsSync(old)) { try { fs.mkdirSync(S.dataDir, { recursive: true }); fs.copyFileSync(old, file, fs.constants.COPYFILE_EXCL); } catch { } }
+  if (!fs.existsSync(file) && fs.existsSync(old)) {
+    try { fs.mkdirSync(S.dataDir, { recursive: true }); fs.copyFileSync(old, file, fs.constants.COPYFILE_EXCL); }
+    catch (e) { S.notice(`The main orb could not copy its earlier conversation into Aidinal's data folder (${e.code || e.message}), so it starts fresh.`); }
+  }
   return file;
 }
 
