@@ -33,9 +33,11 @@ const keep = () => { try { fs.writeFileSync(PREFS, JSON.stringify(saved)); } cat
 const remember = r => { saved[r.id] = { cx: r.cx, cy: r.cy, size: r.size, pin: !!r.pin }; keep(); };
 
 // This computer, read by prepare() once the single-instance lock is held: its config, the tools found on it, the work
-// folder, the start gate, and the hook settings and rules generated for orbs.
-let config = configLib.validate({}).config, tools = {}, work = { dir: '', created: false, problem: '' }, gate = [];
-let generated = { settings: '', rules: '', hubRules: '' }, smokeClaude = '';
+// folder, and the hook settings and rules generated for orbs. The start gate checks again before each orb start and
+// each main-orb message (gateNow), and a refused gate first looks for the tools again (lookAgain).
+let config = configLib.validate({}).config, configReadOnly = false, tools = {}, work = { dir: '', created: false, problem: '' };
+let generated = { settings: '', rules: '', hubRules: '' }, smokeClaude = '', claudeJson = null;
+const startGate = doctor.createGate({ check: gateNow, lookAgain });
 
 // The team board: what each orb was asked, what it did, and notes between them. hook.js reads and writes it too.
 const BOARD = process.env.AIDINAL_BOARD_FILE || path.join(ROOT, 'board.json');
@@ -67,9 +69,11 @@ const problem = line => { if (line && !ctx.problems.includes(line)) ctx.problems
 const ctx = {
   ROOT, SMOKE, cfg, dataDir: DATA, orbs, url, prefs, icon,
   get config() { return config; }, get tools() { return tools; }, get workdir() { return work.dir; }, get generated() { return generated; },
+  get configReadOnly() { return configReadOnly; },          // true: the settings file could not be read or copied, so nothing saves it this start
   problems: [], notices: [],
   notice: line => { if (line && !ctx.notices.includes(line)) ctx.notices.push(line); },
-  gate: { ok: () => doctor.canStartOrbs(gate), refusal: () => doctor.refusal(gate), results: () => gate },
+  // ok, refusal and results give the last check; recheck checks again now and says whether orbs may start.
+  gate: { ok: () => startGate.ok(), refusal: () => startGate.refusal(), results: () => startGate.results(), recheck: () => doctor.canStartOrbs(startGate.run()) },
   extendState: fn => { seams.extendState.push(fn); },
   stateExtras: rec => seams.extendState.reduce((all, fn) => {
     try { const x = fn(rec); return x && typeof x === 'object' ? { ...all, ...x } : all; }
@@ -82,20 +86,50 @@ const ctx = {
   openOrb, startTerm, openMock, place, showPicker, hub: null,
 };
 
-// Everything orbs need on this computer, read once at start. Each problem becomes one sentence in ctx.problems.
+// Everything orbs need on this computer, read at start. Each problem becomes one sentence in ctx.problems.
 function prepare() {
   const loaded = configLib.load(DATA);
   config = loaded.config;
+  configReadOnly = loaded.readOnly === true;
   loaded.problems.forEach(problem);
   tools = paths.findTools();
   if (loaded.created && !SMOKE) quietNotices();
-  work = paths.workdir(config, { create: !SMOKE });         // the self-check never makes a folder in the home folder
-  if (work.created) ctx.notice(`Aidinal made the work folder ${work.dir} for orbs.`);
-  const claudeJson = SMOKE ? path.join(process.env.AIDINAL_SMOKE_CLAUDE_CONFIG, '.claude.json') : path.join(os.homedir(), '.claude.json');
-  gate = doctor.check({ root: ROOT, tools, workdir: work, claudeJson: atomic.readJson(claudeJson, null) });
-  for (const r of gate) if (!r.ok) (r.required ? problem : ctx.notice)(r.say);
+  claudeJson = atomic.readJson(SMOKE ? path.join(process.env.AIDINAL_SMOKE_CLAUDE_CONFIG, '.claude.json') : path.join(os.homedir(), '.claude.json'), null);
   writeGenerated();
+  for (const r of startGate.run()) if (!r.ok) (r.required ? problem : ctx.notice)(r.say);
 }
+
+// The start gate as it is now: the work folder found again, doctor's checks, and every program and file the generated
+// hook settings name, read back from disk. Orbs in the self-check never load user settings.
+function gateNow() {
+  const wd = paths.workdir(config, { create: !SMOKE });     // the self-check never makes a folder in the home folder
+  if (wd.created) ctx.notice(`Aidinal made the work folder ${wd.dir} for orbs.`);
+  work = wd;
+  return doctor.checkGate({ root: ROOT, tools, workdir: work, claudeJson, userSettings: config.orb.userSettings !== false && !SMOKE,
+    settings: atomic.readJson(generated.settings, null) });
+}
+
+// A refused gate looks for the tools again (claude update, a new install), and writes the hook settings again when
+// the programs they name moved.
+function lookAgain() {
+  const before = JSON.stringify(tools);
+  tools = paths.findTools();
+  if (JSON.stringify(tools) !== before) writeGenerated();
+}
+
+// The self-check runs every Claude Code it starts against a temp folder of its own, with no sign-in from this
+// computer: orbs and the main orb through launch, the server's own runs through this process's variables. A page
+// asking for the weekly use would start claude -p for one word, so in the self-check that request never leaves.
+function isolateSmoke() {
+  if (!launch.smokeClaudeDir(process.env)) {
+    smokeClaude = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-smoke-claude-'));
+    process.env.AIDINAL_SMOKE_CLAUDE_CONFIG = smokeClaude;
+  }
+  process.env.CLAUDE_CONFIG_DIR = process.env.AIDINAL_SMOKE_CLAUDE_CONFIG;
+  for (const k of launch.signInVars(process.env)) delete process.env[k];
+  session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: isUsageRead(details.url) }));
+}
+const isUsageRead = u => { try { return new URL(u).pathname === '/api/usage'; } catch { return false; } };
 
 // The person's own notice hooks stay quiet inside orbs. On a new computer, claude-notify.mjs is told to print instead
 // of showing (CLAUDE_NOTIFY_DRY=1 in orb.env), and any other hook that also runs inside orbs is named once.
@@ -141,6 +175,10 @@ function showPicker() {
 }
 
 function openOrb(id, opt = {}) {
+  // Every orb has its own id and folder in userData; an orb brought back keeps both. They are made before the window,
+  // so an id that cannot be made never leaves a window behind.
+  const orbId = paths.isOrbId(opt.orbId) ? opt.orbId : paths.newOrbId(config.computer || 'pc'), dir = paths.orbDir(DATA, orbId);
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Aidinal could not make the folder for an orb (${why(e)}).`); }
   const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const was = saved[id] || {};
   const size = SIZES.includes(was.size) ? was.size : SIZES[1];
@@ -158,9 +196,6 @@ function openOrb(id, opt = {}) {
   win.loadURL(url('/orb?id=' + encodeURIComponent(id) + (opt.quiet ? '' : '&open')));
   win.once('ready-to-show', () => { if (SMOKE) return; if (opt.quiet) { win.showInactive(); return; } win.show(); win.moveTop(); win.focus(); });
   const mdl = cfg.models.find(x => x.id === id) || { name: id }, same = [...orbs.values()].filter(o => o.id === id).length;
-  // Every orb has its own id and folder in userData; an orb brought back keeps both.
-  const orbId = paths.isOrbId(opt.orbId) ? opt.orbId : paths.newOrbId(config.computer || 'pc'), dir = paths.orbDir(DATA, orbId);
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Aidinal could not make the folder for an orb (${why(e)}).`); }
   const rec = { win, id, key, orbId, dir, size, pin: !!was.pin, name: '', boardName: mdl.name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null, session: opt.session || '', pending: opt.pending || '', cx, cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'), stateSeen: '' };
   orbs.set(key, rec);
   // Claude Code's own hooks write what it is doing to this file: working, done, or waiting on the person.
@@ -189,12 +224,13 @@ function place(rec) {
   rec.win.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h });
 }
 
-// The real Claude Code, started the way a terminal tab starts it, once the start gate has passed.
+// The real Claude Code, started the way a terminal tab starts it, once the start gate, checked again now, has passed.
 function startTerm(rec, cols, rows) {
   if (rec.term) { rec.term.resize(Math.max(20, cols), Math.max(6, rows)); return; }
   const send = (ch, v) => { if (!rec.win.isDestroyed()) rec.win.webContents.send(ch, v); };
-  const refuse = say => { send('term-data', '\r\n' + say + '\r\n'); problem(say); };
-  if (!doctor.canStartOrbs(gate)) return refuse(doctor.refusal(gate));
+  // A refusal ends the start as an exit does, so pressing Enter in the orb tries again.
+  const refuse = say => { send('term-data', '\r\n' + say + '\r\n'); problem(say); send('term-exit', 0); };
+  if (!doctor.canStartOrbs(startGate.run())) return refuse(startGate.refusal());
   const spec = launch.spawnSpec({ model: rec.id, cfg, config, tools, rec, workdir: work.dir, smoke: SMOKE,
     files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
   if (spec.error) return refuse(spec.error);
@@ -279,9 +315,8 @@ else {
   app.on('window-all-closed', () => { });
   app.whenReady().then(async () => {
     pty = require('node-pty');
-    // The self-check runs Claude Code against a temp folder of its own, never the person's ~/.claude.
-    if (SMOKE && !process.env.AIDINAL_SMOKE_CLAUDE_CONFIG) { smokeClaude = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-smoke-claude-')); process.env.AIDINAL_SMOKE_CLAUDE_CONFIG = smokeClaude; }
-    prepare();                                               // config, tools, work folder, start gate, generated settings and rules
+    if (SMOKE) isolateSmoke();                               // before anything can start Claude Code
+    prepare();                                               // config, tools, generated settings and rules, work folder, start gate
     board(b => { b.orbs = {}; b.inbox = {}; b.notes = b.notes.slice(-10); });   // a fresh start: no orbs are running yet
     port = await freePort(); token = crypto.randomBytes(18).toString('hex');
     process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token; process.env.AIDINAL_NO_WINDOW = '1';
@@ -328,7 +363,7 @@ else {
           await js(rec.win, 'foldOrb().then(() => 1)'); await wait(700); note.push('folded ' + JSON.stringify(rec.win.getBounds()) + ' terminal still running: ' + !!rec.term);
           await js(rec.win, "document.querySelector('#close').click(); 1").catch(() => { }); await wait(900); note.push('closed by its button: ' + (orbs.size === 0));
         } catch (e) { note.push('ERROR ' + e.message); }
-        note.push('start gate: ' + (doctor.canStartOrbs(gate) ? 'orbs can start' : doctor.refusal(gate)));
+        note.push('start gate: ' + (startGate.ok() ? 'orbs can start' : startGate.refusal()));
         note.push('problems: ' + JSON.stringify(ctx.problems)); note.push('notices: ' + JSON.stringify(ctx.notices));
         fs.writeFileSync(path.join(out, 'smoke.txt'), note.join('\n')); quit();
       }, 1200);

@@ -37,6 +37,9 @@ module.exports = function startHub(S) {
   // The same clean environment orbs get: nothing inherited from another Claude Code session or from Aidinal itself.
   const cleanEnv = extra => launch.buildEnv({ base: process.env, tools: S.tools, keepAnthropicEnv: S.config.orb.keepAnthropicEnv === true, extra });
   const owner = () => S.config.person.name || 'the person';
+  // Starting a program can throw at once (Node refuses some files outright); that becomes one sentence, never a crash.
+  const whyNot = e => (e && e.code) || String((e && e.message) || e).replace(/[.\s]+$/, '');
+  const probeFailed = e => S.notice(`Aidinal could not start Claude Code to check the accounts (${whyNot(e)}).`);
 
   // ---------- what every orb is doing, in words ----------
   function look() {
@@ -77,7 +80,9 @@ module.exports = function startHub(S) {
   // Claude Code reports the week's use with every answer, so this asks the smallest model for one word per account.
   function readWeek(a) {
     if (!S.tools.claude || a.busy) return; a.busy = true;
-    const p = spawn(S.tools.claude, ['-p', '--model', 'claude-haiku-5-5', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd: os.tmpdir(), env: cleanEnv(a.dir ? { CLAUDE_CONFIG_DIR: a.dir } : {}), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let p;
+    try { p = spawn(S.tools.claude, ['-p', '--model', 'claude-haiku-5-5', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd: os.tmpdir(), env: cleanEnv(a.dir ? { CLAUDE_CONFIG_DIR: a.dir } : {}), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
+    catch (e) { a.busy = false; probeFailed(e); return; }
     let buf = ''; const kill = setTimeout(() => { try { p.kill(); } catch { } }, 60000);
     p.stdout.setEncoding('utf8'); p.stdout.on('data', d => { buf += d; });
     p.on('error', () => { a.busy = false; clearTimeout(kill); });
@@ -89,10 +94,12 @@ module.exports = function startHub(S) {
     for (const a of accounts) {
       if (!a.dir) { if (Date.now() - a.at > 20 * 60 * 1000) readWeek(a); continue; }
       if (!fs.existsSync(a.dir) || !S.tools.claude) { a.signed = false; continue; }
-      execFile(S.tools.claude, ['auth', 'status'], { env: cleanEnv({ CLAUDE_CONFIG_DIR: a.dir }), windowsHide: true, timeout: 20000 }, (err, out) => {
-        try { a.signed = !!JSON.parse(out).loggedIn; } catch { a.signed = false; }
-        if (a.signed && Date.now() - a.at > 20 * 60 * 1000) readWeek(a);
-      });
+      try {
+        execFile(S.tools.claude, ['auth', 'status'], { env: cleanEnv({ CLAUDE_CONFIG_DIR: a.dir }), windowsHide: true, timeout: 20000 }, (err, out) => {
+          try { a.signed = !!JSON.parse(out).loggedIn; } catch { a.signed = false; }
+          if (a.signed && Date.now() - a.at > 20 * 60 * 1000) readWeek(a);
+        });
+      } catch (e) { a.signed = false; probeFailed(e); }
     }
   }
 
@@ -112,15 +119,18 @@ module.exports = function startHub(S) {
   }
   function ask(text, fresh) {
     text = String(text || '').trim(); if (!text) return Promise.resolve(''); if (busy) return Promise.resolve('');
-    // The main orb is held to the same start gate as orbs, and is refused with the same one sentence.
+    // The main orb is held to the same start gate as orbs, checked again for each message, and is refused with the
+    // same one sentence.
     const resumed = !!session && !fresh;
-    const spec = S.gate.ok() ? launch.mainOrbSpec({ model: MODEL, config: S.config, tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: resumed ? session : '',
+    const spec = S.gate.recheck() ? launch.mainOrbSpec({ model: MODEL, config: S.config, tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: resumed ? session : '',
       files: { settings: S.generated.settings, rules: S.generated.hubRules, data: S.dataDir },
       extraEnv: { AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT || '', AIDINAL_TOKEN: process.env.AIDINAL_TOKEN || '' } }) : { error: S.gate.refusal() };
     if (spec.error) { feed.push({ id: ++n, kind: 'hub', text: spec.error, at: Date.now() }); tick(); return Promise.resolve(''); }
     busy = true; if (!fresh) feed.push({ id: ++n, kind: 'you', text: clip(text, 400), at: Date.now() }); tick();
     return new Promise(resolve => {
-      const p = spawn(spec.file, spec.args, { cwd: spec.cwd, env: spec.env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      let p;
+      try { p = spawn(spec.file, spec.args, { cwd: spec.cwd, env: spec.env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
+      catch (e) { busy = false; feed.push({ id: ++n, kind: 'hub', text: `I could not start Claude Code (${whyNot(e)}).`, at: Date.now() }); tick(); return resolve(''); }
       let buf = ''; const kill = setTimeout(() => { try { p.kill(); } catch { } }, 15 * 60 * 1000);
       p.stdout.setEncoding('utf8'); p.stdout.on('data', d => { buf += d; });
       p.on('error', e => { clearTimeout(kill); busy = false; feed.push({ id: ++n, kind: 'hub', text: 'I could not start: ' + e.message, at: Date.now() }); tick(); resolve(''); });

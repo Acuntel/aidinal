@@ -25,10 +25,12 @@ const norm = p => path.normalize(p).toLowerCase();
 const existsIn = list => { const set = new Set(list.map(norm)); return p => set.has(norm(p)); };
 
 // A stand-in for execFileSync: PowerShell answers the registry Path, where.exe answers from a table, programs their version.
+// As on Node since 18.20.2, a .cmd or .bat cannot be started without a shell.
 function fakeExec({ registry = REGISTRY, where = {}, versions = {} } = {}) {
   const calls = [];
   const exec = (file, args = [], opts = {}) => {
     calls.push({ file, args, opts });
+    if (/\.(cmd|bat)"?$/i.test(String(file)) && !opts.shell) throw Object.assign(new Error('spawn EINVAL'), { code: 'EINVAL' });
     const base = path.basename(String(file)).toLowerCase();
     if (base === 'powershell.exe' || base === 'powershell') {
       if (registry === null) throw new Error('PowerShell is not here.');
@@ -108,6 +110,39 @@ test('findTools finds Claude Code with where.exe, else in .local/bin, and reads 
   const none = paths.findTools({ env: ENV, exec: fakeExec(), exists: existsIn([]) });
   assert.equal(none.claude, '');
   assert.equal(none.claudeVersion, '');
+});
+
+test('findTools asks where.exe for node before it looks in Program Files', () => {
+  const onPath = path.join('D:', 'tools', 'node.exe');
+  const programFiles = path.join(PROGRAMS, 'nodejs', 'node.exe');
+  const tools = paths.findTools({ env: ENV, exec: fakeExec({ where: { 'node.exe': [onPath] } }), exists: existsIn([programFiles]) });
+  assert.equal(tools.node, onPath);
+  assert.equal(tools.nodeDir, path.dirname(onPath));
+});
+
+test('findTools takes Claude Code from where.exe before an older one left in .local/bin', () => {
+  const onPath = path.join('D:', 'winget', 'claude.exe');
+  const inBin = path.join(LOCAL_BIN, 'claude.exe');
+  const exec = fakeExec({ where: { 'claude.exe': [onPath] }, versions: { [onPath]: '2.1.339 (Claude Code)', [inBin]: '2.1.300 (Claude Code)' } });
+  const tools = paths.findTools({ env: ENV, exec, exists: existsIn([inBin]) });
+  assert.equal(tools.claude, onPath);
+  assert.equal(tools.claudeVersion, '2.1.339');
+});
+
+test('findTools never takes a lone claude.cmd, which orbs and the main orb cannot start', () => {
+  const npm = path.join(ROAMING, 'npm', 'claude.cmd');
+  const exec = fakeExec({ where: { 'claude.cmd': [npm] }, versions: { [npm]: '2.1.339 (Claude Code)', [`"${npm}"`]: '2.1.339 (Claude Code)' } });
+  const tools = paths.findTools({ env: ENV, exec, exists: existsIn([npm]) });
+  assert.equal(tools.claude, '');
+  assert.equal(tools.claudeVersion, '');
+});
+
+test('versionOf never runs a program through a shell, so a .cmd gives no version and the gate refuses it', () => {
+  const cmd = path.join('D:', 'npm', 'claude.cmd');
+  const exec = fakeExec({ versions: { [cmd]: '2.1.339 (Claude Code)', [`"${cmd}"`]: '2.1.339 (Claude Code)' } });
+  assert.equal(paths.versionOf(cmd, [], exec), '');
+  assert.ok(exec.calls.length > 0);
+  for (const call of exec.calls) assert.notEqual(call.opts && call.opts.shell, true);
 });
 
 test('versionOf parses the version and gives an empty string when the program does not answer', () => {

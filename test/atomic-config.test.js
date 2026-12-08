@@ -8,6 +8,7 @@ const path = require('path');
 
 const atomic = require('../lib/atomic');
 const configLib = require('../lib/config');
+const paths = require('../lib/paths');
 
 const temps = [];
 function tmp() {
@@ -182,6 +183,92 @@ test('a broken file gives the defaults, one problem and a .bad copy', () => {
   assert.match(r.problems[0], /\.$/);
   assert.equal(fs.readFileSync(file + '.bad', 'utf8'), '{ "v": 1, "look": ');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).look.jiggle, 0.4);
+});
+
+// Runs fn while fs[name] throws an error with the given code for one file, then puts fs back.
+function failingFor(file, name, code, fn) {
+  const real = fs[name];
+  fs[name] = (p, ...rest) => {
+    if (path.resolve(String(p)) === path.resolve(file)) throw Object.assign(new Error(`${code}: the file is held by another program`), { code });
+    return real(p, ...rest);
+  };
+  try { return fn(); } finally { fs[name] = real; }
+}
+
+test('a settings file that cannot be opened is left as it was, and the defaults are used for this start only', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'config.json');
+  const original = JSON.stringify({ v: 1, person: { id: 'pat', name: 'Pat', color: '#8ccbff' }, computer: 'patpc0001', workdir: path.join(dir, 'work'), look: { jiggle: 1 } });
+  fs.writeFileSync(file, original);
+  const r = failingFor(file, 'readFileSync', 'EBUSY', () => failingFor(file, 'copyFileSync', 'EBUSY', () => configLib.load(dir, deps)));
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+  assert.equal(fs.existsSync(file + '.bad'), false);
+  assert.deepEqual(tmpFiles(dir), []);
+  assert.equal(r.config.look.jiggle, 0.4);
+  assert.equal(r.config.workdir, '');
+  assert.equal(r.created, false);
+  assert.equal(r.readOnly, true);
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /EBUSY/);
+  assert.match(r.problems[0], /left the file as it was\.$/);
+});
+
+test('a broken settings file is never replaced when its .bad copy cannot be kept', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, '{ "v": 1, "workdir": ');
+  const r = failingFor(file, 'copyFileSync', 'EPERM', () => configLib.load(dir, deps));
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ "v": 1, "workdir": ');
+  assert.equal(fs.existsSync(file + '.bad'), false);
+  assert.equal(r.config.look.jiggle, 0.4);
+  assert.equal(r.readOnly, true);
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /EPERM/);
+  assert.match(r.problems[0], /left the file as it was\.$/);
+});
+
+test('settings that are not valid are fixed for this start only when the .bad copy cannot be kept', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'config.json');
+  const original = JSON.stringify({ v: 1, person: { id: 'pat', name: 'Pat', color: '#8ccbff' }, computer: 'patpc0001', look: { jiggle: 5 }, later: { a: 1 } });
+  fs.writeFileSync(file, original);
+  const r = failingFor(file, 'copyFileSync', 'EBUSY', () => configLib.load(dir, deps));
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+  assert.equal(r.config.look.jiggle, 0.4);
+  assert.deepEqual(r.config.later, { a: 1 });
+  assert.equal(r.readOnly, true);
+  assert.match(r.problems.join(' '), /look\.jiggle/);
+  assert.match(r.problems[r.problems.length - 1], /EBUSY/);
+  for (const p of r.problems) assert.match(p, /\.$/);
+});
+
+test('a readable file reports readOnly false', () => {
+  const dir = tmp();
+  assert.equal(configLib.load(dir, deps).readOnly, false);
+  assert.equal(configLib.load(dir, deps).readOnly, false);
+});
+
+test('a person id with a hyphen still gives a computer id that orb ids accept', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ v: 1, person: { id: 'mary-jo', name: 'Mary Jo', color: '#8ccbff' } }));
+  const r = configLib.load(dir, deps);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.config.person.id, 'mary-jo');
+  assert.equal(r.config.computer, 'maryjopc7f7f');
+  assert.ok(paths.isOrbId(paths.newOrbId(r.config.computer)));
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).computer, 'maryjopc7f7f');
+});
+
+test('the computer id stays within 40 characters for the longest person id', () => {
+  const dir = tmp();
+  const id = 'a-' + 'b'.repeat(30);
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ v: 1, person: { id, name: 'Long', color: '#8ccbff' } }));
+  const r = configLib.load(dir, deps);
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.config.computer.length <= 40);
+  assert.match(r.config.computer, /^[a-z0-9]+pc7f7f$/);
+  assert.ok(paths.isOrbId(paths.newOrbId(r.config.computer)));
 });
 
 test('a file that is JSON but not a group of settings is broken too', () => {

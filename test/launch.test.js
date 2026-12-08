@@ -11,6 +11,7 @@ const launch = require('../lib/launch');
 const paths = require('../lib/paths');
 const configLib = require('../lib/config');
 const cfg = require('../models.json');
+const hubFake = require('./launch.hub-fake');
 
 const DATA = path.join('D:', 'data', 'aidinal');
 const WORK = path.join('D:', 'work');
@@ -204,6 +205,125 @@ test('the main orb runs claude -p with the generated settings and hub rules, in 
   assert.equal(s.env.AIDINAL_TOKEN, undefined);
   assert.equal(s.env.CLAUDECODE, undefined);
   assert.match(launch.mainOrbSpec({ model: 'm', config: CONFIG, tools: { ...TOOLS, claude: '' }, workdir: WORK, files: FILES }).error, /Claude Code was not found/);
+});
+
+// ---------- the self-check's main orb: never the person's own Claude Code folder ----------
+
+const HUB_FILES = { settings: FILES.settings, rules: path.join(DATA, 'generated', 'hub.md'), data: DATA };
+const mainSpec = (over = {}) => launch.mainOrbSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: WORK, files: HUB_FILES, extraEnv: { AIDINAL_HUB: '1' }, smoke: false, baseEnv: INHERITED, ...over });
+const SMOKE_ENV = { ...INHERITED, AIDINAL_SMOKE: '1', AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG };
+
+test('in the self-check the main orb runs against the temp Claude Code folder, headless, with project and local settings only', () => {
+  const s = mainSpec({ smoke: true, baseEnv: SMOKE_ENV });
+  assert.equal(s.error, undefined);
+  assert.equal(s.env.CLAUDE_CONFIG_DIR, SMOKE_CONFIG);
+  assert.equal(s.env.AIDINAL_GUARD_HEADLESS, '1');
+  assert.equal(s.env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(after(s.args, '--setting-sources'), 'project,local');
+});
+
+test('the self-check main orb refuses to start without a temp Claude Code folder, or with the real one', () => {
+  assert.match(mainSpec({ smoke: true, baseEnv: { ...INHERITED, AIDINAL_SMOKE: '1' } }).error, /temp Claude Code folder/);
+  for (const real of [path.join(os.homedir(), '.claude'), os.homedir(), 'relative-folder']) {
+    const s = mainSpec({ smoke: true, baseEnv: { ...SMOKE_ENV, AIDINAL_SMOKE_CLAUDE_CONFIG: real } });
+    assert.deepEqual(Object.keys(s), ['error'], real);
+    assert.match(s.error, /temp Claude Code folder/);
+  }
+});
+
+test('outside the self-check the main orb keeps the person\'s folder, and leaves out user settings only when they are off', () => {
+  const normal = mainSpec({ baseEnv: { ...INHERITED, AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG } });
+  assert.equal(normal.env.CLAUDE_CONFIG_DIR, undefined);
+  assert.equal(normal.env.AIDINAL_GUARD_HEADLESS, undefined);
+  assert.equal(normal.args.includes('--setting-sources'), false);
+  const off = { ...CONFIG, orb: { ...CONFIG.orb, userSettings: false } };
+  assert.equal(after(mainSpec({ config: off }).args, '--setting-sources'), 'project,local');
+});
+
+// ---------- the self-check's own process: what the server starts uses no sign-in from this computer ----------
+
+test('smokeClaudeDir gives the temp folder, and nothing for a missing, relative or real folder', () => {
+  assert.equal(launch.smokeClaudeDir({ AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG }), SMOKE_CONFIG);
+  for (const bad of [undefined, '', 'relative-folder', os.homedir(), path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.claude') + path.sep]) {
+    assert.equal(launch.smokeClaudeDir({ AIDINAL_SMOKE_CLAUDE_CONFIG: bad }), '', String(bad));
+  }
+  const fakeHome = path.join('C:', 'Users', 'pat');
+  assert.equal(launch.smokeClaudeDir({ USERPROFILE: fakeHome, AIDINAL_SMOKE_CLAUDE_CONFIG: path.join(fakeHome, '.claude') }), '');
+});
+
+test('signInVars names every variable that signs Claude Code in or sends it to another provider, whatever its case', () => {
+  const env = {
+    KEEP_ME: '1', Path: 'p', CLAUDE_CODE_GIT_BASH_PATH: 'b', CLAUDE_CONFIG_DIR: 'c',
+    ANTHROPIC_API_KEY: 'k', anthropic_auth_token: 't', ANTHROPIC_BASE_URL: 'u', CLAUDE_CODE_OAUTH_TOKEN: 'o',
+    CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_USE_FOUNDRY: '1',
+  };
+  assert.deepEqual(launch.signInVars(env).sort(), ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_VERTEX', 'anthropic_auth_token'].sort());
+  assert.deepEqual(launch.signInVars({}), []);
+});
+
+// ---------- the main orb and its account probes (hub.js) ----------
+
+// A claude.cmd stand-in: Node refuses to start a .cmd without a shell, by throwing before anything runs.
+test('the main orb and the account probes survive a Claude Code that cannot be started, and stay usable', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p01-hub-'));
+  try {
+    const cmd = path.join(dir, 'claude.cmd');
+    fs.writeFileSync(cmd, '@exit /b 0\r\n');
+    fs.mkdirSync(path.join(dir, '.claude-accounts', 'account-1'), { recursive: true });
+    const calls = [];
+    const notices = [];
+    const startHub = hubFake.loadHub({ cmd, calls });
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+    const S = hubFake.fakeCtx({ dir, tools: { ...TOOLS, claude: cmd }, config: CONFIG, notices });
+    const hub = hubFake.startWithHome(startHub, S, dir);
+    const win = hub.show();
+    assert.equal(await hub.ask('Hello.'), '');
+    assert.equal(await hub.ask('Hello again.'), '');
+    const tries = () => calls.filter(([, file]) => file === cmd).length;
+    assert.equal(tries(), 2, 'the main orb was left busy after the first failed start');
+    const data = win.lastData();
+    assert.equal(data.busy, false);
+    assert.match(data.feed[data.feed.length - 1].text, /^I could not start Claude Code[^]*\.$/);
+    // The account probes run 6 s after start and then every 5 minutes; neither may throw out of its timer.
+    assert.doesNotThrow(() => t.mock.timers.tick(6000));
+    assert.equal(tries(), 4);
+    assert.doesNotThrow(() => t.mock.timers.tick(5 * 60 * 1000));
+    assert.equal(tries(), 6, 'an account probe was left busy after a failed start');
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /^Aidinal could not start Claude Code[^]*\.$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The gate said yes at start (ok), but a file went missing since: each message checks again, and nothing starts.
+test('the main orb checks the start gate again for each message, and starts nothing while it refuses', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p01-hubgate-'));
+  try {
+    const cmd = path.join(dir, 'claude.cmd');
+    fs.writeFileSync(cmd, '@exit /b 0\r\n');
+    const calls = [];
+    const startHub = hubFake.loadHub({ cmd, calls });
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+    const SAY = 'The guard file guard.ps1 is missing from the app folder, so orbs cannot start.';
+    let open = false;
+    let checks = 0;
+    const gate = { ok: () => true, refusal: () => (open ? '' : SAY), results: () => [], recheck: () => { checks += 1; return open; } };
+    const S = { ...hubFake.fakeCtx({ dir, tools: { ...TOOLS, claude: cmd }, config: CONFIG, notices: [] }), gate };
+    const hub = hubFake.startWithHome(startHub, S, dir);
+    const win = hub.show();
+    assert.equal(await hub.ask('Hello.'), '');
+    assert.equal(checks, 1);
+    assert.deepEqual(calls, [], 'the main orb started Claude Code past a refused gate');
+    const feed = win.lastData().feed;
+    assert.equal(feed[feed.length - 1].text, SAY);
+    open = true;
+    await hub.ask('Hello again.');
+    assert.equal(checks, 2);
+    assert.equal(calls.filter(([, file]) => file === cmd).length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // The real program, through the real node-pty, in a resolved work folder. Only --version: nothing is spent.
