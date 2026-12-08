@@ -75,6 +75,48 @@ test('a free-text question at the end of a turn waits for the person', () => {
   assert.deepEqual(s.done, ['Moved tax to the summary row.']);
 });
 
+test('keys ends at the next post, fail or denied line, from the main agent or a sub-agent', () => {
+  const s = fold([ev('prompt', { task: 'x' }), ev('pre', { id: 'm1', tool: 'mcp__docs__fetch', say: 'Fetching the doc' }), ev('notify', { kind: 'elicitation_dialog' }), ev('post', { id: 'm1', tool: 'mcp__docs__fetch' })]);
+  assert.deepEqual([s.state, s.waiting], ['working', null]);
+  const sub = fold([ev('prompt', { task: 'x' }), ev('pre', { id: 'tA', tool: 'Agent', say: 'Look around' }), ev('substart', { agent: 'a1', id: 'tA' }), ev('pre', { agent: 'a1', id: 'r1', tool: 'mcp__docs__fetch', say: 'Fetching' }), ev('notify', { kind: 'permission_prompt' })]);
+  assert.equal(sub.waiting, 'keys');
+  assert.equal(S.reduce(sub, ev('post', { agent: 'a1', id: 'r1', tool: 'mcp__docs__fetch' })).waiting, null);
+  assert.equal(S.reduce(sub, ev('denied', { agent: 'a1', id: 'r1', tool: 'mcp__docs__fetch' })).waiting, null);
+  const older = S.reduce(sub, ev('post', { agent: 'a1', id: 'r0', tool: 'Read', t: sub.local.keysAt - 1 }));
+  assert.equal(older.waiting, 'keys');
+});
+
+test('a new Claude Code process clears what the old one left behind', () => {
+  const resumed = fold([ev('session', { session: 's', source: 'startup' }), ev('prompt', { task: 'x' }), ev('exit', { code: 1 }), ev('session', { session: 's', source: 'resume' }), ev('prompt', { task: 'y' }), ev('pre', { id: 't1', tool: 'Bash', say: 'Running the tests' })]);
+  assert.equal(resumed.state, 'working');
+  assert.deepEqual([resumed.local.exited, resumed.local.exitCode], [false, null]);
+  const fresh = fold([ev('session', { session: 's', source: 'startup' }), ev('prompt', { task: 'x' }), ev('exit', { code: 1 }), ev('session', { session: 's', source: 'resume' })]);
+  assert.deepEqual([fresh.state, fresh.failed, fresh.mainFailed], ['idle', '', '']);
+  const crashed = fold([
+    ev('session', { session: 's', source: 'startup' }), ev('prompt', { task: 'x' }),
+    ev('pre', { id: 'b1', tool: 'Bash', say: 'Serving the app', bg: true }), ev('post', { id: 'b1', tool: 'Bash', bg: true, bgId: 'bg1' }),
+    ev('pre', { id: 't2', tool: 'Bash', say: 'Running the tests' }), ev('notify', { kind: 'permission_prompt' }),
+    ev('session', { session: 's2', source: 'startup' }),
+  ]);
+  assert.deepEqual(crashed.local.inFlight, {});
+  assert.deepEqual([crashed.state, crashed.waiting, crashed.doing], ['idle', null, '']);
+  assert.ok(crashed.satellites.every(x => x.state === 'stopped'));
+  assert.equal(stateOf(crashed, {}, crashed.at + 24 * 3600 * 1000).state, 'idle');
+  const cleared = fold([ev('session', { session: 's', source: 'startup' }), ev('prompt', { task: 'x' }), ev('pre', { id: 'b1', tool: 'Bash', say: 'Serving', bg: true }), ev('session', { session: 's', source: 'clear' })]);
+  assert.equal(cleared.satellites[0].state, 'running');
+});
+
+test('lines whose names match what every object has are ignored', () => {
+  const s = fold([ev('session', { session: 's', source: 'startup' }), ev('prompt', { task: 'x' })]);
+  for (const odd of [ev('toString'), ev('valueOf'), ev('hasOwnProperty'), ev('task', { plan: { op: 'valueOf' } }), ev('task', { plan: { op: 'constructor', taskId: '1' } })]) assert.equal(S.reduce(s, odd), s, odd.e);
+  const failed = S.reduce(s, ev('stopfail', { err: 'constructor' }));
+  assert.equal(typeof failed.mainFailed, 'string');
+  assert.match(failed.mainFailed, /error/);
+  const bg = fold([ev('pre', { id: 'b1', tool: 'Bash', say: 'Serving', bg: true }), ev('post', { id: 'b1', tool: 'Bash', bg: true, bgId: 'bg1' }), ev('bgend', { bgId: 'bg1', status: 'constructor' })], s);
+  assert.equal(bg.satellites[0].state, 'done');
+  assert.equal(S.reduce(s, ev('fail', { id: 'constructor', tool: 'Bash' })).done[0], 'A step did not work.');
+});
+
 test('keys gives keys until the main agent moves on', () => {
   const s = fold([ev('prompt', { task: 'x' }), ev('notify', { kind: 'permission_prompt' })]);
   assert.equal(s.state, 'keys');
@@ -110,6 +152,14 @@ test('exit with a non-zero code or before any session gives failed', () => {
 });
 
 test('out-of-order lines fold correctly', () => {
+  const late = fold([ev('prompt', { task: 'x', t: 100000 }), ev('post', { id: 'r1', tool: 'Read', ok: true, t: 130000 }), ev('pre', { id: 'r1', tool: 'Read', say: 'Reading the price list', t: 120000 })]);
+  assert.deepEqual(late.local.inFlight, {});
+  assert.equal(late.doing, '');
+  assert.equal(stateOf(late, {}, 130000 + 10 * 60 * 1000).state, 'idle');
+  const afterStop = fold([ev('prompt', { task: 'x', t: 100 }), ev('stop', { t: 200 }), ev('pre', { id: 'r2', tool: 'Read', say: 'Reading a file', t: 150 })]);
+  assert.deepEqual(afterStop.local.inFlight, {});
+  assert.equal(afterStop.doing, '');
+  assert.equal(afterStop.state, 'done');
   const s = fold([
     ev('prompt', { task: 'x', t: 100 }),
     ev('post', { id: 't1', tool: 'Read', ok: true, t: 130 }),
@@ -196,6 +246,8 @@ test('spec line 82: with nothing running, failed > keys > question > done > idle
   assert.equal(asked.state, 'question');
   assert.equal(keys.state, 'keys');
   assert.equal(failed.state, 'failed');
+  const both = S.reduce(failed, ev('notify', { kind: 'permission_prompt' }));
+  assert.deepEqual([both.state, both.waiting], ['failed', 'keys']);
 });
 
 test('spec line 82: done only when the main agent and every satellite are done', () => {
@@ -285,4 +337,50 @@ test('the text helpers spot code and secrets but keep plain sentences', () => {
   assert.equal(safeText('a  b\n c', 120), 'a b c');
   assert.equal(safeText('word '.repeat(40), 20).length <= 20, true);
   assert.equal(safeText(null, 10), '');
+});
+
+test('secret detection catches labelled values, AWS secret keys and dotted tokens', () => {
+  const { looksSecret, safeText } = S.text;
+  // AWS's documented example secret key, and a made-up dotted bot token, built from parts.
+  const awsKey = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/');
+  const dotted = ['MTIzNDU2Nzg5MDEyMzQ1Njc4', 'GhIjKl', 'MnOpQrStUvWxYz0123AbCdEfGhI'].join('.');
+  const label = (...p) => p.join('');
+  const said = [
+    label('Set DB_', 'PASSWORD=Winter2026 in the staging env file.'), label('Saved STRIPE_', 'SECRET=rk_test_51HxYz in the vault.'),
+    label('Exported AWS_SECRET_', 'ACCESS_KEY ', awsKey, ' for the deploy.'), 'Used ' + awsKey + ' for the deploy.', 'The bot runs on ' + dotted + ' now.',
+    label('Set GITHUB_', 'TOKEN: ', 'abc123'), label('my_api_', 'key = x9'),
+  ];
+  for (const text of said) {
+    assert.ok(looksSecret(text), text);
+    assert.equal(safeText(text, 120), '', text);
+  }
+  for (const plain of ['Refreshed the token cache for the session.', 'Rotated the secret afterwards successfully.', 'Editing apps/web/pricebook/items.ts now.', 'Moved tax to the summary row.', 'Checked the password reset page.']) {
+    assert.ok(!looksSecret(plain), plain);
+  }
+  assert.ok(looksSecret(label('__', 'PASSWORD=x9')));
+  assert.ok(looksSecret(label('build_', 'TOKEN: x9')));
+  assert.ok(!looksSecret('a_'.repeat(300) + 'x'));
+});
+
+test('stripPaths keeps spaced, OneDrive and bare home folders on the computer', () => {
+  const { stripPaths, safeText } = S.text;
+  const spaced = ['C:', 'Users', 'Pat Lee', 'code', 'restomo', 'apps', 'x.ts'].join('\\');
+  assert.equal(stripPaths('Editing ' + spaced + ' now.'), 'Editing x.ts now.');
+  assert.equal(stripPaths('Editing ' + ['', 'Users', 'Pat Lee', 'code', 'x.ts'].join('/') + ' now.'), 'Editing x.ts now.');
+  const drive = ['C:', 'Users', 'pat', 'OneDrive - Contoso Ltd', 'Documents', 'plan.docx'].join('\\');
+  assert.equal(stripPaths('Read ' + drive + ' first.'), 'Read plan.docx first.');
+  assert.equal(safeText('Cleaned up ' + ['C:', 'Users', 'patlee'].join('\\') + ' after the run.', 120), 'Cleaned up after the run.');
+  assert.equal(safeText('Cleaned up ' + ['', 'home', 'patlee'].join('/') + ' after the run.', 120), 'Cleaned up after the run.');
+  assert.equal(safeText('Cleaned up ' + ['C:', 'Users', 'patlee', ''].join('\\') + ' after the run.', 120), 'Cleaned up after the run.');
+  assert.equal(stripPaths('Copied ' + ['C:', 'temp', 'a.txt'].join('\\') + ' and then ' + ['D:', 'b', 'c.txt'].join('\\') + ' later.'), 'Copied a.txt and then c.txt later.');
+  const json = JSON.stringify(S.publicView({ ...S.empty(ORB), doing: 'Editing ' + spaced + ' now.', done: ['Cleaned up ' + ['C:', 'Users', 'patlee'].join('\\') + ' after the run.'] }));
+  assert.ok(!json.includes('Pat') && !json.includes('patlee') && !json.includes('Users'), json);
+});
+
+test('publicView keeps timestamped migration files in touching and drops token-named ones', () => {
+  const files = ['supabase/migrations/20241201123456_add_estimates_table.sql', 'db/migrate/20241201123456_add_estimates_to_jobs.rb', 'keys/' + 'a'.repeat(10) + '0123456789abcdef'.repeat(2) + '.txt', 'apps/web/a.ts'];
+  const v = S.publicView({ ...S.empty(ORB), touching: { project: 'restomo', areas: ['supabase/migrations', 'db/migrate'], files } });
+  assert.deepEqual(v.touching.files, [files[0], files[1], files[3]]);
+  assert.deepEqual(v.touching.areas, ['supabase/migrations', 'db/migrate']);
+  assert.ok(S.text.isRelPath('supabase/migrations/20241201123456_add_estimates_table.sql'));
 });

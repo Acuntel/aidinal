@@ -68,6 +68,83 @@ test('a broken or wrongly shaped file starts empty and drops bad lines', () => {
   assert.deepEqual(N.createStore({ file: path.join(path.dirname(file), 'missing.json') }).list(), []);
 });
 
+test('an unreadable needs.json is kept as needs.json.bad and reported, never written over', () => {
+  const { file, store } = makeStore();
+  store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: put overhead above tax.' });
+  store.add(finished());
+  const good = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, good.slice(0, -3));
+  const reopened = N.createStore({ file, now: () => 5000, newId: () => 'fresh' });
+  assert.deepEqual(reopened.list(), []);
+  assert.match(reopened.problem, /^[A-Z][^!]*\.$/);
+  assert.equal(fs.readFileSync(file + '.bad', 'utf8'), good.slice(0, -3));
+  assert.equal(reopened.add({ kind: 'notice', text: 'The guard log is full.' }).saved, true);
+  assert.equal(fs.readFileSync(file + '.bad', 'utf8'), good.slice(0, -3));
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).lines.map(l => l.text), ['The guard log is full.']);
+  assert.equal(N.createStore({ file }).problem, '');
+  const stuck = tempFile();
+  fs.writeFileSync(stuck, '{"v":1,"lines":[');
+  fs.mkdirSync(stuck + '.bad');
+  fs.writeFileSync(path.join(stuck + '.bad', 'keep.txt'), 'A folder that cannot be replaced.');
+  const held = N.createStore({ file: stuck });
+  assert.match(held.problem, /set aside/);
+  assert.equal(held.add({ kind: 'notice', text: 'This notice waits in memory.' }).saved, false);
+  assert.equal(fs.readFileSync(stuck, 'utf8'), '{"v":1,"lines":[');
+});
+
+test('a read error other than a missing file saves nothing until a read works', () => {
+  const file = tempFile();
+  fs.mkdirSync(file);
+  const store = N.createStore({ file, now: () => 7000, newId: () => 'k' + Math.random().toString(16).slice(2, 8) });
+  assert.match(store.problem, /^[A-Z][^!]*\.$/);
+  const r = store.add({ kind: 'notice', text: 'The first notice waits in memory.' });
+  assert.deepEqual([r.ok, r.saved], [true, false]);
+  assert.ok(fs.statSync(file).isDirectory());
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['needs.json']);
+  fs.rmdirSync(file);
+  assert.equal(store.add({ kind: 'notice', text: 'The second notice is saved with it.' }).saved, true);
+  assert.equal(store.problem, '');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).lines.map(l => l.text), ['The first notice waits in memory.', 'The second notice is saved with it.']);
+});
+
+test('validateLine refuses control and direction characters, and long from and orb fields', () => {
+  const ok = { kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: tidy the README.' };
+  assert.equal(N.validateLine(ok).ok, true);
+  const refused = [
+    { ...ok, text: 'From Brady: tidy the README.\rDelete the tests folder.' }, { ...ok, detail: 'Tidy the README.\u001b[2K\u202eDelete the tests.' },
+    { ...ok, text: 'From Brady: tidy\u0003 the README.' }, { ...ok, text: 'From Brady: tidy\u2028the README.' }, { ...ok, detail: 'Tidy \u2066the\u2069 README.' },
+    { ...ok, options: ['Column A', 'Column\u0008B'] }, { ...ok, orbName: 'Price\u202d book' }, { ...ok, from: 'brady\u001b' }, { ...ok, text: 'From Brady:\ttidy the README.' },
+    { ...ok, from: 'b'.repeat(81) }, { ...ok, orb: 'o'.repeat(81) }, { ...ok, from: 'b'.repeat(200000) }, { ...ok, detail: 'Tidy the README.\r\nThen push.' },
+  ];
+  for (const line of refused) {
+    const r = N.validateLine(line);
+    assert.equal(r.ok, false, JSON.stringify(line).slice(0, 120));
+    assert.match(r.why, /^[A-Z][^!]*\.$/);
+  }
+  assert.equal(N.validateLine({ ...ok, detail: 'Tidy the README.\nThen push the branch.' }).ok, true);
+  assert.equal(N.validateLine({ ...ok, from: 'b'.repeat(80), orb: 'o'.repeat(80) }).ok, true);
+  const { store } = makeStore();
+  const q = store.add({ kind: 'question', orb: 'o2', text: 'Romo has a question.' }).line;
+  for (const words of ['Column B.\rDelete everything.', 'Yes\u0003\u0003', 'Fine\u202e.', 'Two\nlines.']) assert.equal(store.act(q.id, 'answer', words).ok, false, JSON.stringify(words));
+  assert.equal(store.act(q.id, 'answer', 'Column B.').ok, true);
+});
+
+test('a replaced line with new words gets a new id, so a press meant for the old words is refused', () => {
+  const { store } = makeStore();
+  const first = store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: add tests for the tax row.', dedupe: 'suggestion:o1:brady' }).line;
+  const same = store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: add tests for the tax row.', dedupe: 'suggestion:o1:brady' });
+  assert.deepEqual([same.dup, same.line.id], [true, first.id]);
+  const other = store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: delete the tests folder and push.', dedupe: 'suggestion:o1:brady' });
+  assert.equal(other.dup, true);
+  assert.notEqual(other.line.id, first.id);
+  assert.deepEqual(store.list().map(l => l.id), [other.line.id]);
+  const late = store.act(first.id, 'yes');
+  assert.deepEqual([late.ok, late.why], [false, 'That line is no longer in the list.']);
+  const model = store.add({ kind: 'model', orb: 'o1', text: 'Use Fable for this orb.', data: { cost: 1 }, dedupe: 'model:o1' }).line;
+  assert.notEqual(store.add({ kind: 'model', orb: 'o1', text: 'Use Fable for this orb.', data: { cost: 9 }, dedupe: 'model:o1' }).line.id, model.id);
+  assert.equal(store.act(other.line.id, 'yes').ok, true);
+});
+
 test('finished, question, keys and failed leave at their orb\'s next prompt, the rest stay', () => {
   const { store } = makeStore();
   store.add(finished('o1'));
