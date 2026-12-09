@@ -299,8 +299,7 @@ test('a slot that needs a first start gets a line that opens it in Terminal with
   assert.equal(r.ok, true);
   assert.equal(t.calls.restart.length, 1, 'the orb starts on the slot');
   assert.equal(t.calls.restart[0].env.CLAUDE_CONFIG_DIR, path.join(t.slotsDir, 'account-1'));
-  assert.ok(rec.win.sent('orb-open').length >= 1, 'the orb opens to its terminal for the person');
-  assert.equal(rec.view, 'terminal');
+  assert.deepEqual(t.ctx.called('flipToTerminal'), [[rec]], 'the orb opens to its terminal for the person, through the shell\'s own flip');
 });
 
 test('orbEnv gives Main nothing and a slot its CLAUDE_CONFIG_DIR, mirrored before the start', () => {

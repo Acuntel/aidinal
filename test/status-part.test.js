@@ -435,10 +435,10 @@ test('a held prompt too long to show beside its sentence offers Open orb, not Go
     assert.ok(!line.detail.includes('email'), 'none of the prompt is shown');
     assert.deepEqual(t.ctx.needs.act(line.id, 'go-ahead'), { ok: false, why: WHY.long }, name);
     assert.deepEqual([t.typed, H.needsOf(t, 'overlap', b).map(l => l.id), goAheadFile(b)], [[], [line.id], false], name);
-    const opened = b.win.sent('orb-open').length;
+    const flips = t.ctx.called('flipToTerminal').length;
     assert.equal(t.ctx.needs.act(line.id, 'open-orb').did, 'opened', name);
-    assert.deepEqual([b.view, b.win.sent('orb-open').length, H.needsOf(t, 'overlap', b).map(l => l.id), t.typed], ['terminal', opened + 1, [line.id], []],
-      `${name}: the orb opens to its terminal and the line stays`);
+    assert.deepEqual([t.ctx.called('flipToTerminal').length, t.ctx.called('flipToTerminal').pop()[0], H.needsOf(t, 'overlap', b).map(l => l.id), t.typed], [flips + 1, b, [line.id], []],
+      `${name}: the orb opens to its terminal through the shell's own flip, and the line stays`);
     putAway(t, line, name);
   }
 });
@@ -644,7 +644,8 @@ test('an unexpected exit gives failed with its exit code, a failed line and a fl
   const s = H.statusOf(a);
   assert.deepEqual([s.state, s.failed], ['failed', 'Claude Code stopped unexpectedly with exit code 3.']);
   assert.deepEqual(H.needsOf(t, 'failed', a).map(l => [l.text, l.buttons]), [['Claude Code stopped unexpectedly with exit code 3.', ['open-orb']]]);
-  assert.deepEqual([a.view, a.autoOpen, a.win.sent('orb-open').length], ['terminal', true, 1]);
+  const flips = () => t.ctx.called('flipToTerminal').map(args => args[0]);
+  assert.deepEqual([flips(), a.view, a.win.sent('orb-open').length], [[a], undefined, 0], 'the shell\'s own flip opens it, never a copy in the part');
   assert.deepEqual(H.readLines(a).slice(-1).map(l => [l.e, l.code]), [['exit', 3]]);
   t.ctx.bus.emit('term-exit', early, 0);
   assert.equal(H.statusOf(early).failed, 'Claude Code stopped unexpectedly with exit code 0.', 'an exit before the first hook line is unexpected');
@@ -660,7 +661,7 @@ test('an unexpected exit gives failed with its exit code, a failed line and a fl
   t.beat(stopped);
   t.ctx.bus.emit('term-exit', stopped, null);
   assert.notEqual(H.statusOf(stopped).state, 'failed');
-  assert.deepEqual([H.needsOf(t, 'failed', stopped).length, stopped.win.sent('orb-open').length], [0, 0]);
+  assert.deepEqual([H.needsOf(t, 'failed', stopped).length, flips()], [0, [a, early]]);
 });
 
 // ---------- the space, orb-ready and the lines for waits and ends ----------
@@ -716,11 +717,47 @@ test('Open orb on a failed line flips the orb to its terminal, and the next prom
   const [line] = H.needsOf(t, 'failed', rec);
   assert.equal(line.text, 'The usage limit for this account was reached.');
   assert.equal(t.ctx.needs.act(line.id, 'open-orb').did, 'opened');
-  assert.deepEqual([rec.view, rec.autoOpen, rec.win.sent('orb-open').length], ['terminal', false, 1]);
+  assert.deepEqual([t.ctx.called('flipToTerminal').map(args => args[0]), rec.view, rec.win.sent('orb-open').length], [[rec], undefined, 0],
+    'ctx.flipToTerminal opens it, which sets autoOpen as main.js does');
   H.hookLines(rec, stop(tr.tp, ago(2000)));
   t.beat(rec);
   assert.equal(H.needsOf(t, 'finished', rec).length, 1);
   H.hookLines(rec, prompt(tr.tp, ago(1000), 'Again'));
   t.beat(rec);
   assert.deepEqual(H.needsOf(t, '', rec), [], 'a new prompt clears its finished, question, keys and failed lines');
+});
+
+test('a usage limit P13\'s account line tells of gets no failed line beside it, and the failed line does not come back for it', async () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const LIMIT = 'The usage limit for this account was reached.';
+  // Lines as parts/30-accounts.js adds them: one offering to wait for the limit, and one saying it moved the orb.
+  const account = (data, dedupe) => t.ctx.needs.add({ kind: 'account', orb: rec.orbId, orbName: 'Sonnet', text: 'The Pat account ran out for Sonnet.',
+    buttons: data.moved ? ['dismiss'] : ['wait'], data: { from: 'pat-1', ...data }, dedupe: `account|${rec.orbId}|${dedupe}` }).line;
+  const turn = (at, err) => H.hookLines(rec, prompt(tr.tp, at, 'Ship it'), { t: at + 10, e: 'stopfail', err });
+  const failed = () => H.needsOf(t, 'failed', rec).map(l => l.text);
+  H.hookLines(rec, session(tr.tp, ago(9000)));
+  turn(ago(8000), 'limit');
+  t.beat(rec);
+  assert.deepEqual(failed(), [LIMIT], 'the status part beats before the account part adds its line');
+  const limit = account({ limit: true, account: '' }, 'limit');
+  t.beat(rec);
+  assert.deepEqual([failed(), H.needsOf(t, 'account', rec).map(l => l.id)], [[], [limit.id]], 'one line for one event');
+  assert.equal(t.ctx.needs.act(limit.id, 'wait').ok, true);
+  t.beat(rec);
+  assert.deepEqual(H.needsOf(t, '', rec), [], 'and it does not come back once the account line is acted on');
+  turn(ago(6000), 'auth');
+  const other = account({ limit: true, account: '' }, 'limit');
+  t.beat(rec);
+  assert.deepEqual(failed(), ['Claude Code needs you to sign in again.'], 'another failure keeps its line');
+  t.ctx.needs.act(other.id, 'wait');
+  turn(ago(4000), 'limit');
+  account({ account: 'team-1', moved: true }, 'moved|1');
+  t.beat(rec);
+  assert.deepEqual(failed(), [], 'a line saying the orb moved to another account tells of it too');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  turn(Date.now(), 'limit');
+  t.beat(rec);
+  assert.deepEqual(failed(), [LIMIT], 'a line from before the turn tells of an earlier limit, so the failed line stays');
 });

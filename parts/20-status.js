@@ -9,7 +9,8 @@
 // lib/needs.js), and the list's buttons act here: Go ahead anyway types back exactly the held prompt its line shows,
 // once, as one paste. A prompt too long to show beside its sentence, or one holding a character no one can see, is never
 // typed (its line offers Open orb), and neither is one Claude Code would run as a command. Suggest types only into
-// another of the person's own orbs that is open.
+// another of the person's own orbs that is open. A usage limit P13's account line already tells of gets no failed line
+// of its own.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -52,6 +53,7 @@ const UNSHOWN = Object.freeze({
   long: Object.freeze({ say: 'The held prompt is too long to show here, so it will not be typed back.', why: HELD_LONG }),
   hidden: Object.freeze({ say: 'The held prompt holds characters that cannot be shown, so it will not be typed back.', why: HELD_HIDDEN }),
 });
+const LIMIT_TEXT = 'The usage limit for this account was reached.';   // lib/status.js says a usage limit so
 // The word main.js sends the orb's page and the hub reads: a question, keys or a failure all need the person.
 const WORDS = Object.freeze({ working: 'working', question: 'waiting', keys: 'waiting', failed: 'waiting', done: 'done', idle: 'idle' });
 const FROM_START = new Set(['startup', 'clear']);
@@ -346,9 +348,25 @@ function addOrbLine(state, t, kind, want) {
   t.lines = { ...t.lines, [kind]: { sig, id: r.line.id } };
 }
 
+// P13's account part tells of a usage limit in its own line (one it moved the orb for, or one offering another
+// account), added for this orb since its turn began. The failed line would say the same thing again.
+function accountTells(state, t, failed) {
+  if (!failed || failed.text !== LIMIT_TEXT) return false;
+  const since = t.status.local.turnAt;
+  return state.store.list().some(l => l.kind === 'account' && l.orb === str(t.rec.orbId) && (l.data.limit === true || l.data.moved === true) && l.at >= since);
+}
+
+// The failed line goes, or is never added, and does not come back for this failure once the account line leaves.
+function leaveToAccount(state, t, sig) {
+  const had = t.lines.failed;
+  if (had && had.id) state.store.act(had.id, 'dismiss');
+  t.lines = { ...t.lines, failed: { sig, id: '' } };
+}
+
 // A wait's line goes once the orb no longer waits; finished and failed lines stay until acted on or the next prompt.
 function needLines(state, t) {
   const want = wanted(state, t);
+  if (accountTells(state, t, want.failed)) leaveToAccount(state, t, want.failed.sig);
   for (const kind of ORB_LINES) {
     const had = t.lines[kind];
     if (want[kind] && (!had || had.sig !== want[kind].sig)) addOrbLine(state, t, kind, want[kind]);
@@ -502,13 +520,11 @@ function beatOrb(state, rec) {
   return wordOf(t, now);
 }
 
-// Opens the orb to its terminal by itself, as main.js's flipToTerminal does: the keyboard stays where it is.
-function flip(t) {
-  if (!t) return '';
-  const rec = t.rec;
-  rec.view = 'terminal';
-  rec.autoOpen = rec.mode !== 'open';
-  if (rec.win && !rec.win.isDestroyed()) rec.win.webContents.send('orb-open');
+// Opens the orb to its terminal by itself, through the shell's own flip (ctx.flipToTerminal), which sets autoOpen as it
+// does for every flip: the keyboard stays where it is.
+function flip(state, t) {
+  if (!t || typeof state.ctx.flipToTerminal !== 'function') return '';
+  state.ctx.flipToTerminal(t.rec);
   return 'opened';
 }
 
@@ -525,7 +541,7 @@ function onExit(state, rec, code) {
   writeLine(state, t, line);
   foldOne(state, t, line);
   publish(state, t, now);
-  if (t.shown.state === 'failed') flip(t);
+  if (t.shown.state === 'failed') flip(state, t);
 }
 
 function closeTracker(state, rec) {
@@ -620,7 +636,7 @@ const EFFECTS = Object.freeze({
   'see-orb': seeOrb,
   suggest,
   answer: (state, line, words) => { const t = trackerByOrb(state, line.orb); return t ? state.ctx.typeWhenReady(t.rec, words, { enter: true }) : ''; },
-  'open-orb': (state, line) => flip(trackerByOrb(state, line.orb)),
+  'open-orb': (state, line) => flip(state, trackerByOrb(state, line.orb)),
   'open-mock': (state, line) => { const t = trackerByOrb(state, line.orb); return t ? str(state.ctx.openMock(t.rec)) || 'asked' : ''; },
 });
 
