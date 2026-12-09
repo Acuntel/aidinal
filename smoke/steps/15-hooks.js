@@ -1,7 +1,7 @@
 'use strict';
 // The hook settings orbs start with (formats.md, Generated hook settings): the file on disk is the one the app builds
 // now, every hook is in exec form with a program that is there, hook.js runs on every step word, the precheck that
-// takes a check's snapshot first is synchronous with no onFailure, and the status line runs the hooks' own Node. Then
+// takes a check's snapshot first is synchronous with no onFailure, and the status line's node is the hooks' own. Then
 // hook.js runs once, as Claude Code's SessionStart would run it, in a temp orb folder: it writes session.json and its
 // event line, and never the board or a state word, which belong to the main process. Nothing here starts Claude Code,
 // so the step runs the same with the real one.
@@ -44,15 +44,21 @@ function checkSettings(h) {
   return { settings, all, words };
 }
 
+// The status line is node "<root>/lib/statusline.js", which cmd, PowerShell and Bash read alike, and the node an orb
+// finds first is the hooks' own: lib/launch.js puts its folder first on every orb's Path.
 function checkStatusLine(h, settings) {
   const { ctx } = h;
-  const want = `"${ctx.tools.node}" "${path.join(ctx.ROOT, 'lib', 'statusline.js').split(path.sep).join('/')}"`;
+  const want = `node "${path.join(ctx.ROOT, 'lib', 'statusline.js').split(path.sep).join('/')}"`;
   if (ctx.config.orb.statusLine === false) {
     h.assert(!settings.statusLine, 'The status line is on although the settings turn it off.');
     return 'The status line is off in the settings.';
   }
   h.assert(settings.statusLine && settings.statusLine.type === 'command' && settings.statusLine.command === want, `The status line runs ${JSON.stringify(settings.statusLine)}, not ${want}.`);
-  return `The status line runs ${want}.`;
+  const launch = require(path.join(ctx.ROOT, 'lib', 'launch.js'));
+  const first = launch.buildEnv({ base: process.env, tools: ctx.tools }).Path.split(';')[0];
+  const found = first ? path.join(first, 'node.exe') : '';
+  h.assert(found && found.toLowerCase() === path.resolve(ctx.tools.node).toLowerCase(), `An orb finds ${found || 'no folder'} first on its Path, not the hooks' own Node ${ctx.tools.node}.`);
+  return `The status line runs ${want}, and the first node on an orb's Path is the hooks' own.`;
 }
 
 function runHook(node, args, env, input) {

@@ -7,17 +7,31 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const H = require('./fixtures/status-part/helpers.js');
 const gates = require('../lib/hook-prewrite.js');
 const contextBlock = require('../lib/context-block.js');
+const doors = require('../lib/doors.js');
 
 const ago = ms => Date.now() - ms;
 const session = (tp, t, source = 'startup') => ({ t, e: 'session', session: 's1', tp, source });
 const prompt = (tp, t, task) => ({ t, e: 'prompt', session: 's1', tp, task });
 const stop = (tp, t, extra = {}) => ({ t, e: 'stop', session: 's1', tp, ...extra });
 const readContext = rec => fs.readFileSync(path.join(rec.dir, 'context.txt'), 'utf8');
+const ESC = String.fromCharCode(27);
+const pasted = words => `${ESC}[200~${words}${ESC}[201~`;
+const EVENT_MAX = 56 * 1024;
+
+// How many agent meta files fn reads.
+function metaReads(fn) {
+  const real = fs.readFileSync;
+  let n = 0;
+  fs.readFileSync = (file, ...rest) => { if (/\.meta\.json$/.test(String(file))) n += 1; return real.call(fs, file, ...rest); };
+  try { fn(); } finally { fs.readFileSync = real; }
+  return n;
+}
 
 // ---------- the beat, satellites and the four signals ----------
 
@@ -91,6 +105,67 @@ test('a workflow whose agents run no hooks gets them from its files, and they en
   assert.deepEqual(H.statusOf(rec).sats.agents, { running: 0, done: 2 });
 });
 
+test('a workflow agent that ended stays gone after the next prompt, and no meta file is read again while it is unchanged', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const t0 = ago(10000);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Review the shop'),
+    { t: t0 + 20, e: 'pre', id: 'toolu_w', tool: 'Workflow', say: 'Run the review workflow' },
+    { t: t0 + 30, e: 'post', id: 'toolu_w', tool: 'Workflow', ok: true, bg: true, bgId: 'wtask1', wf: { taskId: 'wtask1', runId: 'wf_run1' } },
+    stop(tr.tp, t0 + 40, { bgTasks: [{ id: 'wtask1', type: 'workflow', status: 'running' }] }));
+  t.beat(rec);
+  const run = path.join(tr.tp.replace(/\.jsonl$/, ''), 'subagents', 'workflows', 'wf_run1');
+  fs.mkdirSync(run, { recursive: true });
+  for (const id of ['a1', 'a2']) {
+    fs.writeFileSync(path.join(run, `agent-${id}.jsonl`), '');
+    fs.writeFileSync(path.join(run, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'workflow-subagent', model: 'claude-sonnet-5-5' }));
+  }
+  t.beat(rec);
+  H.hookLines(rec, { t: t0 + 50, e: 'substop', agent: 'a1', atype: 'workflow-subagent', wf: { taskId: '', runId: 'wf_run1' } });
+  t.beat(rec);
+  assert.deepEqual(H.statusOf(rec).sats.agents, { running: 1, done: 1 });
+  const reads = metaReads(() => {
+    H.hookLines(rec, prompt(tr.tp, t0 + 60, 'Next'));
+    for (let i = 0; i < 3; i += 1) t.beat(rec);
+  });
+  assert.deepEqual(H.statusOf(rec).sats.agents, { running: 1, done: 0 }, 'the prompt dropped the agent that ended, and its files never start it again');
+  assert.equal(reads, 0, 'known agents are left out before any meta file is read, and an unchanged one is not read again');
+  fs.writeFileSync(path.join(run, 'agent-a2.meta.json'), JSON.stringify({ agentType: 'workflow-subagent', model: 'claude-sonnet-5-5', finished: true }));
+  assert.equal(metaReads(() => t.beat(rec)), 1, 'a meta file that changed is read once');
+  assert.deepEqual(H.statusOf(rec).sats.agents, { running: 0, done: 1 });
+});
+
+test('evt:status always fits a page event: big satellites are cut down step by step, the counts stay whole, and a refused event goes again', () => {
+  let refuse = true;
+  const sent = [];
+  const t = H.setup({ send: (target, name, payload) => { if (name === 'status') sent.push(payload); return refuse ? 0 : 1; } });
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const t0 = ago(10000);
+  const said = (i, j) => `Zmieniłem tabelę cen ${i} w kroku ${j}, a potem sprawdziłem każdą sumę jeszcze raz, żeby była dobra.`;
+  const agents = Array.from({ length: 80 }, (_, k) => k + 1).flatMap(i => [
+    { t: t0 + 20 + i, e: 'substart', agent: `ag${i}`, atype: 'general-purpose', atp: path.join(t.data, 'claude', `agent-ag${i}.jsonl`) },
+    ...Array.from({ length: 8 }, (_, j) => ({ t: t0 + 20 + i, e: 'fail', agent: `ag${i}`, id: `toolu_${i}_${j}`, tool: 'Edit', say: said(i, j) })),
+  ]);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Rewrite the prices'), ...agents);
+  t.beat(rec);
+  t.beat(rec);
+  assert.equal(sent.length, 2, 'an event the sender refused is sent again on the next beat');
+  refuse = false;
+  t.beat(rec);
+  t.beat(rec);
+  assert.equal(sent.length, 3, 'an event that went out is not sent twice');
+  for (const p of sent) {
+    assert.ok(doors.sizeOf(p) <= EVENT_MAX, `${doors.sizeOf(p)} bytes`);
+    assert.deepEqual(p.sats.agents, { running: 80, done: 0 }, 'the counts are those of every satellite');
+  }
+  const last = sent[sent.length - 1];
+  assert.deepEqual(last.satellites.map(x => x.id), Array.from({ length: 40 }, (_, k) => `ag${k + 41}`), 'the newest running ones');
+  assert.ok(last.satellites.every(x => !('done' in x) && !('touching' in x) && !('atp' in x)));
+  assert.equal(H.statusOf(rec).satellites.length, 80, 'status.json keeps them all');
+});
+
 // ---------- the board, notes and @Name messages ----------
 
 test('the part is the one writer of board.json: main.js\'s own writes come through it, and a Stop\'s notes and @Name lines reach the right inbox', () => {
@@ -122,6 +197,31 @@ test('the part is the one writer of board.json: main.js\'s own writes come throu
   t.ctx.board.write(x => { delete x.orbs[a.key]; delete x.inbox[a.key]; });
   t.ctx.bus.emit('orb-closed', a);
   assert.deepEqual(Object.keys(H.readJson(file).orbs), [b.key]);
+});
+
+test('a block the orb was given takes out of its inbox exactly the messages it showed: not those cut to fit, nor one routed after it', () => {
+  const t = H.setup();
+  const [a, b] = [H.openOrb(t), H.openOrb(t, { id: 'opus', boardName: 'Opus' })];
+  const [ta, tb] = [H.transcript(t, 'a'), H.transcript(t, 'b')];
+  const t0 = ago(10000);
+  H.hookLines(b, session(tb.tp, t0), prompt(tb.tp, t0 + 5, 'Totals'));
+  t.beat(b);
+  const msg = i => `Message ${i}: the tax row for room ${i} moved to the bottom of the sheet, so read it again before you add the totals to the summary page.`;
+  ta.reply(`**For the team**\n${Array.from({ length: 14 }, (_, i) => `- @Totals: ${msg(i + 1)}`).join('\n')}`, t0 + 30);
+  H.hookLines(a, session(ta.tp, t0 + 10), prompt(ta.tp, t0 + 20, 'Prices'), stop(ta.tp, t0 + 40));
+  t.beat(a);
+  t.beat(b);
+  const block = readContext(b);
+  const shown = block.split('\n').filter(l => l.startsWith('- Prices: Message ')).length;
+  assert.ok(shown > 0 && shown < 10 && block.length <= contextBlock.CAP, `${shown} messages shown in ${block.length} characters`);
+  ta.reply('**For the team**\n- @Totals: A late message.', t0 + 60);
+  H.hookLines(a, prompt(ta.tp, t0 + 50, 'More prices'), stop(ta.tp, t0 + 70));
+  t.beat(a);
+  H.hookLines(b, { ...prompt(tb.tp, t0 + 80, 'Totals again'), ctx: contextBlock.hashOf(block) });
+  t.beat(b);
+  const left = t.ctx.board.read().inbox[b.key].map(m => m.text);
+  assert.deepEqual(left, [...Array.from({ length: 14 - shown }, (_, i) => msg(i + 1)), 'A late message.']);
+  assert.match(readContext(b), /Messages to you:\n- Prices: Message 1: /, 'what was cut is shown next time');
 });
 
 // ---------- context.txt, touching-others.json and go-ahead.json ----------
@@ -177,10 +277,11 @@ test('a prompt the hook holds becomes an overlap line with three buttons, and Go
   assert.deepEqual(line.buttons, ['see-orb', 'suggest', 'go-ahead']);
   assert.deepEqual([line.data.prompt, line.data.other, line.data.own], [words, a.orbId, true]);
   assert.match(line.detail, /^Your orb "Shop: fix the prices" is also touching src\/prices\.md in shop\. It has finished\./);
+  assert.match(line.detail, / The held prompt: "Update the totals in src\/prices\.md\."$/, 'the line shows the words Go ahead anyway types');
   assert.ok(H.readJson(path.join(t.data, 'needs.json')).lines.some(l => l.id === line.id), 'needs.json holds the line');
   const done = t.ctx.needs.act(line.id, 'go-ahead');
   assert.deepEqual([done.ok, done.did], [true, 'typed']);
-  assert.deepEqual(t.typed, [{ key: b.key, words, enter: true }]);
+  assert.deepEqual(t.typed, [{ key: b.key, words: pasted(words), enter: true }], 'typed back as one paste, so no word acts as a key');
   assert.deepEqual(H.readJson(path.join(b.dir, gates.GO_AHEAD_FILE)), { v: 1, ids: [a.orbId] });
   assert.equal(held(), null, 'the pair may now go ahead');
   assert.equal(t.ctx.needs.act(line.id, 'go-ahead').ok, false);
@@ -223,6 +324,100 @@ test('a held prompt of several lines is typed back as one paste, without the con
   assert.deepEqual([write.text, write.data.prompt, write.data.other], ['A write by Shop: fix the prices was held so two orbs do not change the same file.', '', b.orbId]);
   assert.equal(t.ctx.needs.act(write.id, 'go-ahead').did, 'recorded', 'with no prompt held, the pair is only recorded');
   assert.deepEqual(H.readJson(path.join(a.dir, gates.GO_AHEAD_FILE)).ids, [b.orbId]);
+});
+
+const heldFile = (rec, prompt, match) => fs.writeFileSync(path.join(rec.dir, gates.BLOCKED_PROMPT_FILE),
+  JSON.stringify({ v: 1, prompt, say: `Your orb "${match.name}" is also touching src/prices.md in shop.`, match }));
+
+test('Go ahead anyway never types back held words Claude Code would run as a command: the line stays and says why', () => {
+  const t = H.setup();
+  const { a, b } = overlapPair(t);
+  heldFile(b, `${ESC} !del /q src\\prices.md`, { orb: a.orbId, name: 'Shop: fix the prices', own: true, owner: 'pat' });
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  assert.match(line.detail, /The held prompt: "!del \/q src\\prices\.md"$/);
+  const r = t.ctx.needs.act(line.id, 'go-ahead');
+  assert.deepEqual([r.ok, r.why], [false, 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.']);
+  assert.deepEqual([t.typed, H.needsOf(t, 'overlap', b).map(l => l.id), fs.existsSync(path.join(b.dir, gates.GO_AHEAD_FILE))], [[], [line.id], false]);
+});
+
+test('Suggest needs another of your own orbs that is open: for a closed one the line stays and says so, and a teammate\'s line has no Suggest', () => {
+  const t = H.setup();
+  const { a, b, held } = overlapPair(t);
+  held();
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  t.ctx.bus.emit('orb-closed', a);
+  const r = t.ctx.needs.act(line.id, 'suggest', 'Please finish the prices first.');
+  assert.deepEqual([r.ok, r.why], [false, 'Shop: fix the prices is closed, so nothing was typed into it.']);
+  assert.deepEqual([H.needsOf(t, 'overlap', b).map(l => l.id), t.typed], [[line.id], []], 'the line stays and nothing is typed');
+  heldFile(b, 'Fix src/prices.md.', { orb: 'bradypc_orb7', name: 'Shop: totals', own: false, owner: 'brady' });
+  t.beat(b);
+  const teammate = H.needsOf(t, 'overlap', b).find(l => l.data.other === 'bradypc_orb7');
+  assert.deepEqual(teammate.buttons, ['see-orb', 'go-ahead']);
+  assert.equal(t.ctx.needs.act(teammate.id, 'suggest', 'Please wait.').ok, false);
+  assert.equal(H.needsOf(t, 'overlap', b).length, 2);
+});
+
+test('Go ahead anyway that cannot write go-ahead.json puts the line back with its prompt and types nothing', () => {
+  const t = H.setup();
+  const { b, words, held } = overlapPair(t);
+  held();
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  fs.mkdirSync(path.join(b.dir, gates.GO_AHEAD_FILE, 'in-the-way'), { recursive: true });
+  const r = t.ctx.needs.act(line.id, 'go-ahead');
+  assert.deepEqual([r.ok, r.did, t.typed], [true, '', []]);
+  const [back] = H.needsOf(t, 'overlap', b);
+  assert.deepEqual([back.data.prompt, back.text, back.detail, back.buttons], [words, line.text, line.detail, line.buttons]);
+  assert.equal(t.ctx.problems.filter(p => /^The go-ahead button could not finish \(/.test(p)).length, 1);
+  fs.rmSync(path.join(b.dir, gates.GO_AHEAD_FILE), { recursive: true });
+  assert.equal(t.ctx.needs.act(back.id, 'go-ahead').did, 'typed', 'pressed again, it goes ahead');
+  assert.deepEqual(t.typed.map(x => x.words), [pasted(words)]);
+});
+
+test('an orb\'s name of 45 characters is whole in its lines, and a longer name is cut at a word', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const name = 'Rebuild the storm damage estimates for attics';
+  assert.equal(name.length, 45);
+  H.hookLines(rec, session(tr.tp, ago(5000)), prompt(tr.tp, ago(4000), name), { t: ago(3000), e: 'notify', kind: 'permission_prompt' });
+  t.beat(rec);
+  assert.deepEqual(H.needsOf(t, 'keys', rec).map(l => l.text), [`${name} is waiting for you to press a key.`]);
+  const quiet = H.openOrb(t, { boardName: 'Sonnet on the long running estimate rebuild for the attic rooms' });
+  heldFile(quiet, 'Fix src/prices.md.', { orb: rec.orbId, name, own: true, owner: 'pat' });
+  t.beat(quiet);
+  assert.equal(H.needsOf(t, 'overlap', quiet)[0].text, 'A prompt for Sonnet on the long running estimate rebuild for was held so two orbs do not change the same files.',
+    'an orb with no name of its own yet goes by its model\'s name, which may be longer');
+});
+
+test('the overlap smoke step makes a repo only of a temp work folder with no .git or src, and its undo takes away only what it made', () => {
+  const step = require('../smoke/steps/45-overlap.js');
+  const base = H.tempDir('smoke');
+  const run = fs.mkdtempSync(path.join(base, 'aidinal-smoke-run-'));
+  const [tmp, work] = ['tmp', 'work'].map(d => path.join(run, d));
+  [tmp, work].forEach(d => fs.mkdirSync(d));
+  const outside = fs.mkdtempSync(path.join(base, 'kept-'));
+  const h = workdir => ({ ctx: { workdir }, assert: (ok, why) => { if (!ok) throw new Error(why); } });
+  const realTmpdir = os.tmpdir;
+  os.tmpdir = () => tmp;
+  try {
+    assert.throws(() => step.madeUpRepo(h(outside)), /not in a temp folder/);
+    assert.deepEqual(fs.readdirSync(outside), [], 'a folder outside temp is never changed');
+    fs.mkdirSync(path.join(work, 'src'));
+    fs.writeFileSync(path.join(work, 'src', 'keep.md'), 'Mine.\n');
+    assert.throws(() => step.madeUpRepo(h(work)), /already has/);
+    assert.deepEqual(fs.readdirSync(path.join(work, 'src')), ['keep.md']);
+    fs.rmSync(path.join(work, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'notes.md'), 'Notes.\n');
+    const repo = step.madeUpRepo(h(work));
+    assert.ok(fs.existsSync(path.join(work, '.git', 'config')) && fs.existsSync(path.join(work, 'src', 'prices.md')));
+    repo.undo();
+    assert.deepEqual(fs.readdirSync(work), ['notes.md']);
+  } finally {
+    os.tmpdir = realTmpdir;
+  }
 });
 
 // ---------- problems, notices, exits ----------

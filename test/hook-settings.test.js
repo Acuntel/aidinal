@@ -8,6 +8,7 @@ const path = require('path');
 
 const hookSettings = require('../lib/hook-settings');
 const configLib = require('../lib/config');
+const launch = require('../lib/launch');
 
 const ROOT_A = path.join('D:', 'apps', 'aidinal-one');
 const ROOT_B = path.join('E:', 'other place', 'aidinal-two');
@@ -97,22 +98,19 @@ test('P01\'s Notification and PostToolUse entries are replaced, never doubled, a
     'SubagentStart', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'UserPromptSubmit']);
 });
 
-test("statusLine runs lib/statusline.js through the hooks' own absolute Node, quoted, the only shell-form command", () => {
+test('statusLine runs lib/statusline.js through node in shell form, the only shell-form command, and an orb finds the found Node first', () => {
   const settings = built(ROOT_B);
   const script = path.join(ROOT_B, 'lib', 'statusline.js').split(path.sep).join('/');
-  assert.deepEqual(settings.statusLine, { type: 'command', command: `"${TOOLS.node}" "${script}"` }, 'formats.md: "<tools.node>" "<root>/lib/statusline.js"');
+  assert.deepEqual(settings.statusLine, { type: 'command', command: `node "${script}"` }, 'formats.md: node "<root>/lib/statusline.js", read alike by cmd, PowerShell and Bash');
   const portable = path.join('D:', 'portable apps', 'node', 'node.exe');
   const away = hookSettings.build({ root: ROOT_B, tools: { ...TOOLS, node: portable }, config });
-  assert.equal(away.statusLine.command, `"${portable}" "${script}"`, 'a Node that is not on PATH still runs the status line');
-  assert.ok(everyHook(away).filter(h => h.command !== TOOLS.powershell).every(h => h.command === portable), 'the same Node the hooks run');
+  assert.equal(away.statusLine.command, `node "${script}"`, 'a quoted program first would be a string to PowerShell, not a command');
+  const env = launch.buildEnv({ base: { Path: path.join('D:', 'elsewhere') }, tools: { nodeDir: path.dirname(portable) } });
+  assert.equal(env.Path.split(';')[0], path.dirname(portable), 'an orb\'s Path starts with the found Node\'s folder, so node is that Node');
   assert.ok(everyHook(settings).every(h => Array.isArray(h.args)));
   const off = configLib.set(config, 'orb.statusLine', false);
   assert.equal(built(ROOT_A, off).statusLine, undefined);
-  for (const odd of ['say "hi"', 'cost$', 'tick`', '100%']) {
-    assert.equal(built(path.join('D:', odd)).statusLine, undefined, odd);
-    const node = path.join('D:', odd, 'node.exe');
-    assert.equal(hookSettings.build({ root: ROOT_A, tools: { ...TOOLS, node }, config }).statusLine, undefined, `a Node in ${odd}`);
-  }
+  for (const odd of ['say "hi"', 'cost$', 'tick`', '100%']) assert.equal(built(path.join('D:', odd)).statusLine, undefined, odd);
 });
 
 test('the top level skips the bypass warning', () => {

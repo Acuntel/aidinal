@@ -76,6 +76,19 @@ test('notesFromStop finds an orb by the start of its name, never the orb itself,
   assert.deepEqual(board.notesFromStop(42, null, null), { notes: [], inbox: {} });
 });
 
+test('notesFromStop takes the longest whole orb name, so each orb of one project gets its own messages', () => {
+  const orbs = { k1: { name: 'Shop: prices' }, k2: { name: 'Shop: build' }, k3: { name: 'Shop: totals' }, k4: { name: 'Shop: build two' } };
+  const reply = ['**For the team**', '- @Shop: build: Please rebuild after my change.', '- @shop: totals The tax row moved.', '- @Shop: build two: Use the new rows.',
+    '- @Shop: prices: A note to myself.', '- @Shop: anyone there?'].join('\n');
+  const r = board.notesFromStop(reply, { key: 'k1', name: 'Shop: prices' }, orbs, T);
+  assert.deepEqual(r.inbox.k2, [{ from: 'Shop: prices', text: 'Please rebuild after my change.', at: T }, { from: 'Shop: prices', text: 'anyone there?', at: T }],
+    'a name given whole wins; a name cut at its first colon still finds the first orb it starts');
+  assert.deepEqual(r.inbox.k3, [{ from: 'Shop: prices', text: 'The tax row moved.', at: T }], 'a space after the name works as well as a colon');
+  assert.deepEqual(r.inbox.k4, [{ from: 'Shop: prices', text: 'Use the new rows.', at: T }]);
+  assert.deepEqual(r.notes.map(n => [n.to || '', n.text]), [['Shop: build', 'Please rebuild after my change.'], ['Shop: totals', 'The tax row moved.'],
+    ['Shop: build two', 'Use the new rows.'], ['', '@Shop: prices: A note to myself.'], ['Shop: build', 'anyone there?']], 'its own whole name makes only a note');
+});
+
 test('a written page becomes the orb\'s mock; other steps only keep its name current', () => {
   const page = path.join('D:', 'work', 'shop', 'mock.html');
   const mock = board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 5, e: 'post', tool: 'Write', files: [page] });
@@ -94,14 +107,26 @@ test('delivered messages leave the inbox; remove and fresh clear an orb or every
   const b = { ...twoOrbs(), inbox: { k2: [{ from: 'Shop', text: 'one', at: T }, { from: 'Shop', text: 'two', at: T + 10 }] }, notes: Array.from({ length: 15 }, (_, i) => ({ from: 'Shop', text: `n${i}`, at: T + i })) };
   assert.deepEqual(board.inboxFor(b, 'k2').map(m => m.text), ['one', 'two']);
   assert.deepEqual(board.inboxFor(b, 'k9'), []);
-  const delivered = board.dropDelivered(b, 'k2', T + 5);
+  const delivered = board.dropDelivered(b, 'k2', [{ from: 'Shop', text: 'one', at: T }]);
   assert.deepEqual(delivered.inbox.k2.map(m => m.text), ['two']);
-  assert.deepEqual(board.dropDelivered(delivered, 'k2', T + 10).inbox, {});
-  assert.equal(board.dropDelivered(b, 'k9', T + 10), b);
+  assert.deepEqual(board.dropDelivered(delivered, 'k2', [{ from: 'Shop', text: 'two', at: T + 10 }]).inbox, {});
+  assert.equal(board.dropDelivered(b, 'k9', [{ from: 'Shop', text: 'one', at: T }]), b);
   const removed = board.remove(b, 'k2');
   assert.deepEqual([Object.keys(removed.orbs), removed.inbox], [['k1'], {}]);
   const fresh = board.fresh(b);
   assert.deepEqual([fresh.orbs, fresh.inbox, fresh.notes.length, fresh.notes[0].text], [{}, {}, 10, 'n5']);
+});
+
+test('dropDelivered takes out exactly the messages given, never another one sent at the same time or earlier', () => {
+  const m = (text, at) => ({ from: 'Shop', text, at });
+  const b = { ...twoOrbs(), inbox: { k2: [m('early', T - 5), m('one', T), m('two', T), m('two', T)], k1: [m('kept', T)] } };
+  const once = board.dropDelivered(b, 'k2', [m('two', T)]);
+  assert.deepEqual(once.inbox.k2.map(x => x.text), ['early', 'one', 'two'], 'one copy given, one copy gone');
+  assert.deepEqual(once.inbox.k1, b.inbox.k1, 'another orb\'s inbox stays');
+  assert.deepEqual(board.dropDelivered(b, 'k2', [m('one', T), m('never sent', T)]).inbox.k2.map(x => x.text), ['early', 'two', 'two']);
+  assert.deepEqual(board.dropDelivered(b, 'k2', [{ ...m('one', T), from: 'Prices' }]), b, 'the sender counts');
+  for (const nothing of [[], null, T + 100, [null, 'odd']]) assert.equal(board.dropDelivered(b, 'k2', nothing), b, JSON.stringify(nothing));
+  assert.deepEqual(b.inbox.k2.length, 4, 'the board given is never changed');
 });
 
 test('save writes the board whole, as one line of JSON, with the last 40 notes', () => {

@@ -20,15 +20,40 @@ const HELD = `Update the totals in ${FILE}. [edit ${FILE}]`;
 const BUTTONS = '["see-orb","suggest","go-ahead"]';
 const DROP = /^(AIDINAL_\w*|CLAUDE_\w*|ELECTRON_RUN_AS_NODE)$/i;
 
-// The work folder as the made-up repo, and how to put it back as it was.
+const realOf = dir => { try { return fs.realpathSync.native(dir); } catch { return ''; } };
+const inside = (dir, root) => { const rel = path.relative(root, dir); return Boolean(root && rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+
+// The folders the step may change: the temp folder, and the run folder tools/smoke.js makes around it.
+function tempRoots() {
+  const tmp = realOf(os.tmpdir());
+  const run = tmp ? path.dirname(tmp) : '';
+  return /^aidinal-smoke-run-/i.test(path.basename(run)) ? [tmp, run] : [tmp];
+}
+
+/**
+ * The work folder as the made-up repo, and how to put it back as it was. Only a work folder in a temp folder, with no
+ * .git and no src of its own, is changed; undo takes away the two folders the step made, and nothing else.
+ * @param {{ctx: {workdir: string}, assert: Function}} h
+ * @returns {{root: string, undo: Function}}
+ */
 function madeUpRepo(h) {
   const root = h.ctx.workdir;
-  h.assert(root && fs.existsSync(root) && !fs.existsSync(path.join(root, '.git')), 'The work folder is missing or already a repo.');
-  fs.mkdirSync(path.join(root, '.git'), { recursive: true });
-  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.git', 'config'), `[remote "origin"]\n\turl = ${ORIGIN}\n`);
-  fs.writeFileSync(path.join(root, ...FILE.split('/')), 'Prices.\n');
-  return { root, undo: () => ['.git', 'src'].forEach(d => fs.rmSync(path.join(root, d), { recursive: true, force: true })) };
+  const real = root && fs.existsSync(root) ? realOf(root) : '';
+  h.assert(real && tempRoots().some(t => inside(real, t)), 'The work folder is not in a temp folder, so the step will not make it a repo.');
+  const dirs = ['.git', 'src'].map(d => path.join(root, d));
+  h.assert(dirs.every(d => !fs.existsSync(d)), 'The work folder already has .git or src, so the step will not change it.');
+  let made = [];
+  const undo = () => made.forEach(d => fs.rmSync(d, { recursive: true, force: true }));
+  try {
+    // Without recursive, a folder that came to be in the meantime fails here and is never counted as made.
+    dirs.forEach(d => { fs.mkdirSync(d); made = [...made, d]; });
+    fs.writeFileSync(path.join(root, '.git', 'config'), `[remote "origin"]\n\turl = ${ORIGIN}\n`);
+    fs.writeFileSync(path.join(root, ...FILE.split('/')), 'Prices.\n');
+  } catch (e) {
+    undo();
+    throw e;
+  }
+  return { root, undo };
 }
 
 const othersOf = rec => { try { return JSON.parse(fs.readFileSync(path.join(rec.dir, 'touching-others.json'), 'utf8')).others || []; } catch { return []; } };
@@ -122,6 +147,7 @@ async function byHand(h, repo) {
 }
 
 module.exports = {
+  madeUpRepo,
   timeout: 300000,
   async run(h) {
     const repo = madeUpRepo(h);

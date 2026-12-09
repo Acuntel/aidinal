@@ -226,6 +226,55 @@ test('workflow agents that run no hooks come from their files; once the workflow
   assert.ok(sources.agentFiles(tp, 'a1', 'wf_0a1b2c3d-4e5'));
 });
 
+test('a workflow agent the status once knew is never started again from its files, even after a prompt dropped it', () => {
+  const runId = 'wf_0a1b2c3d-4e5';
+  const base = fold([
+    { t: T0, e: 'prompt', task: 'Review' },
+    { t: T0 + 1, e: 'pre', id: 'toolu_w1', tool: 'Workflow', say: 'Review' },
+    { t: T0 + 2, e: 'post', id: 'toolu_w1', tool: 'Workflow', ok: true, bg: true, bgId: 'wtask0001', wf: { taskId: 'wtask0001', runId } },
+  ]);
+  const agents = [1, 2].map(i => ({ agentId: `a${i}`, transcript: path.join('D:', `agent-a${i}.jsonl`), meta: {}, at: T0 + 10 * i }));
+  const runs = [{ runId, agents }];
+  const live = fold(sources.reconcile(base, { runs }, T0 + 50), base);
+  const ended = fold([{ t: T0 + 60, e: 'substop', agent: 'a1', atype: 'workflow-subagent', wf: { taskId: '', runId } }, { t: T0 + 70, e: 'prompt', task: 'Next' }], live);
+  assert.equal(sat(ended, 'a1'), undefined, 'the prompt dropped the agent that ended');
+  assert.deepEqual(status.counts(ended).agents, { running: 1, done: 0 });
+  for (const seen of [{ [runId]: ['a1', 'a2'] }, { [runId]: new Set(['a1']) }]) {
+    const again = sources.reconcile(ended, { runs, seen }, T0 + 80);
+    assert.deepEqual(again, [], 'an agent seen before is left alone');
+    assert.deepEqual(status.counts(fold(again, ended)).agents, { running: 1, done: 0 });
+  }
+  const fresh = { agentId: 'a3', transcript: path.join('D:', 'agent-a3.jsonl'), meta: {}, at: T0 + 90 };
+  const more = sources.reconcile(ended, { runs: [{ runId, agents: [...agents, fresh] }], seen: { [runId]: ['a1', 'a2'], other: ['a3'] } }, T0 + 95);
+  assert.deepEqual(more.map(e => [e.e, e.agent]), [['substart', 'a3']], 'a new agent still starts, and another run\'s list counts only for that run');
+  assert.deepEqual(sources.reconcile(ended, { runs, seen: { constructor: ['a1'] } }, T0 + 80).map(e => e.agent), ['a1'], 'only a run\'s own list counts');
+});
+
+test('a running agent\'s meta file is read again only when its time or size changed', () => {
+  let reads = 0;
+  let stamp = { mtimeMs: 1, size: 14 };
+  let text = '{"model":"m1"}';
+  const fake = { statSync: () => stamp, readFileSync: () => { reads += 1; return text; } };
+  const first = sources.freshMeta('agent-a1.meta.json', null, fake);
+  assert.deepEqual([first.meta, first.at, reads], [{ model: 'm1' }, 1, 1]);
+  assert.equal(sources.freshMeta('agent-a1.meta.json', first, fake), first, 'nothing changed: the same answer, read once');
+  assert.equal(reads, 1);
+  stamp = { mtimeMs: 2, size: 30 };
+  text = '{"model":"m1","finished":true}';
+  const next = sources.freshMeta('agent-a1.meta.json', first, fake);
+  assert.deepEqual([next.meta.finished, next.at, reads], [true, 2, 2]);
+  const gone = { statSync: () => { throw new Error('missing'); }, readFileSync: () => { reads += 1; return text; } };
+  assert.deepEqual(sources.freshMeta('agent-a1.meta.json', next, gone), { stamp: '', meta: null, at: 0 });
+  assert.equal(reads, 2, 'a missing file is never read');
+  let busy = true;
+  const locked = { statSync: () => stamp, readFileSync: () => { reads += 1; if (busy) throw new Error('EBUSY'); return text; } };
+  const failed = sources.freshMeta('agent-a1.meta.json', null, locked);
+  assert.equal(failed.meta, null);
+  busy = false;
+  assert.equal(sources.freshMeta('agent-a1.meta.json', failed, locked).meta.finished, true, 'a read that failed is tried again, though the file did not change');
+  assert.equal(reads, 4);
+});
+
 test('a plain agent whose meta file says finished ends when its SubagentStop never came, and a meta without it is fine', () => {
   const s = fold([{ t: T0, e: 'prompt', task: 'Look' }, { t: T0 + 1, e: 'substart', agent: 'a0000aaaabbbbcccc', atype: 'Explore', atp: path.join('D:', 'agent-a0000aaaabbbbcccc.jsonl') }]);
   assert.deepEqual(sources.reconcile(s, { metas: [{ agentId: 'a0000aaaabbbbcccc', meta: { model: 'claude-fable-5-2' }, at: T0 + 5 }] }, T0 + 9), []);

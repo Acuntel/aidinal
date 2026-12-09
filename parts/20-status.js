@@ -6,7 +6,8 @@
 // the exit line when Claude Code ends. It is the one writer of board.json (it takes over ctx.board, so main.js's own
 // writes come through it), status.json, context.txt, touching-others.json and go-ahead.json. Waits, ends, failures,
 // prompts and writes the hooks held, ctx.problems and every ctx.notice become lines in the Needs you list (ctx.needs,
-// lib/needs.js), and the list's buttons act here: Go ahead anyway types a held prompt back once.
+// lib/needs.js), and the list's buttons act here: Go ahead anyway types a held prompt back once, as one paste, and never
+// one Claude Code would run as a command; Suggest types only into another of the person's own orbs that is open.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -20,6 +21,9 @@ const touching = require('../lib/touching.js');
 const contextBlock = require('../lib/context-block.js');
 const needsLib = require('../lib/needs.js');
 const gates = require('../lib/hook-prewrite.js');
+const doors = require('../lib/doors.js');
+const orbName = require('../lib/orb-name.js');
+const { clip } = require('../lib/redact.js');
 
 const FILES = Object.freeze({ events: 'events.jsonl', status: 'status.json', context: 'context.txt', needs: 'needs.json', shells: 'shells' });
 const SWEEP_MS = 1000;                  // problems and notices are looked at this often, even with no orb open
@@ -29,12 +33,16 @@ const ECHOES_KEPT = 200;                // lines this part wrote, remembered unt
 const RUN_LOOK_MS = 30 * 1000;          // a workflow's folder is looked at for this long after the workflow ended
 const EVENT_MAX = 56 * 1024;            // evt:status stays under the 64 KB a page event may carry
 const SATS_IN_EVENT = 40;
-const PROMPT_DATA_MAX = 60 * 1024;      // a held prompt kept in a line's data, which holds at most 64 KB
-const NAME_MAX = 40;
+const SLIM = Object.freeze(['touching', 'done', 'atp']);   // what a satellite in a cut-down evt:status leaves out
+const NAME_MAX = orbName.MAX;           // lib/orb-name.js never names an orb longer, so such a name shows whole
+const HELD_SHOWN = 200;                 // the start of a held prompt its overlap line shows
+const INBOX_HEAD = 'Messages to you:';  // lib/context-block.js heads the messages it shows with this line
+const INBOX_SHOWN = 10;                 // and shows at most this many
 const TEXT_MAX = 140;
 const DETAIL_MAX = 600;
 const WORDS_MAX = 4000;
 const NOTICE_TEXT = 'Aidinal has something to tell you.';
+const HELD_COMMAND = 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.';
 // The word main.js sends the orb's page and the hub reads: a question, keys or a failure all need the person.
 const WORDS = Object.freeze({ working: 'working', question: 'waiting', keys: 'waiting', failed: 'waiting', done: 'done', idle: 'idle' });
 const FROM_START = new Set(['startup', 'clear']);
@@ -59,6 +67,16 @@ const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) =>
 const parseJson = text => { try { return JSON.parse(text); } catch { return null; } };
 const asEvent = v => (isObj(v) && typeof v.e === 'string' && Number.isFinite(v.t) ? v : null);
 const nameOf = t => str(t.status.name) || str(t.rec.boardName) || 'Orb';
+const isRunning = x => x.state === 'running';
+
+// A name whole when it fits n characters, or cut after the last whole word that fits.
+function shortName(s, n = NAME_MAX) {
+  const whole = plain(s, Infinity);
+  if (whole.length <= n) return whole;
+  const cut = whole.slice(0, n + 1);
+  const end = cut.lastIndexOf(' ');
+  return (end > 0 ? cut.slice(0, end) : whole.slice(0, n)).replace(/[\s.,:;]+$/, '');
+}
 const configOf = state => (isObj(state.ctx.config) ? state.ctx.config : {});
 const personOf = state => (isObj(configOf(state).person) ? configOf(state).person : {});
 
@@ -103,7 +121,7 @@ function openTracker(state, rec) {
     workspace: str(config.space) || 'personal' });
   const t = {
     rec, status, shown: status, events: createTail(path.join(rec.dir, FILES.events), { from: 'end' }), transcript: null, tp: '',
-    echoes: [], replies: [], contexts: [], goAhead: [], word: '', since: 0, lines: {}, written: {},
+    echoes: [], replies: [], contexts: [], goAhead: [], word: '', since: 0, lines: {}, written: {}, seen: {}, metas: new Map(),
   };
   state.trackers.set(rec.key, t);
   return t;
@@ -164,9 +182,17 @@ function writeLine(state, t, line) {
 }
 
 // ---------- folding ----------
+// The block the orb was given takes out of its inbox exactly the messages it showed.
 function delivered(state, t, hash) {
   const hit = t.contexts.find(c => c.hash === hash);
-  if (hit && hit.upTo) state.board.update(b => boardLib.dropDelivered(b, t.rec.key, hit.upTo));
+  if (hit && hit.shown.length) state.board.update(b => boardLib.dropDelivered(b, t.rec.key, hit.shown));
+}
+
+// The agents of a workflow run the status has known, by run id: their files never start them again.
+function withSeen(seen, runId, ids) {
+  const had = Object.hasOwn(seen, runId) ? seen[runId] : [];
+  const more = [...new Set(ids)].filter(id => id && !had.includes(id));
+  return more.length ? { ...seen, [runId]: [...had, ...more] } : seen;
 }
 
 function foldOne(state, t, ev) {
@@ -176,6 +202,8 @@ function foldOne(state, t, ev) {
   if (RESOLVES.has(ev.e)) state.store.resolveFor(str(t.rec.orbId), ev);
   if (ev.e === 'prompt') t.lines = {};
   if ((ev.e === 'prompt' || ev.e === 'session') && ev.ctx) delivered(state, t, str(ev.ctx));
+  const runId = isObj(ev.wf) ? str(ev.wf.runId) : '';
+  if ((ev.e === 'substart' || ev.e === 'substop') && runId) t.seen = withSeen(t.seen, runId, [str(ev.agent)]);
 }
 
 // A derived line is written before it is folded; a Stop's list then ends the running tasks it leaves out.
@@ -189,13 +217,32 @@ function foldEvent(state, t, ev, derived) {
   }
 }
 
-// The agents a workflow's folder shows and the meta files that say an agent finished. These are never written.
+// A run's agents the status never knew, with their meta files. The ones it knows now are marked seen first, so no meta
+// file of a known agent is read here.
+function newAgents(t, runId, metaOf) {
+  const listed = satSources.runAgents(t.tp, runId);
+  const ids = new Set(t.status.satellites.map(x => x.id));
+  t.seen = withSeen(t.seen, runId, listed.filter(a => ids.has(a.agentId)).map(a => a.agentId));
+  const before = satSources.seenIn(t.seen, runId);
+  return listed.filter(a => !before.has(a.agentId)).map(a => { const m = metaOf(a.meta); return { ...a, meta: m.meta, at: m.at }; });
+}
+
+// The agents a workflow's folder shows and the meta files that say an agent finished. These are never written. A meta
+// file is read again only when its time or size changed since the last beat.
 function fileEvents(t, now) {
   if (!t.tp) return [];
-  const runs = satSources.runsOf(t.status).filter(r => r.running || now - r.endedAt < RUN_LOOK_MS)
-    .map(r => ({ runId: r.runId, agents: satSources.runAgents(t.tp, r.runId).map(a => ({ ...a, ...satSources.readMeta(a.meta) })) }));
-  const metas = satSources.agentMetas(t.status).map(m => ({ agentId: m.agentId, ...satSources.readMeta(m.meta) }));
-  return satSources.reconcile(t.status, { runs, metas }, now);
+  const read = new Map();
+  const metaOf = file => {
+    if (!read.has(file)) read.set(file, satSources.freshMeta(file, t.metas.get(file) || null));
+    return read.get(file);
+  };
+  const known = satSources.runsOf(t.status);
+  const live = new Set(known.map(r => r.runId));
+  t.seen = Object.fromEntries(Object.entries(t.seen).filter(([runId]) => live.has(runId)));
+  const runs = known.filter(r => r.running || now - r.endedAt < RUN_LOOK_MS).map(r => ({ runId: r.runId, agents: newAgents(t, r.runId, metaOf) }));
+  const metas = satSources.agentMetas(t.status).map(m => { const r = metaOf(m.meta); return { agentId: m.agentId, meta: r.meta, at: r.at }; });
+  t.metas = read;
+  return satSources.reconcile(t.status, { runs, metas, seen: t.seen }, now);
 }
 
 // Hook lines first, then the transcript: a note written before a hook line is then always read with it.
@@ -212,11 +259,29 @@ function foldNew(state, t, now) {
 }
 
 // ---------- what the orb publishes ----------
+// evt:status is measured as the sender measures it (lib/doors.js), and cut down one step at a time until it fits: the
+// finished satellites without their files, done and transcript, then only the last 40 of them, then none, then the newest
+// 40 running ones, then those without their files, done and transcript. The counts in sats stay those of every one.
+const slim = x => Object.fromEntries(Object.entries(x).filter(([k]) => !SLIM.includes(k)));
+const lastFinished = sats => new Set(sats.filter(x => !isRunning(x)).slice(-SATS_IN_EVENT));
+const TRIMS = Object.freeze([
+  sats => sats.map(x => (isRunning(x) ? x : slim(x))),
+  sats => { const kept = lastFinished(sats); return sats.filter(x => isRunning(x) || kept.has(x)).map(x => (isRunning(x) ? x : slim(x))); },
+  sats => sats.filter(isRunning),
+  sats => sats.filter(isRunning).slice(-SATS_IN_EVENT),
+  sats => sats.filter(isRunning).slice(-SATS_IN_EVENT).map(slim),
+]);
+
+const fitsEvent = v => { const size = doors.sizeOf(v); return size !== null && size <= EVENT_MAX; };
+
 function trimmed(open) {
-  if (JSON.stringify(open).length <= EVENT_MAX) return open;
+  if (fitsEvent(open)) return open;
   const sats = list(open.satellites);
-  const running = sats.filter(x => x.state === 'running');
-  return { ...open, satellites: [...running, ...sats.filter(x => x.state !== 'running').slice(-SATS_IN_EVENT)].slice(-SATS_IN_EVENT * 2) };
+  for (const step of TRIMS) {
+    const next = { ...open, satellites: step(sats) };
+    if (fitsEvent(next)) return next;
+  }
+  return { ...open, satellites: [] };
 }
 
 function publish(state, t, now) {
@@ -231,10 +296,8 @@ function publish(state, t, now) {
   }
   const open = trimmed(without(t.shown, 'local'));
   const sent = JSON.stringify(open);
-  if (sent !== t.written.sent) {
-    t.written = { ...t.written, sent };
-    state.ctx.send([t.rec, 'hub'], 'status', open);
-  }
+  // An event the sender refused (it answers 0) goes again on the next beat.
+  if (sent !== t.written.sent && state.ctx.send([t.rec, 'hub'], 'status', open) !== 0) t.written = { ...t.written, sent };
   needLines(state, t);
 }
 
@@ -247,7 +310,7 @@ function wordOf(t, now) {
 
 // ---------- lines in the Needs you list for an orb's waits and ends ----------
 function sentence(name, rest) {
-  const text = `${upperFirst(plain(name, NAME_MAX))} ${rest}`;
+  const text = `${upperFirst(shortName(name))} ${rest}`;
   return needsLib.isFullSentence(text) ? text : `An orb ${rest}`;
 }
 
@@ -298,15 +361,24 @@ function takeHeld(state, t) {
   }
 }
 
+// The hook's sentence, then the start of the prompt Go ahead anyway would type, so the person sees the words first.
+function heldDetail(say, words) {
+  const start = clip(plain(words, HELD_SHOWN + 1), HELD_SHOWN);
+  const tail = start ? ` The held prompt: "${start}"` : '';
+  return `${plain(say, DETAIL_MAX - tail.length)}${tail}`;
+}
+
+// Suggest types into another of the person's own orbs, so a line about a teammate's orb has no Suggest.
 function addOverlap(state, t, held, kind) {
   const m = held.match;
-  const name = upperFirst(plain(nameOf(t), NAME_MAX)) || 'an orb';
+  const name = upperFirst(shortName(nameOf(t))) || 'an orb';
   const words = kind === 'prompt' ? str(held.prompt) : '';
+  const kept = JSON.stringify(words).length <= gates.PROMPT_KEEP_MAX ? words : '';
   const r = state.store.add({
-    kind: 'overlap', orb: str(t.rec.orbId), orbName: plain(nameOf(t), 80), detail: plain(held.say, DETAIL_MAX),
+    kind: 'overlap', orb: str(t.rec.orbId), orbName: plain(nameOf(t), 80), detail: heldDetail(held.say, kept),
     text: kind === 'prompt' ? `A prompt for ${name} was held so two orbs do not change the same files.` : `A write by ${name} was held so two orbs do not change the same file.`,
-    data: { prompt: JSON.stringify(words).length <= PROMPT_DATA_MAX ? words : '', other: str(m.orb), otherName: str(m.name), own: m.own === true, owner: str(m.owner), file: str(held.file) },
-    dedupe: `overlap|${t.rec.orbId}|${m.orb}`,
+    data: { prompt: kept, other: str(m.orb), otherName: str(m.name), own: m.own === true, owner: str(m.owner), file: str(held.file) },
+    dedupe: `overlap|${t.rec.orbId}|${m.orb}`, ...(m.own === true ? {} : { buttons: ['see-orb', 'go-ahead'] }),
   });
   if (!r.ok) report(state, `Aidinal could not add a line to the Needs you list (${why(r.why)}).`);
 }
@@ -332,20 +404,32 @@ function sourceFacts(state, t) {
 
 const othersOf = (state, t) => [...state.trackers.values()].filter(o => o !== t && o.status.at);
 
+// The inbox messages a block shows: as many as it has lines under 'Messages to you:', the last of those that make a
+// line at all (the block shows the newest ten and cuts the oldest to fit). Each is tried alone in a block of its own.
+function shownMessages(block, inbox, alone) {
+  const lines = block.split('\n');
+  const at = lines.indexOf(INBOX_HEAD);
+  if (at < 0) return [];
+  const after = lines.slice(at + 1);
+  const end = after.findIndex(l => !l.startsWith('- '));
+  const count = end < 0 ? after.length : end;
+  const lined = inbox.filter(isObj).slice(-INBOX_SHOWN).filter(m => contextBlock.build({ ...alone, inbox: [m] }).split('\n').includes(INBOX_HEAD));
+  return count > 0 ? lined.slice(-count).map(m => ({ from: m.from, text: m.text, at: m.at })) : [];
+}
+
 function writeContext(state, t, facts, now) {
   const person = personOf(state);
-  const me = { id: str(person.id), name: str(person.name) };
+  const alone = { me: { id: str(person.id), name: str(person.name) }, orb: { ...t.shown, name: nameOf(t) }, now };
   const board = state.board.now();
   const inbox = [...boardLib.inboxFor(board, t.rec.key), ...facts.inbox];
   const orbs = [...othersOf(state, t).map(o => ({ ...o.shown, name: nameOf(o) })), ...facts.orbs];
-  const block = contextBlock.build({ me, orb: { ...t.shown, name: nameOf(t) }, main: facts.main, orbs, notes: [...board.notes, ...facts.notes], inbox, now });
-  const text = block === contextBlock.build({ me, orb: { ...t.shown, name: nameOf(t) }, now }) ? '' : block;
+  const block = contextBlock.build({ ...alone, main: facts.main, orbs, notes: [...board.notes, ...facts.notes], inbox });
+  const text = block === contextBlock.build(alone) ? '' : block;
   if (text === t.written.context) return;
   try {
     atomic.writeTextAtomic(path.join(t.rec.dir, FILES.context), text);
     t.written = { ...t.written, context: text };
-    const upTo = Math.max(0, ...inbox.map(m => Number(m.at) || 0));
-    if (text) t.contexts = [...t.contexts, { hash: contextBlock.hashOf(text), upTo }].slice(-KEPT);
+    if (text) t.contexts = [...t.contexts, { hash: contextBlock.hashOf(text), shown: shownMessages(text, inbox, alone) }].slice(-KEPT);
   } catch (e) { report(state, `Aidinal could not write the context for ${nameOf(t)} (${why(e)}).`); }
 }
 
@@ -439,19 +523,31 @@ function sweep(state) {
 }
 
 // ---------- the Needs you list's buttons ----------
+const typedText = prompt => str(prompt).replace(/\r\n?/g, '\n').replace(TYPED_CONTROLS, '');
+// Claude Code runs a prompt that starts with an exclamation mark as a shell command.
+const runsAsCommand = prompt => typedText(prompt).trimStart().startsWith('!');
+
+// A held prompt goes back as one paste, so no word in it acts as a key or opens a menu.
 function typeBack(state, t, prompt) {
-  const text = prompt.replace(/\r\n?/g, '\n').replace(TYPED_CONTROLS, '');
-  if (!text.trim()) return '';
-  return state.ctx.typeWhenReady(t.rec, text.includes('\n') ? `${PASTE_START}${text}${PASTE_END}` : text, { enter: true });
+  const text = typedText(prompt);
+  if (!text.trim() || runsAsCommand(prompt)) return '';
+  return state.ctx.typeWhenReady(t.rec, `${PASTE_START}${text}${PASTE_END}`, { enter: true });
 }
 
-// Go ahead anyway: the orb may now go on past the other one, and a held prompt is typed back once.
+// Go ahead anyway: the orb may now go on past the other one, and a held prompt is typed back once. When go-ahead.json
+// cannot be written, the line comes back with its prompt, to be pressed again.
 function goAhead(state, line) {
   const t = trackerByOrb(state, line.orb);
   const other = str(line.data.other);
   if (!t || !other) return '';
-  t.goAhead = [...new Set([...t.goAhead, other])];
-  atomic.writeJsonAtomic(path.join(t.rec.dir, gates.GO_AHEAD_FILE), { v: 1, ids: t.goAhead });
+  const ids = [...new Set([...t.goAhead, other])];
+  try {
+    atomic.writeJsonAtomic(path.join(t.rec.dir, gates.GO_AHEAD_FILE), { v: 1, ids });
+  } catch (e) {
+    state.store.add(line);
+    throw e;
+  }
+  t.goAhead = ids;
   return str(line.data.prompt) ? typeBack(state, t, str(line.data.prompt)) : 'recorded';
 }
 
@@ -469,7 +565,7 @@ function seeOrb(state, line) {
 function suggest(state, line, words) {
   const t = line.data.own === true ? trackerByOrb(state, str(line.data.other)) : null;
   if (!t) return '';
-  const said = plain(words, WORDS_MAX) || `Another of my orbs, ${plain(line.orbName, NAME_MAX) || 'one of yours'}, needs the same files. Tell me when they are free.`;
+  const said = plain(words, WORDS_MAX) || `Another of my orbs, ${shortName(line.orbName) || 'one of yours'}, needs the same files. Tell me when they are free.`;
   return state.ctx.typeWhenReady(t.rec, said, {});
 }
 
@@ -482,7 +578,20 @@ const EFFECTS = Object.freeze({
   'open-mock': (state, line) => { const t = trackerByOrb(state, line.orb); return t ? str(state.ctx.openMock(t.rec)) || 'asked' : ''; },
 });
 
+// Why a button cannot do what it says, or '' when it can. Its line then stays where it is.
+function refusal(state, id, button) {
+  const line = state.store.list().find(l => l.id === id);
+  if (!line || !line.buttons.includes(button)) return '';
+  if (button === 'go-ahead' && runsAsCommand(line.data.prompt)) return HELD_COMMAND;
+  if (button !== 'suggest') return '';
+  if (line.data.own !== true) return 'Suggest types only into your own orbs, so nothing was typed.';
+  if (trackerByOrb(state, str(line.data.other))) return '';
+  return `${upperFirst(shortName(line.data.otherName)) || 'That orb'} is closed, so nothing was typed into it.`;
+}
+
 function act(state, id, button, words) {
+  const no = refusal(state, id, button);
+  if (no) return { ok: false, why: no };
   const r = state.store.act(id, button, words);
   if (!r.ok || !Object.hasOwn(EFFECTS, button)) return r;
   try {
