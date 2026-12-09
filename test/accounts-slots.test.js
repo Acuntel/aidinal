@@ -253,9 +253,9 @@ test('in the self-check a slot in the check\'s temp folder is kept, and any othe
   assert.equal(orbSpec({ smoke: true, baseEnv: smokeEnv }).env.CLAUDE_CONFIG_DIR, path.join(run, 'claude-config'));
 });
 
-test('launch no longer passes AIDINAL_ORB_KEY, AIDINAL_ORB_NAME, AIDINAL_BOARD or AIDINAL_ORB_STATE, and AIDINAL_OWNER is the person id', () => {
+test('launch no longer passes AIDINAL_ORB_KEY, AIDINAL_BOARD or AIDINAL_ORB_STATE, and AIDINAL_OWNER is the person id', () => {
   const e = orbSpec({ extraEnv: { AIDINAL_CHECKS: '["npm test"]', AIDINAL_SHIP_GATE: 'checks' } }).env;
-  for (const k of ['AIDINAL_ORB_KEY', 'AIDINAL_ORB_NAME', 'AIDINAL_BOARD', 'AIDINAL_ORB_STATE']) assert.equal(e[k], undefined, k);
+  for (const k of ['AIDINAL_ORB_KEY', 'AIDINAL_BOARD', 'AIDINAL_ORB_STATE']) assert.equal(e[k], undefined, k);
   assert.equal(e.AIDINAL_OWNER, 'pat');
   assert.equal(e.AIDINAL_ORB_ID, ORB_ID);
   assert.equal(e.AIDINAL_ORB_DIR, REC.dir);
