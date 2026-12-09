@@ -440,6 +440,8 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
   $docs = New-Object System.Collections.ArrayList
   $words = New-Object System.Collections.ArrayList; $target = ''; $call = $false
   $special = $script:SpecialChars[$shell]; $rx = $script:TokenRx[$shell]; $pos = 0
+  # Only a text with a ~ has a word that starts with one (read below for each word).
+  $tilde = $null -ne $ctx -and $text.IndexOf('~') -ge 0
   while ($pos -lt $text.Length) {
     $m = $rx.Match($text, $pos)
     if (-not $m.Success -or $m.Length -eq 0) { break }
@@ -482,7 +484,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if (-not $wd.Success) { $wd = $g['bad'] }
     if (-not $wd.Success) { continue }
     $raw = $wd.Value
-    if ($null -ne $ctx -and $raw.Length -gt 0 -and ($raw[0] -eq '~' -or ($shell -eq 'powershell' -and $raw.Length -gt 1 -and $raw[1] -eq '~' -and ($raw[0] -eq '"' -or $raw[0] -eq "'")))) {
+    if ($tilde -and $raw.Length -gt 0 -and ($raw[0] -eq '~' -or ($shell -eq 'powershell' -and $raw.Length -gt 1 -and $raw[1] -eq '~' -and ($raw[0] -eq '"' -or $raw[0] -eq "'")))) {
       if ($shell -eq 'bash') { $raw = Resolve-BashTilde $raw $ctx }
       # PowerShell's ~ (quoted too) is its file system provider's Home, which (Get-PSProvider FileSystem).Home = moves.
       elseif ($shell -eq 'powershell' -and (Test-Assigned $ctx 'HOME')) { $raw = $script:ANY }
