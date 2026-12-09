@@ -247,6 +247,7 @@ module.exports = function startHub(S) {
   // usage limit keeps the conversation and offers the next account.
   function ended(r, text, id, fresh) {
     Object.assign(hub, { busy: false, child: null, doing: '' });
+    told();
     const seen = r.seen;
     if (seen.results.some(x => !x.isError && x.text.trim())) { keepSession(seen.session); drain(); return; }
     if (r.error && !seen.results.length && !seen.rejected) { answer(r.error === 'timeout' ? SAY.tooLong : `I could not start Claude Code (${r.error}).`); drain(); return; }

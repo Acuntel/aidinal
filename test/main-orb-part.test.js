@@ -260,9 +260,13 @@ test('the queue survives a restart: what waited goes once the main orb is shown 
 
 test('a turn runs claude -p with stream-json and --verbose on the main orb\'s account, and reads the usage it reports', async t => {
   const windows = { seven_day: { utilization: 0.44, resetsAt: 1767000000 } };
-  const { hub, children } = startMain(t, {}, c => { c.answer('Done.', { windows }); c.finish(0); });
+  const { hub, children, S } = startMain(t, {}, c => { c.answer('Done.', { windows }); c.finish(0); });
+  const busyWhenTold = [];
+  S.send = (target, name) => { if (target === 'hub' && name === 'hub') busyWhenTold.push(hub.state().busy); };
   hub.say('Hello.', { from: 'person' });
   await until(() => children.length && children[0].closed && !hub.state().busy, 'the turn');
+  await settled();
+  assert.deepEqual([busyWhenTold[0], busyWhenTold[busyWhenTold.length - 1]], [true, false], 'the page hears the turn start and end');
   const c = children[0];
   assert.ok(c.args.includes('-p'));
   assert.equal(c.args[c.args.indexOf('--output-format') + 1], 'stream-json');

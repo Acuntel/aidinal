@@ -1,60 +1,108 @@
 'use strict';
-// The Updates orb (the hub) lists the orbs that are open, answers its own door, and is drawn to hub.png. With the fake
-// Claude Code and a prompt allowed, an orb first does one job: its words wait for its session (typeWhenReady), and its
-// hooks report working, then done. With the real Claude Code, or with --no-prompt, nothing is started or typed.
-// As the last step, it notes what the shell found while it ran: the start gate, every problem and every notice. A part
-// that could not load or start fails it.
+// The main orb, hidden. With the fake Claude Code and a prompt allowed: an orb's words wait for this start's
+// session.json, written by its SessionStart hook (checked at orb-ready, as the wave-2 probe did); a turn that ends with
+// a background shell still running adds no finished line until the shell ends; a question the orb asks is answered
+// through the main orb's own hub.act door, typed into the orb, and its line leaves; and a message posted to the main
+// orb while its turn runs waits, then goes after that turn. With the real Claude Code, or with --no-prompt, nothing is
+// started or typed: the door is pressed on a line for an orb that is not open. Either way the page is drawn to hub.png
+// with Brady's water and without the old list of orbs. As its last step it notes what the shell found while it ran:
+// the start gate, every problem and every notice. A part that could not load or start fails it.
 const fs = require('fs');
 const path = require('path');
 
 const MODEL = 'sonnet';
-const PROMPT = 'Reply with only the word: hello';
-const SESSION_FILE = 'session.json';
-const START_MS = 30000, JOB_MS = 45000;
+const IN_BACKGROUND = 'Start the build in the background. [bgbash 3]';
+// The fake answers with the prompt's own words, a literal \n becoming a line break, so its reply ends with a
+// **Questions** list, which its Stop hook reports as the orb's question.
+const ASKS = String.raw`Here is the plan.\n**Questions**\n- Which column is the list price?`;
+const ANSWER = 'The second column.';
+const MAIN_FIRST = 'Plan the week. [bgbash 2]';
+const MAIN_SECOND = 'Then start the tests.';
+const READY_MS = 30000, JOB_MS = 60000, MAIN_MS = 90000;
 // The sentences lib/parts.js gives for a part that could not load or start.
 const PART_FAILED = /^(?:The part .+ (?:could not load|could not start|does not export a start function|failed after it started)|Aidinal could not read its parts folder)\b/;
 
-// The SessionStart hook writes the orb's session.json (lib/hook-run.js, from P09). Until that hook is in this build,
-// the step writes it once the fake shows its prompt, which is when that hook would have run.
-function standInForSessionStart(rec) {
-  const file = path.join(rec.dir, SESSION_FILE);
-  if (fs.existsSync(file)) return false;
-  fs.writeFileSync(file, JSON.stringify({ v: 1, session: '', source: 'startup', at: Date.now() }));
-  return true;
-}
+const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const events = rec => { try { return fs.readFileSync(path.join(rec.dir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
+const linesOf = (ctx, rec, kind) => ctx.needs.list().filter(l => l.orb === rec.orbId && l.kind === kind);
 
-async function oneJob(h, rec) {
+// Words queued right after the start wait for this start's session.json; at orb-ready they are still in the queue.
+async function startsAndWaits(h, rec, out) {
   const { ctx } = h;
-  let out = '';
-  const stop = ctx.bus.on('term-data', (r, d) => { if (r === rec) out += d; });
+  const atReady = [];
+  const off = ctx.bus.on('orb-ready', r => { if (r === rec) atReady.push({ queued: r.queued.map(q => q.words), echoed: out.text.includes(IN_BACKGROUND), session: readJson(path.join(r.dir, 'session.json')), startedAt: r.startedAt }); });
   try {
-    ctx.startTerm(rec, 80, 24);
-    await h.until(() => rec.term && /> $/.test(out), { timeout: START_MS, what: 'the fake Claude Code to show its prompt' });
-    const queued = ctx.typeWhenReady(rec, PROMPT, { enter: true });
-    if (standInForSessionStart(rec)) h.note('The step wrote session.json, standing in for the SessionStart hook.');
-    await h.until(() => rec.ready, { what: 'the orb to see its session start' });
-    const states = [];
-    await h.until(() => {
-      const word = rec.stateSeen.split(' ')[0];
-      if (word && states[states.length - 1] !== word) states.push(word);
-      return word === 'done';
-    }, { timeout: JOB_MS, what: 'the hooks to say done' });
-    h.note(`The words were ${queued} until the session started. States from the hooks: ${states.join(', ')}.`);
-  } finally {
-    stop();
-  }
+    const refused = ctx.startTerm(rec, 80, 24);
+    h.assert(refused === '', `Claude Code did not start: ${refused}`);
+    const queued = ctx.typeWhenReady(rec, IN_BACKGROUND, { enter: true });
+    h.assert(queued === 'queued', `The words were ${queued} before any session started.`);
+    await h.until(() => rec.ready, { timeout: READY_MS, what: "the SessionStart hook to write this start's session.json" });
+    const seen = atReady[0], s = seen && seen.session;
+    h.assert(atReady.length === 1 && JSON.stringify(seen.queued) === JSON.stringify([IN_BACKGROUND]) && !seen.echoed, `At orb-ready the words were not waiting: ${JSON.stringify(seen)}.`);
+    h.assert(s && s.v === 1 && s.source === 'startup' && s.session && Number(s.at) >= seen.startedAt, `session.json at orb-ready was ${JSON.stringify(s)}.`);
+    h.note(`The words waited for this start's session.json (written ${s.at - seen.startedAt} ms after the start) and were typed once the orb saw it.`);
+  } finally { off(); }
 }
 
-async function hubSees(h, rec) {
+// The turn ends with the background shell still running: no finished line until the shell ends and its note is read.
+async function noEarlyFinish(h, rec) {
+  const { ctx } = h;
+  const stop = await h.until(() => events(rec).find(e => e.e === 'stop' && Array.isArray(e.bgTasks) && e.bgTasks.some(t => t.status === 'running')),
+    { timeout: JOB_MS, what: 'the turn to end with its background shell running' });
+  const status = readJson(path.join(rec.dir, 'status.json')) || {};
+  h.assert(!linesOf(ctx, rec, 'finished').length, 'A finished line came while the background shell still ran.');
+  await h.until(() => linesOf(ctx, rec, 'finished').length, { timeout: JOB_MS, what: 'the finished line once the shell ended' });
+  h.note(`The turn ended with ${stop.bgTasks.length} background shell running (status ${status.state || 'not written yet'}); the finished line came only after it ended.`);
+}
+
+// A question the orb asks, answered through the main orb's page door, is typed into the orb and its line leaves.
+async function answersInPlace(h, rec, hw, out) {
+  const { ctx } = h;
+  h.assert(ctx.typeWhenReady(rec, ASKS, { enter: true }) === 'typed', 'The question prompt was not typed.');
+  const line = await h.until(() => linesOf(ctx, rec, 'question').find(l => l.buttons.includes('answer')), { timeout: JOB_MS, what: 'the orb\'s question in Needs you' });
+  const r = await h.js(hw, `window.aidinal.call('hub.act', ${JSON.stringify({ id: line.id, button: 'answer', words: ANSWER })})`);
+  h.assert(r && r.ok === true, `The hub.act door did not take the answer: ${JSON.stringify(r)}.`);
+  h.assert(!ctx.needs.list().some(l => l.id === line.id), 'The answered question stayed in Needs you.');
+  await h.until(() => out.text.includes(ANSWER), { timeout: READY_MS, what: 'the answer to be typed into the orb' });
+  h.note(`The question "${line.detail}" was answered through hub.act, typed into the orb, and its line left.`);
+}
+
+// No prompt: the door is pressed on a question for an orb that is not open, so nothing is typed anywhere.
+async function answersNothingOpen(h, hw) {
+  const { ctx } = h;
+  const added = ctx.needs.add({ kind: 'question', orb: 'smokepc-sonnet-0', orbName: 'A closed orb', text: 'A closed orb has a question for you.', detail: 'Which way?' });
+  h.assert(added.ok, `The test line was refused: ${added.why}`);
+  const r = await h.js(hw, `window.aidinal.call('hub.act', ${JSON.stringify({ id: added.line.id, button: 'answer', words: ANSWER })})`);
+  h.assert(r && r.ok === true && !ctx.needs.list().some(l => l.id === added.line.id), `The hub.act door did not answer the line: ${JSON.stringify(r)}.`);
+  h.note('No prompt: the hub.act door answered a line for an orb that is not open, the line left, and nothing was typed.');
+}
+
+// The main orb's page: from the factory, its door, Brady's water, no list of orbs and no lines to them.
+async function pageDrawn(h, rec) {
   const { ctx } = h;
   const hw = ctx.hub.show();
-  h.assert(ctx.kindOf(hw) === 'hub', 'The hub window was not made by the window factory.');
-  const rows = await h.until(() => h.js(hw, "document.querySelectorAll('#list .orb').length").catch(() => 0), { what: 'the hub to list the orb' });
+  h.assert(ctx.kindOf(hw) === 'hub', 'The main orb\'s window was not made by the window factory.');
+  await h.until(() => h.js(hw, "!!(window.aidinal && document.querySelector('#water') && document.querySelector('#water').width > 0)").catch(() => false), { what: 'the main orb\'s page to draw its water' });
   const state = await h.js(hw, "window.aidinal.call('hub.state')");
-  h.assert(state && Array.isArray(state.orbs) && state.orbs.some(o => o.key === rec.key), `The hub's door did not list the orb: ${JSON.stringify(state).slice(0, 200)}.`);
-  const shot = await h.shot(hw, 'hub');
-  h.note(`The hub lists ${rows} orb${rows === 1 ? '' : 's'}; its picture is ${path.basename(shot)}.`);
-  rec.ack = rec.stateSeen;
+  h.assert(state && state.v === 1 && Array.isArray(state.orbs) && state.orbs.some(o => o.key === rec.key), `The hub.state door did not list the orb: ${JSON.stringify(state).slice(0, 200)}.`);
+  const old = await h.js(hw, "!!(document.querySelector('#list') || document.querySelector('#lines'))");
+  h.assert(!old, 'The main orb\'s page still has the list of orbs or the lines to them.');
+  return hw;
+}
+
+// A message posted while the main orb's turn runs waits, and goes after that turn.
+async function waitsForTurn(h) {
+  const { ctx } = h;
+  const first = ctx.hub.say(MAIN_FIRST, { from: 'person' });
+  h.assert(first.ok && first.queued === false, `The first message did not go at once: ${JSON.stringify(first)}.`);
+  await h.until(() => ctx.hub.state().busy, { what: 'the main orb\'s turn' });
+  const second = ctx.hub.say(MAIN_SECOND, { from: 'phone' });
+  h.assert(second.ok && second.queued === true, `A message posted during the turn did not wait: ${JSON.stringify(second)}.`);
+  await h.until(() => !ctx.hub.state().busy && ctx.hub.chat().some(m => m.who === 'main' && m.text.includes(MAIN_SECOND)), { timeout: MAIN_MS, what: 'the waiting message to go after the turn' });
+  const chat = ctx.hub.chat(), at = test => chat.findIndex(test);
+  const order = [at(m => m.id === first.id), at(m => m.who === 'main' && m.text.includes('Plan the week.')), at(m => m.id === second.id), at(m => m.who === 'main' && m.text.includes(MAIN_SECOND))];
+  h.assert(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), `The chat is out of order: ${JSON.stringify(chat.map(m => [m.who, m.text.slice(-30), m.queued]))}.`);
+  h.note(`A message posted while the main orb's turn ran waited, then went after it: ${chat.length} messages in order.`);
 }
 
 /** Notes the start gate, as its last check left it, and every problem and notice the shell has. */
@@ -68,22 +116,31 @@ function noteShell(h) {
 /** The problems that say a part could not load or start. */
 const partFailures = ctx => ctx.problems.filter(p => PART_FAILED.test(p));
 
-async function orbAndHub(h) {
+async function mainOrb(h) {
   const { ctx } = h;
   const rec = ctx.openOrb(MODEL, { quiet: true });
   const prompt = !h.real && process.env.AIDINAL_SMOKE_NO_PROMPT !== '1';
-  if (prompt) await oneJob(h, rec);
-  else h.note('No prompt: nothing was started or typed.');
-  await hubSees(h, rec);
-  rec.win.close();
-  await h.until(() => !ctx.orbs.has(rec.key), { what: 'the orb to close' });
+  const out = { text: '' };
+  const offData = ctx.bus.on('term-data', (r, d) => { if (r === rec) out.text += d; });
+  try {
+    if (prompt) { await startsAndWaits(h, rec, out); await noEarlyFinish(h, rec); }
+    const hw = await pageDrawn(h, rec);
+    if (prompt) await answersInPlace(h, rec, hw, out); else await answersNothingOpen(h, hw);
+    if (prompt) await waitsForTurn(h); else h.note('No prompt: the main orb was given no message, so Claude Code was never asked anything.');
+    await h.wait(400);
+    h.note(`The main orb's page is drawn to ${path.basename(await h.shot(hw, 'hub'))}.`);
+  } finally {
+    offData();
+    rec.win.close();
+    await h.until(() => !ctx.orbs.has(rec.key), { what: 'the orb to close' });
+  }
 }
 
 module.exports = {
-  timeout: 110000,
+  timeout: 240000,
   async run(h) {
     try {
-      await orbAndHub(h);
+      await mainOrb(h);
     } finally {
       noteShell(h);
     }
