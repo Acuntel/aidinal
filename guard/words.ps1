@@ -93,11 +93,13 @@ function Test-NeedsTarget([string]$op, [string]$shell) {
   return -not ($shell -eq 'powershell' -and $op -match '&[12]$')
 }
 
-# The text read as one shell reads it. Returns @{ parts; nested }: parts holds, in order, each simple command
-# as a list of words and each operator between them as a string; nested holds the texts run inside words.
+# The text read as one shell reads it. Returns @{ parts; nested; writes }: parts holds, in order, each simple
+# command as a list of words and each operator between them as a string; nested holds the texts run inside words;
+# writes holds each file a redirection writes, as @{ path; at }, at being the index in parts of its command.
 function Read-ShellText([string]$text, [string]$shell) {
   $parts = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList
-  $words = New-Object System.Collections.ArrayList; $target = $false
+  $writes = New-Object System.Collections.ArrayList
+  $words = New-Object System.Collections.ArrayList; $target = ''
   $quotes = $script:QuoteChars[$shell]
   foreach ($m in $script:TokenRx[$shell].Matches($text)) {
     $g = $m.Groups; $wd = $g['wd']
@@ -105,7 +107,10 @@ function Read-ShellText([string]$text, [string]$shell) {
     if ($wd.Success) {
       $raw = $wd.Value
       if ($raw.IndexOfAny($script:InnerChars) -ge 0) { foreach ($n in (Get-InnerTexts $raw $shell)) { [void]$nested.Add($n) } }
-      if ($target) { $target = $false; continue }
+      if ($target) {
+        if ($target -eq 'w' -and $raw -notmatch '^(?:\d+|-)$') { [void]$writes.Add(@{ path = (ConvertFrom-ShellWord $raw $shell); at = $parts.Count }) }
+        $target = ''; continue
+      }
       if ($g['bad'].Success) { [void]$words.Add(($raw -replace '["''\u2018\u2019\u201A\u201B\u201C\u201D\u201E]', '')) }
       elseif ($raw.IndexOfAny($quotes) -lt 0) { [void]$words.Add($raw) }
       else { [void]$words.Add((ConvertFrom-ShellWord $raw $shell)) }
@@ -113,11 +118,11 @@ function Read-ShellText([string]$text, [string]$shell) {
     }
     if ($g['op'].Success) {
       if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = New-Object System.Collections.ArrayList }
-      [void]$parts.Add($g['op'].Value); $target = $false; continue
+      [void]$parts.Add($g['op'].Value); $target = ''; continue
     }
-    if ($g['rd'].Success) { $target = Test-NeedsTarget $g['rd'].Value $shell }
+    if ($g['rd'].Success) { $rd = $g['rd'].Value; $target = $(if (-not (Test-NeedsTarget $rd $shell)) { '' } elseif ($rd.Contains('>')) { 'w' } else { 'r' }) }
   }
   if ($words.Count -gt 0) { [void]$parts.Add(@($words)) }
-  return @{ parts = $parts; nested = $nested }
+  return @{ parts = $parts; nested = $nested; writes = $writes }
 }
 

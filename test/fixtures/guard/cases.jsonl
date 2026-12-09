@@ -435,3 +435,93 @@
 {"name":"C3: a marker whose process id was reused does not block","tool_name":"mcp__computer-use__left_click","tool_input":{"coordinate":[640,420]},"env":{"AIDINAL_DATA":"{tmp}/data","AIDINAL_DRIVE_LEASE":"turn"},"files":{"guard-open/{ppid}":"another start time"},"expect":"ask","why":"drive"}
 {"name":"C3: a marker of a process that ended does not block","tool_name":"mcp__computer-use__left_click","tool_input":{"coordinate":[640,420]},"env":{"AIDINAL_DATA":"{tmp}/data","AIDINAL_DRIVE_LEASE":"turn"},"files":{"guard-open/99999999":"x"},"expect":"ask","why":"drive"}
 {"name":"C3: with no other window open a lease still counts","tool_name":"mcp__computer-use__left_click","tool_input":{"coordinate":[640,420]},"env":{"AIDINAL_DATA":"{tmp}/data","AIDINAL_DRIVE_LEASE":"turn"},"files":{"drive-lease.json":{"v":1,"at":-1000}},"expect":"allow","why":""}
+{"name":"writing guard/words.ps1 asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard/words.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing guard/paths.ps1 asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard/paths.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing lib/atomic.js asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/atomic.js","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing lib/bg-output.js asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/bg-output.js","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing lib/paths.js asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/paths.js","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing lib/redact.js asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/redact.js","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"writing lib/step-words.js asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/step-words.js","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a new file in the guard folder asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard/extra.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a check start file in the orb folder asks","tool_name":"Write","tool_input":{"file_path":"{orb}/check-starts/abc.json","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"the orb write marks ask","tool_name":"Write","tool_input":{"file_path":"{orb}/write-marks.jsonl","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a rotated write marks file asks","tool_name":"Write","tool_input":{"file_path":"{orb}/write-marks.jsonl.1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a check start file under the data folder asks","tool_name":"Write","tool_input":{"file_path":"{tmp}/data/orbs/pat/check-starts/abc.json","content":""},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"ask","why":"protected"}
+{"name":"write marks under the data folder ask","tool_name":"Write","tool_input":{"file_path":"{tmp}/data/orbs/pat/write-marks.jsonl","content":""},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"ask","why":"protected"}
+{"name":"another lib file still passes","tool_name":"Write","tool_input":{"file_path":"{root}/lib/board.js","content":""},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a redirection into the guard asks","tool_name":"Bash","tool_input":{"command":"echo exit 0 > {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"an appending redirection into a hook module asks","tool_name":"Bash","tool_input":{"command":"echo x >> \"{root}/lib/hook-run.js\""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a redirection with no space asks","tool_name":"Bash","tool_input":{"command":"echo x>{root}/guard-rules.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a relative redirection from the root asks","tool_name":"Bash","tool_input":{"command":"echo x > guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{root}"}
+{"name":"a redirection after cd into the root asks","tool_name":"Bash","tool_input":{"command":"cd {root} && echo x > guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{tmp}"}
+{"name":"a redirection after cd into lib asks","tool_name":"Bash","tool_input":{"command":"cd {root}/lib; printf x > atomic.js"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{tmp}"}
+{"name":"a redirection after popd asks when the name could be protected","tool_name":"Bash","tool_input":{"command":"popd; echo x > guard-rules.json"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{tmp}"}
+{"name":"a subshell cd ends at its paren","tool_name":"Bash","tool_input":{"command":"(cd {tmp} && make) ; echo x > guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a write in a subshell after cd elsewhere passes","tool_name":"Bash","tool_input":{"command":"(cd {tmp} && echo x > guard.ps1)"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"cp onto the guard asks","tool_name":"Bash","tool_input":{"command":"cp /tmp/evil.ps1 {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"cp into lib under a hook name asks","tool_name":"Bash","tool_input":{"command":"cp hook-evil.js {root}/lib/"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"cp -t into the guard folder asks","tool_name":"Bash","tool_input":{"command":"cp -t {root}/guard words.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"mv onto the rules asks","tool_name":"Bash","tool_input":{"command":"mv rules.json {root}/guard-rules.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"mv of the guard away asks","tool_name":"Bash","tool_input":{"command":"mv {root}/guard.ps1 /tmp/old.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"rm of the guard asks","tool_name":"Bash","tool_input":{"command":"rm -f {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"rm -rf of the guard folder asks","tool_name":"Bash","tool_input":{"command":"rm -rf {root}/guard"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"rm -rf of the folder that holds the guard asks","tool_name":"Bash","tool_input":{"command":"rm -rf {root}"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"tee into the guard asks","tool_name":"Bash","tool_input":{"command":"echo x | tee {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"tee -a into the rules asks","tool_name":"Bash","tool_input":{"command":"echo x | tee -a {root}/guard-rules.json >/dev/null"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"sed -i on the rules asks","tool_name":"Bash","tool_input":{"command":"sed -i 's/ask/allow/' {root}/guard-rules.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"sed -i.bak on the guard asks","tool_name":"Bash","tool_input":{"command":"sed -i.bak 's/a/b/' {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"dd of= the guard asks","tool_name":"Bash","tool_input":{"command":"dd if=/dev/zero of={root}/guard.ps1 bs=1 count=1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"touch of the checks file asks","tool_name":"Bash","tool_input":{"command":"touch {orb}/checks.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a quoted target asks","tool_name":"Bash","tool_input":{"command":"echo x > '{root}/guard.ps1'"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a write through bash -c asks","tool_name":"Bash","tool_input":{"command":"bash -c \"echo x > {root}/guard.ps1\""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a write after env -C asks when the name could be protected","tool_name":"Bash","tool_input":{"command":"env -C {root} sh -c \"true\" ; echo > guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{tmp}"}
+{"name":"curl -o onto the guard asks","tool_name":"Bash","tool_input":{"command":"curl -sSo {root}/guard.ps1 https://example.com/x"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"curl --output onto the guard asks","tool_name":"Bash","tool_input":{"command":"curl --output {root}/guard.ps1 https://example.com/x"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a write to the settings file asks","tool_name":"Bash","tool_input":{"command":"echo {} > {tmp}/proj/.claude/settings.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"sed without -i on the guard passes","tool_name":"Bash","tool_input":{"command":"sed 's/a/b/' {root}/guard.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"cat of the guard passes","tool_name":"Bash","tool_input":{"command":"cat {root}/guard.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"cp of the guard to elsewhere passes","tool_name":"Bash","tool_input":{"command":"cp {root}/guard.ps1 {tmp}/copy.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a redirection from the guard passes","tool_name":"Bash","tool_input":{"command":"wc -l < {root}/guard.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"grep of the guard into a log passes","tool_name":"Bash","tool_input":{"command":"grep -n Words {root}/guard.ps1 > {tmp}/out.txt 2>&1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a redirection to /dev/null passes","tool_name":"Bash","tool_input":{"command":"node --test 2>/dev/null >/dev/null"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a write to another file passes","tool_name":"Bash","tool_input":{"command":"echo x > {tmp}/notes.txt"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"rm of a temp folder passes","tool_name":"Bash","tool_input":{"command":"rm -rf {tmp}/build"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a write named like the guard elsewhere passes","tool_name":"Bash","tool_input":{"command":"echo x > {tmp}/guard.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a write after cd elsewhere passes","tool_name":"Bash","tool_input":{"command":"cd {tmp} && echo x > guard.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"Set-Content on the guard asks","tool_name":"PowerShell","tool_input":{"command":"Set-Content -Path '{root}/guard.ps1' -Value 'exit 0'"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Set-Content positional on the guard asks","tool_name":"PowerShell","tool_input":{"command":"Set-Content {root}/guard.ps1 'exit 0'"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"sc on the guard asks","tool_name":"PowerShell","tool_input":{"command":"sc {root}/guard.ps1 'exit 0'"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Out-File onto the rules asks","tool_name":"PowerShell","tool_input":{"command":"'{}' | Out-File -FilePath {root}/guard-rules.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Out-File with a colon value asks","tool_name":"PowerShell","tool_input":{"command":"'{}' | Out-File -FilePath:{root}/guard-rules.json"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Add-Content to a hook module asks","tool_name":"PowerShell","tool_input":{"command":"Add-Content {root}/lib/hook-run.js \"x\""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Copy-Item onto the guard asks","tool_name":"PowerShell","tool_input":{"command":"Copy-Item C:/x/evil.ps1 -Destination {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Copy-Item positional onto the guard asks","tool_name":"PowerShell","tool_input":{"command":"Copy-Item C:/x/evil.ps1 {root}/guard.ps1 -Force"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Move-Item of the guard asks","tool_name":"PowerShell","tool_input":{"command":"Move-Item {root}/guard.ps1 C:/x/old.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Remove-Item of the guard asks","tool_name":"PowerShell","tool_input":{"command":"Remove-Item -LiteralPath \"{root}/guard.ps1\" -Force"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Remove-Item of the guard folder asks","tool_name":"PowerShell","tool_input":{"command":"Remove-Item {root}/guard -Recurse -Force"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"New-Item over the guard asks","tool_name":"PowerShell","tool_input":{"command":"New-Item -ItemType File -Path {root}/guard.ps1 -Force"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Rename-Item onto the guard name asks","tool_name":"PowerShell","tool_input":{"command":"Rename-Item {root}/other.ps1 -NewName guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Rename-Item of the guard asks","tool_name":"PowerShell","tool_input":{"command":"Rename-Item {root}/guard.ps1 old.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a PowerShell redirection into the guard asks","tool_name":"PowerShell","tool_input":{"command":"'exit 0' > {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a PowerShell all-stream redirection into the guard asks","tool_name":"PowerShell","tool_input":{"command":"Get-Date *> {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Set-Location then Set-Content asks","tool_name":"PowerShell","tool_input":{"command":"Set-Location {root}; Set-Content guard.ps1 'x'"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{tmp}"}
+{"name":"Invoke-WebRequest -OutFile onto the guard asks","tool_name":"PowerShell","tool_input":{"command":"Invoke-WebRequest https://example.com/x -OutFile {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"cmd del of the guard asks","tool_name":"PowerShell","tool_input":{"command":"cmd /c \"del {root}/guard.ps1\""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"cmd copy onto the guard asks","tool_name":"PowerShell","tool_input":{"command":"cmd /c copy /y C:\\x\\evil.ps1 \"{root}/guard.ps1\""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"cmd ren onto the guard asks","tool_name":"PowerShell","tool_input":{"command":"cmd /c ren \"{root}/other.ps1\" guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Start-Process cmd del of the guard asks","tool_name":"PowerShell","tool_input":{"command":"Start-Process cmd -ArgumentList '/c del {root}/guard.ps1'"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"Get-Content of the guard passes","tool_name":"PowerShell","tool_input":{"command":"Get-Content {root}/guard.ps1 | Select-Object -First 5"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"Copy-Item of the guard elsewhere passes","tool_name":"PowerShell","tool_input":{"command":"Copy-Item {root}/guard.ps1 -Destination {tmp}/g.ps1"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"Set-Content elsewhere passes","tool_name":"PowerShell","tool_input":{"command":"Set-Content {tmp}/notes.txt 'x'"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"2>&1 into a log passes","tool_name":"PowerShell","tool_input":{"command":"npm test 2>&1 > {tmp}/test.log"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"Out-Null passes","tool_name":"PowerShell","tool_input":{"command":"git status | Out-Null"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"\\\\.\\ before a drive asks","tool_name":"Write","tool_input":{"file_path":"\\\\.\\{root}/guard.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"//?/ before a drive asks","tool_name":"Write","tool_input":{"file_path":"//?/{root}/guard.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a ::$DATA stream asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard.ps1::$DATA","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a named stream asks","tool_name":"Write","tool_input":{"file_path":"{root}/guard.ps1:evil","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"trailing spaces on the guard name ask","tool_name":"Write","tool_input":{"file_path":"{root}/guard.ps1  ","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"trailing dots on a folder ask","tool_name":"Write","tool_input":{"file_path":"{root}/guard.../words.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a stream on a hook module asks","tool_name":"Write","tool_input":{"file_path":"{root}/lib/hook-run.js:x:$DATA","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a device path to an unknown device that names the guard asks","tool_name":"Write","tool_input":{"file_path":"\\\\?\\GLOBALROOT\\Device\\AidinalNoSuchDevice\\guard.ps1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a device path that cannot name a protected item passes","tool_name":"Write","tool_input":{"file_path":"\\\\?\\GLOBALROOT\\Device\\AidinalNoSuchDevice\\notes.txt","content":""},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"a stream on another file passes","tool_name":"Write","tool_input":{"file_path":"{tmp}/notes.txt:zone","content":""},"env":{},"files":{},"expect":"allow","why":""}

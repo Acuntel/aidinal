@@ -85,7 +85,7 @@ function Invoke-CheckCase([string]$line, $rules, $places) {
     # One -Check run reads one unchanging repo, so what git says is kept across its cases.
     $ctx.Git = $places['git']
     return (Get-Decision $case $rules $ctx)
-  } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+  } finally { try { [IO.Directory]::Delete($tmp, $true) } catch { $null = $_ } }
 }
 
 # Prints {"verdict","why"} for each case line. Never shows a window, never approves, never logs.

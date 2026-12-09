@@ -824,6 +824,70 @@ test('an approved send is not refused when another Approve window opened meanwhi
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
+// Each spelling of a protected orb file (checks.json) and of a plain file beside it, judged as a Write and as a shell
+// write. The volume and device names are asked of Windows here; a spelling this computer cannot make is left out.
+const SPELLING_HARNESS = String.raw`param([string]$Guard, [string]$Orb, [string]$Link)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class SpellingTest {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool GetVolumeNameForVolumeMountPointW(string mount, StringBuilder name, int size);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int QueryDosDeviceW(string device, StringBuilder target, int size);
+  public static string Volume(string drive) { var sb = new StringBuilder(64); return GetVolumeNameForVolumeMountPointW(drive + "\\", sb, 64) ? sb.ToString() : ""; }
+  public static string Device(string drive) { var sb = new StringBuilder(260); return QueryDosDeviceW(drive, sb, 260) > 0 ? sb.ToString() : ""; }
+}
+'@
+$rules = Read-Rules
+$ctx = New-Context @{ AIDINAL_ORB_DIR = $Orb } ''
+$drive = $Orb.Substring(0, 2); $rest = $Orb.Substring(2)
+$short = (New-Object -ComObject Scripting.FileSystemObject).GetFile((Join-Path $Orb 'checks.json')).ShortPath
+$spell = [ordered]@{
+  junction = (Join-Path $Link 'checks.json')
+  adminShare = '\\localhost\' + $drive.Substring(0, 1) + '$' + $rest + '\checks.json'
+  loopbackShare = '\\127.0.0.1\' + $drive.Substring(0, 1).ToLower() + '$' + $rest + '\checks.json'
+  uncDevice = '\\?\UNC\localhost\' + $drive.Substring(0, 1) + '$' + $rest + '\checks.json'
+  stream = (Join-Path $Orb 'checks.json::$DATA')
+  trailing = (Join-Path $Orb 'checks.json. . ')
+  dotDevice = '\\.\' + (Join-Path $Orb 'checks.json')
+}
+if ($short -and $short -ne (Join-Path $Orb 'checks.json')) { $spell['shortName'] = $short }
+$vol = [SpellingTest]::Volume($drive)
+if ($vol) { $spell['volume'] = $vol + $rest.TrimStart('\') + '\checks.json' }
+$dev = [SpellingTest]::Device($drive)
+if ($dev) { $spell['globalRoot'] = '\\?\GLOBALROOT' + $dev + $rest + '\checks.json' }
+$spell['unknownDevice'] = '\\?\GLOBALROOT\Device\AidinalNoSuchDevice\checks.json'
+$out = [ordered]@{}
+foreach ($k in $spell.Keys) {
+  $p = [string]$spell[$k]
+  $w = Test-WriteCall ([pscustomobject]@{ file_path = $p }) $rules $ctx
+  $plainFile = Test-WriteCall ([pscustomobject]@{ file_path = ($p -replace 'checks\.json|CHECKS~1\.JSO', 'notes.txt') }) $rules $ctx
+  $sh = Test-Command ("cp evil.json '" + $p + "'") $rules $ctx $false 'bash'
+  $out[$k] = @($w.verdict, $plainFile.verdict, $sh.verdict, $p)
+}
+[Console]::Out.WriteLine((ConvertTo-Json -InputObject $out -Compress))
+`;
+
+test('every spelling of a protected file asks, as a Write and as a shell write, and the file beside it passes', () => {
+  const dir = tempDir('spell');
+  const orb = path.join(dir, 'orb folder with a long name');
+  const link = path.join(dir, 'link');
+  try {
+    fs.mkdirSync(orb);
+    fs.writeFileSync(path.join(orb, 'checks.json'), '{}');
+    fs.symlinkSync(orb, link, 'junction');
+    const r = runHarness(SPELLING_HARNESS, ['-Orb', orb, '-Link', link]);
+    assert.equal(r.code, 0, r.err);
+    const got = JSON.parse(r.out.trim().split(/\r?\n/).pop());
+    for (const k of ['junction', 'adminShare', 'loopbackShare', 'uncDevice', 'stream', 'trailing', 'dotDevice', 'unknownDevice', 'volume', 'globalRoot']) assert.ok(got[k], `${k} was made`);
+    for (const [k, [write, beside, shell, p]] of Object.entries(got)) {
+      assert.equal(write, 'ask', `${k}: ${p}`);
+      assert.equal(shell, 'ask', `${k} (shell): ${p}`);
+      assert.equal(beside, 'allow', `${k} (notes.txt): ${p}`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('an empty list in the rules file turns that rule off and blocks nothing else', () => {
   const rules = JSON.parse(fs.readFileSync(RULES, 'utf8'));
   const emptied = { ...rules, connectors: { ...rules.connectors, spendServers: [], pairs: [] }, drive: { ...rules.drive, bridgeServers: [], passiveActions: [] } };

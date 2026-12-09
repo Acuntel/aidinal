@@ -166,16 +166,30 @@ function ConvertFrom-RuleText([string]$s) {
 }
 
 # The command rebuilt from its words, one simple command after another with their operators, for the patterns of
-# guard-rules.json. Returns @{ text; nested }: nested holds each text a word runs, with the shell that reads it.
+# guard-rules.json. Returns @{ text; nested; writes }: nested holds each text a word runs, with the shell that reads
+# it; writes holds each path a command or redirection writes, as @{ path; cds; lost; removes } (see Test-ShellWrites).
 function Get-RuleText([string]$cmd, [string]$shell, $rules) {
   $read = Read-ShellText $cmd $shell
   $sb = New-Object System.Text.StringBuilder
   $nested = New-Object System.Collections.ArrayList
   foreach ($n in $read.nested) { [void]$nested.Add($n) }
-  foreach ($p in $read.parts) {
-    if ($p -is [string]) { [void]$sb.Append($(if ($script:OpText.ContainsKey($p)) { $script:OpText[$p] } else { ' ; ' })); continue }
+  $writes = New-Object System.Collections.ArrayList; $cds = @(); $lost = $false; $before = @{}; $saved = New-Object System.Collections.Stack
+  for ($k = 0; $k -lt $read.parts.Count; $k++) {
+    $p = $read.parts[$k]
+    $before[$k] = @{ cds = $cds; lost = $lost }
+    if ($p -is [string]) {
+      # A bash subshell's folder changes end at its ).
+      if ($shell -eq 'bash' -and $p -eq '(') { $saved.Push(@{ cds = $cds; lost = $lost }) }
+      elseif ($shell -eq 'bash' -and $p -eq ')' -and $saved.Count -gt 0) { $st = $saved.Pop(); $cds = $st.cds; $lost = $st.lost }
+      [void]$sb.Append($(if ($script:OpText.ContainsKey($p)) { $script:OpText[$p] } else { ' ; ' })); continue
+    }
     $c = Convert-SimpleCommand $p $shell $rules
     foreach ($n in $c.nested) { [void]$nested.Add($n) }
+    $lost = $lost -or [bool]$c.moved
+    $wr = Get-CommandWrites $c.words $shell
+    foreach ($w in $wr.paths) { [void]$writes.Add(@{ path = $w; cds = $cds; lost = $lost; removes = $wr.removes }) }
+    $fc = Get-FolderChange $c.words $shell
+    if ($fc -and $fc['lost']) { $lost = $true } elseif ($fc) { $cds = @($cds) + @($fc.dir) }
     if ($c.moved) { [void]$sb.Append($script:UNFOLLOWED) }
     $sep = ''
     foreach ($w in $c.words) {
@@ -184,5 +198,9 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules) {
       [void]$sb.Append($sep).Append($s); $sep = ' '
     }
   }
-  return @{ text = $sb.ToString(); nested = @($nested) }
+  foreach ($r in $read.writes) {
+    $st = if ($before.ContainsKey($r.at)) { $before[$r.at] } else { @{ cds = $cds; lost = $lost } }
+    [void]$writes.Add(@{ path = $r.path; cds = $st.cds; lost = $st.lost; removes = $false })
+  }
+  return @{ text = $sb.ToString(); nested = @($nested); writes = @($writes) }
 }

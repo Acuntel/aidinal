@@ -68,7 +68,7 @@ function New-Context($envTable, [string]$cwd) {
   $dir = $null
   if ($cwd) { $dir = Resolve-PathFrom (Get-Location).ProviderPath $cwd }
   if (-not $dir) { $dir = (Get-Location).ProviderPath }
-  return @{ Env = $envTable; Cwd = $dir; Now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Git = @{} }
+  return @{ Env = $envTable; Cwd = $dir; Now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Git = @{}; Real = @{} }
 }
 
 function New-Verdict([string]$verdict, [string]$why, [string]$say) { return @{ verdict = $verdict; why = $why; say = $say; lease = $false } }

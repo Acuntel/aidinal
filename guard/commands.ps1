@@ -124,7 +124,7 @@ function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote) {
 
 # A command is read three ways, and any one can ask: with each continued line as spaces (PowerShell reads a `
 # line break as a space), with it removed (Bash joins a word split by \ and a line break), and as its shell reads
-# its words (see Get-RuleText). The texts its words run inside ($( ), bash -c and the like) are judged too, as
+# its words (see Get-RuleText). A write to a protected path asks. The texts its words run inside ($( ), bash -c and the like) are judged too, as
 # nested commands whose ships no local check covers.
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0) {
   $flat = Get-FlatCommand $cmd
@@ -136,6 +136,8 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
     $v = Test-CommandText $text $rules $ctx $remote
     if ($v.verdict -ne 'allow') { return $v }
   }
+  $v = Test-ShellWrites $read.writes $rules $ctx
+  if ($v.verdict -ne 'allow') { return $v }
   if ($depth -ge $script:NEST_MAX) { return (New-Verdict 'allow' '' '') }
   foreach ($n in $read.nested) {
     $v = Test-Command $n.text $rules $ctx $true $n.shell ($depth + 1)
