@@ -319,7 +319,7 @@ test('hook.js loads only its known files of the app', () => {
   assert.deepEqual(hookFilesLoaded(), HOOK_FILES);
 });
 
-test('guard-rules.json protects every file hook.js loads', { todo: 'guard-rules.json belongs to P19 in this wave: protected.root needs lib/atomic.js, lib/bg-output.js, lib/paths.js, lib/redact.js and lib/step-words.js' }, () => {
+test('guard-rules.json protects every file hook.js loads', () => {
   const rules = JSON.parse(fs.readFileSync(path.join(ROOT, 'guard-rules.json'), 'utf8'));
   const like = glob => new RegExp(`^${glob.split('*').map(part => part.replace(/[.+^${}()|[\]\\?]/g, '\\$&')).join('[\\s\\S]*')}$`, 'i');
   assert.deepEqual(HOOK_FILES.filter(f => !rules.protected.root.some(g => like(g).test(f))), []);

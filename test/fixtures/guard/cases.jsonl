@@ -447,6 +447,9 @@
 {"name":"the orb write marks ask","tool_name":"Write","tool_input":{"file_path":"{orb}/write-marks.jsonl","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
 {"name":"a rotated write marks file asks","tool_name":"Write","tool_input":{"file_path":"{orb}/write-marks.jsonl.1","content":""},"env":{},"files":{},"expect":"ask","why":"protected"}
 {"name":"a check start file under the data folder asks","tool_name":"Write","tool_input":{"file_path":"{tmp}/data/orbs/pat/check-starts/abc.json","content":""},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"ask","why":"protected"}
+{"name":"a Bash redirection into the orb's check-starts asks","tool_name":"Bash","tool_input":{"command":"echo '{\"head\":\"x\"}' > {orb}/check-starts/toolu_forged.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a Bash write through $AIDINAL_ORB_DIR into check-starts asks","tool_name":"Bash","tool_input":{"command":"printf x > \"$AIDINAL_ORB_DIR/check-starts/toolu_forged.json\"","description":"x"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a Bash cp into check-starts asks","tool_name":"Bash","tool_input":{"command":"cp start.json {orb}/check-starts/toolu_forged.json","description":"x"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{tmp}"}
 {"name":"write marks under the data folder ask","tool_name":"Write","tool_input":{"file_path":"{tmp}/data/orbs/pat/write-marks.jsonl","content":""},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"ask","why":"protected"}
 {"name":"another lib file still passes","tool_name":"Write","tool_input":{"file_path":"{root}/lib/board.js","content":""},"env":{},"files":{},"expect":"allow","why":""}
 {"name":"a redirection into the guard asks","tool_name":"Bash","tool_input":{"command":"echo exit 0 > {root}/guard.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
