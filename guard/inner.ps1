@@ -4,7 +4,7 @@
 # or code on stdin). Their text is judged as a command of its own, and no local check covers what it ships.
 
 $script:ShellNames = @('bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish')
-$script:InterpreterRx = New-Regex '^(?:python[\d.]*|py|pythonw|node|nodejs|perl|ruby)$'
+$script:InterpreterRx = New-Regex '^(?:python[\d.]*|py|pythonw|node|nodejs|perl|ruby|php|[gmn]?awk)$'
 $script:CmdRunRx = New-Regex '^/{1,2}[ckr](?<t>.*)$'
 # A script word that is the program's own stdin: -, /dev/stdin, /dev/fd/N, /proc/self/fd/N or /proc/<pid>/fd/N (a
 # heredoc or here-string may stand on any of those numbers).
@@ -49,7 +49,7 @@ function Get-PsOption([string]$w) {
 # 'origin','main']) reads as git push origin main, a=['git','push']; run(a+['origin','main']) as git push ... origin
 # main), both for what they would send, spend or ship; and each quoted string in it, as a command of its own, in a
 # folder the guard cannot follow when the code changes folder.
-function Get-CodeNested([string]$text) {
+function Get-CodeNested([string]$text, [string]$lang = '') {
   $moved = $script:CodeChdirRx.IsMatch($text)
   $code = $script:CodeJoinRx.Replace($text, '')
   $out = New-Object System.Collections.ArrayList
@@ -61,6 +61,9 @@ function Get-CodeNested([string]$text) {
     $s = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
     [void]$out.Add(@{ text = ($s -replace '\\(.)', '$1'); shell = 'bash'; mode = 'full'; moved = $moved })
   }
+  # Last, so a send or spend the passes above name keeps its own reason: the capability scan reads the code as it is
+  # written (see guard/capscan.ps1).
+  [void]$out.Add(@{ text = $text; shell = 'bash'; mode = 'scan'; lang = $lang })
   return , @($out)
 }
 
@@ -159,23 +162,39 @@ function Read-PowerShellRun($words, [int]$i) {
   return @{ words = $null; nested = @(); moved = $moved; stdin = $stdin }
 }
 
+# The modules an interpreter loads before the code (perl -MLWP::Simple, ruby -rnet/http, node -r x), written as the
+# code that would load them, so the capability scan reads them with the code.
+$script:ModuleOptionRx = New-Regex '^-(?:M-?|m)(?<v>[\w:./@-]+)|^-r(?<v>[\w:./@-]+)$'
+function Get-ModuleCode($words, [int]$i, [int]$j, [string]$lang) {
+  $out = ''
+  for ($k = $i + 1; $k -lt $j; $k++) {
+    $w = [string]$words[$k]
+    $v = if (($w -ceq '-r' -or $w -ceq '--require') -and $k + 1 -lt $j) { [string]$words[$k + 1] } else { $m = $script:ModuleOptionRx.Match($w); if ($m.Success -and $lang -ne 'python') { $m.Groups['v'].Value } else { '' } }
+    if (-not $v) { continue }
+    $out += $(if ($lang -eq 'perl') { "use $v;`n" } else { "require '$v';`n" })
+  }
+  return $out
+}
+
 # python -c code (-Ic, -c"code"), node -e or -p code (--eval=code), perl -e code (-ne, -e'code'), ruby -e code: the
 # code is judged (see Get-CodeNested). With - or no script at all, the interpreter runs the code it reads on stdin.
 function Read-InterpreterRun($words, [int]$i, [string]$name) {
   $isPython = $name.StartsWith('py')
+  $lang = Get-CodeLang $name
+  $stdin = @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code'; lang = $lang } }
   for ($j = $i + 1; $j -lt $words.Count; $j++) {
     $w = [string]$words[$j]
-    $m = if ($isPython) { $script:PyCodeRx.Match($w) } else { $script:CodeRx.Match($w) }
+    $m = if ($isPython) { $script:PyCodeRx.Match($w) } elseif ($lang -eq 'php' -and $w -ceq '-r') { $script:CodeRx.Match('-e') } else { $script:CodeRx.Match($w) }
     if ($m.Success) {
       $code = if ($m.Groups['v'].Success) { $m.Groups['v'].Value } elseif ($j + 1 -lt $words.Count) { [string]$words[$j + 1] } else { $null }
       if ($null -eq $code) { return $null }
-      return @{ words = $null; nested = (Get-CodeNested $code) }
+      return @{ words = $null; nested = (Get-CodeNested ((Get-ModuleCode $words $i $j $lang) + $code) $lang) }
     }
     if ($script:InterpValueOptions -ccontains $w) { if ($w -ceq '-m') { return $null }; $j++; continue }
-    if (Test-StdinScript $w) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code' } } }
+    if (Test-StdinScript $w) { return $stdin }
     if (-not $w.StartsWith('-')) { return $null }
   }
-  return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code' } }
+  return $stdin
 }
 
 # A shell or an interpreter given text to run, read by its kind; $null for any other program.
@@ -183,6 +202,20 @@ function Read-NestedProgram($words, [int]$i, [string]$name) {
   if ($script:ShellNames -contains $name) { return (Read-ShellRun $words $i) }
   if ($name -eq 'cmd') { return (Read-CmdRun $words $i) }
   if ($name -in 'powershell', 'pwsh', 'powershell_ise') { return (Read-PowerShellRun $words $i) }
+  if ($name -match '^[gmn]?awk$') { return (Read-AwkRun $words $i) }
   if ($script:InterpreterRx.IsMatch($name)) { return (Read-InterpreterRun $words $i $name) }
+  return $null
+}
+
+# awk's program is its first word after the options (-F x, -v a=b); with -f it comes from a file, which is not read.
+function Read-AwkRun($words, [int]$i) {
+  for ($j = $i + 1; $j -lt $words.Count; $j++) {
+    $w = [string]$words[$j]
+    if ($w -ceq '-f' -or $w -like '--file*' -or $w -clike '-f?*') { return $null }
+    if ($w -ceq '-F' -or $w -ceq '-v' -or $w -ceq '--assign' -or $w -ceq '--field-separator') { $j++; continue }
+    if ($w -eq '--') { continue }
+    if ($w.StartsWith('-') -and $w.Length -gt 1) { continue }
+    return @{ words = $null; nested = (Get-CodeNested $w 'awk') }
+  }
   return $null
 }

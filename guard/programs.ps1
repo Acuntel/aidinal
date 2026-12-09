@@ -18,6 +18,8 @@ $script:Wrappers = @{
   'chrt' = @{ values = @('-T', '-P', '-D', '--sched-runtime', '--sched-period', '--sched-deadline'); skip = 1 }
   'nice' = @{ values = @('-n', '--adjustment'); skip = 0 }
   'chronic' = @{ values = @(); skip = 0 }
+  # busybox runs the applet its next word names (busybox sh -c '...').
+  'busybox' = @{ values = @(); skip = 0 }
 }
 $script:Runners = @('npx', 'bunx', 'pnpx')
 $script:ProgramExtRx = New-Regex '\.(?:exe|cmd|bat|com|ps1)$'
@@ -649,7 +651,7 @@ function Test-TextWrites([string]$text, [string]$shell, $rules, [int]$depth) {
 
 # The texts a stdin-fed program runs: a shell's script, or an interpreter's code (see Get-CodeNested).
 function Get-StdinNested([string]$text, $how) {
-  if ($how.mode -eq 'code') { return (Get-CodeNested $text) }
+  if ($how.mode -eq 'code') { return (Get-CodeNested $text ([string]$how['lang'])) }
   return , @(@{ text = $text; shell = $how.shell; mode = 'full'; here = [bool]$how['here'] })
 }
 

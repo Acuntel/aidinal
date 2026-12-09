@@ -193,10 +193,11 @@ function Get-AssignedNames([string]$cmd, [string]$plain = '') {
 }
 
 # The verdict when the guard cannot tell everything a command runs: it asks as a ship that no check covers.
-function New-UnsureVerdict($rules, $ctx) {
-  $ship = @{ say = $rules.Ship.unsureSay; index = 0; dir = $null; refs = @(); checkable = $false; kind = 'folder' }
+function New-UnsureVerdict($rules, $ctx, [string]$say = '') {
+  if (-not $say) { $say = $rules.Ship.unsureSay }
+  $ship = @{ say = $say; index = 0; dir = $null; refs = @(); checkable = $false; kind = 'folder' }
   $v = Test-ShipGate @($ship) '' $ctx $true
-  if ($v.verdict -eq 'allow') { $v = New-Verdict 'ask' 'ship' $rules.Ship.unsureSay }
+  if ($v.verdict -eq 'allow') { $v = New-Verdict 'ask' 'ship' $say }
   $v['reason'] = $script:UnsureReason
   return $v
 }
@@ -250,6 +251,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   $loose = New-Object System.Collections.ArrayList
   foreach ($n in $read.nested) {
     if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
+    if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx; if ($v) { return $v }; continue }
     if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
     $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
     if ($v.verdict -ne 'allow') { return $v }
