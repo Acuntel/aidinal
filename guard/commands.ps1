@@ -113,6 +113,9 @@ function Test-UnplacedCd([string]$cmd, [int]$index) {
   return $false
 }
 
+# cd (or pushd) to the top of the repo, as Resolve-SafeCommand reads it.
+$script:TopCdRx = New-Regex '(?:^|[\s;&|({])(?:cd|pushd)\s+"?\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)"?(?=[\s;&|)}]|$)'
+
 # ---------- deciding ----------
 
 # $writes (optional) are the writes of the command whose rule text this is, so a ship of the working folder after
@@ -227,6 +230,8 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   }
   if (-not $mode) { $mode = 'full' }
   $full = $mode -eq 'full'
+  # cd "$(git rev-parse --show-toplevel)" is followed only when no other folder change comes in the text.
+  $ctx['TopOk'] = $cmd.IndexOf('show-toplevel') -ge 0 -and $script:FolderWordRx.Matches($cmd).Count -eq $script:TopCdRx.Matches($cmd).Count
   $flat = Get-FlatCommand $cmd
   $read = Get-RuleText $cmd $shell $rules $ctx
   $passes = New-Object System.Collections.ArrayList

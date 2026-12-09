@@ -66,7 +66,12 @@ function Get-VarValue([string]$name, $ctx, [string]$shell) {
 function Resolve-BashExpansion([string]$x, $ctx) {
   if ($null -eq $ctx) { return $x }
   if ($x.StartsWith('$((')) { return $script:NUM }
-  if ($x.StartsWith('$(')) { if ($x -match '^\$\(\s*\)$') { return '' }; return $script:ANY }
+  if ($x.StartsWith('$(')) {
+    if ($x -match '^\$\(\s*\)$') { return '' }
+    $safe = Resolve-SafeCommand $x.Substring(2, $x.Length - 3).Trim() $ctx
+    if ($null -ne $safe) { return $safe }
+    return $script:ANY
+  }
   if ($x.StartsWith('`')) { if ($x -match '^`\s*`$') { return '' }; return $script:ANY }
   if ($x.StartsWith('${')) {
     $inner = $x.Substring(2, $x.Length - 3)
@@ -78,6 +83,22 @@ function Resolve-BashExpansion([string]$x, $ctx) {
   if ($n -match '^[A-Za-z_]\w*$') { return (Get-VarValue $n $ctx 'bash') }
   if ($n -match '^[#?$!-]$') { return $script:NUM }
   return $script:ANY
+}
+
+# A command substitution whose output the guard knows: $(pwd) is the folder it runs in, $(mktemp -d) a new empty
+# temp folder, and $(git rev-parse --show-toplevel) the top of the working folder's repo when nothing in the command
+# moves the folder first (TopOk, see Test-Command). $null for any other.
+$script:PwdRx = New-Regex '^pwd(?:\s+-[LP])?$'
+$script:MktempRx = New-Regex '^mktemp\s+(?:-q\s+)?(?:-d|--directory|-dq|-qd)(?:\s+-q)?(?:\s+(?:-t|--tmpdir)\s+[\w.-]+)?$|^mktemp\s+-dt\s+[\w.-]+$'
+$script:TopRx = New-Regex '^git\s+rev-parse\s+--show-toplevel$'
+function Resolve-SafeCommand([string]$inner, $ctx) {
+  if ($script:PwdRx.IsMatch($inner)) { return '.' }
+  if ($script:MktempRx.IsMatch($inner)) {
+    $tmp = Get-EnvValue $ctx 'TMPDIR'; if (-not $tmp) { $tmp = [IO.Path]::GetTempPath() }
+    return ($tmp.TrimEnd('\', '/') + '/tmp.' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+  }
+  if ($script:TopRx.IsMatch($inner) -and $ctx['TopOk']) { $g = Get-GitInfo $ctx.Cwd $ctx; if ($g -and $g.top) { return [string]$g.top } }
+  return $null
 }
 
 # One PowerShell variable or subexpression as text: $env:NAME from the environment, $HOME, $PWD, $null, $true and

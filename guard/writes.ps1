@@ -403,7 +403,8 @@ function Test-OneWrite($w, [string]$p, $rules, $ctx) {
   elseif ($p -match '^[\w.\\-]+::') { return $ask }
   if ($w['drives'] -and $p -match '^[A-Za-z][\w-]*:') { return $ask }
   $rooted = $p -match '^(?:[\\/]|[A-Za-z]:|~)'
-  if ($w.lost -and -not $rooted) { return $ask }
+  # In a folder the guard did not follow, a relative write asks when its name could be a protected one.
+  if ($w.lost -and -not $rooted) { if (Test-UnplacedProtected $w $p $rules $ctx) { return $ask }; return $null }
   # After a command that ran elsewhere (env -C dir cmd), a relative write asks when its name could be protected.
   if ($w['after'] -and -not $rooted -and (Test-TailProtected $p $rules)) { return $ask }
   $base = if ($rooted) { $ctx.Cwd } else { Get-WriteBase $w.cds $ctx }
@@ -430,4 +431,58 @@ function Test-ShellWrites($writes, $rules, $ctx) {
     if ($v) { return $v }
   }
   return (New-Verdict 'allow' '' '')
+}
+
+# Whether a relative write in a folder the guard did not follow could land on a protected item: its last parts match
+# the last parts of a protected pattern (guard/words.ps1, lib/hook-run.js, checks.json), or its name is the name of a
+# protected item or of a folder that holds one (words.ps1, hook-run.js, lib, guard, check-starts). A wildcard name
+# counts when it matches one of those names; . and .. count for a write that reaches into a folder.
+function Test-UnplacedProtected($w, [string]$p, $rules, $ctx) {
+  if (Test-TailProtected $p $rules) { return $true }
+  $parts = $p.Replace('\', '/').Split([char[]]'/', [StringSplitOptions]::RemoveEmptyEntries)
+  if ($parts.Count -eq 0) { return $false }
+  $leaf = $parts[$parts.Count - 1].ToLowerInvariant()
+  if ($leaf -in '.', '..') { return ($w['reach'] -eq 'yes') }
+  $known = Get-ProtectedNames $rules $ctx
+  if ($leaf.IndexOfAny([char[]]'*?[') -ge 0) { foreach ($n in $known.names.Keys) { if ($n -like $leaf) { return $true } }; return $false }
+  if ($known.names.ContainsKey($leaf)) { return $true }
+  foreach ($pat in $known.patterns) { if ($leaf -like $pat) { return $true } }
+  return $false
+}
+
+# The names of protected items and of the folders that hold them, read once per decision: each pattern's folder
+# parts, its last part when it has no wildcard, and the entries a wildcard last part matches on disk now. patterns
+# keeps each wildcard last part but * (hook-*.js), which a new file's name may match.
+function Get-ProtectedNames($rules, $ctx) {
+  if ($ctx.Real.ContainsKey('|names')) { return $ctx.Real['|names'] }
+  $names = @{}; $patterns = New-Object System.Collections.ArrayList
+  $sets = New-Object System.Collections.ArrayList
+  $sets.AddRange((Get-ProtectedSets $rules $ctx $false)); [void]$sets.Add(@{ base = ''; globs = $rules.Protected.anywhere })
+  foreach ($s in $sets) {
+    foreach ($g in $s.globs) {
+      $gp = $g.ToLowerInvariant().Split('/')
+      for ($k = 0; $k -lt $gp.Count - 1; $k++) { if ($gp[$k].IndexOfAny([char[]]'*?[') -lt 0) { $names[$gp[$k]] = $true } }
+      $last = $gp[$gp.Count - 1]
+      if ($last.IndexOfAny([char[]]'*?[') -lt 0) { $names[$last] = $true; continue }
+      if ($last -ne '*') { [void]$patterns.Add($last) }
+      Add-ProtectedEntries $names $s.base ($gp[0..($gp.Count - 2)] -join '/') $last ($gp.Count -gt 1)
+    }
+  }
+  $ctx.Real['|names'] = @{ names = $names; patterns = @($patterns) }
+  return $ctx.Real['|names']
+}
+
+# The names of the entries a wildcard matches in one protected folder, when that folder's path has no wildcard.
+function Add-ProtectedEntries($names, [string]$base, [string]$dir, [string]$leaf, [bool]$hasDir) {
+  if (-not $base -or ($hasDir -and $dir.IndexOfAny([char[]]'*?[') -ge 0)) { return }
+  $full = if ($hasDir) { Join-Path $base $dir } else { $base }
+  if (-not [IO.Directory]::Exists($full)) { return }
+  $n = 0
+  try {
+    foreach ($e in [IO.Directory]::EnumerateFileSystemEntries($full)) {
+      $name = [IO.Path]::GetFileName($e).ToLowerInvariant()
+      if ($name -like $leaf) { $names[$name] = $true }
+      if (++$n -ge $script:WILD_MAX) { return }
+    }
+  } catch { $null = $_ }
 }

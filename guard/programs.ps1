@@ -67,6 +67,8 @@ $script:AliasCmdRx = New-Regex '(?:^|[;&|(){}\n]|\b(?:then|do|else|elif|if|while
 # PowerShell's own APIs that move its location (SessionState.Path.SetLocation and the like), in a command's words:
 # not followed.
 $script:PsLocationApiRx = New-Regex '\.(?:SetLocation|PushCurrentLocation|PopLocation)\b'
+# A bash function or alias definition: name() {, function name, alias name=.
+$script:BashDefRx = New-Regex '(?:^|[\s;&|({])(?:function\s+[A-Za-z_][\w.:-]*|[A-Za-z_][\w.:-]*\s*\(\s*\)|alias\s+[^\s=]+=)'
 # A folder change anywhere in a text (cd, Set-Location and the like, a .NET location change).
 $script:FolderWordRx = New-Regex ('(?:^|[\s;&|({])(?:cd|chdir|sl|pushd|popd|set-location|push-location|pop-location)(?=[\s;&|)}]|$)' +
   '|SetLocation|PushCurrentLocation|PopLocation|SetCurrentDirectory|CurrentDirectory\s*=')
@@ -214,6 +216,16 @@ function Read-Wrapper($words, [int]$i, [string]$name) {
   return @{ words = @((Get-WordsBefore $words $i) + $rest) }
 }
 
+# source FILE and . FILE run the file in this shell: when the file is the shell's stdin (/dev/stdin, a <( )), the
+# text it is given runs here, folder changes and all.
+function Read-Source($words, [int]$i, [string]$name) {
+  $dot = $i -gt 0 -and [string]$words[$i - 1] -eq '.'
+  if ($name -ne 'source' -and -not $dot) { return $null }
+  $file = if ($dot) { [string]$words[$i] } elseif ($i + 1 -lt $words.Count) { [string]$words[$i + 1] } else { '' }
+  if (-not $file -or -not (Test-StdinScript $file) -or $file -eq '-') { return $null }
+  return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'full'; here = $true } }
+}
+
 # eval runs its words joined as a bash command; when they hold what the guard cannot read, it cannot tell what runs.
 function Read-Eval($words, [int]$i) {
   $text = (Get-WordsFrom $words ($i + 1)) -join ' '
@@ -281,6 +293,7 @@ function Convert-SimpleCommand($words, [string]$shell, $rules) {
 # nested), and final says words need no further reading.
 function Read-Program($words, [int]$i, [string]$shell, $rules) {
   $name = Get-ProgramName ([string]$words[$i])
+  if ($shell -eq 'bash' -and $i -gt 0 -and [string]$words[$i - 1] -eq '.') { $src = Read-Source $words $i $name; if ($src) { return $src } }
   if (-not $script:ReadPrograms.ContainsKey($name) -and -not $script:InterpreterRx.IsMatch($name) -and -not $script:ProcessStartRx.IsMatch([string]$words[$i])) { return $null }
   if ($shell -eq 'powershell') {
     if ($script:StartNames -contains $name) { return (Read-StartProcess $words $i) }
@@ -298,7 +311,7 @@ function Read-Program($words, [int]$i, [string]$shell, $rules) {
   if ($run) { return $run }
   if ($script:Wrappers.ContainsKey($name)) { return (Read-Wrapper $words $i $name) }
   if ($name -eq 'eval' -and $shell -eq 'bash') { return (Read-Eval $words $i) }
-  if ($name -eq 'source' -and $shell -eq 'bash' -and $i + 1 -lt $words.Count -and ([string]$words[$i + 1]).Contains($script:ANY)) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'full' } } }
+  if ($shell -eq 'bash') { $src = Read-Source $words $i $name; if ($src) { return $src } }
   if ($name -eq 'find') { return (Read-FindExec $words $i) }
   $r = Read-PackageRunner $words $i $rules
   if ($r) { return $r }
@@ -509,6 +522,9 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   # PowerShell's reader marks the commands after which the folder is one the guard did not follow (-1: from the start).
   $psLost = $read['lost']
   if ($psLost -and $psLost.ContainsKey(-1)) { $st.lost = $true }
+  # A bash function or alias defined in the command (cd() { builtin cd guard; }) may change the folder wherever it is
+  # called: with a folder change anywhere in the text, no folder is followed.
+  if ($shell -eq 'bash' -and $cmd.IndexOf('(') + $cmd.IndexOf('alias') + $cmd.IndexOf('function') -gt -3 -and $script:BashDefRx.IsMatch($cmd) -and $script:FolderWordRx.IsMatch($cmd)) { $st.lost = $true; $st['sticky'] = $true }
   $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
   # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias), or
   # bash's BASH_CMDS or BASH_ALIASES, which can make any name run another program.
@@ -544,11 +560,13 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
       [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']) })
       if ($mayShip) { Add-NestedHint $writes $n $before[$k] $rules }
     }
+    $hereMoved = $false
     if ($c.stdin) {
       $src = Get-StdinText $read $k $prev $shell $rules $ctx
       if ($src.unsure) { $unsure = $true }
       elseif ($src.text) {
         foreach ($n in (Get-StdinNested $src.text $c.stdin)) {
+          if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true }
           [void]$nested.Add($n + @{ cds = $st.cds; lost = ($st.lost -or [bool]$n['moved'] -or $c.moved) })
           if ($mayShip) { Add-NestedHint $writes $n $before[$k] $rules }
         }
@@ -570,10 +588,12 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
       # A bare cd goes to $HOME, which the command may set itself.
       if ($fc -and $fc['dir'] -eq '~' -and $null -ne $ctx -and (Test-Assigned $ctx 'HOME')) { $fc = @{ kind = 'lost' } }
       if ($fc) { Update-FolderState $st $fc $cdpath }
+      if ($st['sticky']) { $st.lost = $true }
     }
     if ($psLost -and $psLost.ContainsKey($k)) { $st.lost = $true }
     # Text run in this shell (eval, iex, source) that changes the folder leaves it where the guard did not follow.
-    foreach ($n in $c.nested) { if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $st.lost = $true } }
+    foreach ($n in $c.nested) { if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true } }
+    if ($hereMoved) { $st.lost = $true }
     if ($c.moved -or ($st.lost -and -not $wasLost)) { [void]$sb.Append($script:UNFOLLOWED) }
     if ($c.moved) { $after = $true }
     if ($script:DrivePrograms -contains $name) { $drives = $true }
@@ -630,7 +650,7 @@ function Test-TextWrites([string]$text, [string]$shell, $rules, [int]$depth) {
 # The texts a stdin-fed program runs: a shell's script, or an interpreter's code (see Get-CodeNested).
 function Get-StdinNested([string]$text, $how) {
   if ($how.mode -eq 'code') { return (Get-CodeNested $text) }
-  return , @(@{ text = $text; shell = $how.shell; mode = 'full' })
+  return , @(@{ text = $text; shell = $how.shell; mode = 'full'; here = [bool]$how['here'] })
 }
 
 # Arguments of a program the guard has no reader for that may hold a command's text (trap 'git "push" origin main'

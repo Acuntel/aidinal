@@ -6,6 +6,9 @@
 $script:ShellNames = @('bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish')
 $script:InterpreterRx = New-Regex '^(?:python[\d.]*|py|pythonw|node|nodejs|perl|ruby)$'
 $script:CmdRunRx = New-Regex '^/{1,2}[ckr](?<t>.*)$'
+# A script word that is the program's own stdin: -, /dev/stdin, /dev/fd/N, /proc/self/fd/N or /proc/<pid>/fd/N (a
+# heredoc or here-string may stand on any of those numbers).
+$script:StdinDevRx = New-Regex '^(?:-|/dev/stdin|/dev/fd/\d+|/proc/(?:self|thread-self|\d+|\$\$|\uE0FE)/fd/\d+)$'
 # PowerShell's own options that take a value (-ExecutionPolicy Bypass, -WindowStyle Hidden and the like).
 $script:PsValueOptions = @('executionpolicy', 'windowstyle', 'version', 'inputformat', 'outputformat', 'psconsolefile', 'configurationname',
   'settingsfile', 'custompipename')
@@ -99,9 +102,12 @@ function Read-ShellRun($words, [int]$i) {
     if ($j -lt $words.Count) { return @{ words = $null; nested = @(@{ text = [string]$words[$j]; shell = 'bash'; mode = 'full' }) } }
     return @{ words = $null; nested = @() }
   }
-  if ($hasS -or $j -ge $words.Count -or ([string]$words[$j]).Contains($script:ANY)) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'full' } } }
+  if ($hasS -or $j -ge $words.Count -or (Test-StdinScript ([string]$words[$j]))) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'full' } } }
   return $null
 }
+
+# Whether a script word is text the program reads from its stdin: a stdin device, or a <( ) the guard read as ANY.
+function Test-StdinScript([string]$w) { return ($w.Contains($script:ANY) -or $script:StdinDevRx.IsMatch($w)) }
 
 # cmd /c text (or /k, /r, //c from Git Bash, with /d, /s and the like before it): the rest of the line runs as a
 # cmd command. With no /c, cmd runs what it reads on stdin.
@@ -165,8 +171,8 @@ function Read-InterpreterRun($words, [int]$i, [string]$name) {
       if ($null -eq $code) { return $null }
       return @{ words = $null; nested = (Get-CodeNested $code) }
     }
-    if ($w -eq '-') { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code' } } }
     if ($script:InterpValueOptions -ccontains $w) { if ($w -ceq '-m') { return $null }; $j++; continue }
+    if (Test-StdinScript $w) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code' } } }
     if (-not $w.StartsWith('-')) { return $null }
   }
   return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code' } }
