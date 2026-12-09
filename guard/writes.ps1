@@ -6,7 +6,7 @@
 # How each program writes: remove (every argument, and what a folder holds), all (every argument may be a path it
 # changes), move and copy (sources, destination, destination/name), rename (the new name sits in the old one's
 # folder), newitem (New-Item's -Path and -Name, and a link's target), sed (only with -i), dd (of=), curl (-o, -O),
-# out (an output option), fsutil (hardlink create).
+# out (an output option), fsutil (hardlink create), git (rm, mv, checkout and restore; see Add-GitWrites).
 $script:WritePrograms = @{
   'rm' = 'remove'; 'rmdir' = 'remove'; 'unlink' = 'remove'; 'del' = 'remove'; 'erase' = 'remove'; 'rd' = 'remove'; 'remove-item' = 'remove'
   'ri' = 'remove'; 'robocopy' = 'remove'
@@ -18,7 +18,7 @@ $script:WritePrograms = @{
   'ren' = 'rename'; 'rename' = 'rename'; 'rename-item' = 'rename'; 'rni' = 'rename'
   'new-item' = 'newitem'; 'ni' = 'newitem'
   'sed' = 'sed'; 'dd' = 'dd'; 'curl' = 'curl'; 'wget' = 'out'; 'invoke-webrequest' = 'out'; 'iwr' = 'out'; 'invoke-restmethod' = 'out'; 'irm' = 'out'
-  'fsutil' = 'fsutil'
+  'fsutil' = 'fsutil'; 'git' = 'git'
 }
 $script:PsCmdlets = @('cpi', 'copy-item', 'mi', 'move-item', 'rni', 'rename-item', 'ni', 'new-item')
 # wget -O, --output-document; Invoke-WebRequest -OutFile; the value after it or inside it.
@@ -32,23 +32,27 @@ $script:PsParamRx = New-Regex '^[-\u2013\u2014\u2015](?<n>[A-Za-z][\w-]*)(?<c>:(
 $script:PsDashRx = New-Regex '^[\u2013\u2014\u2015]'
 $script:PsCommonValues = @('erroraction', 'warningaction', 'informationaction', 'errorvariable', 'warningvariable', 'informationvariable', 'outvariable',
   'outbuffer', 'pipelinevariable', 'credential')
-$script:PsCommonSwitches = @('verbose', 'debug', 'whatif', 'confirm', 'usetransaction', 'force', 'passthru')
+$script:PsCommonSwitches = @('verbose', 'debug', 'whatif', 'confirm', 'usetransaction')
+# Windows programs that take /x switches from any shell (//x from Git Bash, which would turn /x into a drive path).
+$script:WinSwitchPrograms = @('xcopy', 'robocopy', 'attrib', 'fsutil', 'mklink')
+$script:WinSwitchRx = New-Regex '^/{1,2}[a-z?][\w?-]*(?::[\s\S]*)?$'
 
 # Whether a word is an option rather than a path.
-function Test-OptionWord([string]$w, [string]$shell) {
+function Test-OptionWord([string]$w, [string]$shell, [bool]$win = $false) {
   if ($w.StartsWith('-') -or $script:PsDashRx.IsMatch($w)) { return $true }
+  if ($win) { return $script:WinSwitchRx.IsMatch($w) }
   return ($shell -eq 'cmd' -and $w -match '^/[a-z?]{1,3}(?::.*)?$')
 }
 
 # The words after the program that are not options, and the values given inside options (--x=path, -Path:path, of=path).
-function Get-PathWords($args2, [string]$shell) {
+function Get-PathWords($args2, [string]$shell, [bool]$win = $false) {
   $out = New-Object System.Collections.ArrayList
   foreach ($w in $args2) {
     $s = [string]$w
     if ($s -eq '') { continue }
     $m = $script:OptValueRx.Match($s)
     if ($m.Success) { [void]$out.Add($m.Groups['v'].Value); continue }
-    if (-not (Test-OptionWord $s $shell)) { [void]$out.Add($s) }
+    if (-not (Test-OptionWord $s $shell $win)) { [void]$out.Add($s) }
   }
   return , @($out)
 }
@@ -82,7 +86,8 @@ function Read-PsParams($args2, $values, $switches) {
     if ($hits.Count -ne 1) { $ok = $false; continue }
     $p = $hits[0]
     if ($allS -contains $p) { [void]$sw.Add($p); continue }
-    if ($m.Groups['c'].Success) { $named[$p] = $m.Groups['v'].Value } elseif ($k + 1 -lt $args2.Count) { $named[$p] = [string]$args2[$k + 1]; $k++ }
+    # -Name:value; -Name: value takes the next word, as -Name value does.
+    if ($m.Groups['c'].Success -and $m.Groups['v'].Value -ne '') { $named[$p] = $m.Groups['v'].Value } elseif ($k + 1 -lt $args2.Count) { $named[$p] = [string]$args2[$k + 1]; $k++ }
   }
   return @{ named = $named; switches = @($sw); pos = @($pos); ok = $ok }
 }
@@ -123,8 +128,9 @@ function Add-Write($out, [string]$path, $reach, [bool]$literal) {
 # the guard cannot tell the destination, every path word counts as written.
 function Add-CopyWrites($out, [string]$name, $args2, $paths, [string]$shell, [bool]$isMove) {
   $dest = $null; $sources = @(); $ok = $true; $recurse = $false; $link = $false
-  if ($shell -eq 'powershell' -or $script:PsCmdlets -contains $name) {
-    $b = Read-PsParams $args2 @('path', 'literalpath', 'lp', 'pspath', 'destination', 'filter', 'include', 'exclude', 'fromsession', 'tosession') @('recurse', 'container')
+  # In PowerShell cp, copy, mv and move are Copy-Item and Move-Item; xcopy and install are programs.
+  if (($shell -eq 'powershell' -and $name -notin 'xcopy', 'install') -or $script:PsCmdlets -contains $name) {
+    $b = Read-PsParams $args2 @('path', 'literalpath', 'lp', 'pspath', 'destination', 'filter', 'include', 'exclude', 'fromsession', 'tosession') @('recurse', 'container', 'force', 'passthru')
     $recurse = $b.switches -contains 'recurse'
     $srcs = @(foreach ($k in 'path', 'literalpath', 'lp', 'pspath') { if ($b.named.ContainsKey($k)) { $b.named[$k] } })
     $pos = @($b.pos)
@@ -136,7 +142,7 @@ function Add-CopyWrites($out, [string]$name, $args2, $paths, [string]$shell, [bo
   } else {
     $t = Get-TargetDir $args2
     $flags = (@($args2 | Where-Object { ([string]$_) -cmatch '^-[a-zA-Z]+$' }) -join '')
-    $long = @($args2 | ForEach-Object { ([string]$_).ToLowerInvariant() })
+    $long = @($args2 | ForEach-Object { ([string]$_).ToLowerInvariant() -replace '^//', '/' })
     $recurse = ($flags -cmatch '[rRa]') -or ($long -contains '--recursive') -or ($long -contains '--archive') -or ($long -contains '/s') -or ($long -contains '/e')
     $link = ($name -eq 'cp') -and (($flags -cmatch '[ls]') -or ($long -contains '--link') -or ($long -contains '--symbolic-link'))
     if ($t) { $dest = $t; $sources = @($paths | Where-Object { $_ -ne $t }) }
@@ -144,23 +150,23 @@ function Add-CopyWrites($out, [string]$name, $args2, $paths, [string]$shell, [bo
     else { $sources = @($paths) }
   }
   if (-not $ok) { foreach ($p in $paths) { Add-Write $out $p $(if ($isMove) { 'yes' } else { $false }) $false }; return }
-  foreach ($s in $sources) { if ($isMove) { Add-Write $out $s 'yes' $false } elseif ($link) { Add-Write $out $s $false $false } }
+  foreach ($s in $sources) { if ($isMove -or $link) { Add-Write $out $s 'yes' $false } }
   if (-not $dest) { return }
   Add-Write $out $dest $(if ($recurse) { 'yes' } elseif ($isMove) { 'new' } else { $false }) $false
   foreach ($s in $sources) { Add-Write $out (Join-Leaf $dest $s) $(if ($isMove -or $recurse) { 'yes' } else { $false }) $false }
 }
 
 # New-Item -Path DIR -Name NAME writes DIR/NAME; a link (-ItemType HardLink, SymbolicLink or Junction) also makes its
-# -Target (or -Value) another name for what it points at.
+# -Target (or -Value) another name for what it points at, and for a folder for all it holds.
 function Add-NewItemWrites($out, $args2, $paths) {
-  $b = Read-PsParams $args2 @('path', 'name', 'itemtype', 'type', 'value', 'target') @()
+  $b = Read-PsParams $args2 @('path', 'name', 'itemtype', 'type', 'value', 'target') @('force')
   if (-not $b.ok) { foreach ($p in $paths) { Add-Write $out $p $false $false }; return }
   $pathList = @(if ($b.named.ContainsKey('path')) { $b.named['path'] } elseif ($b.pos.Count -gt 0) { $b.pos[0] } else { '.' })
   foreach ($p in $pathList) {
     if ($b.named.ContainsKey('name')) { Add-Write $out (([string]$p).TrimEnd('\', '/') + '/' + $b.named['name']) $false $false } else { Add-Write $out $p $false $false }
   }
   $type = if ($b.named.ContainsKey('itemtype')) { $b.named['itemtype'] } elseif ($b.named.ContainsKey('type')) { $b.named['type'] } else { '' }
-  if ($script:LinkTypeRx.IsMatch([string]$type)) { foreach ($k in 'target', 'value') { if ($b.named.ContainsKey($k)) { Add-Write $out $b.named[$k] $false $false } } }
+  if ($script:LinkTypeRx.IsMatch([string]$type)) { foreach ($k in 'target', 'value') { if ($b.named.ContainsKey($k)) { Add-Write $out $b.named[$k] 'yes' $false } } }
 }
 
 # curl -o FILE (and -sSo, --output) writes FILE; -O, --remote-name, -OJ and --remote-name-all write each URL's last
@@ -204,12 +210,14 @@ function Get-CommandWrites($words, [string]$shell) {
   $name = Get-ProgramName ([string]$words[$i])
   $kind = $script:WritePrograms[$name]
   if (-not $kind) { return , @() }
+  if ($kind -eq 'git') { Add-GitWrites $out $words ($i + 1); return , @($out) }
   $args2 = Get-WordsFrom $words ($i + 1)
-  $paths = Get-PathWords $args2 $shell
+  $paths = Get-PathWords $args2 $shell ($script:WinSwitchPrograms -contains $name)
   $lits = if ($shell -eq 'powershell') { Get-LiteralPaths $args2 } else { @() }
   switch ($kind) {
     'remove' { foreach ($p in $paths) { Add-Write $out $p 'yes' ($lits -contains $p) } }
-    'all' { foreach ($p in $paths) { Add-Write $out $p $false ($lits -contains $p) } }
+    # A link (ln, mklink) to a folder is another name for all it holds.
+    'all' { $reach = if ($name -in 'ln', 'mklink') { 'yes' } else { $false }; foreach ($p in $paths) { Add-Write $out $p $reach ($lits -contains $p) } }
     'move' { Add-CopyWrites $out $name $args2 $paths $shell $true }
     'copy' { Add-CopyWrites $out $name $args2 $paths $shell $false }
     'rename' {
@@ -226,6 +234,44 @@ function Get-CommandWrites($words, [string]$shell) {
   return , @($out)
 }
 
+# git rm, mv, checkout and restore change the files they name (and all a folder holds), from the folder each git -C
+# reaches; a pathspec with magic (:/x from the top, :(glob)x) or read from a file could be any. git checkout NAME
+# switches branch: before --, a word the guard cannot read is taken for a branch. A branch switch, a reset or a pull
+# changes files the guard cannot list, and is not read here.
+$script:GitPathCommands = @('rm', 'mv', 'checkout', 'restore')
+$script:RootedRx = New-Regex '^(?:[\\/]|[A-Za-z]:|~)'
+function Add-GitWrites($out, $words, [int]$from) {
+  $dir = ''; $k = $from
+  for (; $k -lt $words.Count; $k++) {
+    $w = [string]$words[$k]
+    if ($w -cin '-C', '-c' -and $k + 1 -lt $words.Count) {
+      $k++
+      if ($w -ceq '-C') { $d = [string]$words[$k]; $dir = $(if ($dir -and -not $script:RootedRx.IsMatch($d)) { $dir.TrimEnd('\', '/') + '/' + $d } else { $d }) }
+      continue
+    }
+    if (-not $w.StartsWith('-')) { break }
+  }
+  if ($k -ge $words.Count -or $script:GitPathCommands -cnotcontains [string]$words[$k]) { return }
+  $sub = [string]$words[$k]; $rest = Get-WordsFrom $words ($k + 1)
+  $dd = [Array]::IndexOf([object[]]$rest, '--'); $end = if ($dd -ge 0) { $dd } else { $rest.Count }
+  $paths = New-Object System.Collections.ArrayList
+  foreach ($p in (Get-PathWords (Get-WordsBefore $rest $end) 'bash')) {
+    if ($sub -eq 'checkout' -and $p.Contains($script:ANY)) { continue }
+    [void]$paths.Add((Join-GitPath $p $dir))
+  }
+  for ($j = $end + 1; $j -lt $rest.Count; $j++) { [void]$paths.Add((Join-GitPath ([string]$rest[$j]) $dir)) }
+  foreach ($w in $rest) { if (([string]$w).StartsWith('--pathspec-from-file')) { [void]$paths.Add($script:ANY) } }
+  if ($sub -eq 'mv') { Add-CopyWrites $out 'mv' $rest @($paths) 'bash' $true; return }
+  foreach ($p in $paths) { Add-Write $out $p 'yes' $false }
+}
+
+# A path git is given, from the folder git -C reached; pathspec magic (:/x, :(glob)x, :!x) as ANY.
+function Join-GitPath([string]$p, [string]$dir) {
+  if ($p.StartsWith(':')) { return $script:ANY }
+  if ($dir -and -not $script:RootedRx.IsMatch($p)) { return ($dir.TrimEnd('\', '/') + '/' + $p) }
+  return $p
+}
+
 $script:CdPrograms = @('cd', 'chdir', 'sl', 'set-location')
 $script:PushPrograms = @('pushd', 'push-location')
 $script:PopPrograms = @('popd', 'pop-location')
@@ -238,10 +284,12 @@ function Get-FolderChange($words, [string]$shell) {
   $i = Find-ProgramIndex $words
   if ($i -lt 0) { return $null }
   $name = Get-ProgramName ([string]$words[$i])
-  if ($script:PopPrograms -contains $name) { return @{ kind = 'pop' } }
-  $isPush = $script:PushPrograms -contains $name
-  if (-not $isPush -and $script:CdPrograms -notcontains $name) { return $null }
+  $isPop = $script:PopPrograms -contains $name; $isPush = $script:PushPrograms -contains $name
+  if (-not $isPop -and -not $isPush -and $script:CdPrograms -notcontains $name) { return $null }
   $args2 = Get-WordsFrom $words ($i + 1)
+  # pushd and popd +N, -N and -n turn or edit the stack, and -StackName (-s, -St:x) picks another stack: not followed.
+  foreach ($a in $args2) { if ([string]$a -match '^(?:[+-]\d+|-n|[-\u2013\u2014\u2015]s(?:t\w*)?(?::[\s\S]*)?)$') { return @{ kind = 'lost' } } }
+  if ($isPop) { return @{ kind = 'pop' } }
   if ($args2.Count -eq 1 -and [string]$args2[0] -eq '-') { if ($isPush) { return @{ kind = 'lost' } }; return @{ kind = 'back' } }
   $pw = Get-PathWords $args2 $shell
   $dirs = @($pw | Where-Object { $_ -ne '/d' -and $_ -ne '/D' })
@@ -282,6 +330,9 @@ function Expand-WritePath([string]$base, [string]$p, [bool]$literal, $rules, $ct
     $f = Resolve-PathFrom $base $q
     return @{ fulls = @($f | Where-Object { $_ }); unsure = (-not $f) }
   }
+  # A bracket group ([ab], [a-c], bash's [!x] and [^x], [[:alpha:]]) matches one character: read as ?, so no
+  # negation or class the shell reads its own way is missed.
+  if ($q.IndexOf('[') -ge 0) { $q = $script:BracketRx.Replace($q, '?') }
   $parts = @($q -split '[\\/]')
   $first = 0
   while ($first -lt $parts.Count -and $parts[$first].IndexOfAny([char[]]'*?[') -lt 0) { $first++ }
@@ -337,12 +388,14 @@ function Test-WriteReach($w, [string]$full) {
 }
 
 $script:NullDeviceRx = New-Regex '^(?:/dev/(?:null|stdout|stderr|stdin|tty|fd/\d+)|nul:?|con:?|\$null|\\\\\.\\nul)$'
+$script:BracketRx = New-Regex '\[[!^]?\]?(?:\[:[a-z]+:\]|[^\]\\/])*\]'
 
 # The verdict for one write, or $null when it passes.
 function Test-OneWrite($w, [string]$p, $rules, $ctx) {
   $ask = New-Verdict 'ask' 'protected' $rules.Protected.say
   if ($p.Contains($script:ANY)) { return $ask }
   $p = Get-CollapsedPath $p
+  if ($p.Contains($script:ANY)) { return $ask }
   if ($script:NullDeviceRx.IsMatch($p)) { return $null }
   if ($p -match '^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::(?<r>[\s\S]+)$') { $p = $Matches['r'] }
   elseif ($p -match '^[\w.\\-]+::') { return $ask }
@@ -367,6 +420,8 @@ function Test-OneWrite($w, [string]$p, $rules, $ctx) {
 # into a folder that holds one, holds what the guard cannot read, or follows a folder change the guard cannot follow.
 function Test-ShellWrites($writes, $rules, $ctx) {
   foreach ($w in $writes) {
+    # A hint (text run inside the command writes) is judged where that text is read, not here.
+    if ($w['hint']) { continue }
     $p = (ConvertFrom-RuleText ([string]$w.path)).Trim()
     if (-not $p) { continue }
     $v = Test-OneWrite $w $p $rules $ctx

@@ -128,19 +128,27 @@ function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = 
   return (Test-ShipGate $ships $text $ctx $remote $writes)
 }
 
-# Variables a command sets itself (X=..., export X=, read X, for X in, $x = ..., $env:X = ..., set X=): their
-# values are not the call's own, so the guard does not read them from its environment.
+# Variables a command sets itself (X=..., export X=, read X Y, for X in, select X, printf -v X, mapfile X,
+# getopts s X, $x = ..., $env:X = ..., set X=): their values are not the call's own, so the guard does not read
+# them from its environment.
 $script:AssignedRx = @{
-  bash = New-Regex '(?:^|[\s;&|(`])(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(?<n>[A-Za-z_]\w*)\+?=|\b(?:read\s+(?:-\w+\s+)*|for\s+)(?<n>[A-Za-z_]\w*)'
+  bash = New-Regex ('(?:^|[\s;&|(`])(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(?<n>[A-Za-z_]\w*)\+?=|\b(?:for|select)\s+(?<n>[A-Za-z_]\w*)' +
+    '|\bread\s+(?:-\w+\s+(?:(?:"[^"]*"|''[^'']*'')\s+)?)*(?:(?<n>[A-Za-z_]\w*)\b[ \t]*)+|\bprintf\s+(?:-\w+\s+)*?-v\s*(?<n>[A-Za-z_]\w*)' +
+    '|\b(?:mapfile|readarray)\s+(?:-\w+\s+(?:[^\s-]\S*\s+)?)*(?<n>[A-Za-z_]\w*)|\bgetopts\s+\S+\s+(?<n>[A-Za-z_]\w*)')
   powershell = New-Regex '\$(?<n>(?:env:)?[A-Za-z_]\w*)\s*[-+*/]?=(?!=)|\b(?:Set-Item|si|New-Item|ni)\s+(?:-Path\s+)?(?<n>env:\w+)|SetEnvironmentVariable\(\s*[''"](?<e>\w+)'
   cmd = New-Regex '\bset\s+"?(?<n>[A-Za-z_]\w*)='
 }
+
+# CDPATH named in the command once its quotes and escapes are gone, however it is set (CDPATH=, +=, ${CDPATH:=x},
+# read, printf -v, mapfile, export CD''PATH=, $env:CDPATH), though not where it is only read ($CDPATH, ${CDPATH:-x}):
+# bash's cd may then go where the guard cannot follow (see Set-FolderTo).
+$script:CdPathRx = New-Regex '(?<![\w$])(?<!\$\{)CDPATH\b|\$\{CDPATH:?='
 
 function Get-AssignedNames([string]$cmd) {
   $names = @{}
   foreach ($shell in 'bash', 'powershell', 'cmd') {
     foreach ($m in $script:AssignedRx[$shell].Matches($cmd)) {
-      if ($m.Groups['n'].Success) { $names[$m.Groups['n'].Value] = $true }
+      foreach ($c in $m.Groups['n'].Captures) { $names[$c.Value] = $true }
       if ($m.Groups['e'].Success) { $names['env:' + $m.Groups['e'].Value] = $true }
     }
   }
@@ -172,7 +180,7 @@ function Get-NestedContext($ctx, $n) {
 # (interpreter code) and loose (an argument that holds a command's text), which are judged only for what they
 # would send, spend or ship.
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0, [string]$mode = 'full') {
-  if ($depth -eq 0) { $ctx['Assigned'] = Get-AssignedNames $cmd }
+  if ($depth -eq 0) { $ctx['Assigned'] = Get-AssignedNames $cmd; $ctx['CdPath'] = $script:CdPathRx.IsMatch(($cmd -replace '[''"\\`^]', '')) }
   if (-not $mode) { $mode = 'full' }
   $full = $mode -eq 'full'
   $flat = Get-FlatCommand $cmd
@@ -197,11 +205,11 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
     if ($v.verdict -ne 'allow') { return $v }
   }
   if ($full -and $read.unsure) { return (New-UnsureVerdict $rules $ctx) }
-  if ($depth -lt $script:NEST_MAX) {
-    foreach ($n in $loose) {
-      $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) 'loose'
-      if ($v.verdict -ne 'allow') { return $v }
-    }
+  # Words that may hold a command's text, past NEST_MAX levels, are text the guard has not read.
+  if ($loose.Count -gt 0 -and $depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
+  foreach ($n in $loose) {
+    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) 'loose'
+    if ($v.verdict -ne 'allow') { return $v }
   }
   return (New-Verdict 'allow' '' '')
 }

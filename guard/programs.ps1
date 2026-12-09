@@ -50,6 +50,15 @@ $script:SubcommandTools = @{ 'git' = 1; 'npm' = 1; 'pnpm' = 1; 'yarn' = 1; 'bun'
 $script:ScriptVerbs = @('run', 'run-script', 'rum', 'urn', 'exec', 'x', 'dlx')
 $script:DeployTools = @('vercel', 'netlify', 'wrangler', 'firebase', 'fly', 'flyctl', 'railway', 'serverless', 'sls', 'cdk', 'sam', 'amplify', 'eb')
 $script:AliasPrograms = @('alias', 'set-alias', 'sal', 'new-alias', 'nal')
+# git config keys that can turn a word into another command: an alias, or another config file that may hold one.
+$script:GitAliasKeyRx = '^(?:alias|include|includeif)\.'
+# git's config given by environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT with GIT_CONFIG_KEY_0, GIT_CONFIG_GLOBAL)
+# can hold an alias too; GIT_CONFIG_NOSYSTEM only leaves a file out.
+$script:GitConfigVarRx = New-Regex '\bGIT_CONFIG(?!_NOSYSTEM\b)\w*\s*\+?=|(?:env:|SetEnvironmentVariable\(\s*[''"])GIT_CONFIG(?!_NOSYSTEM\b)'
+# The git commands whose files Add-GitWrites reads; any other git command is passed over before it.
+$script:GitWriteRx = New-Regex '\b(?:rm|mv|checkout|restore)\b'
+# A .NET process made by hand (New-Object Diagnostics.ProcessStartInfo, [Diagnostics.Process]::new()).
+$script:ProcessTypeRx = New-Regex '^\[?(?:System\.)?Diagnostics\.Process(?:StartInfo)?(?:\]::new)?$'
 $script:DrivePrograms = @('new-psdrive', 'ndr', 'mount', 'subst', 'net')
 # Programs Read-Program reads (with the interpreters and [Diagnostics.Process]::Start); any other runs as written.
 $script:ReadPrograms = @{}
@@ -66,11 +75,13 @@ function Get-ProgramName([string]$w) {
   return $script:ProgramExtRx.Replace($leaf.ToLowerInvariant(), '')
 }
 
-# Where the program's name is among the words: after assignments and words such as sudo or exec. -1 when none.
+# Where the program's name is among the words: after assignments and words such as sudo or exec, and after a
+# function's name (function g { git "$@"; }: its body is what runs when g is called). -1 when none.
 function Find-ProgramIndex($words) {
   for ($i = 0; $i -lt $words.Count; $i++) {
     $w = [string]$words[$i]
     if ($script:AssignRx.IsMatch($w) -or $script:LeadWords -contains $w.ToLowerInvariant()) { continue }
+    if ($w -ceq 'function') { $i++; continue }
     return $i
   }
   return -1
@@ -150,11 +161,13 @@ function Read-StartProcess($words, [int]$i) {
       continue
     }
     $key = if ($script:StartSwitches -contains $p) { '' } else { $p }
-    if ($m.Groups['c'].Success -and $key) { $named[$key] = $m.Groups['v'].Value; if ($key -eq 'argumentlist') { [void]$argv.Add($m.Groups['v'].Value) }; $key = $(if ($key -eq 'argumentlist') { $key } else { '' }) }
+    # -Name:value; -Name: value takes the next word, as -Name value does.
+    if ($m.Groups['c'].Success -and $key -and $m.Groups['v'].Value -ne '') { $named[$key] = $m.Groups['v'].Value; if ($key -eq 'argumentlist') { [void]$argv.Add($m.Groups['v'].Value) }; $key = $(if ($key -eq 'argumentlist') { $key } else { '' }) }
   }
   $file = if ($named.ContainsKey('filepath')) { $named['filepath'] } elseif ($pos.Count -gt 0) { $pos[0]; $pos.RemoveAt(0) } else { '' }
   $all = @(@($argv) + @($pos) | ForEach-Object { Split-ArgvText $_ } | ForEach-Object { $_ })
-  return @{ words = @((Get-WordsBefore $words $i) + @($file) + $all); moved = $named.ContainsKey('workingdirectory') }
+  # A program the guard cannot read ((Get-Command git).Source, $exe) could be any program.
+  return @{ words = @((Get-WordsBefore $words $i) + @($file) + $all); moved = $named.ContainsKey('workingdirectory'); unsure = ([string]$file).Contains($script:ANY) }
 }
 
 # timeout 60 cmd, nice -n 5 cmd, stdbuf -oL cmd, xargs -I{} cmd {}: the command they run. xargs adds the words it
@@ -251,8 +264,10 @@ function Read-Program($words, [int]$i, [string]$shell, $rules) {
     if ($script:StartNames -contains $name) { return (Read-StartProcess $words $i) }
     if ($script:ProcessStartRx.IsMatch([string]$words[$i])) {
       $argText = if ($i + 2 -lt $words.Count) { [string]$words[$i + 2] } else { '' }
-      $file = if ($i + 1 -lt $words.Count) { @($words[$i + 1]) } else { @() }
-      return @{ words = @((Get-WordsBefore $words $i) + $file + (Split-ArgvText $argText)); final = $true }
+      $file = @(if ($i + 1 -lt $words.Count) { $words[$i + 1] })
+      # Start($startInfo) or a program the guard cannot read: it cannot tell what runs.
+      $lost = $file.Count -eq 0 -or ([string]$file[0]).Contains($script:ANY)
+      return @{ words = @((Get-WordsBefore $words $i) + $file + (Split-ArgvText $argText)); final = $true; unsure = $lost }
     }
     if ($name -in 'invoke-expression', 'iex') { return (Read-InvokeExpression $words $i) }
   }
@@ -290,8 +305,12 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called) {
   if ($name -eq 'git') {
     for ($k = 0; $k -lt $rest.Count; $k++) {
       $s = [string]$rest[$k]
-      if (($s -ceq '-c' -and $k + 1 -lt $rest.Count -and ([string]$rest[$k + 1]) -match '^alias\.') -or $s -match '^--config-env=alias\.') { return $true }
+      if (($s -ceq '-c' -and $k + 1 -lt $rest.Count -and ([string]$rest[$k + 1]) -match $script:GitAliasKeyRx) -or $s -match '^--config-env=(?:alias|include|includeif)\.') { return $true }
       if (-not $s.StartsWith('-') -and ($k -eq 0 -or [string]$rest[$k - 1] -cnotin '-c', '-C')) { break }
+    }
+    # git config alias.p push (or an include of another config file) sets what a later git p runs.
+    if ($k -lt $rest.Count -and [string]$rest[$k] -eq 'config') {
+      for ($j = $k + 1; $j -lt $rest.Count - 1; $j++) { if ([string]$rest[$j] -match $script:GitAliasKeyRx) { return $true } }
     }
   }
   if ($script:SubcommandTools.ContainsKey($name)) {
@@ -437,9 +456,13 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   $read = Read-ShellText $cmd $shell $ctx
   $sb = New-Object System.Text.StringBuilder
   $nested = New-Object System.Collections.ArrayList; $writes = New-Object System.Collections.ArrayList
-  $unsure = [bool]$read.unsure; $loose = 0; $drives = $false; $prev = $null; $after = $false
+  $unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd))
+  $loose = 0; $drives = $false; $prev = $null; $after = $false
+  # Only a command that may ship under the checks gate needs to know whether text it runs inside writes first (see
+  # Add-NestedHint and Test-WritesBefore).
+  $mayShip = $null -ne $ctx -and ([string]$ctx.Env['AIDINAL_SHIP_GATE']).Trim() -eq 'checks' -and $rules.Ship.anyRx.IsMatch($cmd)
   $st = @{ cds = @(); lost = ($null -ne $ctx -and [bool]$ctx['Lost']); prev = $null; stack = @() }
-  $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and [bool](Get-EnvValue $ctx 'CDPATH'))
+  $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
   $before = @{}; $saved = New-Object System.Collections.Stack
   for ($k = 0; $k -lt $read.parts.Count; $k++) {
     $p = $read.parts[$k]
@@ -458,11 +481,22 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     # Only a command holding an expansion, or one that can name another program (git -c alias., alias), can be unsure.
     if ($c.unsure -or (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name) -and
         (Test-UnsureWords $c.words $shell $rules ($read.calls.ContainsKey($k))))) { $unsure = $true }
-    foreach ($n in $c.nested) { [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']) }) }
+    if ($shell -eq 'powershell' -and $joined.IndexOf('Diagnostics.Process', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+      foreach ($w in $c.words) { if ($script:ProcessTypeRx.IsMatch([string]$w)) { $unsure = $true } }
+    }
+    foreach ($n in $c.nested) {
+      [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']) })
+      if ($mayShip) { Add-NestedHint $writes $n $before[$k] $rules }
+    }
     if ($c.stdin) {
       $src = Get-StdinText $read $k $prev $shell $rules $ctx
       if ($src.unsure) { $unsure = $true }
-      elseif ($src.text) { foreach ($n in (Get-StdinNested $src.text $c.stdin)) { [void]$nested.Add($n + @{ cds = $st.cds; lost = ($st.lost -or [bool]$n['moved'] -or $c.moved) }) } }
+      elseif ($src.text) {
+        foreach ($n in (Get-StdinNested $src.text $c.stdin)) {
+          [void]$nested.Add($n + @{ cds = $st.cds; lost = ($st.lost -or [bool]$n['moved'] -or $c.moved) })
+          if ($mayShip) { Add-NestedHint $writes $n $before[$k] $rules }
+        }
+      }
     }
     # What it writes to a pipe matters only when a pipe follows.
     $prev = $null
@@ -470,7 +504,8 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     if ($c.nested.Count -eq 0 -and -not $c.stdin -and $script:HidingRx.IsMatch($joined)) { $loose = Add-LooseWords $c.words $nested $st $loose }
     if ($loose -gt $script:LOOSE_MAX) { $unsure = $true }
     $ix = $sb.Length
-    if ($script:WritePrograms.ContainsKey($name)) {
+    # Of git's commands only rm, mv, checkout and restore write files the guard reads (see Add-GitWrites).
+    if ($script:WritePrograms.ContainsKey($name) -and ($name -ne 'git' -or $script:GitWriteRx.IsMatch($joined))) {
       foreach ($w in (Get-CommandWrites $c.words $shell)) { [void]$writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $drives; after = $after }) }
     }
     $wasLost = $st.lost
@@ -491,10 +526,38 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     [void]$writes.Add(@{ path = $r.path; reach = $false; literal = $false; cds = $b.cds; lost = $b.lost; ix = $b.ix; drives = $b.drives; after = $b.after })
   }
   foreach ($n in $read.nested) {
-    $b = if ($before.ContainsKey($n.at)) { $before[$n.at] } else { @{ cds = $st.cds; lost = $st.lost } }
+    $b = if ($before.ContainsKey($n.at)) { $before[$n.at] } else { @{ cds = $st.cds; lost = $st.lost; ix = $sb.Length } }
     [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = $b.lost })
+    if ($mayShip) { Add-NestedHint $writes $n $b $rules }
   }
   return @{ text = $sb.ToString(); nested = @($nested); writes = @($writes); unsure = $unsure }
+}
+
+# When text a command runs inside ($( ), eval, a heredoc fed to bash) writes a file, a hint goes with the command's
+# writes: no path to judge as protected (that is the nested text's own reading), but a ship after it in the same
+# command does not publish the folder that was checked (see Test-WritesBefore).
+function Add-NestedHint($writes, $n, $b, $rules) {
+  if ($n.mode -ne 'full' -or -not (Test-TextWrites $n.text $n.shell $rules 0)) { return }
+  [void]$writes.Add(@{ path = $script:ANY; hint = $true; reach = $false; literal = $false; cds = $b.cds; lost = $b.lost; ix = $b.ix; drives = $false; after = $false })
+}
+
+# Whether a text writes a file: a redirection to one, a command that writes (see Get-CommandWrites), or text it
+# runs that does, NEST_MAX levels down at most.
+function Test-TextWrites([string]$text, [string]$shell, $rules, [int]$depth) {
+  if ($depth -ge $script:NEST_MAX) { return $true }
+  $r = Read-ShellText $text $shell
+  foreach ($w in $r.writes) { if (-not $script:NullDeviceRx.IsMatch(([string]$w.path).Trim())) { return $true } }
+  $inner = New-Object System.Collections.ArrayList
+  foreach ($p in $r.parts) {
+    if ($p -is [string]) { continue }
+    $c = Convert-SimpleCommand $p $shell $rules
+    if ($c.stdin) { return $true }
+    $i = Find-ProgramIndex $c.words
+    if ($i -ge 0 -and $script:WritePrograms.ContainsKey((Get-ProgramName ([string]$c.words[$i]))) -and (Get-CommandWrites $c.words $shell).Count -gt 0) { return $true }
+    foreach ($n in $c.nested) { [void]$inner.Add($n) }
+  }
+  foreach ($n in @($r.nested) + @($inner)) { if ($n.mode -eq 'full' -and (Test-TextWrites $n.text $n.shell $rules ($depth + 1))) { return $true } }
+  return $false
 }
 
 # The texts a stdin-fed program runs: a shell's script, or an interpreter's code (see Get-CodeNested).

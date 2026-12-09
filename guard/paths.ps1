@@ -14,8 +14,21 @@ $script:LinkSeen = @{}
 $script:StreamRx = New-Regex '(?<!^[a-z]):[^\\/]*'
 $script:PathApi = $null
 
+# /proc/self/cwd (the folder the command runs in), /proc/self/root (/), and another process's folder.
+$script:ProcFolderRx = New-Regex '^/proc/(?:self|thread-self|(?<pid>\d+))/(?<k>cwd|root)(?=/|$)'
+
 # A Git Bash path (one leading /) with its . and .. parts taken out as bash takes them out, so /dev/../c/x is /c/x.
+# /proc/self/cwd/x is ./x, /proc/self/root/c/x is /c/x, and /proc/<pid>/cwd/x lies where the guard cannot tell (ANY).
 function Get-CollapsedPath([string]$p) {
+  if ($p.StartsWith('/proc/')) {
+    $m = $script:ProcFolderRx.Match($p)
+    if ($m.Success) {
+      $rest = $p.Substring($m.Length)
+      if ($m.Groups['k'].Value -eq 'root') { return (Get-CollapsedPath ('/' + $rest.TrimStart('/'))) }
+      if ($m.Groups['pid'].Success) { return ($script:ANY + $rest) }
+      return ('.' + $rest)
+    }
+  }
   if (-not $p.StartsWith('/') -or $p.StartsWith('//') -or ($p.IndexOf('/.') -lt 0)) { return $p }
   $out = New-Object System.Collections.ArrayList
   foreach ($s in $p.Split('/')) { if ($s -eq '' -or $s -eq '.') { continue }; if ($s -eq '..') { if ($out.Count) { $out.RemoveAt($out.Count - 1) } } else { [void]$out.Add($s) } }

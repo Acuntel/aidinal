@@ -134,14 +134,21 @@ function Get-PushWords([string]$rest) {
 }
 
 # Variables and options that point git at another repository, index or object store than the folder's own.
-$script:GitRepoVarRx = New-Regex '\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|NAMESPACE|ALTERNATE_OBJECT_DIRECTORIES)\b'
+$script:GitRepoVars = @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE', 'GIT_ALTERNATE_OBJECT_DIRECTORIES')
+$script:GitRepoVarRx = New-Regex ('\b(?:' + ($script:GitRepoVars -join '|') + ')\b')
+
+# Whether the call's own environment points git at another repository (then no folder's check covers a ship).
+function Test-GitRepoEnv($ctx) {
+  foreach ($n in $script:GitRepoVars) { if ([string]$ctx.Env[$n]) { return $true } }
+  return $false
+}
 
 function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
   $pre = $m.Groups['pre'].Value
   $dir = Resolve-CommandDir $cmd $m.Index $ctx
   # Every -C applies, each from the folder the one before reached.
   foreach ($c in [regex]::Matches($pre, '(?:^|\s)-C\s+("[^"]*"|''[^'']*''|\S+)')) { if ($dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value } }
-  if ($pre -match '--(?:git-dir|work-tree|namespace)\b' -or $script:GitRepoVarRx.IsMatch($cmd)) { $dir = $null }
+  if ($pre -match '--(?:git-dir|work-tree|namespace)\b' -or $script:GitRepoVarRx.IsMatch($cmd) -or (Test-GitRepoEnv $ctx)) { $dir = $null }
   $cvals = @(foreach ($c in [regex]::Matches($pre, '(?:^|\s)-c\s+("[^"]*"|''[^'']*''|\S+)')) { $c.Groups[1].Value.Trim('"', "'") })
   $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx $cvals
   if ($target.branches.Count -eq 0) { return $null }
@@ -183,7 +190,7 @@ function Find-Ships([string]$cmd, $rules, $ctx) {
   $found = New-Object System.Collections.ArrayList
   foreach ($s in $rules.Ship.commands) {
     foreach ($m in $s.regex.Matches($cmd)) {
-      $checkable = $s.checkable -and -not (Test-OtherPlace $cmd $m.Index $rules)
+      $checkable = $s.checkable -and -not (Test-OtherPlace $cmd $m.Index $rules) -and -not (Test-GitRepoEnv $ctx)
       [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @(); checkable = $checkable; kind = 'folder' })
     }
   }
@@ -265,6 +272,7 @@ function Test-WritesBefore($ship, $writes, [string]$top, $ctx) {
     if (-not $p) { continue }
     if ($p.Contains($script:ANY) -or $w.lost) { return $true }
     $p = Get-CollapsedPath $p
+    if ($p.Contains($script:ANY)) { return $true }
     if ($script:NullDeviceRx.IsMatch($p)) { continue }
     $rooted = $p -match '^(?:[\\/]|[A-Za-z]:|~)'
     $base = if ($rooted) { $ctx.Cwd } else { Get-WriteBase $w.cds $ctx }

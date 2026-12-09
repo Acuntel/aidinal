@@ -23,6 +23,13 @@ $script:InterpValueOptions = @('-m', '-W', '-X', '-r', '--require', '-I', '--imp
 $script:CodeChdirRx = New-Regex '(?:^|[^\w])(?:chdir|cd)\s*\('
 # A quoted string in code: each one is judged as a command too (os.system('git push origin main')).
 $script:CodeStringRx = New-Regex '''((?:[^''\\\r\n]|\\.)*)''|"((?:[^"\\\r\n]|\\.)*)"'
+# Where code joins two strings ('git pu' + 'sh', "a" . "b", 'a' 'b', `a` + `b`): the quotes and the + between them.
+$script:CodeJoinRx = New-Regex '(?<q>[''"`])\s*[+.]?\s*\k<q>'
+# Code that runs a program (os.system, subprocess, child_process, exec, spawn, system, qx) and builds text the guard
+# cannot read: a format ('%s' % x, '{}'.format(x), f'{x}', `${x}`), a join, or a string joined with a name.
+$script:CodeRunRx = New-Regex '\bos\.(?:system|popen|exec\w*|spawn\w*)|\bsubprocess\b|\bPopen\b|\bchild_process\b|\b(?:exec(?:Sync|File(?:Sync)?)?|spawn(?:Sync)?|system)\s*\(|\bqx\b|%x\('
+$script:CodeBuildRx = New-Regex ('[''"`]\s*%\s*[^\s=]|\.format\s*\(|\b(?:[fF]|[rR][fF]|[fF][rR])[''"]|\$\{|\.join\s*\(' +
+  '|[''"`]\s*\+\s*[A-Za-z_(]|[A-Za-z_)\]]\s*\+\s*[''"`]')
 
 # A powershell.exe option's full name from its word (-c, -Com, -EncodedCommand, -wd), or '' for any other word.
 function Get-PsOption([string]$w) {
@@ -34,15 +41,19 @@ function Get-PsOption([string]$w) {
   return 'switch'
 }
 
-# The texts one piece of code runs: the code itself and a copy with its quotes, commas and brackets as spaces
-# (subprocess.run(['git','push','origin','main']) reads as git push origin main), both for what they would send,
-# spend or ship; and each quoted string in it, as a command of its own, in a folder the guard cannot follow when
-# the code changes folder.
-function Get-CodeNested([string]$code) {
-  $moved = $script:CodeChdirRx.IsMatch($code)
+# The texts one piece of code runs, with the strings it joins read as one ('git pu' + 'sh' as 'git push'): the code
+# itself and a copy with its quotes, commas, brackets and statement ends as spaces (subprocess.run(['git','push',
+# 'origin','main']) reads as git push origin main, a=['git','push']; run(a+['origin','main']) as git push ... origin
+# main), both for what they would send, spend or ship; and each quoted string in it, as a command of its own, in a
+# folder the guard cannot follow when the code changes folder.
+function Get-CodeNested([string]$text) {
+  $moved = $script:CodeChdirRx.IsMatch($text)
+  $code = $script:CodeJoinRx.Replace($text, '')
   $out = New-Object System.Collections.ArrayList
+  # A program run with text built at run time could be any program: judged as a command the guard cannot read.
+  if ($script:CodeRunRx.IsMatch($code) -and $script:CodeBuildRx.IsMatch($code)) { [void]$out.Add(@{ text = $script:ANY; shell = 'bash'; mode = 'full' }) }
   [void]$out.Add(@{ text = $code; shell = 'bash'; mode = 'code' })
-  [void]$out.Add(@{ text = ($code -replace '[''"`,\[\](){}]', ' '); shell = 'bash'; mode = 'code' })
+  [void]$out.Add(@{ text = ($code -replace '[''"`,\[\](){};\r\n]', ' '); shell = 'bash'; mode = 'code' })
   foreach ($m in $script:CodeStringRx.Matches($code)) {
     $s = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
     [void]$out.Add(@{ text = ($s -replace '\\(.)', '$1'); shell = 'bash'; mode = 'full'; moved = $moved })
