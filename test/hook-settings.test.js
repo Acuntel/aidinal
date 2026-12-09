@@ -8,6 +8,7 @@ const path = require('path');
 
 const hookSettings = require('../lib/hook-settings');
 const configLib = require('../lib/config');
+const launch = require('../lib/launch');
 
 const ROOT_A = path.join('D:', 'apps', 'aidinal-one');
 const ROOT_B = path.join('E:', 'other place', 'aidinal-two');
@@ -42,13 +43,14 @@ test('the guard comes first: Bash|PowerShell|Monitor|mcp__.*, timeout 900, onFai
 
 // Every step hook, as formats.md lists them: event, matcher, step word, async or not, timeout.
 const STEPS = [
-  ['PreToolUse', '*', 'pre', true, 10], ['PostToolUse', '*', 'post', true, 60], ['PostToolUseFailure', undefined, 'fail', true, 10],
+  ['PreToolUse', '*', 'pre', true, 10], ['PreToolUse', 'Bash|PowerShell', 'precheck', false, 60],
+  ['PostToolUse', '*', 'post', true, 60], ['PostToolUseFailure', undefined, 'fail', true, 10],
   ['StopFailure', undefined, 'stopfail', true, 10], ['Notification', undefined, 'notify', true, 10], ['SessionStart', undefined, 'session', false, 10],
   ['SubagentStart', undefined, 'substart', true, 10], ['SubagentStop', undefined, 'substop', true, 10], ['TaskCreated', undefined, 'task', true, 10],
   ['TaskCompleted', undefined, 'task', true, 10], ['UserPromptSubmit', undefined, 'prompt', false, 10], ['Stop', undefined, 'stop', false, 10],
 ];
 
-test('hook.js runs with Node on every step: the step hooks async, prompt, stop and session sync', () => {
+test('hook.js runs with Node on every step: the step hooks async, prompt, stop, session and precheck sync', () => {
   const settings = built();
   for (const [event, matcher, word, async, timeout] of STEPS) {
     const group = settings.hooks[event].find(g => g.hooks.some(h => h.args[1] === word));
@@ -70,7 +72,12 @@ test('prewrite is sync, gets the guard\'s PowerShell, timeout 900 and onFailure 
   assert.ok(group);
   assert.equal(group.onFailure, undefined);
   assert.deepEqual(group.hooks, [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'prewrite', TOOLS.powershell], timeout: 900, onFailure: 'block' }]);
-  assert.deepEqual(pre.map(g => g.matcher), ['Bash|PowerShell|Monitor|mcp__.*', '*', 'Write|Edit|MultiEdit|NotebookEdit']);
+  assert.deepEqual(pre.map(g => g.matcher), ['Bash|PowerShell|Monitor|mcp__.*', '*', 'Write|Edit|MultiEdit|NotebookEdit', 'Bash|PowerShell']);
+});
+
+test("the precheck takes a check's snapshot before it runs: sync, timeout 60, and it never blocks (no onFailure)", () => {
+  const group = built().hooks.PreToolUse.find(g => g.matcher === 'Bash|PowerShell');
+  assert.deepEqual(group, { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'precheck'], timeout: 60 }] });
 });
 
 test('P01\'s Notification and PostToolUse entries are replaced, never doubled, and no hook runs twice', () => {
@@ -91,9 +98,15 @@ test('P01\'s Notification and PostToolUse entries are replaced, never doubled, a
     'SubagentStart', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'UserPromptSubmit']);
 });
 
-test('statusLine runs lib/statusline.js through node in shell form, the only shell-form command', () => {
+test('statusLine runs lib/statusline.js through node in shell form, the only shell-form command, and an orb finds the found Node first', () => {
   const settings = built(ROOT_B);
-  assert.deepEqual(settings.statusLine, { type: 'command', command: `node "${path.join(ROOT_B, 'lib', 'statusline.js').split(path.sep).join('/')}"` });
+  const script = path.join(ROOT_B, 'lib', 'statusline.js').split(path.sep).join('/');
+  assert.deepEqual(settings.statusLine, { type: 'command', command: `node "${script}"` }, 'formats.md: node "<root>/lib/statusline.js", read alike by cmd, PowerShell and Bash');
+  const portable = path.join('D:', 'portable apps', 'node', 'node.exe');
+  const away = hookSettings.build({ root: ROOT_B, tools: { ...TOOLS, node: portable }, config });
+  assert.equal(away.statusLine.command, `node "${script}"`, 'a quoted program first would be a string to PowerShell, not a command');
+  const env = launch.buildEnv({ base: { Path: path.join('D:', 'elsewhere') }, tools: { nodeDir: path.dirname(portable) } });
+  assert.equal(env.Path.split(';')[0], path.dirname(portable), 'an orb\'s Path starts with the found Node\'s folder, so node is that Node');
   assert.ok(everyHook(settings).every(h => Array.isArray(h.args)));
   const off = configLib.set(config, 'orb.statusLine', false);
   assert.equal(built(ROOT_A, off).statusLine, undefined);
