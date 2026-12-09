@@ -13,6 +13,7 @@ const h = require('./fixtures/guard/harness');
 const S = require('./fixtures/guard/scripts');
 const { PUSH, WORD_TABLE, OLD_PATTERNS, CONNECTOR_WORDS } = require('./fixtures/guard/words');
 const { tableCases } = require('./fixtures/guard/pstable');
+const { QUIET, quietCases } = require('./fixtures/guard/quiet');
 
 const { ROOT, GUARD, RULES, CASES, OWNER, OWNER_ID, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
 const HEADLESS_LIMIT_MS = 5000;
@@ -68,6 +69,19 @@ test('PowerShell table: a push, a deploy and a protected write give one verdict 
     const results = runCheck(file);
     const wrong = cases.filter((c, i) => results[i].verdict !== c.line.expect || results[i].why !== c.line.why)
       .map(c => `${c.name}: got ${results[cases.indexOf(c)].verdict}/${results[cases.indexOf(c)].why}`);
+    assert.deepEqual(wrong, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the quiet list stays allow under the ask gate and under the checks gate with a fresh check', () => {
+  const dir = tempDir('quiet');
+  try {
+    const repo = h.makeRepo(path.join(dir, 'repo'));
+    h.git(repo, ['remote', 'add', 'origin', 'https://example.com/pat/rooms.git']);
+    const cases = quietCases(repo);
+    assert.equal(cases.length, 2 * QUIET.length);
+    const results = checkCases(dir, cases.map(c => c.line));
+    const wrong = cases.filter((c, i) => results[i].verdict !== 'allow').map(c => `${c.name}: got ${JSON.stringify(results[cases.indexOf(c)])}`);
     assert.deepEqual(wrong, []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
