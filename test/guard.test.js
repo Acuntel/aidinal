@@ -15,9 +15,14 @@ const { PUSH, WORD_TABLE, OLD_PATTERNS, CONNECTOR_WORDS } = require('./fixtures/
 
 const { ROOT, GUARD, RULES, CASES, OWNER, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
 const HEADLESS_LIMIT_MS = 5000;
-const CHECK_LIMIT_MS = 10000;
-const CHECK_RUNS_MAX = 3;
-const DECISION_LIMIT_MS = 1000;
+// Timing is measured against the computer's own speed (see Measure-Calibration in guard/check.ps1): the guard's time
+// divided by a calibration loop's time, both taken in the same process. Load, slower cores and an Arm PC slow both
+// alike, so the ratio holds where a fixed limit would not. The limits are the build PC's ratios (an i3-1215U) with
+// 1.5 times headroom.
+// Build PC, step 1 of P19b: -Check 8567 ms against 361 ms (24); the 3,000-option decision 930 ms against 425 ms (2.2).
+const CHECK_RATIO_MAX = 36;
+const DECISION_RATIO_MAX = 3.3;
+const CHECK_SANITY_MS = 60000;
 const FILE_LINES_MAX = 800;
 const EM_DASH = '—';
 const DOT = '·';
@@ -645,15 +650,15 @@ test('the tree guard.ps1 computes is the text of formats.md\'s three commands, a
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('one decision on a command with 3,000 options takes under 1 s and still asks', () => {
+test('one decision on a command with 3,000 options stays within its calibrated time and still asks', () => {
   const r = runHarness(S.LONG_HARNESS, []);
   assert.equal(r.code, 0, r.err);
   const got = r.out.trim().split(/\r?\n/).map(l => JSON.parse(l));
   assert.equal(got.length, 3);
   for (const g of got) {
     assert.deepEqual([g.verdict, g.why], ['ask', 'ship']);
-    // Wall time on a quiet machine; when other test files load the CPU, the guard thread's own processor time.
-    assert.ok(Math.min(g.ms, g.cpu) < DECISION_LIMIT_MS, `took ${g.ms} ms (${g.cpu} ms of its thread's processor time)`);
+    assert.ok(g.calibrationMs > 0, JSON.stringify(g));
+    assert.ok(g.ms / g.calibrationMs < DECISION_RATIO_MAX, `took ${g.ms} ms against a calibration of ${g.calibrationMs} ms`);
   }
 });
 
@@ -713,21 +718,11 @@ test('the rules file copy holds no em dash or exclamation mark', () => {
   for (const s of says) assert.ok(!/!/.test(s) && /^[a-z]/.test(s), s);
 });
 
-// Last in this file, so the other test files that share the computer have mostly finished. Wall time is the gate,
-// the best of up to three runs. When a busy computer keeps every run over, the best run must still be within twice
-// the limit, and the work the run itself does must fit the limit: its own thread's processor time, every process it
-// starts, and PowerShell's own start.
-test('-Check runs every case in under 10 s', () => {
-  const runs = [];
-  while (runs.length < CHECK_RUNS_MAX && !(runs.length && Math.min(...runs) < CHECK_LIMIT_MS)) {
-    const started = Date.now();
-    runCheck(CASES);
-    runs.push(Date.now() - started);
-  }
-  const best = Math.min(...runs);
-  if (best < CHECK_LIMIT_MS) return;
-  assert.ok(best < 2 * CHECK_LIMIT_MS, `-Check took ${runs.join(', ')} ms`);
-  const w = h.checkWork(CASES);
-  const total = w.thread + w.children + w.start;
-  assert.ok(total < CHECK_LIMIT_MS, `-Check took ${runs.join(', ')} ms; its thread worked ${w.thread} ms, the processes it started ${w.children} ms, PowerShell's start ${w.start} ms`);
+// Last in this file. One run, no retries: its time is compared with the calibration loop the same run measured.
+test('-Check runs every case within its calibrated time', () => {
+  const { results, timing } = h.runCheckTimed(CASES);
+  assert.equal(results.length, readCases().length);
+  assert.ok(timing.decisionsMs < CHECK_SANITY_MS, `-Check took ${timing.decisionsMs} ms`);
+  const ratio = timing.decisionsMs / timing.calibrationMs;
+  assert.ok(ratio < CHECK_RATIO_MAX, `-Check took ${timing.decisionsMs} ms against a calibration of ${timing.calibrationMs} ms (ratio ${ratio.toFixed(2)})`);
 });

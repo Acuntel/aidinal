@@ -115,19 +115,51 @@ function Invoke-CheckCase([string]$line, $rules, $places) {
   } finally { if ([IO.Directory]::Exists($tmp)) { try { [IO.Directory]::Delete($tmp, $true) } catch { $null = $_ } } }
 }
 
-# Prints {"verdict","why"} for each case line. Never shows a window, never approves, never logs.
+# ---------- the computer's own speed, for the timing tests ----------
+
+# Rounds of the calibration loop: about 300 ms on the build PC when it is quiet (an Intel i3-1215U).
+$script:CALIBRATION_ROUNDS = 8000
+
+# One small step of guard-like work: a function call, string splitting and joining, a regex match and a table write.
+function Step-Calibration([string]$s, $table, $rx) {
+  $words = $s.Split(' ')
+  $name = $words[0].ToLowerInvariant()
+  $table[$s] = $rx.IsMatch($s) -or ($name -match '^(?:npm|pnpm)$')
+  return ($words -join ' ').Length
+}
+
+# Milliseconds the calibration loop takes now. Load, slower cores and another processor slow it as they slow the
+# guard, so the guard's own time divided by this stays about the same on every computer.
+function Measure-Calibration {
+  $rx = New-Regex '\bgit\s+push\b'; $table = @{}
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  for ($i = 0; $i -lt $script:CALIBRATION_ROUNDS; $i++) {
+    $n = Step-Calibration ('git push origin feature-' + ($i % 97)) $table $rx
+    if ($n -lt 0) { break }
+  }
+  $sw.Stop()
+  return [long]$sw.ElapsedMilliseconds
+}
+
+# Prints {"verdict","why"} for each case line, then {"calibrationMs","decisionsMs"}: the larger of two calibration
+# runs (before and after the cases) and the cases' own time. Never shows a window, never approves, never logs.
 function Invoke-CheckFile([string]$file) {
   $script:Mode = 'check'
   $rules = Read-Rules
   $lines = [IO.File]::ReadAllLines((Resolve-PathFrom (Get-Location).ProviderPath $file), $script:Utf8)
   $places = @{ root = ($script:Root -replace '\\', '/'); git = @{} }
   $out = New-Object System.Collections.ArrayList
+  $before = Measure-Calibration
+  $sw = [Diagnostics.Stopwatch]::StartNew()
   foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $d = Invoke-CheckCase $line $rules $places
     # The same line ConvertTo-Json -Compress writes (both values are plain words), without its cost for each case.
     [void]$out.Add('{"verdict":"' + (ConvertTo-JsonInner ([string]$d.verdict)) + '","why":"' + (ConvertTo-JsonInner ([string]$d.why)) + '"}')
   }
+  $sw.Stop()
+  $after = Measure-Calibration
+  [void]$out.Add('{"calibrationMs":' + [Math]::Max($before, $after) + ',"decisionsMs":' + [long]$sw.ElapsedMilliseconds + '}')
   Write-Stream ($out -join [Environment]::NewLine) $false
   return 0
 }

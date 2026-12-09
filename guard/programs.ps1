@@ -20,6 +20,9 @@ $script:Wrappers = @{
 }
 $script:Runners = @('npx', 'bunx', 'pnpx')
 $script:ProgramExtRx = New-Regex '\.(?:exe|cmd|bat|com|ps1)$'
+$script:SlashChars = [char[]]'\/'
+$script:LeadSet = @{}
+foreach ($script:w0 in $script:LeadWords) { $script:LeadSet[$script:w0] = $true }
 $script:AssignRx = New-Regex '^[A-Za-z_][A-Za-z0-9_]*='
 $script:StartNames = @('start-process', 'saps', 'start')
 $script:StartParams = @('filepath', 'argumentlist', 'workingdirectory', 'verb', 'windowstyle', 'wait', 'passthru', 'nonewwindow', 'redirectstandardinput',
@@ -84,8 +87,9 @@ $script:HidingRx = New-Regex '[''"\\`$^{}%@\[\]]'
 
 # A program's name as the rules read it: its file name, lower case, without .exe, .cmd, .bat, .com or .ps1.
 function Get-ProgramName([string]$w) {
-  $leaf = ($w -split '[\\/]')[-1]
-  return $script:ProgramExtRx.Replace($leaf.ToLowerInvariant(), '')
+  $leaf = $w.Substring($w.LastIndexOfAny($script:SlashChars) + 1).ToLowerInvariant()
+  if ($leaf.IndexOf('.') -lt 0) { return $leaf }
+  return $script:ProgramExtRx.Replace($leaf, '')
 }
 
 # Where the program's name is among the words: after assignments and words such as sudo or exec, and after a
@@ -93,7 +97,7 @@ function Get-ProgramName([string]$w) {
 function Find-ProgramIndex($words) {
   for ($i = 0; $i -lt $words.Count; $i++) {
     $w = [string]$words[$i]
-    if ($script:AssignRx.IsMatch($w) -or $script:LeadWords -contains $w.ToLowerInvariant()) { continue }
+    if ($script:LeadSet.ContainsKey($w) -or ($w.IndexOf('=') -gt 0 -and $script:AssignRx.IsMatch($w))) { continue }
     if ($w -ceq 'function') { $i++; continue }
     return $i
   }

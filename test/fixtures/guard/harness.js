@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { HOOK_HARNESS, BOX_HARNESS, CHECK_WORK_HARNESS } = require('./scripts');
+const { HOOK_HARNESS, BOX_HARNESS } = require('./scripts');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const GUARD = path.join(ROOT, 'guard.ps1');
@@ -48,7 +48,7 @@ function preflight() {
     const r = spawnSync('powershell.exe', [...PS_ARGS, '-File', GUARD, '-Check', file], {
       input: '', env: cleanEnv({ AIDINAL_GUARD_HEADLESS: '1' }), cwd: ROOT, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, windowsHide: true,
     });
-    const lines = String(r.stdout || '').split(/\r?\n/).filter(l => l.trim());
+    const lines = String(r.stdout || '').split(/\r?\n/).filter(l => l.includes('"verdict"'));
     const ok = r.status === 0 && lines.length === 1 && /"verdict":"ask"/.test(lines[0]);
     if (!ok) throw new Error(`guard.ps1 does not answer -Check, so it could open real windows. This file stops here. Exit ${r.status}, ${lines.length} lines.`);
     preflightPassed = true;
@@ -74,10 +74,18 @@ function readCases() {
   });
 }
 
-function runCheck(file, env = {}, script = GUARD) {
+// One -Check run: one {verdict, why} per case, and the run's last line {calibrationMs, decisionsMs}.
+function runCheckTimed(file, env = {}, script = GUARD) {
   const r = runGuard({ args: ['-Check', file], env, script });
   assert.equal(r.code, 0, `-Check failed: ${r.err}`);
-  return r.out.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
+  const lines = r.out.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
+  const timing = lines.pop();
+  assert.ok(timing && Number.isFinite(timing.calibrationMs) && Number.isFinite(timing.decisionsMs), 'the last line is the timing line');
+  return { results: lines, timing };
+}
+
+function runCheck(file, env = {}, script = GUARD) {
+  return runCheckTimed(file, env, script).results;
 }
 
 // Writes case objects to a file in dir and runs them through -Check. Returns one {verdict, why} per case.
@@ -164,16 +172,6 @@ function formatBox(text) {
   const r = runHarness(BOX_HARNESS, ['-Units', units]);
   assert.equal(r.code, 0, r.err);
   return String.fromCharCode(...r.out.trim().split(/\r?\n/).pop().split(',').map(h => parseInt(h, 16)));
-}
-
-// What one -Check run of a case file costs the computer: its own thread's processor time, the processor time of
-// every process it starts (git, cmd and theirs, through a job object) and PowerShell's own start.
-function checkWork(file) {
-  const r = runHarness(CHECK_WORK_HARNESS, ['-Cases', path.resolve(file)]);
-  assert.equal(r.code, 0, r.err);
-  const m = /thread (\d+) children (\d+) start (\d+)/.exec(r.err);
-  assert.ok(m, r.err);
-  return { thread: Number(m[1]), children: Number(m[2]), start: Number(m[3]) };
 }
 
 // A small PNG reader (8-bit RGB or RGBA, not interlaced), enough to check the rendered picture.
@@ -264,7 +262,7 @@ function nodeTree(repo) {
 
 module.exports = {
   ROOT, GUARD, RULES, CASES, RUN_TIMEOUT_MS, PS_ARGS, OWNER, COMMIT_ARGS,
-  tempDir, cleanEnv, assertPreflight, preflight, runGuard, readCases, runCheck, checkCases, runHarness, runAnswered,
-  answeredRun, driveRun, readLog, guardCopy, runWords, formatBox, checkWork, readPng, hex, near, render, renderSample,
+  tempDir, cleanEnv, assertPreflight, preflight, runGuard, readCases, runCheck, runCheckTimed, checkCases, runHarness, runAnswered,
+  answeredRun, driveRun, readLog, guardCopy, runWords, formatBox, readPng, hex, near, render, renderSample,
   git, makeRepo, nodeTree,
 };

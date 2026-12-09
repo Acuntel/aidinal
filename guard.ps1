@@ -35,6 +35,7 @@ $script:NEST_MAX = 4                              # how deep commands inside com
 $script:CONVERT_MAX = 8                           # how many programs one simple command may hand on to (env wsl npx ...)
 $script:REGEX_TIMEOUT = [TimeSpan]::FromSeconds(2)
 $script:LOG_MAX_BYTES = 1048576
+[regex]::CacheSize = 256                          # PowerShell's -match keeps only 15 patterns by default
 $script:Stage = 'start'
 $script:LogCtx = $null
 $script:LogWhy = 'unreadable'

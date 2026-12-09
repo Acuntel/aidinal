@@ -76,7 +76,7 @@ function Get-GitInfo([string]$dir, $ctx) {
   $info = $null
   $out = Invoke-Git @('-C', $dir, 'rev-parse', '--show-toplevel', 'HEAD', '--abbrev-ref', 'HEAD')
   if ($out) {
-    $l = @($out -split '\r?\n' | Where-Object { $_ })
+    $l = $out.Split([char[]]"`r`n", [StringSplitOptions]::RemoveEmptyEntries)
     if ($l.Count -ge 3) { $info = @{ top = $l[0]; head = $l[1]; branch = $l[2] } }
   }
   $ctx.Git[$dir] = $info
