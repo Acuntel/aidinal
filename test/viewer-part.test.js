@@ -313,6 +313,10 @@ test('Stop on a background shell types the TaskStop instruction into the orb as 
   assert.deepEqual(a, { ok: true, how: 'ask-orb', did: 'queued', said: 'The orb was asked to stop it. Claude Code reads the message as soon as it can.' });
   assert.deepEqual(r.typed, [{ key: 'fable#1', words: 'Please use TaskStop to stop the background task bsmoke1 now, and leave every other task running.', opts: { enter: true } }]);
   assert.deepEqual(r.rec.term.writes, []);
+  r.rec.term = null;
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: false, why: 'Claude Code is not running in this orb, so there was nothing to stop.' },
+    'with no Claude Code running there is no one to ask, and nothing waits to be typed at its next start');
+  assert.equal(r.typed.length, 1);
 });
 
 test('Stop on a foreground shell presses Esc in the orb, and says it also stops the orb\'s turn', async t => {
@@ -356,7 +360,10 @@ test('stopping the whole orb asks first, then ends Claude Code\'s process tree, 
     try { pids = JSON.parse(fs.readFileSync(pidFile, 'utf8')); } catch { await new Promise(res => setTimeout(res, 50)); }
   }
   assert.ok(pids && alive(pids.root) && alive(pids.child), 'the fake Claude Code and its own process are running');
-  r.rec.term = { pid: pids.root, writes: [], write(d) { this.writes.push(d); } };
+  const real = { pid: pids.root, writes: [], kills: [], write(d) { this.writes.push(d); }, kill() { this.kills.push(alive(pids.root)); } };
+  r.rec.term = real;
+  const seenAtStop = [];
+  r.ctx.stopTerm = rr => { seenAtStop.push({ alive: alive(pids.root), killedHere: typeof rr.term.kill === 'function' && rr.term !== real }); r.stops.push(rr.key); rr.term.kill(); rr.term = null; return true; };
   assert.deepEqual(await r.viewerCall('sat.stopOrb', {}, win), { ok: false, ask: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.' });
   assert.ok(alive(pids.root), 'nothing ends before the person says so');
   const a = await r.viewerCall('sat.stopOrb', { confirm: true }, win);
@@ -365,6 +372,9 @@ test('stopping the whole orb asks first, then ends Claude Code\'s process tree, 
   assert.equal(alive(pids.child), false, 'the process the fake started is gone');
   assert.equal(alive(pids.root), false);
   assert.deepEqual(r.stops, ['fable#1']);
+  assert.deepEqual(seenAtStop, [{ alive: true, killedHere: true }],
+    'the terminal is taken from the orb first, so its end reads as a stop and never a failure, and its own kill there touches nothing');
+  assert.deepEqual(real.kills, [false], 'the real terminal is released once, after its whole tree has ended');
   assert.deepEqual(await r.viewerCall('sat.resume', {}, win), { ok: true, said: 'Claude Code is starting again on the same chat.' });
   assert.deepEqual(r.restarts, ['fable#1']);
 });
@@ -375,10 +385,14 @@ test('stopping the whole orb with nothing running, or a tree that would not end,
   const win = await viewerFor(r, 'toolu_bg1');
   r.rec.term = null;
   assert.deepEqual(await r.viewerCall('sat.stopOrb', { confirm: true }, win), { ok: false, why: 'Claude Code is not running in this orb, so there was nothing to stop.' });
-  r.rec.term = { pid: 4242, write() {} };
+  let released = 0;
+  r.rec.term = { pid: 4242, write() {}, kill() { released += 1; } };
   const a = await r.viewerCall('sat.stopOrb', { confirm: true }, win);
   assert.deepEqual(a, { ok: true, stopped: true, said: 'The orb stopped, but Aidinal could not end every process it started, so some may still be running.', offer: [{ kind: 'resume' }] });
   assert.deepEqual(r.stops, ['fable#1'], 'its terminal is stopped all the same');
+  assert.equal(released, 1, 'its own kill still ends what is on its console');
+  r.rec.term = { pid: 4243, write() {}, kill() { throw new Error('already gone'); } };
+  assert.equal((await r.viewerCall('sat.stopOrb', { confirm: true }, win)).stopped, true, 'a terminal that will not be released does not stop the answer');
   r.ctx.restartTerm = () => false;
   assert.deepEqual(await r.viewerCall('sat.resume', {}, win), { ok: false, why: 'Claude Code could not start again in this orb.' });
 });
@@ -416,6 +430,19 @@ test('no teammate windows in the personal space, for a teammate offline, for my 
   const none = rig(t, { ctx: { mail: undefined } });
   none.handle.tick();
   assert.equal(none.windows.length, 0);
+});
+
+test('a teammate\'s orb that comes later takes the first free place in the column, never one in use', t => {
+  const base = teammate(), [first] = base.orbs;
+  const second = { ...first, id: 'leepc9f2e_mb2k1y0a_0b0b', name: 'Second' }, third = { ...first, id: 'leepc9f2e_mb2k1y0a_0c0c', name: 'Third' };
+  const r = rig(t, { peers: [{ ...base, orbs: [first, second] }] });
+  r.handle.tick();
+  const row = n => part.EDGE + n * part.SIZES.peer.height;
+  assert.deepEqual(r.windows.map(w => w.opts.y), [row(0), row(1)]);
+  r.peers.list = [{ ...base, orbs: [second, third] }];
+  r.handle.tick();
+  const open = r.windows.filter(w => !w.closed);
+  assert.deepEqual(open.map(w => w.opts.y), [row(1), row(0)], 'the newcomer takes the place the first one left');
 });
 
 test('a teammate leaving the map closes its window', t => {

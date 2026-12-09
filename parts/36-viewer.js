@@ -330,6 +330,8 @@ function stopSat(state, payload, caller) {
   if (!sat) return { ok: false, why: SAY.notOffered };
   const plan = stopPlan.planStop(sat, f.status);
   if (plan.how === 'ask-orb') {
+    // With no Claude Code running there is no one to ask, and the words must not wait for its next start.
+    if (!termOf(f.rec)) return { ok: false, why: SAY.notRunning };
     const did = state.ctx.typeWhenReady(f.rec, plan.text, { enter: true });
     return did === 'closed' ? { ok: false, why: SAY.orbClosed } : { ok: true, how: plan.how, did, said: SAY.asked };
   }
@@ -372,8 +374,22 @@ function orbOfWindow(state, caller) {
   return rec ? { rec } : { error: SAY.orbClosed };
 }
 
-// The whole orb: asked first; then Claude Code's process tree ends before its terminal is stopped, so a stop on
-// purpose is never taken for a failed exit.
+// The shell's stopTerm takes the terminal from the orb, so the end reads as a stop and never as a failed exit, drops
+// the words waiting for it and tells the page. Its own kill would end only the processes on Claude Code's console, and
+// could end Claude Code before taskkill follows its tree to background shells and agents, so it is handed a stand-in
+// to kill; the real terminal is ended by its tree afterwards (release).
+function detach(state, rec) {
+  rec.term = Object.freeze({ pid: 0, kill() {}, write() {}, resize() {} });
+  state.ctx.stopTerm(rec);
+}
+
+// Lets go of the real terminal once its tree has ended; it also ends whatever is still on its console.
+function release(term) {
+  try { if (typeof term.kill === 'function') term.kill(); } catch { /* it had already ended */ }
+}
+
+// The whole orb: asked first; then the terminal is taken from the orb, Claude Code's whole process tree ends by its
+// pid while that tree can still be followed, and the terminal is let go.
 async function stopOrb(state, payload, caller) {
   const f = orbOfWindow(state, caller);
   if (f.error) return { error: f.error };
@@ -381,9 +397,10 @@ async function stopOrb(state, payload, caller) {
   if (!term) return { ok: false, why: SAY.notRunning };
   if (!(isObj(payload) && payload.confirm === true)) return { ok: false, ask: SAY.stopOrbAsk };
   const pid = Number.isInteger(term.pid) && term.pid > 0 ? term.pid : 0;
+  detach(state, f.rec);
   let killed = { ok: false };
   try { killed = pid ? await state.d.killTree(pid) : killed; } catch { killed = { ok: false }; }
-  state.ctx.stopTerm(f.rec);
+  release(term);
   return { ok: true, stopped: true, said: isObj(killed) && killed.ok === true ? SAY.stopped : SAY.stoppedPartly, offer: [{ kind: 'resume' }] };
 }
 
@@ -441,19 +458,28 @@ function peerSpot(state, index) {
   return { x: area.x + area.width - EDGE - size.width - col * (size.width + GAP), y: area.y + EDGE + row * size.height, ...size };
 }
 
-function openPeer(state, want, index) {
-  const win = openViewer(state, 'peer', peerSpot(state, index), { type: 'peer', ...want }, false);
+function openPeer(state, want, spot) {
+  const win = openViewer(state, 'peer', peerSpot(state, spot), { type: 'peer', ...want, spot }, false);
   win.once('ready-to-show', () => { if (!state.ctx.SMOKE && !win.isDestroyed()) win.showInactive(); });
 }
 
+const firstFree = used => { let i = 0; while (used.has(i)) i += 1; return i; };
+
 // Teammates' orbs on the screen match the mailbox: one small window an orb while the workspace shows Everyone, none
-// with Only mine or in the personal space, where their cards close too.
+// with Only mine or in the personal space, where their cards close too. One that comes later takes the first place in
+// the column no kept window holds, so two never sit on each other.
 function syncPeers(state) {
   if (state.stopped) return;
   const want = wantedPeers(state), keys = new Set(want.map(keyOf)), off = Boolean(spaceView(state).why);
-  const stale = [...state.wins].filter(([w, t]) => !w.isDestroyed() && ((t.type === 'peer' && !keys.has(keyOf(t))) || (t.type === 'card' && off)));
-  for (const [w] of stale) w.close();
-  want.forEach((x, i) => { if (!findWin(state, t => t.type === 'peer' && keyOf(t) === keyOf(x))) openPeer(state, x, i); });
+  const live = [...state.wins].filter(([w]) => !w.isDestroyed());
+  live.filter(([, t]) => (t.type === 'peer' && !keys.has(keyOf(t))) || (t.type === 'card' && off)).forEach(([w]) => w.close());
+  const kept = live.filter(([, t]) => t.type === 'peer' && keys.has(keyOf(t))).map(([, t]) => t);
+  const used = new Set(kept.map(t => t.spot));
+  for (const x of want.filter(x => !kept.some(t => keyOf(t) === keyOf(x)))) {
+    const spot = firstFree(used);
+    used.add(spot);
+    openPeer(state, x, spot);
+  }
 }
 
 function openCard(state, payload, caller) {
