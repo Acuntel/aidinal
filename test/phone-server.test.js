@@ -14,7 +14,9 @@ const { createPhoneServer, phoneState, readPhone, writePhone, ROUTES } = require
 const page = require('../web/phone.js');
 const phonePart = require('../parts/60-phone.js');
 const settingsModel = require('../lib/settings-model');
-const { tempDir, standInHub, addOrb, addTeammates, phoneCtx, ask, listenEvents, sats, MADE_UP_DNS } = require('./fixtures/phone/stand-ins');
+const smokeStep = require('../smoke/steps/60-phone.js');
+const { until } = require('../smoke');
+const { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, ask, listenEvents, sats, MADE_UP_DNS } = require('./fixtures/phone/stand-ins');
 
 const ROOT = path.join(__dirname, '..');
 const COOKIE_FLAGS = /^aidinal_phone=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000$/;
@@ -292,6 +294,44 @@ test('without the main orb the chat says it is not running, and say answers 503 
   assert.deepEqual([r.status, r.json], [503, { error: NO_MAIN }]);
   ctx.hub = { show() {}, ask() {}, window: () => null };
   assert.equal((await ask(port, { method: 'POST', path: '/api/phone/say', body: { text: 'Still there?' }, cookie })).status, 503, 'a hub without the chat is no main orb');
+});
+
+// ---------- the self-check's chat check (smoke/steps/60-phone.js), against main orbs that follow the contract or not ----------
+
+function stepHelper(ctx) {
+  const notes = [];
+  return { notes, h: { ctx, real: false, note: n => notes.push(n), assert: (ok, message) => { if (!ok) throw new Error(message); }, until } };
+}
+
+test("the self-check's strict chat check passes when the phone's message waits for the turn, and fails when it does not", { timeout: 60000 }, async t => {
+  const ctx = phoneCtx(t);
+  ctx.hub = turnHub(ctx.bus, 300);
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const { notes, h } = stepHelper(ctx);
+  await smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub);
+  assert.match(notes.at(-1), /waited and arrived after the turn's answer/);
+  const chat = ctx.hub.chat(200);
+  const phone = chat.findIndex(m => m.who === 'phone');
+  assert.ok(phone > 0 && chat.slice(phone + 1).some(m => m.who === 'main'), `and then it had its own turn: ${JSON.stringify(chat)}`);
+  ctx.hub = turnHub(ctx.bus, 300, { eager: true });
+  await assert.rejects(smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub), /A message posted while the main orb was busy answered 200/);
+});
+
+test("without the main orb's chat the self-check checks the 503 sentence instead, and a real run types nothing", async t => {
+  const ctx = phoneCtx(t);
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const { notes, h } = stepHelper(ctx);
+  const s = (await ask(port, { path: '/api/phone/state', cookie })).json;
+  await smokeStep.chat(h, smokeStep.asker(port), cookie, s);
+  assert.match(notes.at(-1), /not running, and say answers 503|not running and say answers 503/);
+  const said = [];
+  ctx.hub = { ...turnHub(ctx.bus, 300), say: (...a) => { said.push(a); return { ok: true, id: 1, queued: false }; } };
+  const live = (await ask(port, { path: '/api/phone/state', cookie })).json;
+  await smokeStep.chat({ ...h, real: true }, smokeStep.asker(port), cookie, live);
+  assert.deepEqual(said, [], 'a real run types nothing into Claude Code');
+  assert.match(notes.at(-1), /types nothing into Claude Code/);
 });
 
 // ---------- Needs you ----------

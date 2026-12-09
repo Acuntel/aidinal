@@ -59,6 +59,41 @@ function standInHub(bus) {
   };
 }
 
+/**
+ * A main orb whose turns take time, as the fake Claude Code's do in the self-check: a message to an idle main orb starts
+ * a turn of turnMs that ends with its answer; a message sent during a turn waits, and when the turn ends the first one
+ * waiting leaves the queue and starts the next turn. eager: a main orb that lets every message in at once instead.
+ */
+function turnHub(bus, turnMs, { eager = false } = {}) {
+  let busy = false, next = 1, messages = [];
+  const emit = id => { try { bus.emit('hub.chat', { id }); } catch { /* a bus without the event is fine */ } };
+  const add = m => { messages = [...messages, m]; emit(m.id); return m; };
+  const run = m => {
+    busy = true;
+    setTimeout(() => {
+      add({ id: next++, who: 'main', text: `Done with: ${m.text}`, at: Date.now(), queued: false });
+      busy = false;
+      const waiting = messages.find(x => x.queued);
+      if (!waiting) return;
+      messages = messages.map(x => (x.id === waiting.id ? { ...x, queued: false } : x));
+      emit(waiting.id);
+      run(waiting);
+    }, turnMs);
+  };
+  return {
+    state: () => ({ busy, space: 'restomo', view: 'everyone' }),
+    say(text, meta) {
+      const words = typeof text === 'string' ? text.trim() : '';
+      if (!words || words.length > 4000) return { ok: false, error: 'Type a message of 1 to 4,000 characters.' };
+      const queued = busy && !eager;
+      const m = add({ id: next++, who: meta && meta.from === 'phone' ? 'phone' : 'person', text: words, at: Date.now(), queued });
+      if (!busy) run(m);
+      return { ok: true, id: m.id, queued };
+    },
+    chat: (limit = 50) => messages.slice(-Math.min(Math.max(1, Number(limit) || 50), 200)).map(m => ({ ...m })),
+  };
+}
+
 /** One of the person's orbs: its folder in dataDir with a status.json, and its record in ctx.orbs. */
 function addOrb(ctx, { model = 'fable', orbId, key, status }) {
   const dir = path.join(ctx.dataDir, 'orbs', orbId);
@@ -142,4 +177,4 @@ function listenEvents(port, cookie, want, ms = ASK_TIMEOUT_MS) {
   });
 }
 
-module.exports = { tempDir, standInHub, addOrb, addTeammates, phoneCtx, ask, listenEvents, sats, MADE_UP_DNS };
+module.exports = { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, ask, listenEvents, sats, MADE_UP_DNS };
