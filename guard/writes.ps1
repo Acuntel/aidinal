@@ -24,6 +24,7 @@ $script:PsCmdlets = @('cpi', 'copy-item', 'mi', 'move-item', 'rni', 'rename-item
 # wget -O, --output-document; Invoke-WebRequest -OutFile; the value after it or inside it.
 $script:OutOptionRx = New-Regex '^(?:-[a-z]*o|--output(?:-document)?|-outfile)(?:[=:](?<v>.+))?$'
 $script:WILD_MAX = 2000
+$script:NamesCache = @{}
 $script:OptValueRx = New-Regex '^(?:--?[\w-]+[=:]|of=)(?<v>.+)$'
 $script:LinkTypeRx = New-Regex '^(?:HardLink|SymbolicLink|Junction)$'
 $script:UrlRx = New-Regex '^[a-z][a-z0-9+.-]*://'
@@ -467,6 +468,9 @@ function Test-UnplacedProtected($w, [string]$p, $rules, $ctx) {
 # keeps each wildcard last part but * (hook-*.js), which a new file's name may match.
 function Get-ProtectedNames($rules, $ctx) {
   if ($ctx.Real.ContainsKey('|names')) { return $ctx.Real['|names'] }
+  # One run of the guard reads the same folders for each decision (-Check runs many): read them once per run.
+  $key = (@(Get-ProtectedSets $rules $ctx $false) | ForEach-Object { $_.base }) -join '|'
+  if ($script:NamesCache.ContainsKey($key)) { $ctx.Real['|names'] = $script:NamesCache[$key]; return $ctx.Real['|names'] }
   $names = @{}; $patterns = New-Object System.Collections.ArrayList
   $sets = New-Object System.Collections.ArrayList
   $sets.AddRange((Get-ProtectedSets $rules $ctx $false)); [void]$sets.Add(@{ base = ''; globs = $rules.Protected.anywhere })
@@ -481,6 +485,7 @@ function Get-ProtectedNames($rules, $ctx) {
     }
   }
   $ctx.Real['|names'] = @{ names = $names; patterns = @($patterns) }
+  $script:NamesCache[$key] = $ctx.Real['|names']
   return $ctx.Real['|names']
 }
 

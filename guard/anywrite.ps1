@@ -21,6 +21,8 @@ $script:GuardTestRx = New-Regex '^-(?:Check|Words|Sample)$'
 $script:NotPathRx = New-Regex '^[a-z][a-z0-9+.-]*://|^[^\\/:]+:[^\\/]|^[\w.-]+=|^-|::|^:'
 # A statement of a text, as R9 reads it: a redirection such as 2>&1 or &> stays inside it.
 $script:CheckStatementRx = New-Regex '\G(?:"[^"]*"|''[^'']*''|[<>]&|&>|[^\n;&|)])*'
+# How many words of a statement R9 reads to name its program (a listed check is never longer).
+$script:CHECK_WORDS_MAX = 16
 # Builds that may run before a folder ship under the checks gate.
 $script:BuildRx = New-Regex '^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+run\s+build|(?:npx\s+|pnpx\s+|bunx\s+)?(?:tsc\b.*|vite\s+build|next\s+build))\s*$'
 
@@ -85,6 +87,11 @@ function Test-AnyArgNear($w, [string]$p, $rules, $ctx) {
   if (Test-UnplacedProtected $w $p $rules $ctx) { return $true }
   $base = Get-WriteBase $w.cds $ctx
   if (-not $base) { return $true }
+  # A path that is not there now is no protected item and holds none (its name is not a protected one, see above).
+  if ($p.IndexOfAny([char[]]'*?[') -lt 0) {
+    $full = Resolve-PathFrom $base $p
+    if ($full -and -not [IO.File]::Exists($full) -and -not [IO.Directory]::Exists($full)) { return $false }
+  }
   $key = '|near' + $base
   if (-not $ctx.Real.ContainsKey($key)) { $ctx.Real[$key] = Test-NearProtected $base $rules $ctx }
   return $ctx.Real[$key]
@@ -101,11 +108,15 @@ function Test-OnlyChecksBefore([string]$before, $ctx) {
     $stmt = (ConvertFrom-RuleText $m.Value).Trim().TrimStart('(', '{', '!').Trim()
     if (-not $stmt) { continue }
     $raw = Split-ShellWords $stmt
-    $words = @(foreach ($x in $raw) { ConvertFrom-RuleText ([string]$x -replace '["'']', '') })
+    if ($raw.Count -eq 0) { continue }
+    # Only the first words name the program; a long statement's other words matter to a few programs only.
+    $n = if ($raw.Count -le $script:CHECK_WORDS_MAX) { $raw.Count } else { $script:CHECK_WORDS_MAX }
+    $words = @(for ($k = 0; $k -lt $n; $k++) { ConvertFrom-RuleText ([string]$raw[$k] -replace '["'']', '') })
     # A check or a build as listed, its redirections aside (npm test > log 2>&1).
     $norm = ($words -join ' ').ToLowerInvariant()
-    if ($checks -contains $norm -or $script:BuildRx.IsMatch($norm)) { continue }
+    if ($raw.Count -le $script:CHECK_WORDS_MAX -and ($checks -contains $norm -or $script:BuildRx.IsMatch($norm))) { continue }
     $i = Find-ProgramIndex $words
+    if ($i -ge 0 -and $raw.Count -gt $n -and [string]$words[$i] -match '^(?:git|node|nodejs|find|powershell|pwsh)(?:\.exe)?$') { $words = @(foreach ($x in $raw) { ConvertFrom-RuleText ([string]$x -replace '["'']', '') }) }
     if ($i -lt 0) { continue }
     if (-not (Test-ReaderCall $words $i (Get-ProgramName ([string]$words[$i])))) { return $false }
   }
