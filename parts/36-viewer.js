@@ -7,8 +7,9 @@
 // a queued TaskStop message, or Esc with its sentence, or why it cannot and what can be stopped instead; stopping the
 // whole orb asks first, then ends Claude Code's whole process tree (taskkill /T) and offers to resume. Teammates' orbs
 // (ctx.mail, P15) show as small windows in a column while the workspace shows Everyone, and open a card in Plain only
-// with Suggest and Start mine; only their public view ever reaches a page, and Only mine opens none. Every door answers
-// only the window it opened, and nothing a door sees is logged.
+// with Suggest and Start mine; only their public view ever reaches a page, and Only mine opens none. people.colors
+// gives an orb page each person's dot colour for its account menu. Every door answers only the window it opened, and
+// nothing a door sees is logged.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -78,6 +79,7 @@ const str = v => (typeof v === 'string' ? v : '');
 const list = v => (Array.isArray(v) ? v : []);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const fileId = v => (FILE_ID.test(str(v)) ? v : '');
+const colorOr = c => (HEX.test(str(c)) ? c : NO_COLOR);
 const upperFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
 const asSentence = t => { const s = str(t).replace(/\s+/g, ' ').trim(); return s ? upperFirst(/[.?]$/.test(s) ? s : `${s}.`) : ''; };
 const possessive = name => `${name}'s`;
@@ -477,7 +479,7 @@ function peerTarget(state, caller) {
 
 function glassOf(state, orb) {
   const m = modelEntry(state, orb.model.id);
-  return m && HEX.test(str(m.color)) ? m.color : NO_COLOR;
+  return colorOr(m ? m.color : '');
 }
 
 function peerState(state, caller) {
@@ -486,10 +488,26 @@ function peerState(state, caller) {
   const found = peerOrb(state, t.space, t.person, t.orb);
   if (!found) return { as: t.type, gone: true, say: `${possessive(t.name)} orb is not on the map now.` };
   const { p, orb } = found;
+  const me = person(state);
   return {
-    as: t.type, person: { id: p.person, name: peerName(p), color: HEX.test(str(p.color)) ? p.color : NO_COLOR, online: p.online === true },
+    as: t.type, person: { id: p.person, name: peerName(p), color: colorOr(p.color), online: p.online === true },
     orb, view: plainModel.view(orb, null), color: glassOf(state, orb), sent: state.sent.get(keyOf(t)) || [],
+    me: { id: str(me.id), name: str(me.name) },
   };
+}
+
+// ---------- each person's dot colour, for the orb's account menu ----------
+
+/**
+ * The person, then every teammate of each workspace this computer lists (whatever space shows now, since an orb keeps
+ * the space it opened in), each once, with a #rrggbb colour or the neutral one.
+ * @returns {{people: Array<{id: string, name: string, color: string}>}}
+ */
+function peopleColors(state) {
+  const me = person(state);
+  const teammates = list(state.ctx.config.workspaces).filter(isObj).flatMap(w => peersIn(state, str(w.id)));   // never the person
+  const once = teammates.filter((p, i) => teammates.findIndex(x => x.person === p.person) === i);
+  return { people: [{ id: str(me.id), name: str(me.name), color: colorOr(me.color) }, ...once.map(p => ({ id: p.person, name: peerName(p), color: colorOr(p.color) }))] };
 }
 
 function cardFor(state, caller) {
@@ -574,6 +592,7 @@ function openDoors(state) {
   doors.handle('peer.suggest', V, (payload, caller) => suggestTo(state, payload, caller));
   doors.handle('peer.startMine', V, (payload, caller) => startMine(state, caller));
   doors.handle('viewer.fit', V, (payload, caller) => fit(state, payload, caller));
+  doors.handle('people.colors', ['orb'], () => peopleColors(state));
 }
 
 /**

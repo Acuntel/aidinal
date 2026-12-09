@@ -37,8 +37,11 @@
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = v => (typeof v === 'string' ? v : '');
   const list = v => (Array.isArray(v) ? v : []);
+  const DAYS = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
   const colorOf = c => (HEX.test(str(c)) ? c : NO_COLOR);
-  const dot = c => `<span class="dot" style="background:${colorOf(c)}"></span>`;
+  // A small dot is always a person, in their own colour.
+  const dot = c => `<span class="dot" style="background:${colorOf(c)}" aria-hidden="true"></span>`;
+  const colorFor = (people, id) => { const p = list(people).find(x => isObj(x) && x.id === id); return p ? colorOf(p.color) : NO_COLOR; };
   const count = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   const withCommas = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const minutesWord = n => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
@@ -120,10 +123,13 @@
     return ORB_WORD[st] || 'idle';
   }
 
+  // The light of a teammate's orb's line, as on your own orbs: mint while it works, orange when it needs its owner.
+  const toneOf = orb => (orb.state === 'working' ? 'working' : ['question', 'keys', 'failed'].includes(orb.state) ? 'needs' : '');
+
   function peerTag(s) {
     const person = isObj(s.person) ? s.person : {}, orb = isObj(s.orb) ? s.orb : {}, model = isObj(orb.model) ? str(orb.model.name) : '';
-    const line = [str(person.name), model, stateWord(orb, person)].filter(Boolean).join(' · ');
-    return `<div class="tag"><span><b>${esc(str(orb.name) || model)}</b><small>${dot(person.color)}${esc(line)}</small></span></div>`;
+    const line = [str(person.name), model, stateWord(orb, person)].filter(Boolean).join(' · '), tone = toneOf(orb);
+    return `<div class="tag"><span><b>${esc(str(orb.name) || model)}</b><small${tone ? ` class="${tone}"` : ''}>${dot(person.color)}${esc(line)}</small></span></div>`;
   }
 
   function nowLine(view) {
@@ -149,24 +155,26 @@
     ].join('');
   }
 
-  function clock(at) {
+  // A moment in the words the windows use: 7:50 AM, or with short, 6 AM on the hour.
+  function clock(at, short = false) {
     const d = new Date(count(at));
-    const h = d.getHours(), m = String(d.getMinutes()).padStart(2, '0');
-    return `${h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
+    const h = d.getHours(), m = d.getMinutes();
+    return `${h % 12 || 12}${short && !m ? '' : `:${String(m).padStart(2, '0')}`} ${h < 12 ? 'AM' : 'PM'}`;
   }
 
+  // The orb in the Suggest box is a small drop of its own glass (the page draws #miniGlass); a dot would be a person.
   function suggestHtml(s) {
     const person = isObj(s.person) ? s.person : {}, orb = isObj(s.orb) ? s.orb : {}, box = s.suggest, name = str(person.name) || 'its owner';
-    const model = isObj(orb.model) ? str(orb.model.name) : '';
+    const model = isObj(orb.model) ? str(orb.model.name) : '', me = isObj(s.me) && str(s.me.name) ? s.me.name : 'you';
     const sent = list(s.sent).filter(x => isObj(x) && str(x.text)).slice(0, 5);
     return [
       `<article class="card suggest"><header class="top"><h2>${esc(`Suggest to ${name}`)}</h2>`,
       `<button type="button" class="rnd" data-act="suggest-close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></header>`,
-      `<p class="orbline">${dot(s.color)}<b>${esc(str(orb.name))}</b>${esc([model, stateWord(orb, person)].filter(Boolean).map(x => ` · ${x}`).join(''))}</p>`,
+      `<p class="orbline"><canvas class="mini" id="miniGlass" aria-hidden="true"></canvas><b>${esc(str(orb.name))}</b>${esc([model, stateWord(orb, person)].filter(Boolean).map(x => ` · ${x}`).join(''))}</p>`,
       `<label class="lab" for="words">${esc(WORDS.what)}</label><textarea class="words" id="words" rows="3">${esc(str(box.text))}</textarea>`,
       `<div class="acts">${str(s.hint) ? `<span class="hint">${esc(s.hint)}</span>` : ''}${button('send', `Send to ${name}`, ' class="primary"')}</div>`,
       str(box.why) ? `<p class="said needs">${esc(box.why)}</p>` : '', str(box.said) ? `<p class="said">${esc(box.said)}</p>` : '',
-      `<p class="foot">${esc(`${name} sees it as From you and says yes or no. Nothing changes in the orb until then.`)}</p>`,
+      `<p class="foot">${esc(`${name} sees it as From ${me} and says yes or no. Nothing changes in the orb until then.`)}</p>`,
       sent.length ? `<section class="sent"><h3>${esc(WORDS.sentHere)}</h3><ul>${sent.map(x => `<li><span>${esc(x.text)}</span><span class="num">${esc(clock(x.at))}</span></li>`).join('')}</ul></section>` : '',
       '</article>',
     ].join('');
@@ -193,10 +201,15 @@
 
   const itemsOf = accounts => (isObj(accounts) && !accounts.error && Array.isArray(accounts.items) ? accounts.items.filter(i => isObj(i) && str(i.id) && str(i.label)) : []);
   const usageOk = usage => isObj(usage) && !usage.error;
+  // The week of the account the usage is for, and only that account's.
+  const weekOf = (item, usage) => (usageOk(usage) && isObj(usage.week) && isObj(usage.account) && usage.account.id === item.id ? usage.week : null);
   function leftFor(item, usage) {
-    if (!usageOk(usage) || !isObj(usage.week) || !isObj(usage.account) || usage.account.id !== item.id) return '';
-    const used = Number(usage.week.used);
+    const week = weekOf(item, usage), used = week ? Number(week.used) : NaN;
     return Number.isFinite(used) ? `${Math.max(0, Math.min(100, Math.round(100 - used * 100)))}% left` : '';
+  }
+  function resetsFor(item, usage) {
+    const week = weekOf(item, usage), at = week ? Number(week.resets) : 0;
+    return Number.isFinite(at) && at > 0 ? `Resets ${DAYS[new Date(at).getDay()]} ${clock(at, true)}.` : '';
   }
 
   /**
@@ -216,31 +229,35 @@
     return lines.length ? `<ul class="uselines">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '';
   }
 
-  function itemHtml(item, current, usage) {
-    const on = item.id === current, left = leftFor(item, usage), say = on ? WORDS.onIt : str(item.say);
+  // One account: its name, its tag (a teammate's pooled one with its owner's dot), what is left of its week, and a line
+  // under it: that this orb is on it and when its week starts again, or what it needs before it works here.
+  function itemHtml(item, s) {
+    const on = item.id === str(s.accounts.current), left = leftFor(item, s.usage);
+    const say = on ? [WORDS.onIt, resetsFor(item, s.usage)].filter(Boolean).join(' ') : str(item.say);
+    const chip = `${item.group === 'pooled' ? dot(colorFor(s.people, item.owner)) : ''}${esc(str(item.tag))}`;
     return `<button type="button" class="acitem" role="menuitemradio" data-account="${esc(item.id)}" aria-checked="${String(on)}"${item.on === false && !on ? ' disabled' : ''}>`
-      + `<span class="tick" aria-hidden="true"></span><span class="aname">${esc(item.label)}</span><span class="chip">${esc(str(item.tag))}</span>`
+      + `<span class="tick" aria-hidden="true"></span><span class="aname">${esc(item.label)}</span><span class="chip">${chip}</span>`
       + `${left ? `<span class="left num">${esc(left)}</span>` : ''}${say ? `<span class="asay">${esc(say)}</span>` : ''}</button>`;
   }
 
   /**
    * The account menu: your accounts, then the pooled ones, the one in use ticked, then the usage lines.
-   * @param {{accounts: object, usage?: object, said?: string}} state the orb.accounts and orb.usage answers
+   * @param {{accounts: object, usage?: object, people?: object[], said?: string}} state the orb.accounts, orb.usage and
+   *   people.colors answers
    * @returns {string} '' when there is no account to show
    */
   function accountMenu(state) {
     const s = isObj(state) ? state : {}, items = itemsOf(s.accounts);
     if (!items.length) return '';
-    const current = str(s.accounts.current);
-    const group = (key, title) => { const g = items.filter(i => (key === 'pooled' ? i.group === 'pooled' : i.group !== 'pooled')); return g.length ? `<h4>${esc(title)}</h4>${g.map(i => itemHtml(i, current, s.usage)).join('')}` : ''; };
+    const group = (key, title) => { const g = items.filter(i => (key === 'pooled' ? i.group === 'pooled' : i.group !== 'pooled')); return g.length ? `<h4>${esc(title)}</h4>${g.map(i => itemHtml(i, s)).join('')}` : ''; };
     const foot = usageLines(s.usage) + (str(s.said) ? `<p class="said">${esc(s.said)}</p>` : '');
     return `<div class="acmenu" role="menu" aria-label="${esc(WORDS.switchTo)}"><div class="aclist">${group('yours', WORDS.yours)}${group('pooled', WORDS.pooled)}</div>`
       + `${foot ? `<div class="acfoot">${foot}</div>` : ''}</div>`;
   }
 
   /**
-   * The pill under the orb's meter: the account it is on, its tag, and how much of its week is left.
-   * @param {{accounts: object, usage?: object}} state
+   * The pill under the orb's meter: its owner's dot, the account it is on, its tag, and how much of its week is left.
+   * @param {{accounts: object, usage?: object, people?: object[]}} state
    * @returns {string} '' when there is no account to show
    */
   function accountPill(state) {
@@ -248,7 +265,7 @@
     const item = items.find(i => i.id === str(s.accounts && s.accounts.current));
     if (!item) return '';
     const left = leftFor(item, s.usage);
-    return `<span class="dot" aria-hidden="true"></span><span class="aname">${esc(item.label)}</span><span class="chip">${esc(str(item.tag))}</span>`
+    return `${dot(colorFor(s.people, item.owner))}<span class="aname">${esc(item.label)}</span><span class="chip">${esc(str(item.tag))}</span>`
       + `${left ? `<span class="left num">${esc(left)}</span>` : ''}<span class="chev" aria-hidden="true"></span>`;
   }
 

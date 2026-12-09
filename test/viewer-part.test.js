@@ -438,8 +438,22 @@ test('peer.state shows only the public view of a teammate\'s orb', async t => {
   assert.equal(a.view.heading, 'Writing the Monday summary');
   assert.deepEqual(a.view.done, ['Pulled last week\'s jobs and payments.']);
   assert.equal(a.color, '#7C3AED', 'its model\'s glass');
+  assert.deepEqual(a.me, { id: 'pat', name: 'Pat' }, 'the person looking, so the card can say what the owner sees');
   assert.doesNotMatch(JSON.stringify(a), /sess-9|made\/up|token-file|everything said|"local"/);
   assert.deepEqual(await r.viewerCall('peer.state', {}, fakeWin()), { error: 'This window shows no teammate\'s orb.' });
+});
+
+test('people.colors gives an orb page each person\'s dot colour: the person, then the teammates of every workspace', async t => {
+  const kim = teammate({}, { person: 'kim', name: 'Kim', color: 'red;x', online: false, orbs: [] });
+  const r = rig(t, { config: { person: { id: 'pat', name: 'Pat', color: '#8ccbff' } }, peers: [teammate(), kim, teammate({}, { person: 'pat' })] });
+  const a = await r.orbCall('people.colors');
+  assert.deepEqual(a, { people: [{ id: 'pat', name: 'Pat', color: '#8ccbff' }, { id: 'lee', name: 'Lee', color: '#e3a6ff' }, { id: 'kim', name: 'Kim', color: '#9fb4ac' }] },
+    'an offline teammate keeps a colour, one that is not #rrggbb is the neutral one, and the person is not listed twice');
+  r.ctx.config.space = 'personal';
+  assert.equal((await r.orbCall('people.colors')).people.length, 3, 'the workspaces listed count, whatever space shows now');
+  const none = rig(t, { ctx: { mail: undefined } });
+  assert.deepEqual(await none.orbCall('people.colors'), { people: [{ id: 'pat', name: 'Pat', color: '#9fb4ac' }] });
+  assert.deepEqual(await r.viewerCall('people.colors', {}, fakeWin()), { error: 'The people.colors door is not open to this window.' });
 });
 
 test('peer.open opens the teammate\'s orb card beside its orb, and brings it up again; a teammate\'s orb that is gone says so', async t => {
@@ -593,8 +607,10 @@ test('render draws a teammate\'s orb card in Plain only, with its owner\'s dot, 
   assert.doesNotMatch(html, /Terminal/);
   const small = VIEW.render({ ...PEER, as: 'peer' });
   assert.match(small, /class="dot" style="background:#e3a6ff"/);
-  assert.match(small, /Lee · Opus · working/);
+  assert.match(small, /<small class="working">.*Lee · Opus · working/);
   assert.doesNotMatch(small, /Suggest a change/);
+  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'question' } }), /<small class="needs">.*Lee · Opus · needs Lee/, 'its state lights its line, as on your own orbs');
+  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'done' } }), /<small>.*Lee · Opus · done/);
   assert.match(VIEW.render({ as: 'card', gone: true, say: 'Lee\'s orb is not on the map now.' }), /Lee&#39;s orb is not on the map now\./);
   assert.match(VIEW.render({ ...PEER, person: { ...PEER.person, color: 'red;background:url(x)' } }), /class="dot" style="background:#9fb4ac"/, 'only a #rrggbb colour reaches a style');
 });
@@ -611,11 +627,20 @@ test('render draws the Suggest box with what was sent earlier', () => {
   assert.match(VIEW.render({ ...PEER, suggest: { open: true, text: '', why: 'Write what should change first.' } }), /class="said needs">Write what should change first\./);
 });
 
+test('the Suggest box shows the orb as a small drop of its glass, never a dot, says the person\'s own name, and gives the talk hint', () => {
+  const html = VIEW.render({ ...PEER, me: { id: 'pat', name: 'Pat' }, hint: 'Hold Right Alt to talk', suggest: { open: true, text: '' } });
+  assert.match(html, /<p class="orbline"><canvas class="mini" id="miniGlass" aria-hidden="true"><\/canvas><b>Romo: owner report<\/b>/);
+  assert.doesNotMatch(html, /class="dot"/, 'a dot is a person, and this line names an orb');
+  assert.match(html, /Lee sees it as From Pat and says yes or no\. Nothing changes in the orb until then\./);
+  assert.match(html, /<span class="hint">Hold Right Alt to talk<\/span>/);
+});
+
 const ACCOUNTS = { current: 'pat-1', items: [
-  { id: 'pat-1', label: 'Pat Max 1', group: 'yours', tag: 'Yours, pooled', on: true, signedIn: true, say: '' },
-  { id: 'pat-2', label: 'Pat Max 2', group: 'yours', tag: 'Yours', on: true, signedIn: true, say: '' },
-  { id: 'lee-3', label: 'Lee Max 3', group: 'pooled', tag: 'Pooled, from Lee', on: false, signedIn: false, say: 'Lee signs in to this account once on this computer, and then it works here.' },
+  { id: 'pat-1', label: 'Pat Max 1', owner: 'pat', group: 'yours', tag: 'Yours, pooled', on: true, signedIn: true, say: '' },
+  { id: 'pat-2', label: 'Pat Max 2', owner: 'pat', group: 'yours', tag: 'Yours', on: true, signedIn: true, say: '' },
+  { id: 'lee-3', label: 'Lee Max 3', owner: 'lee', group: 'pooled', tag: 'Pooled, from Lee', on: false, signedIn: false, say: 'Lee signs in to this account once on this computer, and then it works here.' },
 ] };
+const PEOPLE = [{ id: 'pat', name: 'Pat', color: '#8ccbff' }, { id: 'lee', name: 'Lee', color: '#e3a6ff' }];
 const USAGE = { at: NOW, week: { used: 0.38, resets: NOW + 86400000 }, account: { id: 'pat-1', label: 'Pat Max 1', tag: 'Yours, pooled' },
   windows: [{ key: 'seven_day', label: 'Weekly limit', used: 0.38, resetsAt: 0, say: 'Weekly limit: 38 percent used.', models: ['fable'] }],
   models: [{ model: 'fable', name: 'Fable', tokens: 0, costUsd: 0, limits: [], say: 'No separate limit is reported for it.' }], orb: { tokens: 48210, costUsd: 0, minutes: 6, model: 'fable', account: 'pat-1' } };
@@ -650,6 +675,30 @@ test('the account menu and usage lines hide when P13\'s doors are absent', () =>
   assert.equal(VIEW.usageLines({ at: 0, week: null }), '');
   assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: null }), /Pat Max 1/);
   assert.match(VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE, said: 'Switching restarts the orb.' }), /Switching restarts the orb\./);
+});
+
+// When a moment falls, in the words the menu uses: Fri 6 AM, or Fri 6:30 AM.
+function resetWords(at) {
+  const d = new Date(at), h = d.getHours(), m = d.getMinutes();
+  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+test('the account the orb is on says when its week starts again', () => {
+  const html = VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE });
+  assert.match(html, new RegExp(`This orb is on it\\. Resets ${resetWords(USAGE.week.resets)}\\.`));
+  const at = new Date(2027, 0, 8, 6, 30).getTime();
+  assert.match(VIEW.accountMenu({ accounts: ACCOUNTS, usage: { ...USAGE, week: { used: 0.5, resets: at } } }), /This orb is on it\. Resets Fri 6:30 AM\./);
+  const unknown = VIEW.accountMenu({ accounts: ACCOUNTS, usage: { ...USAGE, week: { used: 0.5, resets: 0 } } });
+  assert.match(unknown, /This orb is on it\.<\/span>/, 'no reset time when the usage gives none');
+  assert.doesNotMatch(VIEW.accountMenu({ accounts: { ...ACCOUNTS, current: 'pat-2' }, usage: USAGE }), /Resets/, 'only the account the usage is for');
+});
+
+test('each account\'s dot is its owner, in that person\'s colour: on the pill, and on a teammate\'s pooled account in the menu', () => {
+  assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: USAGE, people: PEOPLE }), /^<span class="dot" style="background:#8ccbff" aria-hidden="true"><\/span><span class="aname">Pat Max 1/);
+  assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: USAGE }), /class="dot" style="background:#9fb4ac"/, 'an owner with no colour known has the neutral dot');
+  const menu = VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE, people: PEOPLE });
+  assert.match(menu, /data-account="lee-3"[^>]*>.*?<span class="chip"><span class="dot" style="background:#e3a6ff" aria-hidden="true"><\/span>Pooled, from Lee<\/span>/);
+  assert.match(menu, /data-account="pat-2"[^>]*>.*?<span class="chip">Yours<\/span>/, 'your own accounts carry no dot in the menu');
 });
 
 test('the Live panel draws the orb\'s name, Live on screen with its model, what it is doing and Stop', () => {

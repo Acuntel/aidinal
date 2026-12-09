@@ -18,6 +18,7 @@
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
   button:focus-visible, .box:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   [hidden] { display:none !important; }
+  ::selection { background:#3b5346; color:#eef2ed; }
 
   .blob { position:absolute; left:50%; top:calc(50% - 15px); width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); cursor:grab; }
   .blob.dragging { cursor:grabbing; }
@@ -87,7 +88,7 @@
   /* the done tick is drawn, a short stroke and a long one, as the board draws it */
   .plain .sofar li::before { content:''; position:absolute; left:.22em; top:.3em; width:.3em; height:.62em; border:solid #8fa59a; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
   .box { margin:8px 12.7% 0; resize:none; max-height:calc(3 * 1.35em + 12px); padding:5px 11px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05);
-         color:#eef2ed; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
+         color:#eef2ed; caret-color:#c2efd0; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
   .box::placeholder { color:#7d9188; }
   .meter { position:absolute; left:19%; right:19%; bottom:13.5%; text-align:center; font-family:Consolas,monospace; font-size:10.5px; line-height:1.3; color:#8fa59a;
            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
@@ -106,24 +107,32 @@
           padding:0 10px 0 10px; border-radius:12px; border:1px solid #2f4239; background:rgba(255,255,255,.035); font-size:11.5px; line-height:1; white-space:nowrap; }
   .acct:hover, .acct[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.06); }
   .acct.aside { visibility:hidden; }
-  .acct .dot { flex:none; width:6px; height:6px; border-radius:50%; background:#8fb9f0; }
+  /* the account's owner, in their own colour (web/viewer.js sets it) */
+  .acct .dot { flex:none; width:6px; height:6px; border-radius:50%; }
   .acct .aname { min-width:0; overflow:hidden; text-overflow:ellipsis; color:#eef2ed; }
   .acct .chip { flex:none; color:#b4c9bc; }
   .acct .left.num { flex:none; font-family:Consolas,monospace; font-size:10.5px; color:#9fb4ac; }
   .acct .chev { flex:none; width:5px; height:5px; margin:0 1px 3px 2px; border:solid #9fb4ac; border-width:0 1.3px 1.3px 0; transform:rotate(45deg); }
-  /* the menu floats over the glass as the board draws it: from just under the plan's bar down over the meter and the pill,
-     its own accounts scrolling and the usage lines kept at its foot. It lives in the glass, not the face, so the face's
-     circle does not cut its corners. */
-  .acwrap { position:absolute; left:50%; bottom:calc(11.3% + 18px); transform:translateX(-50%); width:63%; max-width:460px; max-height:calc(63.3% - 38px);
+  /* the menu floats over the glass as the board draws it: from just under Plain and Terminal down over the meter and
+     the pill, its own accounts scrolling and the usage lines kept at its foot. Its top follows the face (4.5% in, the
+     views 15.6% of the face down) plus the views' own 26 px and a 6 px gap; its foot stays above the talk line. It
+     lives in the glass, not the face, so the face's circle does not cut its corners. */
+  .acwrap { position:absolute; left:50%; bottom:calc(11.3% + 18px); transform:translateX(-50%); width:63%; max-width:460px; max-height:calc(70% - 50px);
             display:flex; cursor:default; }
   body.small .acwrap { display:none; }
   .acmenu { flex:1; min-height:0; display:flex; flex-direction:column; padding:9px 7px 8px; border-radius:14px; border:1px solid #2f4239; background:#0b100f;
             box-shadow:0 14px 32px rgba(0,0,0,.55); }
-  .aclist { flex:0 1 auto; min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#2f4239 transparent; }
-  .acmenu h4 { margin:2px 10px 5px; font-size:11.5px; font-weight:600; color:#8fa59a; }
-  .acmenu .acitem + h4 { margin-top:11px; }
-  .acitem { display:grid; grid-template-columns:12px auto minmax(0, auto) 1fr auto; grid-template-rows:auto auto; align-items:center; column-gap:8px; row-gap:2px;
-            width:100%; padding:7px 10px 8px; border-radius:10px; text-align:left; }
+  /* a thin dark thumb with no arrows; the standard scrollbar properties would bring the browser's arrows back */
+  .aclist { flex:0 1 auto; min-height:0; overflow-y:auto; }
+  .aclist::-webkit-scrollbar { width:6px; }
+  .aclist::-webkit-scrollbar-track { background:transparent; }
+  .aclist::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
+  .aclist::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
+  .aclist::-webkit-scrollbar-button { display:none; height:0; }
+  .acmenu h4 { margin:2px 10px 4px; font-size:11.5px; font-weight:600; color:#8fa59a; }
+  .acmenu .acitem + h4 { margin-top:10px; }
+  .acitem { display:grid; grid-template-columns:12px auto minmax(0, auto) 1fr auto; grid-template-rows:auto auto; align-items:center; column-gap:8px; row-gap:1px;
+            width:100%; padding:6px 10px 7px; border-radius:10px; text-align:left; }
   .acitem:hover:not(:disabled) { background:rgba(255,255,255,.045); }
   .acitem[aria-checked="true"] { background:rgba(194,239,208,.065); }
   .acitem:disabled { cursor:default; opacity:.5; }
@@ -131,6 +140,7 @@
   .acitem[aria-checked="true"] .tick { border-color:#eef2ed; }
   .acitem .aname { grid-column:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:12.5px; color:#eef2ed; }
   .acitem .chip { grid-column:3; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:1px 8px 2px; border-radius:9px; border:1px solid #3b5346; font-size:11px; color:#b8c8bf; }
+  .acitem .chip .dot { display:inline-block; width:6px; height:6px; margin:0 5px 1px 0; border-radius:50%; vertical-align:middle; }
   .acitem[aria-checked="true"] .chip { border-color:#4f7a62; color:#c2efd0; background:rgba(194,239,208,.08); }
   .acitem .left.num { grid-column:5; font-family:Consolas,monospace; font-size:11px; color:#d5e0d9; }
   .acitem .asay { grid-column:2 / -1; grid-row:2; font-size:11.5px; line-height:1.35; color:#8fa59a; }
@@ -697,14 +707,16 @@ const VIEWER = window.AidinalViewerPage, ACCOUNT_MS = 60000;
 const SWITCHED = Object.freeze({ same: 'This orb is already on that account.', set: 'This orb uses that account the next time Claude Code starts.',
   resumed: 'The orb is starting again on that account, on the same chat.', fresh: 'The orb is starting again on that account, on a new chat.',
   refused: 'The orb could not start again on that account. Try again in a moment.', failed: 'The account could not be switched. Try again in a moment.' });
-let acct = { accounts: null, usage: null, said: '' }, acctTimer = 0;
+let acct = { accounts: null, usage: null, people: [], said: '' }, acctTimer = 0, me = null;
 const answered = a => (a && typeof a === 'object' && !a.error ? a : null);
 const menuOpen = () => !$('#acwrap').hidden;
+// Each account's dot is its owner: the viewer part names every person's colour; without it, at least this person's own.
+const peopleOf = a => (a && Array.isArray(a.people) ? a.people : me ? [me] : []);
 async function loadAccount() {
   clearTimeout(acctTimer);
   if (M && M.kind !== 'local') {
-    const [accounts, usage] = await Promise.all([call('orb.accounts'), call('orb.usage')]);
-    acct = { ...acct, accounts: answered(accounts), usage: answered(usage) };
+    const [accounts, usage, people] = await Promise.all([call('orb.accounts'), call('orb.usage'), call('people.colors')]);
+    acct = { ...acct, accounts: answered(accounts), usage: answered(usage), people: peopleOf(answered(people)) };
     acctTimer = setTimeout(() => { if (isOpen) loadAccount(); }, ACCOUNT_MS);
   }
   paintAccount();
@@ -779,6 +791,7 @@ if (shell && shell.on) shell.on('layout', onLayout);
   const s = await api('state' + (vs.key ? '?orb=' + encodeURIComponent(vs.key) : ''));
   index = s.models.findIndex(m => m.id === ID); M = s.models[index]; if (!M) return;
   models = s.models; engine = s.engine || null; voiceOn = !!(s.voice && s.voice.installed);
+  me = s.person && typeof s.person === 'object' && typeof s.person.id === 'string' ? { id: s.person.id, name: String(s.person.name || ''), color: String(s.person.color || '') } : null;
   if (shell && shell.onOpen) shell.onOpen(openedByShell);
   M.rgb = [1, 3, 5].map(n => parseInt(M.color.slice(n, n + 2), 16));
   document.body.style.setProperty('--c', M.color); applyLook(s.look, true);

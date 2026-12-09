@@ -34,9 +34,10 @@ const CANNOT = Object.freeze({ ok: false, how: 'cannot', why: 'This shell is par
   offer: [{ kind: 'workflow', id: 'w1' }, { kind: 'orb', id: 'pcone_orb_1' }] });
 
 const LEE = Object.freeze({ id: 'lee', name: 'Lee', color: '#e3a6ff', online: true });
+const PEOPLE = Object.freeze([{ id: 'pat', name: 'Pat', color: '#8ccbff' }, { id: 'lee', name: 'Lee', color: '#e3a6ff' }]);
 const LEE_ORB = Object.freeze({ id: 'lee_orb_1', name: 'Owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14, step: { n: 3, of: 5 },
   doing: 'Writing the Monday summary', done: ['Pulled last week\'s jobs and payments.', 'Drafted the layout of the email.'], touching: { files: ['reports/owner.ts'] } });
-const PEER = Object.freeze({ person: LEE, orb: LEE_ORB, color: '#7C3AED',
+const PEER = Object.freeze({ person: LEE, orb: LEE_ORB, color: '#7C3AED', me: { id: 'pat', name: 'Pat' },
   view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: LEE_ORB.done, say: '', tone: 'working' },
   sent: [{ text: 'Use the short job names in the table.', at: NOW - 40 * 60000 }, { text: 'Send it on Friday, not Monday.', at: NOW - 3 * 3600000 }] });
 
@@ -123,6 +124,8 @@ async function satViews(kit) {
   await page.wait(1300);
   const text = await page.js("Array.from({ length: term.buffer.active.length }, (_, i) => term.buffer.active.getLine(i).translateToString(true)).join('\\n')");
   if (!/\$ npm run build/.test(text) || !/23 pages checked/.test(text)) kit.fail('The Terminal did not show the command and its growing output.');
+  const native = await page.js("getComputedStyle(document.querySelector('.xterm-viewport')).overflowY");
+  if (native !== 'hidden') kit.fail('The read-only Terminal shows the browser\'s own scrollbar beside xterm\'s.');
   out.push({ name: 'sat-terminal', ...(await look(kit, page, 'sat-terminal.png', '#face .cap, #face .views, #face .ro, #face .meta, #face .from, #face .stoprow, #face .stopsay', 4)) });
   await page.js("window.__viewer.showTab('plain'); document.querySelector('[data-act=\"stop\"]').click(); true");
   await page.until("!!document.querySelector('.sheet')");
@@ -140,7 +143,7 @@ async function peers(kit) {
   small.close();
   const said = 'Lee sees it as From Pat and says yes or no. Nothing changes in the orb until then.';
   const card = await kit.open({ path: '/viewer?as=card&test', ...FACE.card, transparent: true, inject: [kit.shell({}), doors({
-    'peer.state': { as: 'card', ...PEER }, 'viewer.fit': { ok: true, height: 400 }, 'peer.suggest': { ok: true, said } })] });
+    'peer.state': { as: 'card', ...PEER }, 'viewer.fit': { ok: true, height: 400 }, 'peer.suggest': { ok: true, said }, 'shortcuts.get': KEYS })] });
   await card.until("!!document.querySelector('.card [data-act=\"suggest\"]')");
   await card.wait(300);
   out.push({ name: 'card', shot: (await card.shot('card.png')).file });
@@ -150,7 +153,12 @@ async function peers(kit) {
   await card.until("!!document.querySelector('#words')");
   await card.js("const w = document.querySelector('#words'); w.value = 'Lead with the money collected this week, then the open jobs.'; true");
   await card.wait(200);
-  out.push({ name: 'suggest', shot: (await card.shot('suggest.png')).file });
+  const box = await card.js("({ mini: (document.querySelector('#miniGlass') || {}).width || 0, hint: ((document.querySelector('.suggest .hint') || {}).textContent || ''), foot: document.querySelector('.suggest .foot').textContent, dots: document.querySelectorAll('.suggest .dot').length })");
+  if (!box.mini) kit.fail('The Suggest box did not draw the orb as a small drop of its glass.');
+  if (box.dots) kit.fail('The Suggest box shows a dot, which only ever stands for a person.');
+  if (box.hint !== 'Hold Right Alt to talk') kit.fail('The Suggest box gave the talk hint as: ' + box.hint);
+  if (!/From Pat/.test(box.foot)) kit.fail('The Suggest box did not say the person\'s own name: ' + box.foot);
+  out.push({ name: 'suggest', ...box, shot: (await card.shot('suggest.png')).file });
   card.close();
   return out;
 }
@@ -159,12 +167,15 @@ async function orbAt(kit, size, extra) {
   const w = openWindow(size);
   kit.route('GET /api/state', () => kit.state({ meter: METER, status: null, view: 'plain' }));
   const page = await kit.open({ path: '/orb?id=fable&open&test', width: w.width, height: w.height, transparent: true,
-    inject: [kit.shell({ glass: w.glass }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'views.meter': { meter: METER }, ...extra })] });
+    inject: [kit.shell({ glass: w.glass }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'people.colors': { people: PEOPLE }, 'views.meter': { meter: METER }, ...extra })] });
   await page.until("!document.body.classList.contains('small') && typeof term === 'object' && !!term");
   await page.js("window.__render.emit('status', Object.assign(" + JSON.stringify(STATUS) + ', { at: Date.now() + 600000 })); true');
   await page.until("!document.querySelector('#acct').hidden");
   return page;
 }
+
+// How many accounts the open menu shows whole, before its list scrolls.
+const ROWS_SHOWN = "(() => { const l = document.querySelector('.aclist').getBoundingClientRect(); return [...document.querySelectorAll('.acitem')].filter(b => { const r = b.getBoundingClientRect(); return r.top >= l.top - 0.5 && r.bottom <= l.bottom + 0.5; }).length; })()";
 
 async function accounts(kit) {
   const out = [];
@@ -173,16 +184,18 @@ async function accounts(kit) {
   if (!/^Hold Right Alt to talk$/.test(hint)) kit.fail('The open orb did not show the talk hint, it said: ' + hint);
   const caps = await page.js("[...document.querySelectorAll('.cap > *')].map(e => e.id).join(',')");
   if (caps !== 'plus,full,pin,mini,fold,close') kit.fail('The caps read ' + caps + ', not +, the name, the star, then the window buttons.');
+  const pillDot = await page.js("getComputedStyle(document.querySelector('#acct .dot')).backgroundColor");
+  if (pillDot !== 'rgb(140, 203, 255)') kit.fail('The account pill\'s dot is not its owner\'s colour: ' + pillDot);
   out.push({ name: 'orb-account', size: 540, hint, ...(await look(kit, page, 'orb-account.png', '#face .cap, #face .views, #face .plainwrap, #face .meter, #face .acct, #face .say')) });
   await page.js("document.querySelector('#acct').click(); true");
   await page.until("!document.querySelector('#acwrap').hidden && !!document.querySelector('.uselines')");
   out.push({ name: 'orb-accounts', size: 540, ...(await look(kit, page, 'orb-accounts.png', '#face .cap, #face .views, #face .say')) });
-  out.push({ name: 'orb-accounts-menu', size: 540, ...(await look(kit, page, 'orb-accounts.png', '#acwrap', 4, '#blob')) });
+  out.push({ name: 'orb-accounts-menu', size: 540, rows: await page.js(ROWS_SHOWN), ...(await look(kit, page, 'orb-accounts.png', '#acwrap', 4, '#blob')) });
   page.close();
   const small = await orbAt(kit, 460, {});
   await small.js("document.querySelector('#acct').click(); true");
   await small.until("!document.querySelector('#acwrap').hidden");
-  out.push({ name: 'orb-accounts-460', size: 460, ...(await look(kit, small, 'orb-accounts-460.png', '#acwrap', 4, '#blob')) });
+  out.push({ name: 'orb-accounts-460', size: 460, rows: await small.js(ROWS_SHOWN), ...(await look(kit, small, 'orb-accounts-460.png', '#acwrap', 4, '#blob')) });
   small.close();
   return out;
 }
