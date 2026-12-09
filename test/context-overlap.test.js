@@ -1,9 +1,11 @@
 'use strict';
-// lib/context-block.js (the capped block every orb gets) and lib/overlap.js (who else is touching it).
+// lib/context-block.js (the capped block every orb gets) and lib/overlap.js (who else is touching it), which the hook's
+// copy in lib/hook-prewrite.js must agree with.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../lib/context-block.js');
 const O = require('../lib/overlap.js');
+const gates = require('../lib/hook-prewrite.js');
 
 const ME = { id: 'sam', name: 'Sam' };
 const MY_ORB = { id: 'o-me', name: 'Estimates: room quantities', owner: 'sam', workspace: 'restomo', touching: { project: 'restomo', areas: ['apps/web'], files: ['apps/web/estimates/qty.ts'] } };
@@ -181,4 +183,116 @@ test('sayFor says who, which orb, how far along and what changed so far', () => 
   assert.equal(words('idle'), 'It is idle.');
   assert.ok(O.sayFor({ ...m, state: 'unknown', done: [] }).endsWith('in restomo.'));
   assert.ok(O.sayFor({ orb: 'b9', files: [] }).startsWith('Your teammate\'s orb "without a name" is also touching the same files'));
+});
+
+// ---------- lib/overlap.js and the hook's copy in lib/hook-prewrite.js stay in step ----------
+const ESC = String.fromCharCode(27);
+const CONTROLS = /[\u{0}-\u{1F}\u{7F}-\u{9F}\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;
+const ITEMS = 'apps/web/pricebook/items.ts';
+const TAX = 'apps/web/pricebook/tax.ts';
+// The hook's way to read the paths a prompt names, with the regular expressions it holds: words split at spaces and
+// quotes, a word over 1,024 characters skipped, PATH_TOKEN in each word, then each path normalized.
+const HOOK_WORD = /[^\s"'`]+/g;
+const HOOK_PATH_TOKEN = /[\w@.~-]+(?:[\\/][\w@.~-]+)+[\\/]?|[\w-]+\.[A-Za-z]\w{0,7}/g;
+const hookNorm = p => p.toLowerCase().replace(/\\/g, '/').replace(/^(?:\.\/|\/)+/, '').replace(/[/.,;:)]+$/, '');
+const hookPaths = prompt => (prompt.match(HOOK_WORD) || []).filter(w => w.length <= 1024).flatMap(w => w.match(HOOK_PATH_TOKEN) || []).map(hookNorm);
+const msSince = started => Number(process.hrtime.bigint() - started) / 1e6;
+
+// A seeded random source (mulberry32), so a failing prompt can be made again.
+function randomFrom(seed) {
+  let s = seed;
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const PIECES = Object.freeze(['a', 'B', '7', '_', '-', '.', '.', '@', '~', '/', '/', '\\', ',', ':', ')', ';', ' ', '\t', '\n', '"', '\'', '`',
+  '\u{E9}', '\u{1F600}', '\u0007', ESC, '\u{202E}', '\u{2066}', '\u{200B}', '\u{E0041}', 'md', 'src', '!', 'src/', '.md', 'a.b']);
+const randomPrompt = (rand, most) => Array.from({ length: Math.floor(rand() * most) }, () => PIECES[Math.floor(rand() * PIECES.length)]).join('');
+
+test('lib/overlap.js reads the paths a prompt names exactly as the hook does, over 5,000 made-up hostile prompts', () => {
+  const rand = randomFrom(20261209);
+  let named = 0;
+  for (let i = 0; i < 5000; i += 1) {
+    const prompt = randomPrompt(rand, 60);
+    const paths = hookPaths(prompt);
+    assert.deepEqual(O.pathsIn(prompt), paths, JSON.stringify(prompt));
+    const files = [...new Set(paths.filter(Boolean))];
+    const args = { prompt, mine, others: [orb('f1', { touching: { project: 'restomo', files: [...files, 'src/prices.md'] } })], now: NOW };
+    const hook = gates.atPrompt(args);
+    assert.deepEqual(O.atPrompt(args), hook, JSON.stringify(prompt));
+    if (files.length) assert.deepEqual(hook && hook.files.filter(f => files.includes(f)), files, 'the hook finds every path written out here');
+    named += files.length;
+  }
+  assert.ok(named > 5000, `only ${named} paths were named, so the comparison means little`);
+});
+
+test('lib/overlap.js and the hook agree on hostile prompts, and both pass over a 1 MB word, never read as a path, in well under a second', () => {
+  const tail = `,${ITEMS}`;
+  const word = n => `${'x'.repeat(n - tail.length)}${tail}`;
+  const prompts = [
+    `Fix\u0007${ITEMS}\u{202E} and ${ESC}[31m apps\\web\\pricebook\\tax.ts ${ESC}[0m now.`,
+    `"${ITEMS}"\t'${TAX}'\n\`apps/web\`\u{2028}(${ITEMS}),`,
+    `Fix ${word(1024)}`, `Fix ${word(1025)}`,
+    `${'a/'.repeat(512 * 1024)} then fix ${TAX}`, `${'a'.repeat(1024 * 1024)} then fix ${TAX}`,
+  ];
+  const found = prompts.map(prompt => {
+    const args = { prompt, mine, others: [brady], now: NOW };
+    const started = process.hrtime.bigint();
+    const ours = O.atPrompt(args);
+    const ourMs = msSince(started);
+    const hookStarted = process.hrtime.bigint();
+    assert.deepEqual(ours, gates.atPrompt(args), JSON.stringify(prompt.slice(0, 80)));
+    const hookMs = msSince(hookStarted);
+    assert.ok(ourMs < 1000 && hookMs < 1000, `${ourMs} ms here, ${hookMs} ms in the hook`);
+    return ours && ours.files;
+  });
+  assert.deepEqual(found, [[ITEMS, TAX], [ITEMS, TAX], [ITEMS], null, [TAX], [TAX]]);
+  const odd = { ...brady, name: `Price${ESC}[2J book\u{202E}`, ownerName: 'Bra\u0007dy', done: [`Moved${ESC}[31m the\u{2066} tax row.`, 'Two\u{2028}lines.'] };
+  const m = O.atPrompt({ prompt: `Fix ${ITEMS}`, mine, others: [odd], now: NOW });
+  assert.equal(O.sayFor(m), gates.sayFor(m));
+  assert.doesNotMatch(O.sayFor(m), CONTROLS);
+});
+
+test('lib/overlap.js reads a 1 MB prompt in well under a second, whatever its words are made of', () => {
+  const MB = 1024 * 1024;
+  const fill = unit => `${unit} `.repeat(Math.ceil(MB / (unit.length + 1)));
+  const shapes = {
+    'letters then a dot': fill(`${'a'.repeat(1023)}.`), 'dots': fill('.'.repeat(1024)), 'dashes then a dot': fill(`${'-'.repeat(1023)}.`),
+    'a path of dots and slashes': fill(`a${'/.'.repeat(511)}b`), 'a path ending in dots and slashes': fill(`a/${'./'.repeat(511)}`),
+    'one unbroken word, never read as a path': 'a/.'.repeat(Math.ceil(MB / 3)), 'many short paths': Array.from({ length: 120000 }, (_, i) => `f${i}.md`).join(' '),
+  };
+  const others = Array.from({ length: 6 }, (_, n) => orb(`m${n}`, { touching: { project: 'restomo', files: Array.from({ length: 30 }, (_, i) => `src/area${n}/file${i}.md`) } }));
+  for (const [name, words] of Object.entries(shapes)) {
+    const started = process.hrtime.bigint();
+    const m = O.atPrompt({ prompt: `${words} fix ${ITEMS}`, mine, others: [...others, brady], now: NOW });
+    const ms = msSince(started);
+    assert.ok(ms < 1000, `${name}: ${ms} ms`);
+    assert.deepEqual(m && m.files, [ITEMS], name);
+  }
+  assert.deepEqual(O.pathsIn(`${'a'.repeat(1023)}. ./SRC\\Prices.md), a/./b/ x.y`), ['src/prices.md', 'a/./b', 'x.y']);
+});
+
+test('the path scan reads a 1 MB unbroken run in well under a second, and finds what the hook\'s PATH_TOKEN finds', () => {
+  // PATH_TOKEN run whole over these starts again at every character and takes seconds at 64 KB, so a slow scan fails at
+  // 64 KB long before the 1 MB run.
+  const shapes = [
+    ['letters then a dot', n => `${'a'.repeat(n - 1)}.`, () => []],
+    ['dashes then a dot', n => `${'-'.repeat(n - 1)}.`, () => []],
+    ['names and dots', n => 'a.'.repeat(n / 2), n => Array(n / 4).fill('a.a')],
+  ];
+  for (const [name, shape, paths] of shapes) {
+    const short = shape(2048);
+    assert.deepEqual(O.pathTokens(short), short.match(HOOK_PATH_TOKEN) || [], `${name}: the same paths as the hook`);
+    for (const n of [64 * 1024, 1024 * 1024]) {
+      const run = shape(n);
+      const started = process.hrtime.bigint();
+      const found = O.pathTokens(run);
+      const ms = msSince(started);
+      assert.ok(ms < 1000, `${name}, ${n} characters: ${ms} ms`);
+      assert.deepEqual(found, paths(n), `${name}, ${n} characters`);
+    }
+  }
 });
