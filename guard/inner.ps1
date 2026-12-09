@@ -1,5 +1,5 @@
-# Programs that run other text or move the folder: env and wsl (which can change the folder where the guard
-# does not follow), shells started with a command string (bash -c, cmd /c, powershell -Command and
+# Programs that run other text or move the folder: env (which can change the folder where the guard does not
+# follow), shells started with a command string (bash -c, cmd /c, powershell -Command and
 # -EncodedCommand) or fed one on stdin, and interpreters given code to run (python -c, node -e, perl -e, ruby -e,
 # or code on stdin). Their text is judged as a command of its own, and no local check covers what it ships.
 
@@ -78,21 +78,6 @@ function Read-Env($words, [int]$i) {
   }
   if ($nested.Count -gt 0) { return @{ words = $null; nested = @($nested); moved = $moved } }
   return @{ words = @((Get-WordsBefore $words $i) + @($keep) + (Get-WordsFrom $words $j)); nested = @(); moved = $moved }
-}
-
-# wsl [--cd DIR] [-d NAME] [-u USER] [-e | --exec | --] command: the command runs, in another folder after --cd.
-function Read-Wsl($words, [int]$i) {
-  $j = $i + 1; $moved = $false
-  while ($j -lt $words.Count) {
-    $w = ([string]$words[$j]).ToLowerInvariant()
-    if ($w -in '--', '-e', '--exec') { $j++; break }
-    if ($w -in '--cd', '-cd') { $moved = $true; $j += 2; continue }
-    if ($w -in '-d', '--distribution', '-u', '--user', '--shell-type') { $j += 2; continue }
-    if ($w.StartsWith('-')) { $j++; continue }
-    break
-  }
-  if ($j -ge $words.Count) { return @{ words = $null; nested = @(); moved = $moved } }
-  return @{ words = @((Get-WordsBefore $words $i) + (Get-WordsFrom $words $j)); nested = @(); moved = $moved }
 }
 
 # The words from $from on, joined with spaces, as a shell given them as its command line reads them.

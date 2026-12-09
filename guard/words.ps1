@@ -294,23 +294,25 @@ function Get-BraceRange($r) {
   $dir = if ($y -ge $x) { 1 } else { -1 }
   $out = New-Object System.Collections.ArrayList
   for ($v = $x; ($dir -gt 0 -and $v -le $y) -or ($dir -lt 0 -and $v -ge $y); $v += $dir * $step) {
-    if ($out.Count -ge $script:BRACE_MAX) { break }
+    if ($out.Count -ge $script:BRACE_MAX) { [void]$out.Add($script:ANY); break }
     [void]$out.Add($(if ($isNum) { [string]$v } else { [string][char]$v }))
   }
   return , @($out)
 }
 
-# A raw bash word with its brace lists expanded, as raw words (at most BRACE_MAX).
+# A raw bash word with its brace lists expanded, as raw words (at most BRACE_MAX). The words past the limit become
+# one word the guard cannot know (ANY), so a limit never hides what runs.
 function Expand-BashBraces([string]$raw) {
   $out = New-Object System.Collections.ArrayList
   $todo = New-Object System.Collections.Queue
-  $todo.Enqueue($raw)
+  $todo.Enqueue($raw); $over = $false
   while ($todo.Count -gt 0) {
     $w = [string]$todo.Dequeue()
     $b = Find-BraceList $w
-    if ($null -eq $b) { [void]$out.Add($w); if ($out.Count -ge $script:BRACE_MAX) { break }; continue }
-    foreach ($it in $b.items) { if ($todo.Count + $out.Count -lt $script:BRACE_MAX) { $todo.Enqueue($w.Substring(0, $b.open) + $it + $w.Substring($b.close + 1)) } }
+    if ($null -eq $b) { [void]$out.Add($w); if ($out.Count -ge $script:BRACE_MAX) { $over = $over -or $todo.Count -gt 0; break }; continue }
+    foreach ($it in $b.items) { if ($todo.Count + $out.Count -lt $script:BRACE_MAX) { $todo.Enqueue($w.Substring(0, $b.open) + $it + $w.Substring($b.close + 1)) } else { $over = $true } }
   }
+  if ($over) { [void]$out.Add($script:ANY) }
   return , @($out)
 }
 

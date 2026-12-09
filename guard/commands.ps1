@@ -248,7 +248,8 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
     $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
     if ($v.verdict -ne 'allow') { return $v }
   }
-  if ($full -and $read.unsure) { return (New-UnsureVerdict $rules $ctx) }
+  # Unsure always asks, in full and loose mode alike (code mode is no shell text; the capability scan reads it).
+  if ($mode -ne 'code' -and $read.unsure) { return (New-UnsureVerdict $rules $ctx) }
   # Words that may hold a command's text, past NEST_MAX levels, are text the guard has not read.
   if ($loose.Count -gt 0 -and $depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
   foreach ($n in $loose) {

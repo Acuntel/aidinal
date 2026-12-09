@@ -4,7 +4,7 @@
 # was quoted or escaped.
 
 # Words that may come before a program's name without changing which program runs.
-$script:LeadWords = @('sudo', 'doas', 'command', 'builtin', 'exec', 'nohup', 'time', 'noglob', '!', '.', 'call', 'if', 'then', 'elif',
+$script:LeadWords = @('command', 'builtin', 'exec', 'nohup', 'time', 'noglob', 'coproc', '!', '.', 'call', 'if', 'then', 'elif',
   'else', 'do', 'while', 'until', '{', '}')
 # Wrappers run the command after their own options. values names the options that take a value (case matters);
 # skip is how many words after the options are the wrapper's own (timeout's duration, taskset's mask).
@@ -17,6 +17,7 @@ $script:Wrappers = @{
   'taskset' = @{ values = @(); skip = 1 }
   'chrt' = @{ values = @('-T', '-P', '-D', '--sched-runtime', '--sched-period', '--sched-deadline'); skip = 1 }
   'nice' = @{ values = @('-n', '--adjustment'); skip = 0 }
+  'chronic' = @{ values = @(); skip = 0 }
 }
 $script:Runners = @('npx', 'bunx', 'pnpx')
 $script:ProgramExtRx = New-Regex '\.(?:exe|cmd|bat|com|ps1)$'
@@ -78,7 +79,8 @@ $script:ProcessTypeRx = New-Regex '^\[?(?:System\.)?Diagnostics\.Process(?:Start
 $script:DrivePrograms = @('new-psdrive', 'ndr', 'mount', 'subst', 'net')
 # Programs Read-Program reads (with the interpreters and [Diagnostics.Process]::Start); any other runs as written.
 $script:ReadPrograms = @{}
-@('start-process', 'saps', 'start', 'invoke-expression', 'iex', 'env', 'wsl', 'eval', 'source', 'find', 'npx', 'bunx', 'pnpx', 'pnpm',
+@('start-process', 'saps', 'start', 'invoke-expression', 'iex', 'env', 'wsl', 'eval', 'source', 'find', 'npx', 'bunx', 'pnpx', 'pnpm', 'ssh',
+    'watch', 'script', 'su', 'flock', 'sudo', 'doas', 'parallel',
     'yarn', 'npm', 'cmd', 'powershell', 'pwsh', 'powershell_ise', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish') + @($script:Wrappers.Keys) | ForEach-Object { $script:ReadPrograms[$_] = $true }
 # Generic words that hold a command's text (watch 'git push', ssh host '...') are judged too, up to this many.
 $script:LOOSE_MAX = 32
@@ -289,7 +291,8 @@ function Read-Program($words, [int]$i, [string]$shell, $rules) {
     if ($name -in 'invoke-expression', 'iex') { return (Read-InvokeExpression $words $i) }
   }
   if ($name -eq 'env') { return (Read-Env $words $i) }
-  if ($name -eq 'wsl') { return (Read-Wsl $words $i) }
+  $run = Read-Runner $words $i $name
+  if ($run) { return $run }
   if ($script:Wrappers.ContainsKey($name)) { return (Read-Wrapper $words $i $name) }
   if ($name -eq 'eval' -and $shell -eq 'bash') { return (Read-Eval $words $i) }
   if ($name -eq 'source' -and $shell -eq 'bash' -and $i + 1 -lt $words.Count -and ([string]$words[$i + 1]).Contains($script:ANY)) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'full' } } }
@@ -329,13 +332,8 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called) {
   if ($i -lt 0) { return $false }
   $any = $script:ANY; $prog = [string]$words[$i]
   $rest = Get-WordsFrom $words ($i + 1)
-  if ($prog.Contains($any)) {
-    if ($shell -eq 'powershell' -and -not $called) { return $false }
-    if ($rest.Count -eq 0) { return $true }
-    $tail = ($rest | ForEach-Object { Format-RuleWord ([string]$_) }) -join ' '
-    foreach ($p in $script:ShipPrograms) { if (Test-ShipText ($p + ' ' + $tail) $rules) { return $true } }
-    return $false
-  }
+  # The program is a deciding place: one the guard cannot name could be any program.
+  if ($prog.Contains($any)) { return (-not ($shell -eq 'powershell' -and -not $called)) }
   $name = Get-ProgramName $prog
   # Only hash -p names a program (hash git just looks git up).
   if ($name -eq 'hash' -and -not @($rest | Where-Object { [string]$_ -cmatch '^-[a-z]*p' }).Count) { return $false }
@@ -553,7 +551,7 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     # What it writes to a pipe matters only when a pipe follows.
     $prev = $null
     if ($k + 1 -lt $read.parts.Count -and $read.parts[$k + 1] -is [string] -and $read.parts[$k + 1] -eq '|') { $prev = Get-OutputText $c.words ($read.quoted.ContainsKey($k)) $read.inputs[$k] $shell }
-    if ($c.nested.Count -eq 0 -and -not $c.stdin -and $script:HidingRx.IsMatch($joined)) { $loose = Add-LooseWords $c.words $nested $st $loose }
+    if ($c.nested.Count -eq 0 -and -not $c.stdin -and $script:LooseRx.IsMatch($joined)) { $loose = Add-LooseWords $c.words $nested $st $loose $cmd }
     if ($loose -gt $script:LOOSE_MAX) { $unsure = $true }
     $ix = $sb.Length
     # Of git's commands only rm, mv, checkout and restore write files the guard reads (see Add-GitWrites).
@@ -627,13 +625,14 @@ function Get-StdinNested([string]$text, $how) {
   return , @(@{ text = $text; shell = $how.shell; mode = 'full' })
 }
 
-# Arguments that hold a command's text the guard has no reader for (watch 'git "push" origin main'): each is judged
-# for what it would send, spend or ship. Returns the count so far.
-function Add-LooseWords($words, $nested, $st, [int]$count) {
+# Arguments of a program the guard has no reader for that may hold a command's text (trap 'git "push" origin main'
+# EXIT): each that its shell changed (quotes, escapes), so the raw text does not show it as it runs, is judged for
+# what it would send, spend or ship. Returns the count so far.
+function Add-LooseWords($words, $nested, $st, [int]$count, [string]$raw) {
   $i = Find-ProgramIndex $words
   for ($j = $i + 1; $j -lt $words.Count -and $i -ge 0; $j++) {
     $s = [string]$words[$j]
-    if (-not $script:LooseRx.IsMatch($s) -or -not $script:HidingRx.IsMatch($s) -or $s.Contains($script:ANY)) { continue }
+    if (-not $script:LooseRx.IsMatch($s) -or $s.Contains($script:ANY) -or $raw.Contains($s)) { continue }
     $count++
     if ($count -gt $script:LOOSE_MAX) { return $count }
     [void]$nested.Add(@{ text = $s; shell = 'bash'; mode = 'loose'; cds = $st.cds; lost = $st.lost })
