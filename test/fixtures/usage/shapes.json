@@ -1,0 +1,39 @@
+{
+  "about": "Made-up usage shapes in the forms Claude Code 2.1.334 writes them: the status line's rate_limits (used_percentage 0 to 100, resets_at in epoch seconds) and the stream-json rate_limit_event (utilization 0 to 1, resetsAt in epoch seconds). Keys past five_hour and seven_day are ones the binary names (seven_day_opus, seven_day_sonnet, seven_day_omelette) and must each show as their own line.",
+  "statusLine": {
+    "five_hour": { "used_percentage": 12, "resets_at": 4102444800 },
+    "seven_day": { "used_percentage": 44.5, "resets_at": 4102531200 },
+    "seven_day_opus": { "used_percentage": 100, "resets_at": 4102531200 },
+    "seven_day_sonnet": { "used_percentage": 30, "resets_at": 4102531200 },
+    "seven_day_omelette": { "used_percentage": 5, "resets_at": 4102531200 },
+    "Bad Key": { "used_percentage": 50, "resets_at": 4102531200 },
+    "seven_day_broken": { "used_percentage": "lots", "resets_at": 4102531200 }
+  },
+  "rateEvent": {
+    "type": "rate_limit_event",
+    "rate_limit_info": {
+      "status": "allowed_warning",
+      "resetsAt": 4102531200,
+      "rateLimitType": "seven_day_opus",
+      "utilization": 0.91,
+      "unifiedWindows": {
+        "five_hour": { "utilization": 0.12, "resetsAt": 4102444800 },
+        "seven_day": { "utilization": 0.445, "resetsAt": 4102531200, "status": "allowed" },
+        "seven_day_sonnet": { "utilization": 0.3, "resetsAt": 4102531200 },
+        "seven_day_omelette": { "utilization": 0.05, "resetsAt": 4102531200 }
+      }
+    },
+    "uuid": "made-up-uuid",
+    "session_id": "made-up-session"
+  },
+  "rejected": {
+    "type": "rate_limit_event",
+    "rate_limit_info": { "status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour" }
+  },
+  "orbs": {
+    "patpc0a1b_orb1_0a01": { "tokens": 1200, "costUsd": 0.5, "minutes": 3, "model": "fable", "account": "pat-main" },
+    "patpc0a1b_orb2_0a02": { "tokens": 800, "costUsd": 0.25, "minutes": 2, "model": "fable", "account": "pat-main" },
+    "patpc0a1b_orb3_0a03": { "tokens": 500, "costUsd": 0.1, "minutes": 1, "model": "sonnet", "account": "pat-main" },
+    "patpc0a1b_orb4_0a04": { "tokens": 9000, "costUsd": 4, "minutes": 9, "model": "sonnet", "account": "pat-2" }
+  }
+}
