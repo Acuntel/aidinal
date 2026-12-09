@@ -27,7 +27,7 @@ const I_SAY = 'Use the short job names in the table.';
 const SYNC_MS = 150000;
 const LOAD_MS = 45000;
 const SETTLE_MS = 1500;                                  // for a sync round still running when the step ends
-const REMOVE_MS = 20000;                                 // a git the sync started may hold the temp repo a little longer
+const REMOVE_MS = 5000;                                  // a git the sync started may hold the temp repo a little longer
 const PUBLIC = new Set([...statusLib.PUBLIC_KEYS, 'satellites', 'more']);
 
 const call = (h, win, name, payload) => h.js(win, `window.aidinal.call(${JSON.stringify(name)}${payload === undefined ? '' : `, ${JSON.stringify(payload)}`})`);
@@ -189,8 +189,11 @@ async function putBack(h, place, state) {
   await h.wait(SETTLE_MS);
   if (state.rec) await S.closeOrb(h, state.rec);
   await h.until(() => !viewers(h, 'peer').length && !viewers(h, 'card').length, { what: "Lee's windows to close once the workspace is gone" });
+  // The app can hold the temp repo's folder until it quits; the run's own temp folder, which holds it, goes then.
   const removed = () => { try { fs.rmSync(place.root, { recursive: true, force: true }); return true; } catch { return false; } };
-  try { await h.until(removed, { timeout: REMOVE_MS, every: 500, what: 'the temp folder to be removed' }); } catch (e) { h.note(`The temp folder could not be removed yet: ${e.message}`); }
+  try { await h.until(removed, { timeout: REMOVE_MS, every: 500, what: 'the temp repo to be removed' }); } catch {
+    h.note('The app still held the temp repo, so it goes with the run\'s own temp folder when the app quits.');
+  }
 }
 
 module.exports = {
