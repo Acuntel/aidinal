@@ -164,9 +164,9 @@ function Test-AnyAssign([string]$cmd) {
 }
 
 # CDPATH named in the command once its quotes and escapes are gone, however it is set (CDPATH=, +=, ${CDPATH:=x},
-# read, printf -v, mapfile, export CD''PATH=, $env:CDPATH), though not where it is only read ($CDPATH, ${CDPATH:-x}):
-# bash's cd may then go where the guard cannot follow (see Set-FolderTo).
-$script:CdPathRx = New-Regex '(?<![\w$])(?<!\$\{)CDPATH\b|\$\{CDPATH:?='
+# read, printf -v, mapfile, export CD''PATH=, $env:CDPATH), though not where it is only read ($CDPATH, ${CDPATH:-x}),
+# or bash's cdable_vars (cd X goes to $X): bash's cd may then go where the guard cannot follow (see Set-FolderTo).
+$script:CdPathRx = New-Regex '(?<![\w$])(?<!\$\{)CDPATH\b|\$\{CDPATH:?=|\bcdable_vars\b'
 
 # The names a command sets, read in the command as written and in $plain, the same with its quotes and escapes gone
 # (read "X", export "X=1" and printf -v 'X' set X too). * stands for every name (see AnyAssignRx).

@@ -49,7 +49,14 @@ $script:ShipPrograms = @('git', 'npm', 'pnpm', 'yarn', 'bun', 'npx', 'vercel', '
 $script:SubcommandTools = @{ 'git' = 1; 'npm' = 1; 'pnpm' = 1; 'yarn' = 1; 'bun' = 1; 'gh' = 2; 'gcloud' = 2; 'az' = 2 }
 $script:ScriptVerbs = @('run', 'run-script', 'rum', 'urn', 'exec', 'x', 'dlx')
 $script:DeployTools = @('vercel', 'netlify', 'wrangler', 'firebase', 'fly', 'flyctl', 'railway', 'serverless', 'sls', 'cdk', 'sam', 'amplify', 'eb')
-$script:AliasPrograms = @('alias', 'set-alias', 'sal', 'new-alias', 'nal')
+# Programs that name another program for a word (an alias, and bash's hash -p FILE NAME).
+$script:AliasPrograms = @('alias', 'set-alias', 'sal', 'new-alias', 'nal', 'hash')
+# PowerShell's alias: drive written ($alias:g = 'git', Set-Item alias:g git, ni alias:g -Value git): g then runs git.
+$script:AliasDriveRx = New-Regex ('\$\{?alias:\w+\}?\s*[+]?=(?!=)|\b(?:Set-Item|si|New-Item|ni|Copy-Item|cpi|copy|cp|Rename-Item|rni|ren|Move-Item|mi|move|mv' +
+  '|Set-Content|sc|Add-Content|ac)\b[^;&|\n]*?(?<![\w$])alias:')
+# PowerShell's own APIs that move its location (SessionState.Path.SetLocation and the like), in a command's words:
+# not followed.
+$script:PsLocationApiRx = New-Regex '\.(?:SetLocation|PushCurrentLocation|PopLocation)\b'
 # git config keys that can turn a word into another command: an alias, or another config file that may hold one.
 $script:GitAliasKeyRx = '^(?:alias|include|includeif)\.'
 # git's config given by environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT with GIT_CONFIG_KEY_0, GIT_CONFIG_GLOBAL)
@@ -298,8 +305,14 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called) {
     return $false
   }
   $name = Get-ProgramName $prog
+  # Only hash -p names a program (hash git just looks git up).
+  if ($name -eq 'hash' -and -not @($rest | Where-Object { [string]$_ -cmatch '^-[a-z]*p' }).Count) { return $false }
   if ($script:AliasPrograms -contains $name) {
-    foreach ($w in $rest) { $v = ([string]$w -split '=', 2)[-1].Trim('''', '"'); if ($script:ShipPrograms -contains (Get-ProgramName (($v -split '\s+')[0]))) { return $true } }
+    # An alias whose program the guard cannot read (Set-Alias g $p) may name one too.
+    foreach ($w in $rest) {
+      $v = ([string]$w -split '=', 2)[-1].Trim('''', '"')
+      if ($v.Contains($any) -or $script:ShipPrograms -contains (Get-ProgramName (($v -split '\s+')[0]))) { return $true }
+    }
     return $false
   }
   if ($name -eq 'git') {
@@ -456,13 +469,14 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   $read = Read-ShellText $cmd $shell $ctx
   $sb = New-Object System.Text.StringBuilder
   $nested = New-Object System.Collections.ArrayList; $writes = New-Object System.Collections.ArrayList
-  $unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd))
+  $unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd)) -or
+    ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd))
   $loose = 0; $drives = $false; $prev = $null; $after = $false
   # Only a command that may ship under the checks gate needs to know whether text it runs inside writes first (see
   # Add-NestedHint and Test-WritesBefore).
   $mayShip = $null -ne $ctx -and ([string]$ctx.Env['AIDINAL_SHIP_GATE']).Trim() -eq 'checks' -and $rules.Ship.anyRx.IsMatch($cmd)
   $st = @{ cds = @(); lost = ($null -ne $ctx -and [bool]$ctx['Lost']); prev = $null; stack = @() }
-  $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
+  $cdpath =$cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
   # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias).
   $wild = $null -ne $ctx -and $ctx['Assigned'] -and $ctx.Assigned.ContainsKey('*')
   $before = @{}; $saved = New-Object System.Collections.Stack
@@ -517,6 +531,7 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
       if ($fc -and $fc['dir'] -eq '~' -and $null -ne $ctx -and (Test-Assigned $ctx 'HOME')) { $fc = @{ kind = 'lost' } }
       if ($fc) { Update-FolderState $st $fc $cdpath }
     }
+    if ($shell -eq 'powershell' -and $joined.IndexOf('Location', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:PsLocationApiRx.IsMatch($joined)) { $st.lost = $true }
     if ($c.moved -or ($st.lost -and -not $wasLost)) { [void]$sb.Append($script:UNFOLLOWED) }
     if ($c.moved) { $after = $true }
     if ($script:DrivePrograms -contains $name) { $drives = $true }
