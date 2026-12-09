@@ -58,9 +58,9 @@ function stdinOf(value) {
   return s;
 }
 
-async function run(word, input, env, args = []) {
+async function run(word, input, env, args = [], begunAt) {
   const stdout = sink(), stderr = sink();
-  const code = await hookRun.main(word, env, stdinOf(input), stdout, stderr, args);
+  const code = await hookRun.main(word, env, stdinOf(input), stdout, stderr, args, begunAt);
   return { code, out: stdout.text(), err: stderr.text() };
 }
 
@@ -382,6 +382,25 @@ test('a pass whose check has no PreToolUse record cannot be dated, so it does no
   assert.equal(fs.existsSync(path.join(dirs.orb, 'checks.json')), false);
 });
 
+test('a pass is dated no later than when its post hook began; a start that is not a time, or not this process\'s, is ignored', LONG, async () => {
+  const repo = gitRepo();
+  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
+  const file = path.join(dirs.orb, 'checks.json');
+  const before = Date.now() - 1000;
+  const write = base('PreToolUse', dirs, { tool_name: 'Write', tool_use_id: 'toolu_t0', tool_input: { file_path: path.join(dirs.work, 'notes.md'), content: 'x' } });
+  assert.equal((await run('prewrite', write, dirs.env)).code, 0);
+  await tick();
+  const dayAgo = Date.now() - 24 * 3600 * 1000;
+  const cases = [[undefined, true], [Number.NaN, true], [String(before), true], [Date.now() + 60 * 1000, true], [dayAgo, true], [before, false]];
+  for (const [i, [begunAt, counts]] of cases.entries()) {
+    fs.rmSync(file, { force: true });
+    const call = { tool_name: 'Bash', tool_use_id: 'toolu_t1' + i, cwd: repo.dir, tool_input: { command: 'npm test' } };
+    await run('pre', base('PreToolUse', dirs, call), dirs.env);
+    await run('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), dirs.env, [], begunAt);
+    assert.equal(fs.existsSync(file) && readJson(file).ok === true, counts, `the post hook began at ${String(begunAt)}, and the write came at ${before + 1000} or later`);
+  }
+});
+
 // Post hooks run async, so a slow pass can finish after a later step's failure or write: the later result stays.
 test('a pass that finishes after a later failure or write never brings the check back; a failure always lands', LONG, async () => {
   const repo = gitRepo();
@@ -505,6 +524,61 @@ test('an Edit that lands while a check\'s post hook runs leaves no pass, whateve
       assert.ok(!checks || checks.ok !== true, `an Edit ${order} the post hook, with the record ${state}: ${JSON.stringify(checks)}`);
     }
   }
+});
+
+// Starts hook.js with a step word, as a hook that has begun but has not yet read its input: send gives it the input
+// later, and stop ends it unsent. The file `began` is created once the process has begun.
+function startHook(word, env, began) {
+  const preload = began + '.js';
+  fs.writeFileSync(preload, `require('fs').writeFileSync(${JSON.stringify(began)}, '');\n`);
+  const child = spawn(process.execPath, ['-r', preload, HOOK, word], { env, windowsHide: true });
+  let out = '', err = '';
+  child.stdout.on('data', d => { out += d; });
+  child.stderr.on('data', d => { err += d; });
+  const closed = new Promise(resolve => child.on('close', code => resolve({ code, out, err })));
+  return { send: input => { child.stdin.end(JSON.stringify(input)); return closed; }, stop: () => child.kill() };
+}
+
+// Async hooks can start late. Claude Code starts a check's post hook as the check ends, before any later step, but the
+// hook reads its clock only after its modules load and its input arrives, and the check's own PreToolUse may run only
+// after the next Edit. Here the post hook begins, then the Edit (when `edit`) lands, then the PreToolUse runs, and only
+// then does the post hook get its input. Gives checks.json or null, and the shell's record.
+async function lateCheck(state, edit = true) {
+  const repo = gitRepo();
+  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
+  const file = path.join(dirs.orb, 'checks.json');
+  const head = repo.git('rev-parse', 'HEAD').stdout.trim();
+  if (state !== 'missing') fs.writeFileSync(file, JSON.stringify({ v: 1, repo: repo.dir, head, tree: treeOf(repo.dir), cmd: 'sha256:000000000000', ok: state === 'passed', at: Date.now() - 60 * 1000 }));
+  const call = { tool_name: 'Bash', tool_use_id: 'toolu_l1', cwd: repo.dir, tool_input: { command: 'npm test', description: 'Run the tests' } };
+  const began = path.join(dirs.root, 'post-began');
+  const post = startHook('post', dirs.env, began);
+  let done = null;
+  try {
+    await waitFor(() => fs.existsSync(began), 'the post hook to begin');
+    if (edit) {
+      const r = await runProcess('prewrite', base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_l2', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'a.txt'), old_string: 'one', new_string: 'two' } }), dirs.env);
+      assert.equal(r.code, 0, r.err);
+      fs.writeFileSync(path.join(repo.dir, 'a.txt'), 'two\n');
+    }
+    await tick();
+    assert.equal((await runProcess('pre', base('PreToolUse', dirs, call), dirs.env)).code, 0);
+    done = await post.send(base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }));
+  } finally {
+    if (!done) post.stop();
+  }
+  assert.equal(done.code, 0, done.err);
+  return { checks: fs.existsSync(file) ? readJson(file) : null, shell: readJson(path.join(dirs.orb, 'shells', 'toolu_l1.json')), tree: treeOf(repo.dir) };
+}
+
+test('an Edit that lands after a check\'s post hook began leaves no pass, even when the check\'s PreToolUse runs late', LONG, async () => {
+  for (const state of ['missing', 'failed', 'passed']) {
+    const { checks } = await lateCheck(state);
+    assert.ok(!checks || checks.ok !== true, `with the record ${state}: ${JSON.stringify(checks)}`);
+  }
+  const { checks, shell, tree } = await lateCheck('missing', false);
+  assert.ok(checks, 'with no write, a pass is recorded');
+  assert.deepEqual([checks.ok, checks.tree], [true, tree], 'with no write, the pass counts');
+  assert.ok(checks.at < shell.startedAt, 'it is dated from when its post hook began, which was before the late PreToolUse');
 });
 
 test('a check with no write after its start passes with the fingerprint of the tree it ran on (real hook processes)', LONG, async () => {
