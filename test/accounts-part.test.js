@@ -257,6 +257,19 @@ test('switching an orb with no chat yet starts it on the new account and types n
   assert.deepEqual(t.calls.typed, [], 'no prompt the person never wrote');
 });
 
+test('switching a new orb that has its session but no chat yet types nothing, though the status part named it after its model', async () => {
+  const t = setup();
+  const started = '00000000-0000-4000-8000-0000000000a1';   // from its SessionStart; no transcript before the first prompt
+  const rec = openOrb(t, { session: started });
+  hookLine(rec, { e: 'session', session: started, source: 'startup' });
+  t.ctx.bus.emit('orb-ready', rec);
+  assert.equal(readJson(path.join(rec.dir, 'status.json')).name, 'Sonnet', 'the status part names the new orb after its model');
+  assert.deepEqual(await t.ctx.doors.run('orb.switchAccount', { account: 'pat-1' }, { kind: 'orb', rec }), { ok: true, did: 'fresh', account: 'pat-1' });
+  assert.equal(t.calls.start.length, 1);
+  assert.equal(t.calls.start[0].env.CLAUDE_CONFIG_DIR, path.join(t.slotsDir, 'account-1'));
+  assert.deepEqual(t.calls.typed, [], 'no prompt the person never wrote');
+});
+
 test('with no account left the orb waits, and a later finished turn ends the limit', () => {
   const t = setup({ auto: true });
   fs.rmSync(path.join(t.slotsDir, 'account-1', '.credentials.json'));

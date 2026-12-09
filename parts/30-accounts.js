@@ -384,7 +384,8 @@ function startFresh(state, rec, words) {
   return refused ? 'refused' : 'fresh';
 }
 
-// With no chat to resume and nothing in the status, the fresh start types nothing (plan gives no words).
+// With no chat to resume and no work in the status (a new orb has only the name its model gave it), the fresh start
+// types nothing (plan gives no words).
 function carryChat(state, rec, acc, auto) {
   const status = atomic.readJson(path.join(rec.dir, FILES.status), null);
   const p = switcher.plan({ canResume: slots.hasSession(configDirOf(state, acc), str(rec.session)), status });

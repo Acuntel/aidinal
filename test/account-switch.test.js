@@ -10,6 +10,7 @@ const path = require('node:path');
 
 const switcher = require('../lib/account-switch');
 const usage = require('../lib/usage');
+const statusLib = require('../lib/status');
 const probe = require('../tools/resume-probe');
 
 const temps = [];
@@ -91,6 +92,19 @@ test('plan types nothing when there is no chat to resume and the status holds no
   assert.deepEqual(switcher.plan({ canResume: false, status: null }), { resume: false, words: '' });
   assert.deepEqual(switcher.plan({ canResume: false, status: { ...empty, done: ['Ran `npm test`'] } }), { resume: false, words: '' }, 'a status with only code in it holds nothing to carry');
   assert.deepEqual(switcher.plan({ canResume: true, status: empty }), { resume: true, words: GENERIC }, 'a chat that exists keeps words ready in case its resume finds no conversation');
+});
+
+test('plan types nothing for a new orb whose status holds only the name it got from its model, and the summary once it shows work', () => {
+  // The status as the status part keeps it after a new orb's SessionStart line, with no prompt yet.
+  const started = statusLib.reduce(statusLib.empty({ id: 'patpc0a1b_orb1_0a01', model: { id: 'sonnet', name: 'Sonnet' } }),
+    { t: NOW, e: 'session', session: SESSION, source: 'startup' });
+  assert.equal(started.name, 'Sonnet', 'the status part names every orb, a new one after its model');
+  assert.deepEqual(switcher.plan({ canResume: false, status: started }), { resume: false, words: '' }, 'no prompt the person never wrote');
+  for (const work of [{ done: ['Changed three prices'] }, { doing: 'Checking the totals' }, { step: { n: 2, of: 4 } }]) {
+    const p = switcher.plan({ canResume: false, status: { ...started, ...work } });
+    assert.equal(p.words, switcher.summaryFor({ ...started, ...work }), JSON.stringify(work));
+    assert.match(p.words, /^This chat moved to another account\. Here is where it stood\. The task: Sonnet\./);
+  }
 });
 
 test('summaryFor leaves out any part with a control character, so nothing typed acts as a key press', () => {
