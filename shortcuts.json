@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "timings": { "fastMs": 70, "holdMs": 160, "comboQuietMs": 300, "shotWaitMs": 300, "tapMs": 300, "settleMs": 250, "quietMs": 500 },
+  "shortcuts": [
+    { "id": "talk", "group": "talking", "label": "Talk to the orb you are in", "say": "Hold the talk key and talk. Let go and the words land in the orb you clicked.", "gesture": { "type": "hold", "key": "{engine.talkKey}" }, "owner": "engine" },
+    { "id": "drop", "group": "talking", "label": "Drop your words into its box", "say": "Let go of the talk key and your words land in the box of the orb you talked to.", "gesture": { "type": "release", "key": "{engine.talkKey}" }, "owner": "engine" },
+    { "id": "hands-free", "group": "talking", "label": "Talk hands-free", "say": "Tap the talk key twice to talk without holding it.", "gesture": { "type": "double", "key": "{engine.talkKey}" }, "owner": "engine" },
+    { "id": "mouse-talk", "group": "talking", "label": "Talk with the mouse", "say": "Hold an orb still with the mouse and talk. Let go and the words land in its box.", "gesture": { "type": "mouse", "button": "hold" }, "where": "orb", "action": "orb.holdToTalk", "owner": "app" },
+    { "id": "send", "group": "text", "label": "Send what is in the box", "gesture": { "type": "press", "key": "Enter" }, "where": "orb", "action": "orb.send", "owner": "app" },
+    { "id": "copy", "group": "text", "label": "Copy what is selected", "say": "With nothing selected, Ctrl and C still stops Claude Code.", "gesture": { "type": "press", "key": "Ctrl+C" }, "where": "orb", "action": "orb.copy", "owner": "app" },
+    { "id": "paste", "group": "text", "label": "Paste text or a picture", "gesture": { "type": "press", "key": "Ctrl+V" }, "where": "orb", "action": "orb.paste", "owner": "app" },
+    { "id": "copy-or-paste-key", "group": "text", "label": "Copy, or paste when nothing is selected", "gesture": { "type": "press", "key": "Ctrl+Insert" }, "where": "orb", "action": "orb.copyOrPaste", "owner": "app" },
+    { "id": "clear", "group": "text", "label": "Clear the box", "say": "Type two slashes quickly and the box is cleared.", "gesture": { "type": "double", "key": "/" }, "where": "orb", "action": "orb.clearBox", "owner": "app" },
+    { "id": "view", "group": "orbs", "label": "Switch between plain and terminal", "gesture": { "type": "press", "key": "Ctrl+Shift+T" }, "where": "orb", "action": "orb.toggleView", "owner": "app" },
+    { "id": "open", "group": "orbs", "label": "Open an orb", "gesture": { "type": "mouse", "button": "tap" }, "where": "orb", "action": "orb.open", "owner": "app" },
+    { "id": "mock", "group": "orbs", "label": "Open its last mock", "gesture": { "type": "mouse", "button": "double" }, "where": "orb", "action": "orb.mock", "owner": "app" },
+    { "id": "menu", "group": "orbs", "label": "Orb menu", "gesture": { "type": "mouse", "button": "right" }, "where": "orb", "action": "orb.menu", "owner": "app" },
+    { "id": "copy-or-paste", "group": "anywhere", "label": "Copy, or paste when nothing is selected", "gesture": { "type": "chord", "keys": ["Z", "X"] }, "action": "copy-or-paste", "owner": "ahk" },
+    { "id": "terminal", "group": "anywhere", "label": "Open a new terminal window", "gesture": { "type": "chord", "keys": ["X", "C"] }, "action": "terminal", "owner": "ahk" },
+    { "id": "screenshot", "group": "anywhere", "label": "Take a screenshot", "gesture": { "type": "chord", "keys": ["Z", "C"] }, "action": "screenshot", "owner": "ahk" },
+    { "id": "last-shot", "group": "anywhere", "label": "Paste the path of your last screenshot", "gesture": { "type": "chord", "keys": ["Z", "C"], "twice": true }, "action": "last-shot", "owner": "ahk" },
+    { "id": "clear-terminal", "group": "anywhere", "label": "Clear the prompt in Windows Terminal", "gesture": { "type": "double", "key": "/" }, "where": "terminal", "action": "clear-box", "owner": "ahk" }
+  ]
+}
