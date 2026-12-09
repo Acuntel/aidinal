@@ -144,12 +144,17 @@ $script:AssignedRx = @{
 # bash's cd may then go where the guard cannot follow (see Set-FolderTo).
 $script:CdPathRx = New-Regex '(?<![\w$])(?<!\$\{)CDPATH\b|\$\{CDPATH:?='
 
-function Get-AssignedNames([string]$cmd) {
+# The names a command sets, read in the command as written and in $plain, the same with its quotes and escapes gone
+# (read "X", export "X=1" and printf -v 'X' set X too).
+function Get-AssignedNames([string]$cmd, [string]$plain = '') {
   $names = @{}
-  foreach ($shell in 'bash', 'powershell', 'cmd') {
-    foreach ($m in $script:AssignedRx[$shell].Matches($cmd)) {
-      foreach ($c in $m.Groups['n'].Captures) { $names[$c.Value] = $true }
-      if ($m.Groups['e'].Success) { $names['env:' + $m.Groups['e'].Value] = $true }
+  $texts = if ($plain -and $plain -cne $cmd) { @($cmd, $plain) } else { @($cmd) }
+  foreach ($text in $texts) {
+    foreach ($shell in 'bash', 'powershell', 'cmd') {
+      foreach ($m in $script:AssignedRx[$shell].Matches($text)) {
+        foreach ($c in $m.Groups['n'].Captures) { $names[$c.Value] = $true }
+        if ($m.Groups['e'].Success) { $names['env:' + $m.Groups['e'].Value] = $true }
+      }
     }
   }
   return $names
@@ -180,7 +185,10 @@ function Get-NestedContext($ctx, $n) {
 # (interpreter code) and loose (an argument that holds a command's text), which are judged only for what they
 # would send, spend or ship.
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0, [string]$mode = 'full') {
-  if ($depth -eq 0) { $ctx['Assigned'] = Get-AssignedNames $cmd; $ctx['CdPath'] = $script:CdPathRx.IsMatch(($cmd -replace '[''"\\`^]', '')) }
+  if ($depth -eq 0) {
+    $plain = $cmd -replace '[''"\\`^]', ''
+    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain)
+  }
   if (-not $mode) { $mode = 'full' }
   $full = $mode -eq 'full'
   $flat = Get-FlatCommand $cmd
