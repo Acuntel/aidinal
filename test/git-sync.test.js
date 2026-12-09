@@ -134,13 +134,19 @@ test('stagedOutside names every path outside mailbox/<me>/ and people/<me>/: ano
 // ---------- reading on a fake git: ls-remote every 5 s, fetch only on change, backoff ----------
 
 function fakeWorld(over = {}) {
-  const world = { remote: A, tracking: A, head: A, ahead: 0, behind: 0, dirty: false, staged: [], fail: '', calls: [], ...over };
+  const world = { remote: A, tracking: A, fetched: '', head: A, ahead: 0, behind: 0, dirty: false, staged: [], fail: '', localFail: '', calls: [], ...over };
   const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
   const answers = {
     'ls-remote': () => (world.fail ? { code: 128, stdout: '', stderr: world.fail } : ok(world.remote ? `${world.remote}\trefs/heads/mailbox\n` : '')),
-    'rev-parse': () => (world.tracking ? ok(`${world.tracking}\n`) : { code: 1, stdout: '', stderr: '' }),
-    fetch: () => { world.tracking = world.remote; world.behind = world.remote === world.head ? 0 : 1; return ok(); },
-    status: () => ok(`# branch.oid ${world.head}\0# branch.head mailbox\0# branch.upstream origin/mailbox\0# branch.ab +${world.ahead} -${world.behind}\0${world.dirty ? '? mailbox/sam/status.json\0' : ''}`),
+    'rev-parse': args => {
+      const value = args.some(a => a.startsWith('FETCH_HEAD')) ? world.fetched : world.tracking;
+      return value ? ok(`${value}\n`) : { code: 1, stdout: '', stderr: '' };
+    },
+    fetch: () => { world.fetched = world.remote; return ok(); },
+    'merge-base': () => ({ code: 0, stdout: '', stderr: '' }),
+    'update-ref': args => { world.tracking = args[args.length - 2]; world.behind = world.tracking === world.head ? 0 : 1; return ok(); },
+    status: () => (world.localFail ? { code: 128, stdout: '', stderr: world.localFail }
+      : ok(`# branch.oid ${world.head}\0# branch.head mailbox\0# branch.upstream origin/mailbox\0# branch.ab +${world.ahead} -${world.behind}\0${world.dirty ? '? mailbox/sam/status.json\0' : ''}`)),
     add: () => { world.staged = world.dirty ? ['mailbox/sam/status.json'] : []; return ok(); },
     diff: () => ok(world.staged.map(n => `${n}\0`).join('')),
     commit: () => { world.dirty = false; world.staged = []; world.ahead += 1; world.head = C; return ok(); },
@@ -151,7 +157,7 @@ function fakeWorld(over = {}) {
   world.git = async args => {
     world.calls.push(args);
     const answer = answers[verbOf(args)];
-    return answer ? answer() : ok();
+    return answer ? answer(args) : ok();
   };
   return world;
 }
@@ -201,6 +207,18 @@ test('after failures the next cycle waits 10, 20, 40 then 60 s, says so once, an
   assert.equal(gitSync.nextDelay({ failures: 0, stuck: 'Stopped.' }), null, 'a stuck sync waits for the person');
 });
 
+test('a failure on this computer (a held index.lock, a full disk) is told as its own sentence, never as a repo it cannot reach', async () => {
+  const told = [];
+  const world = fakeWorld({ localFail: 'fatal: Unable to create \'C:/x/.git/index.lock\': File exists.\n' });
+  const sync = fakeSync(world, line => told.push(line));
+  for (let i = 0; i < 6; i++) assert.equal((await sync.cycle()).ok, false);
+  assert.equal(told.length, 1, 'one sentence after a run of failures');
+  assert.doesNotMatch(told[0], /cannot reach/);
+  assert.match(told[0], /^Git on this computer could not finish for Restomo \(Unable to create 'C:\/x\/\.git\/index\.lock': File exists\), and Aidinal keeps trying every minute\.$/);
+  world.localFail = '';
+  assert.equal((await sync.cycle()).ok, true, 'it works again once the lock is gone');
+});
+
 // ---------- never prompting ----------
 
 test('gitEnv turns every prompt off: GIT_TERMINAL_PROMPT=0, GCM_INTERACTIVE=never and ssh in BatchMode', () => {
@@ -226,8 +244,9 @@ test('every git call has -c credential.interactive=false, no askpass and a time 
   const seen = new Set(calls.map(c => verbOf(c.args)));
   for (const verb of ['init', 'config', 'ls-remote', 'status', 'add', 'diff', 'commit', 'push', 'fetch']) assert.ok(seen.has(verb), `${verb} was run`);
   for (const c of calls) {
-    assert.equal(c.file, 'git');
+    assert.equal(c.file, R.GIT, 'git by its full path, never a bare name Windows would look for in the copy first');
     assert.deepEqual(c.args.slice(0, 4), ['-c', 'credential.interactive=false', '-c', 'core.askPass='], c.args.join(' '));
+    assert.deepEqual(c.args.slice(4, 8), ['-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${R.HOOKS}`], 'no signing and no hook of the person\'s');
     assert.ok(Number.isFinite(c.timeout) && c.timeout > 0, 'every call has a time limit');
     assert.equal(c.env.GIT_TERMINAL_PROMPT, '0');
     assert.equal(c.env.GCM_INTERACTIVE, 'never');
@@ -237,22 +256,47 @@ test('every git call has -c credential.interactive=false, no askpass and a time 
   assert.ok(limit('ls-remote') > limit('status') && limit('push') === limit('ls-remote') && limit('fetch') === limit('ls-remote'));
 });
 
+// A git found by full path, for the runners below that never start a program.
+const FAKE_GIT = path.join(R.tempDir('fake-git'), 'git.exe');
+
 test('only the copy made with the person present lets the Credential Manager ask, and it still has a time limit', async () => {
   const seen = [];
-  const run = (file, args, o) => { seen.push({ args, o }); return Promise.resolve({ code: 0, stdout: '', stderr: '' }); };
-  await gitSync.makeGit({ present: true, env: {}, run })(['ls-remote', 'origin'], { cwd: R.tempDir('present'), network: true });
-  await gitSync.makeGit({ env: {}, run })(['ls-remote', 'origin'], { cwd: R.tempDir('quiet'), network: true });
+  const run = (file, args, o) => { seen.push({ file, args, o }); return Promise.resolve({ code: 0, stdout: '', stderr: '' }); };
+  await gitSync.makeGit({ present: true, env: {}, run, file: FAKE_GIT, hooksDir: R.HOOKS })(['ls-remote', 'origin'], { cwd: R.tempDir('present'), network: true });
+  await gitSync.makeGit({ env: {}, run, file: FAKE_GIT, hooksDir: R.HOOKS })(['ls-remote', 'origin'], { cwd: R.tempDir('quiet'), network: true });
   const [present, quiet] = seen;
   assert.ok(!present.args.includes('credential.interactive=false') && !('GCM_INTERACTIVE' in present.o.env));
   assert.equal(present.o.env.GIT_TERMINAL_PROMPT, '0', 'there is no terminal to type in');
   assert.ok(present.o.timeout > quiet.o.timeout && Number.isFinite(present.o.timeout), 'the person gets longer to sign in, not forever');
   assert.ok(quiet.args.includes('credential.interactive=false'));
+  for (const call of [present, quiet]) {
+    assert.equal(call.file, FAKE_GIT);
+    assert.ok(call.args.includes('commit.gpgsign=false') && call.args.includes(`core.hooksPath=${R.HOOKS}`), 'with the person there too, nothing signs and no hook runs');
+  }
+});
+
+test('git is found by its full path on PATH, never as a bare name, and without it the sync stops with one sentence', async () => {
+  const bin = R.tempDir('bin');
+  fs.writeFileSync(path.join(bin, process.platform === 'win32' ? 'git.exe' : 'git'), '');
+  assert.equal(gitSync.findGit({ Path: ['relative', bin].join(path.delimiter) }), path.join(bin, process.platform === 'win32' ? 'git.exe' : 'git'));
+  assert.equal(gitSync.findGit({ PATH: `.${path.delimiter}relative` }), '', 'a folder that is not a full path is never searched');
+  assert.equal(gitSync.findGit({}), '');
+  const seen = [];
+  const git = gitSync.makeGit({ env: { PATH: 'relative' }, hooksDir: R.HOOKS, run: (...a) => { seen.push(a); return Promise.resolve({ code: 0, stdout: '', stderr: '' }); } });
+  const told = [];
+  const sync = gitSync.createSync({ repoDir: path.join(R.tempDir('no-git'), 'repo'), me: 'sam', branch: 'mailbox', name: 'Restomo', git, log: line => told.push(line) });
+  const r = await sync.cycle();
+  assert.deepEqual([r.ok, r.delay], [false, null]);
+  assert.equal(r.stuck, 'Aidinal could not find Git on this computer, so syncing Restomo stopped. Install Git for Windows, then press Connect in Settings.');
+  assert.deepEqual([seen.length, told], [0, [r.stuck]], 'nothing is started without a full path');
+  const made = await gitSync.clone({ remote: 'github.com/example/private', dir: path.join(R.tempDir('no-git-clone'), 'repo'), git, name: 'Restomo' });
+  assert.deepEqual([made.ok, made.why], [false, r.stuck]);
 });
 
 test('a missing credential ends as stuck, adds one notice line and runs no more git until the person connects again', async () => {
   const seen = [];
   const run = (file, args) => { seen.push(args); return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: could not read Username for \'https://github.com\': terminal prompts disabled\n' }); };
-  const git = gitSync.makeGit({ env: {}, run });
+  const git = gitSync.makeGit({ env: {}, run, file: FAKE_GIT, hooksDir: R.HOOKS });
   const told = [];
   const sync = gitSync.createSync({ repoDir: path.join(R.tempDir('auth'), 'repo'), me: 'sam', author: 'Sam', branch: 'mailbox', name: 'Restomo', git, log: line => told.push(line) });
   const r = await sync.cycle();
@@ -301,4 +345,182 @@ test('the copy follows a branch that is not there yet, and a teammate\'s first c
   assert.equal(refused.ok, false);
   assert.match(refused.why, /not empty/);
   assert.deepEqual(calls.filter(c => forced(c.args)), []);
+});
+
+// ---------- what a teammate or the person's own settings could bring in ----------
+
+test('a git.exe or git.com committed to the private repo never runs in place of git, even where Windows looks in the copy first', SLOW, async t => {
+  const stand = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe');
+  if (process.platform !== 'win32' || !fs.existsSync(stand)) { t.skip('only Windows looks for a program in the folder it starts in'); return; }
+  const origin = R.bareOrigin();
+  const calls = [];
+  const sam = await R.side(origin, 'sam', { calls });
+  R.status(sam, 1000, { id: R.ORB.sam });
+  assert.equal((await sam.sync.cycle()).pushed, true);
+  // A harmless stand-in for a program someone with push rights commits at the root of the branch.
+  const planted = fs.readFileSync(stand);
+  R.seed(origin, 'mailbox', { 'git.exe': planted, 'git.com': planted });
+  const kept = process.env.NoDefaultCurrentDirectoryInExePath;
+  delete process.env.NoDefaultCurrentDirectoryInExePath;
+  try {
+    const first = await sam.sync.cycle();
+    assert.equal(first.ok, true, first.why || first.stuck);
+    assert.ok(fs.existsSync(path.join(sam.dir, 'git.exe')) && fs.existsSync(path.join(sam.dir, 'git.com')), 'the planted programs reached the copy');
+    R.status(sam, 2000, { id: R.ORB.sam, doing: 'The step after' });
+    const second = await sam.sync.cycle();
+    assert.deepEqual([second.ok, second.committed, second.pushed], [true, true, true], second.why || second.stuck);
+  } finally {
+    if (kept === undefined) delete process.env.NoDefaultCurrentDirectoryInExePath; else process.env.NoDefaultCurrentDirectoryInExePath = kept;
+  }
+  assert.equal(JSON.parse(R.showFile(origin, 'mailbox', 'mailbox/sam/status.json')).orbs[0].doing, 'The step after', 'real git ran');
+  assert.deepEqual([...new Set(calls.map(c => c.file))], [R.GIT]);
+});
+
+test('the person\'s own git settings never sign a heartbeat or run a hook: commit.gpgsign and core.hooksPath are set for every call', SLOW, async () => {
+  const home = R.tempDir('person-config');
+  const hooks = path.join(home, 'hooks');
+  const refuse = '#!/bin/sh\necho "The person\'s hook refused." >&2\nexit 1\n';
+  R.writeFiles(hooks, { 'pre-commit': refuse, 'commit-msg': refuse, 'pre-push': refuse, 'post-checkout': refuse, 'pre-rebase': refuse });
+  const config = path.join(home, 'gitconfig');
+  const slash = p => p.replace(/\\/g, '/');
+  fs.writeFileSync(config, `[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = ${slash(path.join(home, 'no-signer.exe'))}\n[core]\n\thooksPath = ${slash(hooks)}\n`);
+  const env = { ...R.ENV, GIT_CONFIG_GLOBAL: config };
+  const origin = R.bareOrigin();
+  const calls = [];
+  const sam = await R.side(origin, 'sam', { calls, env });
+  const brady = await R.side(origin, 'brady', { env });
+  R.status(brady, 1000);
+  assert.equal((await brady.sync.cycle()).pushed, true);
+  R.status(sam, 1000, { id: R.ORB.sam });
+  const r = await sam.sync.cycle();
+  assert.deepEqual([r.ok, r.committed, r.pushed], [true, true, true], r.why || r.stuck);
+  R.status(brady, 2000, { doing: 'Again' });
+  await brady.sync.cycle();
+  R.status(sam, 2000, { id: R.ORB.sam, doing: 'Again' });
+  const rebased = await sam.sync.cycle();
+  assert.deepEqual([rebased.ok, rebased.pushed], [true, true], 'a rebase on top of a teammate\'s commit runs no hook either');
+  assert.equal(R.gitRaw(sam.dir, 'log', '-1', '--format=%G?'), 'N', 'nothing was signed');
+  for (const c of calls) assert.ok(c.args.includes('commit.gpgsign=false') && c.args.includes(`core.hooksPath=${R.HOOKS}`), c.args.join(' '));
+});
+
+test('a mailbox branch whose history was rewritten (a squash) stops the sync with one sentence, and Connect again starts a fresh copy that keeps this computer\'s own folder', SLOW, async () => {
+  const origin = R.bareOrigin();
+  const calls = [];
+  const sam = await R.side(origin, 'sam', { calls });
+  const brady = await R.side(origin, 'brady');
+  R.status(sam, 1000, { id: R.ORB.sam });
+  await sam.sync.cycle();
+  R.status(brady, 1000);
+  await brady.sync.cycle();
+  await sam.sync.cycle();
+  const squashed = R.squash(origin, 'mailbox');
+  R.status(sam, 2000, { id: R.ORB.sam, doing: 'After the squash' });
+  const r = await sam.sync.cycle();
+  assert.deepEqual([r.ok, r.delay], [false, null]);
+  assert.equal(r.stuck, 'Syncing Restomo stopped because the history of the private repo was rewritten.');
+  assert.deepEqual(sam.told, [r.stuck], 'said once, never as a repo it cannot reach');
+  assert.equal(R.headOf(origin, 'mailbox'), squashed, 'nothing was pushed on top of the old history');
+  const again = await gitSync.clone({ remote: origin, dir: sam.dir, git: sam.git, branch: 'mailbox', me: 'sam', area: 'mailbox', name: 'Restomo' });
+  assert.equal(again.ok, true, again.why);
+  assert.equal(again.fresh, true, 'Connect again made a fresh copy');
+  sam.sync.reset();
+  const back = await sam.sync.cycle();
+  assert.deepEqual([back.ok, back.pushed], [true, true], back.why || back.stuck);
+  assert.equal(JSON.parse(R.showFile(origin, 'mailbox', 'mailbox/sam/status.json')).orbs[0].doing, 'After the squash', 'this computer\'s own folder was kept');
+  assert.equal(R.gitRaw(sam.dir, 'merge-base', '--is-ancestor', squashed, 'HEAD'), '', 'on top of the squashed history');
+  assert.ok(fs.existsSync(path.join(sam.dir, 'mailbox', 'brady', 'status.json')), 'Brady\'s folder came from the squashed history');
+  assert.deepEqual(calls.filter(c => forced(c.args)).map(c => c.args.join(' ')), [], 'git is never called with force');
+});
+
+test('a fetch made outside the cycle, as a settings change pulls main, never turns the next cycle into a failure', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': '{"v":1}\n' });
+  const sam = await R.side(origin, 'sam', { branch: 'main', area: 'people' });
+  assert.equal((await sam.sync.cycle()).ok, true);
+  R.seed(origin, 'main', { 'workspace.json': '{"v":1,"by":"brady"}\n' });
+  R.gitRaw(sam.dir, 'fetch', '-q', '--no-tags', 'origin');
+  R.gitRaw(sam.dir, 'merge', '-q', '--ff-only', 'refs/remotes/origin/main');
+  const r = await sam.sync.cycle();
+  assert.equal(r.ok, true, r.why || r.stuck);
+  R.seed(origin, 'main', { 'workspace.json': '{"v":1,"by":"brady","again":true}\n' });
+  R.gitRaw(sam.dir, 'fetch', '-q', '--no-tags', 'origin');
+  R.seed(origin, 'main', { 'rules/shared.md': '# Shared\n' });
+  const after = await sam.sync.cycle();
+  assert.deepEqual([after.ok, after.fetched], [true, true], after.why || after.stuck);
+  assert.equal(R.gitRaw(sam.dir, 'rev-parse', 'HEAD'), R.headOf(origin, 'main'));
+});
+
+test('a copy on another branch stops with one sentence and commits nothing there', SLOW, async () => {
+  const origin = R.bareOrigin();
+  const sam = await R.side(origin, 'sam');
+  R.status(sam, 1000, { id: R.ORB.sam });
+  await sam.sync.cycle();
+  const before = R.headOf(origin, 'mailbox');
+  R.gitRaw(sam.dir, 'checkout', '-q', '-b', 'elsewhere');
+  R.status(sam, 2000, { id: R.ORB.sam, doing: 'Somewhere else' });
+  const r = await sam.sync.cycle();
+  assert.deepEqual([r.ok, r.stuck], [false, 'Syncing Restomo stopped because its copy is not on the mailbox branch.']);
+  assert.equal(R.headOf(origin, 'mailbox'), before);
+  assert.equal(R.gitRaw(sam.dir, 'rev-list', '--count', 'HEAD'), '1', 'nothing was committed on the other branch');
+});
+
+test('another computer writing this computer\'s own files stops the sync as a clash, with the rebase undone', SLOW, async () => {
+  const origin = R.bareOrigin();
+  const sam = await R.side(origin, 'sam');
+  R.status(sam, 1000, { id: R.ORB.sam });
+  await sam.sync.cycle();
+  R.seed(origin, 'mailbox', { 'mailbox/sam/status.json': '{"v":1,"written":"by another computer"}\n' });
+  const before = R.headOf(origin, 'mailbox');
+  R.status(sam, 2000, { id: R.ORB.sam, doing: 'Mine' });
+  const r = await sam.sync.cycle();
+  assert.deepEqual([r.ok, r.stuck], [false, 'Syncing Restomo stopped because another computer wrote the same files as you.']);
+  assert.equal(R.headOf(origin, 'mailbox'), before, 'nothing was pushed');
+  assert.ok(!fs.existsSync(path.join(sam.dir, '.git', 'rebase-merge')) && !fs.existsSync(path.join(sam.dir, '.git', 'rebase-apply')), 'the rebase was undone');
+  assert.equal(R.gitRaw(sam.dir, 'symbolic-ref', 'HEAD'), 'refs/heads/mailbox');
+});
+
+test('a main copy left on its own commit by a settings change that stopped mid-push goes back to main at the next cycle and at Connect again', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': '{"v":1}\n' });
+  const calls = [];
+  const sam = await R.side(origin, 'sam', { calls, branch: 'main', area: 'people' });
+  const halfChange = () => {
+    R.gitRaw(sam.dir, 'checkout', '-q', '--detach');
+    fs.writeFileSync(path.join(sam.dir, 'workspace.json'), '{"v":1,"half":true}\n');
+    R.gitRaw(sam.dir, '-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', 'commit', '-q', '-am', 'Change the settings');
+  };
+  halfChange();
+  R.writeFiles(sam.dir, { 'people/sam/notes/MEMORY.md': '- [Sam](user-sam.md) - who Sam is.\n' });
+  const r = await sam.sync.cycle();
+  assert.deepEqual([r.ok, r.committed, r.pushed], [true, true, true], r.why || r.stuck);
+  assert.equal(R.gitRaw(sam.dir, 'symbolic-ref', 'HEAD'), 'refs/heads/main');
+  assert.equal(R.showFile(origin, 'main', 'workspace.json'), '{"v":1}\n', 'the change that never landed stays out');
+  assert.ok(R.showFile(origin, 'main', 'people/sam/notes/MEMORY.md'), 'and the notes went on');
+  halfChange();
+  const again = await gitSync.clone({ remote: origin, dir: sam.dir, git: sam.git, branch: 'main', me: 'sam', area: 'people' });
+  assert.equal(again.ok, true, again.why);
+  sam.sync.reset();
+  assert.equal((await sam.sync.cycle()).ok, true);
+  assert.equal(R.gitRaw(sam.dir, 'symbolic-ref', 'HEAD'), 'refs/heads/main');
+  assert.deepEqual(calls.filter(c => forced(c.args)), []);
+});
+
+test('Connect again to another address never points the old copy there: a fresh copy holds nothing of the first repo', SLOW, async () => {
+  const first = R.bareOrigin();
+  const second = R.bareOrigin();
+  const calls = [];
+  const sam = await R.side(first, 'sam', { calls });
+  R.status(sam, 1000, { id: R.ORB.sam });
+  await sam.sync.cycle();
+  const moved = await gitSync.clone({ remote: second, dir: sam.dir, git: sam.git, branch: 'mailbox', me: 'sam', area: 'mailbox' });
+  assert.equal(moved.ok, true, moved.why);
+  assert.deepEqual([moved.fresh, moved.aside], [true, `${sam.dir}.old`]);
+  assert.equal(R.gitRaw(sam.dir, 'config', 'remote.origin.url'), second);
+  assert.equal(R.gitRaw(sam.dir, 'for-each-ref', 'refs/remotes'), '', 'nothing of the first repo is tracked');
+  assert.ok(!fs.existsSync(path.join(sam.dir, 'mailbox')), 'and nothing of it is carried over');
+  sam.sync.reset();
+  await sam.sync.cycle();
+  assert.equal(R.gitRaw(second, 'for-each-ref'), '', 'nothing from the first repo reaches the second');
+  assert.equal(R.gitRaw(`${sam.dir}.old`, 'config', 'remote.origin.url'), first, 'the old copy is kept aside, unchanged');
+  gitSync.undoCopy({ dir: sam.dir, aside: moved.aside });
+  assert.equal(R.gitRaw(sam.dir, 'config', 'remote.origin.url'), first, 'and can be put back');
+  assert.ok(!fs.existsSync(`${sam.dir}.old`));
 });

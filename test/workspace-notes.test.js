@@ -67,8 +67,28 @@ test('gateFor resolves the owner rule, and checksFor lists the check and self-ch
   assert.deepEqual(workspace.checksFor(WS, 'restomo'), { checks: ['npm test'], selfChecking: ['npm run land'] });
   const two = { ...WS, projects: [...WS.projects, { id: 'stolenmule', remotes: ['github.com/example/stolen-mule'], checks: ['npm test', 'npm run lint'], selfChecking: [] }] };
   assert.deepEqual(workspace.checksFor(two, 'stolen-mule'), { checks: ['npm test', 'npm run lint'], selfChecking: [] }, 'a project is found by its remote too');
-  assert.deepEqual(workspace.checksFor(two, ''), { checks: ['npm test', 'npm run lint'], selfChecking: ['npm run land'] }, 'no project gives every project\'s, once each');
   assert.deepEqual(workspace.checksFor(null), { checks: [], selfChecking: [] });
+});
+
+test('with no project found, one project gives its lists and two give none, so one project\'s commands never count in another\'s repo', () => {
+  assert.deepEqual(workspace.checksFor(WS, ''), { checks: ['npm test'], selfChecking: ['npm run land'] }, 'the only project');
+  const two = { ...WS, projects: [...WS.projects, { id: 'stolenmule', remotes: ['github.com/example/stolen-mule'], checks: ['npm run lint'], selfChecking: ['npm run ship'] }] };
+  assert.deepEqual(workspace.checksFor(two, ''), { checks: [], selfChecking: [] }, 'which of two is not known, so the orb asks');
+  assert.deepEqual(workspace.checksFor(two, 'another-repo'), { checks: [], selfChecking: [] }, 'a repo that is no project of the workspace');
+  assert.deepEqual(workspace.checksFor(two, 'restomo'), { checks: ['npm test'], selfChecking: ['npm run land'] });
+});
+
+test('the ship gate is checks when workspace.json names none, as the spec says, and a shipping group without a gate is not refused', () => {
+  const { shipping, ...none } = WS;
+  assert.equal(shipping.gate, 'checks');
+  for (const raw of [none, { ...WS, shipping: {} }, { ...WS, shipping: { note: 'kept' } }]) {
+    const r = workspace.validate(raw);
+    assert.equal(r.ok, true, r.problems.join(' '));
+    assert.equal(r.workspace.shipping.gate, 'checks');
+    assert.equal(workspace.gateFor(r.workspace, 'brady'), 'checks');
+  }
+  assert.equal(workspace.validate({ ...WS, shipping: { note: 'kept' } }).workspace.shipping.note, 'kept');
+  assert.equal(workspace.validate({ ...WS, shipping: { gate: '' } }).ok, false, 'a gate that is there must be one of the three');
 });
 
 test('the ship sentence says what each gate means, in plain words with the commands', () => {

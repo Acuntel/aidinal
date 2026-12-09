@@ -2,7 +2,8 @@
 // Temp git repos for the sync tests (test/git-sync.test.js, test/mailbox-suggest.test.js, test/workspace-notes.test.js
 // and test/sync-part.test.js): a bare origin, clones made the way Aidinal makes them, and git runners that record every
 // call. Git reads its settings from an empty temp file only, never this computer's, so no credential helper, editor,
-// signing key or hook of the person's is ever used, and every remote is a folder: nothing goes on the network.
+// signing key or hook of the person's is ever used, and every remote is a folder: nothing goes on the network. The
+// git the tests run by hand is found by its full path, so a git.exe a test commits into a copy never runs.
 const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -24,27 +25,42 @@ function tempDir(label) {
   return dir;
 }
 
+// git's full path from PATH, found here and not by the code under test.
+function gitOnPath() {
+  const name = process.platform === 'win32' ? 'git.exe' : 'git';
+  const key = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH');
+  const dirs = String((key && process.env[key]) || '').split(path.delimiter).map(d => d.trim().replace(/^"(.*)"$/, '$1')).filter(d => path.isAbsolute(d));
+  const found = dirs.map(d => path.join(d, name)).find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+  if (!found) throw new Error('The sync tests need git on PATH.');
+  return found;
+}
+const GIT = gitOnPath();
+
 const CONFIG_HOME = tempDir('gitconfig');
 const GLOBAL = path.join(CONFIG_HOME, 'gitconfig');
 fs.writeFileSync(GLOBAL, '');
 /** The environment every test git runs with: no system settings, and an empty file for the person's own. */
 const ENV = Object.freeze({ ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: GLOBAL });
+/** An empty folder for git's hooks, as the app gives one, removed after the tests. */
+const HOOKS = tempDir('no-hooks');
+
+const spawnGit = (cwd, args) => spawnSync(GIT, args, { cwd, env: gitSync.gitEnv(ENV), encoding: 'utf8', windowsHide: true, timeout: 30000 });
 
 /** Runs git by hand, as a test sets things up, and gives its output. */
 function gitRaw(cwd, ...args) {
-  const r = spawnSync('git', args, { cwd, env: gitSync.gitEnv(ENV), encoding: 'utf8', windowsHide: true, timeout: 30000 });
+  const r = spawnGit(cwd, args);
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.error}`);
   return r.stdout.trim();
 }
 
 const SEED = ['-c', 'user.name=Seed', '-c', 'user.email=seed@example.com'];
 
-/** Writes files into a folder: {'rel/path': text or object}. */
+/** Writes files into a folder: {'rel/path': text, bytes or object}. */
 function writeFiles(dir, files) {
   for (const [rel, body] of Object.entries(files)) {
     const file = path.join(dir, ...rel.split('/'));
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body, null, 2));
+    fs.writeFileSync(file, typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body, null, 2));
   }
 }
 
@@ -64,9 +80,18 @@ function seed(originDir, branch, files) {
   gitRaw(dir, 'push', '-q', originDir, `HEAD:refs/heads/${branch}`);
 }
 
-/** A bare origin in the temp folder, with files on main when given. */
-function bareOrigin(main = null) {
-  const dir = path.join(tempDir('origin'), 'origin.git');
+/**
+ * Squashes a branch of a bare origin into one new commit with the same files, as a person cleaning up the mailbox
+ * history by hand would. Gives the new head.
+ */
+function squash(originDir, branch) {
+  const head = gitRaw(originDir, ...SEED, 'commit-tree', `refs/heads/${branch}^{tree}`, '-m', 'Squash the mailbox');
+  gitRaw(originDir, 'update-ref', `refs/heads/${branch}`, head);
+  return head;
+}
+
+/** A bare origin in the temp folder (or at dir), with files on main when given. */
+function bareOrigin(main = null, dir = path.join(tempDir('origin'), 'origin.git')) {
   gitRaw(os.tmpdir(), 'init', '-q', '--bare', dir);
   gitRaw(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   if (main) seed(dir, 'main', main);
@@ -75,31 +100,31 @@ function bareOrigin(main = null) {
 
 /** The head of a branch in a bare origin, or ''. */
 const headOf = (dir, branch) => {
-  const r = spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { cwd: dir, env: gitSync.gitEnv(ENV), encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(dir, ['rev-parse', '-q', '--verify', `refs/heads/${branch}`]);
   return r.status === 0 ? r.stdout.trim() : '';
 };
 
 /** A file on a branch of a bare origin, or null. */
 const showFile = (dir, branch, rel) => {
-  const r = spawnSync('git', ['show', `refs/heads/${branch}:${rel}`], { cwd: dir, env: gitSync.gitEnv(ENV), encoding: 'utf8', windowsHide: true });
+  const r = spawnGit(dir, ['show', `refs/heads/${branch}:${rel}`]);
   return r.status === 0 ? r.stdout : null;
 };
 
 /**
  * Aidinal's git runner with the test environment, recording each call as {file, args, timeout, env}.
  * @param {object[]} calls where the calls go
- * @param {object} [opts] more makeGit options, such as present
+ * @param {object} [opts] more makeGit options, such as present or env
  */
 function recordingGit(calls = [], opts = {}) {
   const run = (file, args, o) => { calls.push({ file, args: [...args], timeout: o.timeout, env: o.env, cwd: o.cwd }); return gitSync.runProcess(file, args, o); };
-  return gitSync.makeGit({ env: ENV, run, ...opts });
+  return gitSync.makeGit({ env: ENV, hooksDir: HOOKS, run, ...opts });
 }
 
-/** A computer's mailbox clone and its sync, as Aidinal makes them. */
-async function side(originDir, me, { calls = [], branch = 'mailbox', area = 'mailbox', name = 'Restomo', log = () => {} } = {}) {
+/** A computer's clone and its sync, as Aidinal makes them: the mailbox branch, or main with area people. */
+async function side(originDir, me, { calls = [], branch = 'mailbox', area = 'mailbox', name = 'Restomo', log = () => {}, env = ENV } = {}) {
   const dir = path.join(tempDir(`clone-${me}`), 'repo');
-  const git = recordingGit(calls);
-  const made = await gitSync.clone({ remote: originDir, dir, git, branch });
+  const git = recordingGit(calls, { env });
+  const made = await gitSync.clone({ remote: originDir, dir, git, branch, me, area });
   if (!made.ok) throw new Error(made.why);
   const told = [];
   const sync = gitSync.createSync({ repoDir: dir, me, author: me === 'sam' ? 'Sam' : 'Brady', branch, area, name, git, log: line => { told.push(line); log(line); } });
@@ -121,4 +146,4 @@ function publicOrb(over = {}) {
 /** Writes a status for me in a clone, as the part does. */
 const status = (s, now, over = {}) => mailbox.writeStatus(s.dir, s.me, { computer: `${s.me}pc0a1b`, main: { doing: '' }, orbs: [publicOrb({ owner: s.me, ...over })] }, now);
 
-module.exports = { tempDir, ENV, gitRaw, writeFiles, seed, bareOrigin, headOf, showFile, recordingGit, side, publicOrb, status, ORB };
+module.exports = { tempDir, ENV, HOOKS, GIT, gitRaw, writeFiles, seed, squash, bareOrigin, headOf, showFile, recordingGit, side, publicOrb, status, ORB };
