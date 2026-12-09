@@ -2,13 +2,14 @@
 
 # ---------- -Check (test only) ----------
 
-function ConvertTo-JsonInner([string]$s) { $j = ConvertTo-Json -InputObject $s -Compress; return $j.Substring(1, $j.Length - 2) }
+# A place's text inside a JSON string (paths, commit ids and process stamps hold no control characters).
+function ConvertTo-JsonInner([string]$s) { return $s.Replace('\', '\\').Replace('"', '\"') }
 
 # {root}, {tmp}, {orb}, {repo}, {head} and {tree} in a case line become real paths, the current commit and the
 # working folder's fingerprint ({tree} needs {repo} or {head} on the same line). {ppid} and {ppidstamp} are the
 # process id and start stamp of the process that started this run, a live process other than the guard.
 function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
-  $map = @{ '{root}' = $places['root']; '{tmp}' = ($tmp -replace '\\', '/'); '{orb}' = ($orb -replace '\\', '/') }
+  $map = @{ '{root}' = $places['root']; '{tmp}' = $tmp.Replace('\', '/'); '{orb}' = $orb.Replace('\', '/') }
   if ($line.Contains('{ppid}')) {
     if (-not $places.ContainsKey('ppid')) { $places['ppid'] = Get-ParentStamp }
     $map['{ppid}'] = $places['ppid'].id; $map['{ppidstamp}'] = $places['ppid'].stamp
@@ -25,7 +26,7 @@ function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
     $map['{tree}'] = $places['tree']
   }
   $text = $line
-  foreach ($k in $map.Keys) { $text = $text.Replace($k, (ConvertTo-JsonInner $map[$k])) }
+  foreach ($k in $map.Keys) { if ($text.Contains($k)) { $text = $text.Replace($k, (ConvertTo-JsonInner $map[$k])) } }
   return $text
 }
 
@@ -35,10 +36,15 @@ function Get-ParentStamp {
   return @{ id = [string]$id; stamp = (Get-ProcessStamp (Get-Process -Id $id)) }
 }
 
+$script:CaseEnvBase = $null
+
 # The case runs with no AIDINAL_ setting from outside: only its own env, and its own temp orb folder.
 function Get-CaseEnv($case, [string]$orb) {
-  $e = @{}
-  foreach ($kv in (Get-ProcessEnv).GetEnumerator()) { if ($kv.Key -notlike 'AIDINAL_*') { $e[$kv.Key] = $kv.Value } }
+  if ($null -eq $script:CaseEnvBase) {
+    $script:CaseEnvBase = @{}
+    foreach ($kv in (Get-ProcessEnv).GetEnumerator()) { if ($kv.Key -notlike 'AIDINAL_*') { $script:CaseEnvBase[$kv.Key] = $kv.Value } }
+  }
+  $e = $script:CaseEnvBase.Clone()
   $e['AIDINAL_ORB_DIR'] = $orb
   $caseEnv = Get-Prop $case 'env'
   if ($caseEnv -is [System.Management.Automation.PSCustomObject]) {
@@ -75,7 +81,6 @@ function Write-CaseFiles($case, $envTable) {
 function Invoke-CheckCase([string]$line, $rules, $places) {
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ('aidinal-guard-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
   $orb = Join-Path $tmp 'orb'
-  [void][IO.Directory]::CreateDirectory($orb)
   try {
     $case = ConvertFrom-JsonSafe (Expand-Places $line $tmp $orb $places)
     if ($null -eq $case) { return (New-Verdict 'block' 'unreadable' '') }
@@ -85,7 +90,7 @@ function Invoke-CheckCase([string]$line, $rules, $places) {
     # One -Check run reads one unchanging repo, so what git says is kept across its cases.
     $ctx.Git = $places['git']
     return (Get-Decision $case $rules $ctx)
-  } finally { try { [IO.Directory]::Delete($tmp, $true) } catch { $null = $_ } }
+  } finally { if ([IO.Directory]::Exists($tmp)) { try { [IO.Directory]::Delete($tmp, $true) } catch { $null = $_ } } }
 }
 
 # Prints {"verdict","why"} for each case line. Never shows a window, never approves, never logs.

@@ -8,6 +8,8 @@ $script:DriveDeviceRx = New-Regex '^[\\/]{2}[?.][\\/](?=[a-z]:)'
 $script:DeviceRx = New-Regex '^[\\/]{2}[?.][\\/]'
 $script:UncDeviceRx = New-Regex '^\\\\[?.]\\UNC\\'
 $script:REAL_DEPTH_MAX = 64
+# Whether each folder seen in this run is a junction or link (folders do not change while one call is judged).
+$script:LinkSeen = @{}
 # A stream name after a file or folder name (name:stream, name::$DATA); the colon of a drive stays.
 $script:StreamRx = New-Regex '(?<!^[a-z]):[^\\/]*'
 $script:PathApi = $null
@@ -70,7 +72,12 @@ function Test-NeedsReal([string]$p) {
   if ($p.StartsWith('\\') -or $p.Contains('~')) { return $true }
   $dir = $p
   for ($i = 0; $i -lt $script:REAL_DEPTH_MAX -and $dir; $i++) {
-    try { if (([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $true } } catch { $null = $_ }
+    if (-not $script:LinkSeen.ContainsKey($dir)) {
+      $link = $false
+      try { $link = ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) -ne 0 } catch { $null = $_ }
+      $script:LinkSeen[$dir] = $link
+    }
+    if ($script:LinkSeen[$dir]) { return $true }
     $up = [IO.Path]::GetDirectoryName($dir)
     if (-not $up -or $up -eq $dir) { break }
     $dir = $up
@@ -78,52 +85,65 @@ function Test-NeedsReal([string]$p) {
   return $false
 }
 
-# Loads the one call that asks Windows for a file's final path (links, junctions, short names and devices
-# resolved). Built only when a path needs it, so ordinary calls stay quick.
+# Declares the Windows calls that give a file's final path (links, junctions, short names and devices resolved) and
+# its identity. Declared without a compiler (Add-Type would start csc.exe, close to a second), and only when a path
+# needs it, so ordinary calls stay quick.
 function Initialize-PathApi {
   if ($script:PathApi) { return }
-  Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices; using System.Text; using Microsoft.Win32.SafeHandles;
-public static class AidinalGuardPath {
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disposition, uint flags, IntPtr template);
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder buffer, uint size, uint flags);
-  [DllImport("kernel32.dll", SetLastError = true)]
-  static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
-  [StructLayout(LayoutKind.Sequential)]
-  struct Info { public uint Attrs; public long Created; public long Accessed; public long Written; public uint Volume; public uint SizeHigh;
-    public uint SizeLow; public uint Links; public uint IndexHigh; public uint IndexLow; }
-  public static string Id(string path) {
-    using (SafeFileHandle h = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
-      if (h.IsInvalid) return "";
-      Info i;
-      if (!GetFileInformationByHandle(h, out i) || (i.IndexHigh == 0 && i.IndexLow == 0)) return "";
-      return i.Volume.ToString("x") + ":" + i.IndexHigh.ToString("x") + ":" + i.IndexLow.ToString("x");
-    }
+  $asm = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'AidinalGuardPath'), 'Run')
+  $type = $asm.DefineDynamicModule('AidinalGuardPath').DefineType('AidinalGuardPath', 'Public, Class')
+  $calls = @(
+    @('CreateFileW', [IntPtr], @([string], [uint32], [uint32], [IntPtr], [uint32], [uint32], [IntPtr])),
+    @('GetFinalPathNameByHandleW', [uint32], @([IntPtr], [Text.StringBuilder], [uint32], [uint32])),
+    @('GetFileInformationByHandle', [bool], @([IntPtr], [byte[]])),
+    @('CloseHandle', [bool], @([IntPtr]))
+  )
+  foreach ($c in $calls) {
+    $m = $type.DefinePInvokeMethod($c[0], 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', $c[1], [Type[]]$c[2], 'Winapi', 'Unicode')
+    $m.SetImplementationFlags('PreserveSig')
   }
-  public static string Final(string path) {
-    using (SafeFileHandle h = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
-      if (h.IsInvalid) return null;
-      StringBuilder sb = new StringBuilder(32768);
-      uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
-      if (n == 0 || n >= sb.Capacity) return null;
-      return sb.ToString();
-    }
-  }
+  $script:PathApi = $type.CreateType()
 }
-'@
-  $script:PathApi = $true
+
+# Runs $use on an open handle to the file or folder at $p (no access asked, links followed), or returns $null.
+function Use-PathHandle([string]$p, [scriptblock]$use) {
+  Initialize-PathApi
+  $h = $script:PathApi::CreateFileW($p, 0, 7, [IntPtr]::Zero, 3, 0x02000000, [IntPtr]::Zero)
+  if ($h -eq [IntPtr]::Zero -or $h -eq [IntPtr](-1)) { return $null }
+  try { return (& $use $h) } finally { [void]$script:PathApi::CloseHandle($h) }
+}
+
+# The final path Windows gives a file or folder, or $null when it cannot be opened.
+function Get-FinalPath([string]$p) {
+  return (Use-PathHandle $p {
+      param($h)
+      $sb = New-Object Text.StringBuilder 32768
+      $n = $script:PathApi::GetFinalPathNameByHandleW($h, $sb, [uint32]$sb.Capacity, 0)
+      if ($n -eq 0 -or $n -ge $sb.Capacity) { return $null }
+      return $sb.ToString()
+    })
+}
+
+# A file's identity (its volume and file number), the same through every spelling of its path, or ''.
+function Get-FileId([string]$p) {
+  $id = Use-PathHandle $p {
+    param($h)
+    $info = New-Object byte[] 52
+    if (-not $script:PathApi::GetFileInformationByHandle($h, $info)) { return '' }
+    $vol = [BitConverter]::ToUInt32($info, 28); $hi = [BitConverter]::ToUInt32($info, 44); $lo = [BitConverter]::ToUInt32($info, 48)
+    if ($hi -eq 0 -and $lo -eq 0) { return '' }
+    return ('{0:x}:{1:x}:{2:x}' -f $vol, $hi, $lo)
+  }
+  return [string]$id
 }
 
 # The path with every link, junction, short name and device prefix resolved through the nearest part that
 # exists, or $null when no part of it can be read.
 function Get-RealPath([string]$p, $ctx) {
   if ($ctx.Real.ContainsKey($p)) { return $ctx.Real[$p] }
-  Initialize-PathApi
   $dir = $p; $rest = New-Object System.Collections.ArrayList; $real = $null
   for ($i = 0; $i -lt $script:REAL_DEPTH_MAX -and $dir; $i++) {
-    $final = [AidinalGuardPath]::Final($dir)
+    $final = Get-FinalPath $dir
     if ($final) {
       $final = $script:UncDeviceRx.Replace($final, '\\')
       $final = $script:DriveDeviceRx.Replace($final, '')
@@ -142,12 +162,11 @@ function Get-RealPath([string]$p, $ctx) {
 # The folders the protected lists are read from, and every folder above them, by identity (volume and file number).
 function Get-KnownFolders($rules, $ctx) {
   if ($ctx.Real.ContainsKey('|known')) { return $ctx.Real['|known'] }
-  Initialize-PathApi
   $known = @{}
   foreach ($s in (Get-ProtectedSets $rules $ctx $false)) {
     $dir = $s.base
     for ($i = 0; $i -lt $script:REAL_DEPTH_MAX -and $dir; $i++) {
-      $id = [AidinalGuardPath]::Id($dir)
+      $id = Get-FileId $dir
       if ($id -and -not $known.ContainsKey($id)) { $known[$id] = $dir }
       $up = [IO.Path]::GetDirectoryName($dir)
       if (-not $up -or $up -eq $dir) { break }
@@ -164,7 +183,7 @@ function Get-LocalSpelling([string]$p, $rules, $ctx) {
   $known = Get-KnownFolders $rules $ctx
   $dir = $p; $rest = New-Object System.Collections.ArrayList; $seen = $false
   for ($i = 0; $i -lt $script:REAL_DEPTH_MAX -and $dir; $i++) {
-    $id = [AidinalGuardPath]::Id($dir)
+    $id = Get-FileId $dir
     if ($id -and $known.ContainsKey($id)) { return @{ local = ((@($known[$id]) + @($rest)) -join '\'); seen = $true } }
     $seen = $seen -or [bool]$id
     $cut = $dir.TrimEnd('\').LastIndexOf('\')
@@ -179,6 +198,12 @@ function Get-LocalSpelling([string]$p, $rules, $ctx) {
 
 # The folders the protected lists are read from, each with its globs, by the spellings the guard can see.
 function Get-ProtectedSets($rules, $ctx, [bool]$withReal) {
+  $key = '|sets' + $withReal
+  if (-not $ctx.Real.ContainsKey($key)) { $ctx.Real[$key] = Read-ProtectedSets $rules $ctx $withReal }
+  return , $ctx.Real[$key]
+}
+
+function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
   $sets = New-Object System.Collections.ArrayList
   $bases = @(, @($script:Root, $rules.Protected.root))
   foreach ($k in @(@('AIDINAL_DATA', 'data'), @('AIDINAL_ORB_DIR', 'orb'))) {
