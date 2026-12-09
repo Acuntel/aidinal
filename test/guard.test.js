@@ -22,7 +22,9 @@ const HEADLESS_LIMIT_MS = 5000;
 // alike, so the ratio holds where a fixed limit would not. The limits are the build PC's ratios (an i3-1215U) with
 // 1.5 times headroom.
 // Build PC, step 1 of P19b: -Check 8567 ms against 361 ms (24); the 3,000-option decision 930 ms against 425 ms (2.2).
-const CHECK_RATIO_MAX = 36;
+// End of P19b, 1,132 cases (the PC was never quiet: other builds shared it): ratios 25.8 to 32.1, typically 29, so
+// 1.5 times 29.
+const CHECK_RATIO_MAX = 43;
 const DECISION_RATIO_MAX = 3.3;
 const CHECK_SANITY_MS = 60000;
 const FILE_LINES_MAX = 800;
