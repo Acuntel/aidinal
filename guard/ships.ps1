@@ -137,10 +137,11 @@ function Get-PushWords([string]$rest) {
 $script:GitRepoVars = @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE', 'GIT_ALTERNATE_OBJECT_DIRECTORIES')
 $script:GitRepoVarRx = New-Regex ('\b(?:' + ($script:GitRepoVars -join '|') + ')\b')
 
-# Whether the call's own environment points git at another repository (then no folder's check covers a ship).
+# Whether the call's own environment points git at another repository (then no folder's check covers a ship), or
+# the command sets a name the guard could not read (*), which may be one of these.
 function Test-GitRepoEnv($ctx) {
   foreach ($n in $script:GitRepoVars) { if ([string]$ctx.Env[$n]) { return $true } }
-  return $false
+  return ($ctx['Assigned'] -and $ctx.Assigned.ContainsKey('*'))
 }
 
 function Get-PushShip($m, [string]$cmd, $rules, $ctx) {

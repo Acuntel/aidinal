@@ -128,15 +128,39 @@ function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = 
   return (Test-ShipGate $ships $text $ctx $remote $writes)
 }
 
-# Variables a command sets itself (X=..., export X=, read X Y, for X in, select X, printf -v X, mapfile X,
-# getopts s X, $x = ..., $env:X = ..., set X=): their values are not the call's own, so the guard does not read
-# them from its environment.
+# Variables a command sets itself (X=..., X[0]=, ${X:=x}, export X=, read X Y, for X in, select X, printf -v X,
+# mapfile X, getopts s X, $x = ..., $env:X = ..., ${env:X} = ..., env:X as a path, (Get-PSProvider
+# FileSystem).Home = for ~, set X=): their values are not the call's own, so the guard does not read them from its
+# environment.
 $script:AssignedRx = @{
-  bash = New-Regex ('(?:^|[\s;&|(`])(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(?<n>[A-Za-z_]\w*)\+?=|\b(?:for|select)\s+(?<n>[A-Za-z_]\w*)' +
-    '|\bread\s+(?:-\w+\s+(?:(?:"[^"]*"|''[^'']*'')\s+)?)*(?:(?<n>[A-Za-z_]\w*)\b[ \t]*)+|\bprintf\s+(?:-\w+\s+)*?-v\s*(?<n>[A-Za-z_]\w*)' +
+  bash = New-Regex ('(?:^|[\s;&|(`])(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(?<n>[A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=|\$\{(?<n>[A-Za-z_]\w*):?=' +
+    '|\b(?:for|select)\s+(?<n>[A-Za-z_]\w*)|\bread\s+(?:-\w+\s+(?:(?:"[^"]*"|''[^'']*'')\s+)?)*(?:(?<n>[A-Za-z_]\w*)\b[ \t]*)+|\bprintf\s+(?:-\w+\s+)*?-v\s*(?<n>[A-Za-z_]\w*)' +
     '|\b(?:mapfile|readarray)\s+(?:-\w+\s+(?:[^\s-]\S*\s+)?)*(?<n>[A-Za-z_]\w*)|\bgetopts\s+\S+\s+(?<n>[A-Za-z_]\w*)')
-  powershell = New-Regex '\$(?<n>(?:env:)?[A-Za-z_]\w*)\s*[-+*/]?=(?!=)|\b(?:Set-Item|si|New-Item|ni)\s+(?:-Path\s+)?(?<n>env:\w+)|SetEnvironmentVariable\(\s*[''"](?<e>\w+)'
+  powershell = New-Regex ('\$\{?(?<n>(?:env:)?[A-Za-z_]\w*)\}?\s*[-+*/]?=(?!=)|(?<![\w$])(?<!\$\{)env:[\\/]?(?<e>[A-Za-z_]\w*)|SetEnvironmentVariable\(\s*[''"](?<e>\w+)' +
+    '|\.(?<n>Home)\s*=(?!=)')
   cmd = New-Regex '\bset\s+"?(?<n>[A-Za-z_]\w*)='
+}
+
+# A word that does not start with an expansion: plain characters and quoted strings, up to a space or operator.
+$script:SafeWord = '(?:[^\s"''$`;&|<>()]|"[^"$`][^"]*"|''[^'']*''|"")(?:[^\s"''`;&|<>()]|"[^"]*"|''[^'']*'')*'
+# A command that sets a variable whose name the guard cannot read: in bash (where a command starts, so prose such as
+# a commit message does not count) a name built at run time (export "$n=x", declare $(cat x), read "$n", printf -v
+# "$n", getopts s "$n") or a nameref (declare -n r=X; r=x sets X); in PowerShell the env: drive without a plain
+# name ("env:$n", 'env:' + $n, ni env: -Name X, cd env:, Rename-Item env:A B, ...\Environment::X) or
+# SetEnvironmentVariable with a name that is not a plain string. Then no variable keeps its value from the call.
+$script:EnvDrive = '(?<![\w$])(?<!\$\{)env:'
+$script:AnyAssignRx = @{
+  bash = New-Regex ('(?-i)(?:^|[;&|({\n`]|\b(?:then|do|else|elif|eval|exec|command|builtin|time|nohup|sudo|if|while|until)\s+["'']?)\s*(?:[A-Za-z_]\w*=\S*\s+)*' +
+    '(?:(?:export|local|declare|typeset|readonly|read|mapfile|readarray)(?>(?:\s+' + $script:SafeWord + ')*)\s+"?[$`]|printf\s+(?:\S+\s+)*?-v\s*"?[$`]' +
+    '|getopts\s+\S+\s+"?[$`]|(?:declare|local|typeset)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*n[A-Za-z]*(?=\s))')
+  env = New-Regex ($script:EnvDrive + '[\\/]?(?:["'']?[$(]|["'']\s*\+)|\b(?:Rename-Item|rni|ren|Move-Item|mi|move|mv)\b[^;&|\n]*?' + $script:EnvDrive +
+    '|\b(?:New-Item|ni|Set-Item|si|Set-Content|sc|Add-Content|ac|Copy-Item|cpi|copy|cp|Set-Location|cd|sl|chdir|Push-Location|pushd)\b[^;&|\n]*?' +
+    $script:EnvDrive + '(?![\\/]?[A-Za-z_])|\bEnvironment::|SetEnvironmentVariable(?!\(\s*[''"]\w+[''"]\s*,)')
+}
+
+function Test-AnyAssign([string]$cmd) {
+  if ($script:AnyAssignRx.bash.IsMatch($cmd)) { return $true }
+  return ($cmd.IndexOf('env', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AnyAssignRx.env.IsMatch($cmd))
 }
 
 # CDPATH named in the command once its quotes and escapes are gone, however it is set (CDPATH=, +=, ${CDPATH:=x},
@@ -145,7 +169,7 @@ $script:AssignedRx = @{
 $script:CdPathRx = New-Regex '(?<![\w$])(?<!\$\{)CDPATH\b|\$\{CDPATH:?='
 
 # The names a command sets, read in the command as written and in $plain, the same with its quotes and escapes gone
-# (read "X", export "X=1" and printf -v 'X' set X too).
+# (read "X", export "X=1" and printf -v 'X' set X too). * stands for every name (see AnyAssignRx).
 function Get-AssignedNames([string]$cmd, [string]$plain = '') {
   $names = @{}
   $texts = if ($plain -and $plain -cne $cmd) { @($cmd, $plain) } else { @($cmd) }
@@ -157,6 +181,7 @@ function Get-AssignedNames([string]$cmd, [string]$plain = '') {
       }
     }
   }
+  if (Test-AnyAssign $cmd) { $names['*'] = $true }
   return $names
 }
 
@@ -187,7 +212,14 @@ function Get-NestedContext($ctx, $n) {
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0, [string]$mode = 'full') {
   if ($depth -eq 0) {
     $plain = $cmd -replace '[''"\\`^]', ''
-    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain)
+    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain) -or $ctx.Assigned.ContainsKey('*')
+  } else {
+    # Nested text (bash -c '...') starts its own commands, which may set a name the guard cannot read.
+    $a0 = $ctx['Assigned']
+    if (-not ($a0 -and $a0.ContainsKey('*')) -and (Test-AnyAssign $cmd)) {
+      $a = if ($a0) { $a0.Clone() } else { @{} }
+      $a['*'] = $true; $ctx['Assigned'] = $a; $ctx['CdPath'] = $true
+    }
   }
   if (-not $mode) { $mode = 'full' }
   $full = $mode -eq 'full'

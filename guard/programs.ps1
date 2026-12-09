@@ -463,6 +463,8 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   $mayShip = $null -ne $ctx -and ([string]$ctx.Env['AIDINAL_SHIP_GATE']).Trim() -eq 'checks' -and $rules.Ship.anyRx.IsMatch($cmd)
   $st = @{ cds = @(); lost = ($null -ne $ctx -and [bool]$ctx['Lost']); prev = $null; stack = @() }
   $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
+  # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias).
+  $wild = $null -ne $ctx -and $ctx['Assigned'] -and $ctx.Assigned.ContainsKey('*')
   $before = @{}; $saved = New-Object System.Collections.Stack
   for ($k = 0; $k -lt $read.parts.Count; $k++) {
     $p = $read.parts[$k]
@@ -480,7 +482,7 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     $joined = $c.words -join ' '
     # Only a command holding an expansion, or one that can name another program (git -c alias., alias), can be unsure.
     if ($c.unsure -or (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name) -and
-        (Test-UnsureWords $c.words $shell $rules ($read.calls.ContainsKey($k))))) { $unsure = $true }
+        (Test-UnsureWords $c.words $shell $rules ($read.calls.ContainsKey($k)))) -or ($wild -and $name -eq 'git')) { $unsure = $true }
     if ($shell -eq 'powershell' -and $joined.IndexOf('Diagnostics.Process', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
       foreach ($w in $c.words) { if ($script:ProcessTypeRx.IsMatch([string]$w)) { $unsure = $true } }
     }
@@ -509,7 +511,12 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
       foreach ($w in (Get-CommandWrites $c.words $shell)) { [void]$writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $drives; after = $after }) }
     }
     $wasLost = $st.lost
-    if ($script:FolderPrograms.ContainsKey($name)) { $fc = Get-FolderChange $c.words $shell; if ($fc) { Update-FolderState $st $fc $cdpath } }
+    if ($script:FolderPrograms.ContainsKey($name)) {
+      $fc = Get-FolderChange $c.words $shell
+      # A bare cd goes to $HOME, which the command may set itself.
+      if ($fc -and $fc['dir'] -eq '~' -and $null -ne $ctx -and (Test-Assigned $ctx 'HOME')) { $fc = @{ kind = 'lost' } }
+      if ($fc) { Update-FolderState $st $fc $cdpath }
+    }
     if ($c.moved -or ($st.lost -and -not $wasLost)) { [void]$sb.Append($script:UNFOLLOWED) }
     if ($c.moved) { $after = $true }
     if ($script:DrivePrograms -contains $name) { $drives = $true }

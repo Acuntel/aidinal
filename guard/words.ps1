@@ -44,10 +44,21 @@ $script:BashExpand = '\$(?:\(\((?:[^()]|\([^()]*\))*\)\)|' + $script:PAREN + '|\
 $script:PsExpand = '\$(?:\{[^}]*\}|' + $script:PAREN + '|(?:env|global|script|local|private|variable):[A-Za-z_][\w]*|[A-Za-z_]\w*|[$?^_])'
 $script:NumNames = @('RANDOM', 'SECONDS', 'LINENO', 'PPID', 'UID', 'EUID', 'BASHPID', 'SRANDOM', 'EPOCHSECONDS')
 
+# Whether the command sets $name itself (see Get-AssignedNames): a bash X and PowerShell's env:X are one variable to
+# the programs it starts, and * stands for a name the guard could not read. Get-VarValue, Resolve-PsExpansion and
+# Resolve-CmdVars test the same inline, as they run for every variable.
+function Test-Assigned($ctx, [string]$name) {
+  $a = $ctx['Assigned']
+  if (-not $a) { return $false }
+  $other = if ($name.StartsWith('env:')) { $name.Substring(4) } else { 'env:' + $name }
+  return ($a.ContainsKey($name) -or $a.ContainsKey($other) -or $a.ContainsKey('*'))
+}
+
 # A variable's value in the call's environment, or ANY: one the command sets itself, or one the guard cannot see.
 function Get-VarValue([string]$name, $ctx, [string]$shell) {
   if ($null -eq $ctx) { return $null }
-  if ($ctx['Assigned'] -and $ctx.Assigned.ContainsKey($name)) { return $script:ANY }
+  $a = $ctx['Assigned']
+  if ($a -and ($a.ContainsKey($name) -or $a.ContainsKey('env:' + $name) -or $a.ContainsKey('*'))) { return $script:ANY }
   if ($name -eq 'PWD') { return '.' }
   # The shell keeps these itself (the folder before the last cd, the pushd stack); the call's environment does not.
   if ($name -in 'OLDPWD', 'DIRSTACK') { return $script:ANY }
@@ -83,8 +94,8 @@ function Resolve-PsExpansion([string]$x, $ctx) {
   if ($x.StartsWith('$(')) { if ($x -match '^\$\(\s*\)$') { return '' }; return $script:ANY }
   $n = if ($x.StartsWith('${')) { $x.Substring(2, $x.Length - 3) } else { $x.Substring(1) }
   if ($n -match '^env:(?<v>\w+)$') {
-    $v = $Matches['v']
-    if ($ctx['Assigned'] -and $ctx.Assigned.ContainsKey('env:' + $v)) { return $script:ANY }
+    $v = $Matches['v']; $a = $ctx['Assigned']
+    if ($a -and ($a.ContainsKey('env:' + $v) -or $a.ContainsKey($v) -or $a.ContainsKey('*'))) { return $script:ANY }
     $e = $ctx.Env[$v]
     if ($null -eq $e) { return $script:ANY }
     return [string]$e
@@ -190,12 +201,14 @@ function ConvertFrom-PsWord([string]$raw, $ctx) {
   return $sb.ToString()
 }
 
-# %NAME% from the environment (cmd expands it inside quotes too), or ANY.
+# %NAME% from the environment (cmd expands it inside quotes too), or ANY, as when the command sets it.
 function Resolve-CmdVars([string]$s, $ctx) {
   if ($null -eq $ctx -or $s.IndexOfAny([char[]]'%!') -lt 0) { return $s }
   return $script:CmdVarRx.Replace($s, [Text.RegularExpressions.MatchEvaluator]{ param($m)
       if (-not $m.Groups['n'].Success -or $m.Groups['m'].Success) { return $script:ANY }
-      $v = $ctx.Env[$m.Groups['n'].Value]; if ($null -eq $v) { $script:ANY } else { [string]$v } })
+      $n = $m.Groups['n'].Value; $a = $ctx['Assigned']
+      if ($a -and ($a.ContainsKey($n) -or $a.ContainsKey('env:' + $n) -or $a.ContainsKey('*'))) { return $script:ANY }
+      $v = $ctx.Env[$n]; if ($null -eq $v) { $script:ANY } else { [string]$v } })
 }
 
 function ConvertFrom-CmdWord([string]$raw, $ctx) {
@@ -222,6 +235,8 @@ function ConvertFrom-ShellWord([string]$raw, [string]$shell, $ctx = $null) {
 # ~N, ~+N and ~-N the pushd stack, ~name that user's home folder (this user's is ~).
 $script:TildeRx = New-Regex '^~(?<n>[^/\s''"\\$`]+)(?=/|$)'
 function Resolve-BashTilde([string]$raw, $ctx) {
+  # ~ alone is $HOME, which the command may set itself.
+  if ($raw -eq '~' -or $raw.StartsWith('~/')) { if (Test-Assigned $ctx 'HOME') { return $script:ANY + $raw.Substring(1) }; return $raw }
   $m = $script:TildeRx.Match($raw)
   if (-not $m.Success) { return $raw }
   $n = $m.Groups['n'].Value; $rest = $raw.Substring($m.Length)
@@ -467,7 +482,11 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if (-not $wd.Success) { $wd = $g['bad'] }
     if (-not $wd.Success) { continue }
     $raw = $wd.Value
-    if ($shell -eq 'bash' -and $null -ne $ctx -and $raw.Length -gt 1 -and $raw[0] -eq '~') { $raw = Resolve-BashTilde $raw $ctx }
+    if ($null -ne $ctx -and $raw.Length -gt 0 -and ($raw[0] -eq '~' -or ($shell -eq 'powershell' -and $raw.Length -gt 1 -and $raw[1] -eq '~' -and ($raw[0] -eq '"' -or $raw[0] -eq "'")))) {
+      if ($shell -eq 'bash') { $raw = Resolve-BashTilde $raw $ctx }
+      # PowerShell's ~ (quoted too) is its file system provider's Home, which (Get-PSProvider FileSystem).Home = moves.
+      elseif ($shell -eq 'powershell' -and (Test-Assigned $ctx 'HOME')) { $raw = $script:ANY }
+    }
     if ($raw.IndexOfAny($script:InnerChars) -ge 0) { foreach ($n in (Get-InnerTexts $raw $shell)) { [void]$nested.Add($n + @{ at = $parts.Count }) } }
     if ($target) {
       $t = $target; $target = ''
