@@ -229,7 +229,7 @@ test('lib/overlap.js reads the paths a prompt names exactly as the hook does, ov
   assert.ok(named > 5000, `only ${named} paths were named, so the comparison means little`);
 });
 
-test('lib/overlap.js and the hook agree on hostile prompts, and both read a 1 MB word in well under a second', () => {
+test('lib/overlap.js and the hook agree on hostile prompts, and both pass over a 1 MB word, never read as a path, in well under a second', () => {
   const tail = `,${ITEMS}`;
   const word = n => `${'x'.repeat(n - tail.length)}${tail}`;
   const prompts = [
@@ -262,7 +262,7 @@ test('lib/overlap.js reads a 1 MB prompt in well under a second, whatever its wo
   const shapes = {
     'letters then a dot': fill(`${'a'.repeat(1023)}.`), 'dots': fill('.'.repeat(1024)), 'dashes then a dot': fill(`${'-'.repeat(1023)}.`),
     'a path of dots and slashes': fill(`a${'/.'.repeat(511)}b`), 'a path ending in dots and slashes': fill(`a/${'./'.repeat(511)}`),
-    'one unbroken word': 'a/.'.repeat(Math.ceil(MB / 3)), 'many short paths': Array.from({ length: 120000 }, (_, i) => `f${i}.md`).join(' '),
+    'one unbroken word, never read as a path': 'a/.'.repeat(Math.ceil(MB / 3)), 'many short paths': Array.from({ length: 120000 }, (_, i) => `f${i}.md`).join(' '),
   };
   const others = Array.from({ length: 6 }, (_, n) => orb(`m${n}`, { touching: { project: 'restomo', files: Array.from({ length: 30 }, (_, i) => `src/area${n}/file${i}.md`) } }));
   for (const [name, words] of Object.entries(shapes)) {
@@ -273,4 +273,26 @@ test('lib/overlap.js reads a 1 MB prompt in well under a second, whatever its wo
     assert.deepEqual(m && m.files, [ITEMS], name);
   }
   assert.deepEqual(O.pathsIn(`${'a'.repeat(1023)}. ./SRC\\Prices.md), a/./b/ x.y`), ['src/prices.md', 'a/./b', 'x.y']);
+});
+
+test('the path scan reads a 1 MB unbroken run in well under a second, and finds what the hook\'s PATH_TOKEN finds', () => {
+  // PATH_TOKEN run whole over these starts again at every character and takes seconds at 64 KB, so a slow scan fails at
+  // 64 KB long before the 1 MB run.
+  const shapes = [
+    ['letters then a dot', n => `${'a'.repeat(n - 1)}.`, () => []],
+    ['dashes then a dot', n => `${'-'.repeat(n - 1)}.`, () => []],
+    ['names and dots', n => 'a.'.repeat(n / 2), n => Array(n / 4).fill('a.a')],
+  ];
+  for (const [name, shape, paths] of shapes) {
+    const short = shape(2048);
+    assert.deepEqual(O.pathTokens(short), short.match(HOOK_PATH_TOKEN) || [], `${name}: the same paths as the hook`);
+    for (const n of [64 * 1024, 1024 * 1024]) {
+      const run = shape(n);
+      const started = process.hrtime.bigint();
+      const found = O.pathTokens(run);
+      const ms = msSince(started);
+      assert.ok(ms < 1000, `${name}, ${n} characters: ${ms} ms`);
+      assert.deepEqual(found, paths(n), `${name}, ${n} characters`);
+    }
+  }
 });
