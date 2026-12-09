@@ -59,8 +59,8 @@ function Get-ConfigPush($spec, [string]$dir, $cvals, $ctx) {
     if (-not $remote) { $remote = 'origin' }
   }
   if ((Get-ConfigLast $cfg "remote.$remote.mirror") -match '^(?:true|yes|on|1)$') { return @{ all = $true; specs = @() } }
-  $pk = "remote.$remote.push".ToLowerInvariant()
-  if ($cfg.ContainsKey($pk)) { return @{ all = $false; specs = @($cfg[$pk]) } }
+  # Any remote.<r>.push entry, like push.default=matching, may send a protected branch (R8).
+  foreach ($k in $cfg.Keys) { if ($k -like 'remote.*.push') { return @{ all = $true; specs = @() } } }
   switch ((Get-ConfigLast $cfg 'push.default').ToLowerInvariant()) {
     'nothing' { return @{ all = $false; specs = @() } }
     'matching' { return @{ all = $true; specs = @() } }
@@ -144,14 +144,84 @@ function Test-GitRepoEnv($ctx) {
   return ($ctx['Assigned'] -and $ctx.Assigned.ContainsKey('*'))
 }
 
+# R8: what makes a push's destination unknown. Config given on the command line (-c, --config-env), git's config or
+# home variables set in the command (or in the call's environment), git config, git remote or git branch
+# --set-upstream-to earlier in the command, or a remote that is a URL or a path, or no remote the repo names.
+$script:GitConfigVarRx = New-Regex '^(?:GIT_CONFIG(?:_COUNT|_KEY_\d+|_VALUE_\d+|_PARAMETERS|_GLOBAL|_SYSTEM|_NOSYSTEM)?|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|HOME|XDG_CONFIG_HOME)$'
+$script:GitCmdConfigRx = New-Regex '(?-i)(?:^|\s)(?:-c|--config-env)(?:[\s=]|$)'
+$script:GitConfigCmdRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:config|remote)(?![\w-])|\bgit' + $script:ExeRx + $script:GitOpts + '\s+branch\b[^\n;&|]*\s(?:--set-upstream-to|--set-upstream|-u)(?![\w-])')
+function Test-PushUnknown([string]$pre, [string]$before, $spec, [string]$dir, $ctx) {
+  if ($script:GitCmdConfigRx.IsMatch($pre) -or $script:GitConfigCmdRx.IsMatch($before)) { return $true }
+  if ($ctx['Assigned']) { foreach ($k in $ctx.Assigned.Keys) { if ($script:GitConfigVarRx.IsMatch(([string]$k -replace '^env:', ''))) { return $true } } }
+  foreach ($k in 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM') { if ([string]$ctx.Env[$k]) { return $true } }
+  $r = [string]$spec.remote
+  if (-not $r -or -not $dir) { return $false }
+  if ($r -match '[\\/:]' -or $r -eq '.' -or $r -eq '..') { return $true }
+  $cfg = Get-PushConfig $dir @() $ctx
+  return ($null -ne $cfg -and -not $cfg.ContainsKey(('remote.' + $r + '.url').ToLowerInvariant()))
+}
+
+# git's commands that are no alias, so need no look at the config: the ones daily work uses.
+$script:CommonGit = @{}
+foreach ($n in @('status', 'diff', 'log', 'show', 'add', 'commit', 'push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase',
+    'reset', 'restore', 'stash', 'tag', 'remote', 'config', 'clone', 'init', 'rm', 'mv', 'grep', 'blame', 'ls-files', 'rev-parse', 'describe',
+    'cherry-pick', 'revert', 'worktree', 'submodule', 'clean', 'apply', 'am', 'format-patch', 'bisect', 'notes', 'reflog', 'gc', 'fsck',
+    'archive', 'shortlog', 'show-ref', 'for-each-ref', 'symbolic-ref', 'update-ref', 'cat-file', 'hash-object', 'ls-tree', 'ls-remote',
+    'merge-base', 'rev-list', 'var', 'help', 'version', 'sparse-checkout', 'maintenance', 'range-diff', 'count-objects', 'whatchanged',
+    'check-ignore', 'diff-tree', 'diff-index', 'name-rev', 'cherry', 'mergetool', 'difftool')) { $script:CommonGit[$n] = $true }
+# A git command and its subcommand, git standing as a word of its own.
+$script:GitSubRx = New-Regex ('(?<![\w./\\-])git' + $script:ExeRx + $script:GitOpts + '\s+(?<sub>[A-Za-z][\w-]*)(?![\w.=:/\\-])')
+
+# Whether a text runs git with a command daily work does not use (an alias, an external git-foo).
+function Test-OddGitCommand([string]$cmd) {
+  if ($cmd.IndexOf('git') -lt 0) { return $false }
+  foreach ($m in $script:GitSubRx.Matches($cmd)) { if (-not $script:CommonGit.ContainsKey($m.Groups['sub'].Value.ToLowerInvariant())) { return $true } }
+  return $false
+}
+
+# R8: a git alias that runs push or a program (! alias), and a git command that is neither built in nor an alias the
+# repo's config names, may push anywhere: each counts as a push the guard cannot show.
+function Find-AliasPushes([string]$cmd, $rules, $ctx) {
+  $out = New-Object System.Collections.ArrayList
+  if ($cmd.IndexOf('git') -lt 0) { return , @() }
+  foreach ($m in $script:GitSubRx.Matches($cmd)) {
+    $sub = $m.Groups['sub'].Value.ToLowerInvariant()
+    if ($script:CommonGit.ContainsKey($sub) -or (Get-GitBuiltins $ctx).ContainsKey($sub)) { continue }
+    $dir = Resolve-CommandDir $cmd $m.Index $ctx
+    $cfg = if ($dir) { Get-PushConfig $dir @() $ctx } else { $null }
+    $alias = if ($cfg) { Get-ConfigLast $cfg ('alias.' + $sub) } else { '' }
+    if ($alias -and -not $alias.TrimStart().StartsWith('!') -and $alias -notmatch '(?:^|\s)push(?:\s|$)') { continue }
+    [void]$out.Add((New-UnknownPush $m.Index $dir $rules))
+  }
+  return , @($out)
+}
+
+# git's built-in commands, read once (git --list-cmds=builtins); none when git cannot say.
+function Get-GitBuiltins($ctx) {
+  if ($ctx.Git.ContainsKey('|builtins')) { return $ctx.Git['|builtins'] }
+  $set = @{}
+  $o = Invoke-Git @('--list-cmds=builtins')
+  if ($o) { foreach ($l in ($o -split '\r?\n')) { if ($l.Trim()) { $set[$l.Trim().ToLowerInvariant()] = $true } } }
+  $ctx.Git['|builtins'] = $set
+  return $set
+}
+
+# A push whose destination the guard cannot show: it counts as a push to the first protected branch, never checked.
+function New-UnknownPush([int]$index, [string]$dir, $rules) {
+  return @{ say = $rules.Ship.pushSay.Replace('{branch}', $rules.Ship.branches[0]); index = $index; dir = $dir; refs = @(); checkable = $false; kind = 'push' }
+}
+
 function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
   $pre = $m.Groups['pre'].Value
   $dir = Resolve-CommandDir $cmd $m.Index $ctx
   # Every -C applies, each from the folder the one before reached.
   foreach ($c in [regex]::Matches($pre, '(?:^|\s)-C\s+("[^"]*"|''[^'']*''|\S+)')) { if ($dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value } }
   if ($pre -match '--(?:git-dir|work-tree|namespace)\b' -or $script:GitRepoVarRx.IsMatch($cmd) -or (Test-GitRepoEnv $ctx)) { $dir = $null }
+  $spec = Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)
+  # Config or a remote the guard cannot read makes the destination unknown: the push asks, and no check covers it.
+  if (Test-PushUnknown $pre $cmd.Substring(0, $m.Index) $spec $dir $ctx) { return (New-UnknownPush $m.Index $dir $rules) }
   $cvals = @(foreach ($c in [regex]::Matches($pre, '(?:^|\s)-c\s+("[^"]*"|''[^'']*''|\S+)')) { $c.Groups[1].Value.Trim('"', "'") })
-  $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx $cvals
+  $target = Get-PushTargets $spec $dir $rules $ctx $cvals
   if ($target.branches.Count -eq 0) { return $null }
   return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes); kind = 'push' }
 }
@@ -187,7 +257,7 @@ function Test-ShipWord([string]$t, $rules) {
 }
 
 function Find-Ships([string]$cmd, $rules, $ctx) {
-  if (-not $rules.Ship.anyRx.IsMatch($cmd)) { return , @() }
+  if (-not $rules.Ship.anyRx.IsMatch($cmd) -and -not (Test-OddGitCommand $cmd)) { return , @() }
   $found = New-Object System.Collections.ArrayList
   foreach ($s in $rules.Ship.commands) {
     foreach ($m in $s.regex.Matches($cmd)) {
@@ -196,6 +266,7 @@ function Find-Ships([string]$cmd, $rules, $ctx) {
     }
   }
   foreach ($m in $script:PushRx.Matches($cmd)) { $p = Get-PushShip $m $cmd $rules $ctx; if ($p) { [void]$found.Add($p) } }
+  foreach ($p in (Find-AliasPushes $cmd $rules $ctx)) { [void]$found.Add($p) }
   if ($found.Count -le 1) { return , $found.ToArray() }
   return , @($found | Sort-Object { $_.index })
 }

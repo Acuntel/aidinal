@@ -5,7 +5,7 @@
 # git's own options before the subcommand. -C, -c (the same pattern, as every pattern ignores case), --git-dir,
 # --work-tree, --namespace, --config-env, --super-prefix and --attr-source may take a value after a space. Each option is read one way only (an atomic
 # group), so a long run of options cannot make matching slow.
-$script:GitOpts = '(?<pre>(?:\s+(?>-C\s+(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
+$script:GitOpts = '(?<pre>(?:\s+(?>-[Cc]\s+(?:(?:[^\s"'']*(?:"[^"]*"|''[^'']*''))+[^\s"'']*|\S+)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
 # A tool's name may end in .cmd, .exe or .ps1 (git.cmd, npm.cmd) and in the quote that closes a full path, as in guard-rules.json's {exe}.
 $script:ExeRx = '(?:\.(?:cmd|exe|ps1))?["'']?'
 # A package manager's options before its subcommand, each with or without a value, as in guard-rules.json's {opts}.
