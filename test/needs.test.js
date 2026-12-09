@@ -129,6 +129,49 @@ test('validateLine refuses control and direction characters, and long from and o
   assert.equal(store.act(q.id, 'answer', 'Column B.').ok, true);
 });
 
+// Each kind of character a person cannot see. A tag character spells words no one sees (U+E0041 is a hidden A).
+const HIDDEN_KINDS = Object.freeze([
+  ['a tag character', '\u{E0041}'], ['a zero-width space', '\u{200B}'], ['a zero-width joiner', '\u{200D}'], ['a right-to-left override', '\u{202E}'],
+  ['a left-to-right isolate', '\u{2066}'], ['a byte order mark', '\u{FEFF}'], ['a private-use character', '\u{E000}'], ['a lone surrogate', '\uD800'],
+  ['a noncharacter', '\u{FFFE}'], ['a bell', '\u0007'], ['a line separator', '\u{2028}'], ['a soft hyphen', '\u{AD}'],
+]);
+const overlapLine = { kind: 'overlap', orb: 'o1', text: 'A prompt for Sonnet was held so two orbs do not change the same files.',
+  detail: 'Your orb "Shop: totals" is also touching src/prices.md in shop. The held prompt: "Update the totals in src/prices.md."' };
+
+test('a line whose text or detail holds a character no one can see is refused when it is added, and a forged one never shows', () => {
+  assert.equal(N.validateLine(overlapLine).ok, true);
+  for (const [name, c] of HIDDEN_KINDS) {
+    const inDetail = { ...overlapLine, detail: overlapLine.detail.replace('src/prices.md."', `src/prices.md.${c}"`) };
+    const inText = { ...overlapLine, text: `A prompt for Sonnet${c} was held so two orbs do not change the same files.` };
+    for (const line of [inDetail, inText]) assert.deepEqual(N.validateLine(line), { ok: false, why: 'The line holds a control or hidden character.' }, name);
+    assert.ok(N.HIDDEN.test(`Update the totals.${c}`), name);
+  }
+  const file = tempFile();
+  const forged = HIDDEN_KINDS.map(([, c], i) => ({ ...overlapLine, id: `h${i}`, dedupe: `h${i}`, detail: overlapLine.detail.replace('totals', `totals${c}`) }));
+  fs.writeFileSync(file, JSON.stringify({ v: 1, lines: [{ ...overlapLine, id: 'kept' }, ...forged] }));
+  assert.deepEqual(N.createStore({ file }).list().map(l => l.id), ['kept'], 'needs.json lines with hidden characters are dropped as the list loads');
+});
+
+test('a detail may hold tabs and line breaks, so a held prompt shows as it is typed, but the text and typed words may not', () => {
+  assert.equal(N.validateLine({ ...overlapLine, detail: 'The held prompt: "Room\tTotal\nKitchen\t12."' }).ok, true);
+  assert.ok(!N.HIDDEN.test('Room\tTotal\nKitchen\t12.'), 'tab and line feed are seen');
+  for (const text of ['A prompt\twas held.', 'A prompt\nwas held.']) assert.equal(N.validateLine({ ...overlapLine, text }).ok, false, JSON.stringify(text));
+  const { store } = makeStore();
+  const q = store.add({ kind: 'question', orb: 'o2', text: 'Romo has a question.' }).line;
+  for (const words of ['Column\u{200B}B.', 'Column B.\u{E0041}', 'Yes\u{202E}.']) {
+    assert.deepEqual(store.act(q.id, 'answer', words), { ok: false, why: 'The words hold a control or hidden character, so they cannot be sent.' }, JSON.stringify(words));
+  }
+});
+
+test('cutText keeps whole characters, so a cut name or option never leaves half a pair to be refused when the list loads', () => {
+  const face = '\u{1F600}';
+  assert.deepEqual([N.cutText(`ab${face}cd`, 3), N.cutText(`ab${face}cd`, 4), N.cutText('abc', 10), N.cutText('', 2)], ['ab', `ab${face}`, 'abc', '']);
+  const { file, store } = makeStore();
+  const r = store.add({ kind: 'question', orb: 'o1', orbName: `${'n'.repeat(79)}${face}`, text: 'Romo has a question.', options: [`${'x'.repeat(59)}${face}`, 'Keep it'] });
+  assert.deepEqual([r.line.orbName, r.line.options], ['n'.repeat(79), ['x'.repeat(59), 'Keep it']]);
+  assert.deepEqual(N.createStore({ file }).list(), store.list(), 'the line comes back from disk whole');
+});
+
 test('a replaced line with new words gets a new id, so a press meant for the old words is refused', () => {
   const { store } = makeStore();
   const first = store.add({ kind: 'suggestion', orb: 'o1', from: 'brady', text: 'From Brady: add tests for the tax row.', dedupe: 'suggestion:o1:brady' }).line;
