@@ -63,14 +63,20 @@ function Get-MarkerDir($ctx) {
   return (Join-Path $base 'guard-open')
 }
 
+# A marker counts while its process runs with the start time it wrote. No Approve window outlives its answer limit,
+# so an older marker was left by a guard that was stopped. Where a start time cannot be read (Windows hides it for
+# svchost, csrss and the like), only a PowerShell process, which a guard runs in, can still hold the marker.
 function Test-MarkerLive([string]$file) {
   $id = 0
   if (-not [int]::TryParse([IO.Path]::GetFileName($file), [ref]$id)) { return $false }
+  try { $age = ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($file)).TotalMilliseconds } catch { return $false }
+  if ($age -gt $script:MARKER_MAX_AGE_MS) { return $false }
   try { $proc = [Diagnostics.Process]::GetProcessById($id) } catch { return $false }
   try { if ($proc.HasExited) { return $false } } catch { $null = $_ }
   try { $stamp = [IO.File]::ReadAllText($file, $script:Utf8).Trim() } catch { return $true }
   $now = Get-ProcessStamp $proc
-  return (-not $now -or -not $stamp -or $now -eq $stamp)
+  if ($now -and $stamp) { return ($now -eq $stamp) }
+  try { return ($proc.ProcessName -in 'powershell', 'pwsh') } catch { return $true }
 }
 
 # The markers of Approve windows open right now. Assign the result; never wrap it in @().

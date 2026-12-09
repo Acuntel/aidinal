@@ -2,27 +2,34 @@
 
 # ---------- -Check (test only) ----------
 
+$script:PlaceRx = New-Regex '\{(?:root|rootbash|tmp|orb|repo|head|tree|ppid|ppidstamp)\}'
+
 # A place's text inside a JSON string (paths, commit ids and process stamps hold no control characters).
 function ConvertTo-JsonInner([string]$s) { return $s.Replace('\', '\\').Replace('"', '\"') }
 
 # {root}, {tmp}, {orb}, {repo}, {head} and {tree} in a case line become real paths, the current commit and the
-# working folder's fingerprint ({tree} needs {repo} or {head} on the same line). {ppid} and {ppidstamp} are the
-# process id and start stamp of the process that started this run, a live process other than the guard.
+# working folder's fingerprint ({tree} needs {repo} or {head} on the same line). {rootbash} is {root} as Git Bash
+# spells it (/c/...). {ppid} and {ppidstamp} are the process id and start stamp of the process that started this
+# run, a live process other than the guard.
 function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
-  $map = @{ '{root}' = $places['root']; '{tmp}' = $tmp.Replace('\', '/'); '{orb}' = $orb.Replace('\', '/') }
+  if (-not $script:PlaceRx.IsMatch($line)) { return $line }
+  $root = [string]$places['root']
+  $map = @{ '{root}' = $root; '{tmp}' = $tmp.Replace('\', '/'); '{orb}' = $orb.Replace('\', '/')
+    '{rootbash}' = $(if ($root -match '^([A-Za-z]):(.*)$') { '/' + $Matches[1].ToLowerInvariant() + $Matches[2] } else { $root }) }
   if ($line.Contains('{ppid}')) {
     if (-not $places.ContainsKey('ppid')) { $places['ppid'] = Get-ParentStamp }
     $map['{ppid}'] = $places['ppid'].id; $map['{ppidstamp}'] = $places['ppid'].stamp
   }
+  # The run's own git answers (one unchanging repo), so the cases reuse them instead of asking git again.
   if ($line.Contains('{repo}') -or $line.Contains('{head}')) {
     if (-not $places.ContainsKey('repo')) {
-      $g = Get-GitInfo (Get-Location).ProviderPath @{ Git = @{} }
+      $g = Get-GitInfo (Get-Location).ProviderPath @{ Git = $places['git'] }
       $places['repo'] = $(if ($g) { $g.top } else { '' }); $places['head'] = $(if ($g) { $g.head } else { '' })
     }
     $map['{repo}'] = $places['repo']; $map['{head}'] = $places['head']
   }
   if ($line.Contains('{tree}')) {
-    if (-not $places.ContainsKey('tree')) { $places['tree'] = Get-GitTree $places['repo'] @{ Git = @{}; Env = (Get-ProcessEnv) } }
+    if (-not $places.ContainsKey('tree')) { $places['tree'] = Get-GitTree $places['repo'] @{ Git = $places['git']; Env = (Get-ProcessEnv) } }
     $map['{tree}'] = $places['tree']
   }
   $text = $line
@@ -30,10 +37,23 @@ function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
   return $text
 }
 
-# The id and start stamp of the process that started this one.
+# The id and start stamp of the process that started this one. The id comes from Windows' own record of this
+# process (PROCESS_BASIC_INFORMATION: six pointer-sized fields, the parent's id last), as WMI takes a fifth of a second.
 function Get-ParentStamp {
-  $id = [int](Get-CimInstance Win32_Process -Filter "ProcessId = $PID").ParentProcessId
-  return @{ id = [string]$id; stamp = (Get-ProcessStamp (Get-Process -Id $id)) }
+  $asm = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'AidinalGuardParent'), 'Run')
+  $type = $asm.DefineDynamicModule('AidinalGuardParent').DefineType('AidinalGuardParent', 'Public, Class')
+  $m = $type.DefinePInvokeMethod('NtQueryInformationProcess', 'ntdll.dll', 'Public, Static, PinvokeImpl', 'Standard', [int],
+    [Type[]]@([IntPtr], [int], [byte[]], [int], [IntPtr]), 'Winapi', 'Unicode')
+  $m.SetImplementationFlags('PreserveSig')
+  $api = $type.CreateType()
+  $size = 6 * [IntPtr]::Size
+  $info = New-Object byte[] $size
+  # -1 is this process's own pseudo handle. A Process object's handle closes when the garbage collector finalizes
+  # the object, which can happen before the call reads it.
+  $status = $api::NtQueryInformationProcess([IntPtr](-1), 0, $info, $size, [IntPtr]::Zero)
+  if ($status -ne 0) { throw ('-Check could not read the process that started it (status {0:X8}).' -f $status) }
+  $id = $(if ([IntPtr]::Size -eq 8) { [int][BitConverter]::ToInt64($info, 40) } else { [BitConverter]::ToInt32($info, 20) })
+  return @{ id = [string]$id; stamp = $(if ($id) { Get-ProcessStamp (Get-Process -Id $id) } else { '' }) }
 }
 
 $script:CaseEnvBase = $null
@@ -67,6 +87,8 @@ function Write-CaseFiles($case, $envTable) {
   $files = Get-Prop $case 'files'
   $orb = [string]$envTable['AIDINAL_ORB_DIR']
   if (-not $orb -or $files -isnot [System.Management.Automation.PSCustomObject]) { return }
+  # A case with no files needs no folder (making one for each case would double the run's time).
+  if (@($files.PSObject.Properties).Count -eq 0) { return }
   [void][IO.Directory]::CreateDirectory($orb)
   foreach ($p in $files.PSObject.Properties) {
     $text = if ($p.Value -is [string]) { $p.Value } else { ConvertTo-Json -InputObject (Resolve-CaseTimes $p.Value) -Depth 10 -Compress }
@@ -79,10 +101,10 @@ function Write-CaseFiles($case, $envTable) {
 }
 
 function Invoke-CheckCase([string]$line, $rules, $places) {
-  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('aidinal-guard-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
-  $orb = Join-Path $tmp 'orb'
+  $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'aidinal-guard-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+  $orb = [IO.Path]::Combine($tmp, 'orb')
   try {
-    $case = ConvertFrom-JsonSafe (Expand-Places $line $tmp $orb $places)
+    $case = ConvertFrom-JsonSafe $(if ($script:PlaceRx.IsMatch($line)) { Expand-Places $line $tmp $orb $places } else { $line })
     if ($null -eq $case) { return (New-Verdict 'block' 'unreadable' '') }
     $envTable = Get-CaseEnv $case $orb
     Write-CaseFiles $case $envTable
@@ -103,7 +125,8 @@ function Invoke-CheckFile([string]$file) {
   foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $d = Invoke-CheckCase $line $rules $places
-    [void]$out.Add((ConvertTo-Json ([ordered]@{ verdict = $d.verdict; why = $d.why }) -Compress))
+    # The same line ConvertTo-Json -Compress writes (both values are plain words), without its cost for each case.
+    [void]$out.Add('{"verdict":"' + (ConvertTo-JsonInner ([string]$d.verdict)) + '","why":"' + (ConvertTo-JsonInner ([string]$d.why)) + '"}')
   }
   Write-Stream ($out -join [Environment]::NewLine) $false
   return 0

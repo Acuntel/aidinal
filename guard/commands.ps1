@@ -19,7 +19,7 @@ $script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?<cd>cd|chdir|pushd|sl|Set-Location|
 # A flag is looked for within this many characters of its program's name, so a long command stays quick to read.
 $script:SHELL_FLAG_REACH = 300
 # Options that change the folder count too: --cd and --chdir (wsl, env), env -C, and -WorkingDirectory.
-$script:CdWordRx = New-Regex ('(?<![\w.-])-{0,2}(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location|WorkingDirectory)(?![\w.-])' +
+$script:CdWordRx = New-Regex ('(?<![\w.-])-{0,2}(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location|WorkingDirectory)(?![\w.-])|\.chdir(?![\w-])' +
   '|(?<![\w.-])env(?:\.exe)?["'']?[^\n;&|]{0,' + $script:SHELL_FLAG_REACH + '}?\s-[a-z]*C(?![\w-])')
 # A shell started with a command string (bash -c, cmd /c, pwsh -Command), or a command run on another computer
 # through ssh. What runs there is out of the guard's sight. An ssh that only sets git's key (GIT_SSH_COMMAND="ssh -i k") is not one.
@@ -93,8 +93,10 @@ function Get-GitRefShas([string]$dir, $refs) {
   return , @($out -split '\r?\n' | Where-Object { $_ })
 }
 
-# The folder a command at $index runs in: the call's cwd, moved by any cd before it.
+# The folder a command at $index runs in: the call's cwd, moved by any cd before it. $null when nested text runs
+# in a folder the guard lost track of.
 function Resolve-CommandDir([string]$cmd, [int]$index, $ctx) {
+  if ($ctx['Lost']) { return $null }
   $dir = $ctx.Cwd
   foreach ($m in $script:CdRx.Matches($cmd)) {
     if ($m.Index -ge $index -or $null -eq $dir) { break }
@@ -113,35 +115,93 @@ function Test-UnplacedCd([string]$cmd, [int]$index) {
 
 # ---------- deciding ----------
 
-function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote) {
-  foreach ($group in $rules.Commands) {
-    foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return (New-Verdict 'ask' $group.why $group.say) } }
+# $writes (optional) are the writes of the command whose rule text this is, so a ship of the working folder after
+# one of them does not count as checked.
+function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null) {
+  if ($rules.CommandsAny -and $rules.CommandsAny.IsMatch($text)) {
+    foreach ($group in $rules.Commands) {
+      foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return (New-Verdict 'ask' $group.why $group.say) } }
+    }
   }
   $ships = Find-Ships $text $rules $ctx
   if ($ships.Count -eq 0) { return (New-Verdict 'allow' '' '') }
-  return (Test-ShipGate $ships $text $ctx $remote)
+  return (Test-ShipGate $ships $text $ctx $remote $writes)
+}
+
+# Variables a command sets itself (X=..., export X=, read X, for X in, $x = ..., $env:X = ..., set X=): their
+# values are not the call's own, so the guard does not read them from its environment.
+$script:AssignedRx = @{
+  bash = New-Regex '(?:^|[\s;&|(`])(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(?<n>[A-Za-z_]\w*)\+?=|\b(?:read\s+(?:-\w+\s+)*|for\s+)(?<n>[A-Za-z_]\w*)'
+  powershell = New-Regex '\$(?<n>(?:env:)?[A-Za-z_]\w*)\s*[-+*/]?=(?!=)|\b(?:Set-Item|si|New-Item|ni)\s+(?:-Path\s+)?(?<n>env:\w+)|SetEnvironmentVariable\(\s*[''"](?<e>\w+)'
+  cmd = New-Regex '\bset\s+"?(?<n>[A-Za-z_]\w*)='
+}
+
+function Get-AssignedNames([string]$cmd) {
+  $names = @{}
+  foreach ($shell in 'bash', 'powershell', 'cmd') {
+    foreach ($m in $script:AssignedRx[$shell].Matches($cmd)) {
+      if ($m.Groups['n'].Success) { $names[$m.Groups['n'].Value] = $true }
+      if ($m.Groups['e'].Success) { $names['env:' + $m.Groups['e'].Value] = $true }
+    }
+  }
+  return $names
+}
+
+# The verdict when the guard cannot tell everything a command runs: it asks as a ship that no check covers.
+function New-UnsureVerdict($rules, $ctx) {
+  $ship = @{ say = $rules.Ship.unsureSay; index = 0; dir = $null; refs = @(); checkable = $false; kind = 'folder' }
+  $v = Test-ShipGate @($ship) '' $ctx $true
+  if ($v.verdict -eq 'allow') { $v = New-Verdict 'ask' 'ship' $rules.Ship.unsureSay }
+  $v['reason'] = $script:UnsureReason
+  return $v
+}
+
+# The context nested text runs in: the folder its command reached, or none the guard can follow (Lost).
+function Get-NestedContext($ctx, $n) {
+  $c = $ctx.Clone()
+  if ($n['lost'] -or $ctx['Lost']) { $c['Lost'] = $true; return $c }
+  if (@($n['cds']).Count -gt 0) { $b = Get-WriteBase $n.cds $ctx; if ($b) { $c.Cwd = $b } else { $c['Lost'] = $true } }
+  return $c
 }
 
 # A command is read three ways, and any one can ask: with each continued line as spaces (PowerShell reads a `
 # line break as a space), with it removed (Bash joins a word split by \ and a line break), and as its shell reads
-# its words (see Get-RuleText). A write to a protected path asks. The texts its words run inside ($( ), bash -c and the like) are judged too, as
-# nested commands whose ships no local check covers.
-function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0) {
+# its words (see Get-RuleText). A write to a protected path asks. The texts its words run inside ($( ), bash -c and
+# the like) are judged too, as nested commands whose ships no local check covers, in the folder their command
+# reached. Past NEST_MAX levels, or when the guard cannot tell what runs, it asks. $mode is full, or code
+# (interpreter code) and loose (an argument that holds a command's text), which are judged only for what they
+# would send, spend or ship.
+function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0, [string]$mode = 'full') {
+  if ($depth -eq 0) { $ctx['Assigned'] = Get-AssignedNames $cmd }
+  if (-not $mode) { $mode = 'full' }
+  $full = $mode -eq 'full'
   $flat = Get-FlatCommand $cmd
-  $texts = @($flat)
-  if ($flat -cne $cmd) { $texts += ($cmd -replace '[\\`]\r?\n', '') }
-  $read = Get-RuleText $cmd $shell $rules
-  if ($read.text -cne $flat) { $texts += $read.text }
-  foreach ($text in $texts) {
-    $v = Test-CommandText $text $rules $ctx $remote
+  $read = Get-RuleText $cmd $shell $rules $ctx
+  $passes = New-Object System.Collections.ArrayList
+  [void]$passes.Add(@{ text = $flat; writes = $(if ($read.text -ceq $flat) { $read.writes } else { $null }) })
+  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null }) }
+  if ($read.text -cne $flat) { [void]$passes.Add(@{ text = $read.text; writes = $read.writes }) }
+  foreach ($p in $passes) {
+    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes
     if ($v.verdict -ne 'allow') { return $v }
   }
-  $v = Test-ShellWrites $read.writes $rules $ctx
-  if ($v.verdict -ne 'allow') { return $v }
-  if ($depth -ge $script:NEST_MAX) { return (New-Verdict 'allow' '' '') }
-  foreach ($n in $read.nested) {
-    $v = Test-Command $n.text $rules $ctx $true $n.shell ($depth + 1)
+  if ($full -and $read.writes.Count -gt 0) {
+    $v = Test-ShellWrites $read.writes $rules $ctx
     if ($v.verdict -ne 'allow') { return $v }
+  }
+  $loose = New-Object System.Collections.ArrayList
+  foreach ($n in $read.nested) {
+    if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
+    if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
+    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
+    if ($v.verdict -ne 'allow') { return $v }
+  }
+  if ($full -and $read.unsure) { return (New-UnsureVerdict $rules $ctx) }
+  if ($depth -lt $script:NEST_MAX) {
+    foreach ($n in $loose) {
+      $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) 'loose'
+      if ($v.verdict -ne 'allow') { return $v }
+    }
   }
   return (New-Verdict 'allow' '' '')
 }

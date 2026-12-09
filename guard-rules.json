@@ -52,11 +52,13 @@
     }
   ],
   "ship": {
-    "about": "{exe} and {opts} in a pattern stand for the parts below: an optional .cmd, .exe or .ps1 after the tool's name, and any options, with or without a value. A command marked checkable false never ships the local HEAD, so a local check cannot cover it. placeOptions name another folder or config, which a local check does not cover either, and so does any bare word after a ship command that is not one of verbs (a word after one of valueOptions is that option's value). packages names the tool a package runs as when npx, pnpm dlx, bunx, yarn dlx or npm exec runs it; any other package runs as its own name without a version, a scope or a -cli ending.",
+    "about": "{exe} and {opts} in a pattern stand for the parts below: an optional .cmd, .exe or .ps1 after the tool's name, and any options, with or without a value. A command marked checkable false never ships the local HEAD, so a local check cannot cover it. placeOptions name another folder or config, which a local check does not cover either, and so does any bare word after a ship command that is not one of verbs (a word after one of valueOptions is that option's value), except after the commands nameCommands lists, whose bare words name a stack, an environment or a service. unsureSay is what the orb asks to do when the guard cannot tell everything a command would run. packages names the tool a package runs as when npx, pnpm dlx, bunx, yarn dlx or npm exec runs it; any other package runs as its own name without a version, a scope or a -cli ending.",
     "branches": ["main", "master"],
     "pushSay": "push to {branch}",
+    "unsureSay": "run a command the guard cannot fully read",
+    "nameCommands": ["cdk deploy", "eb deploy", "gcloud app deploy", "gcloud run deploy", "gcloud functions deploy"],
     "placeOptions": ["--cwd", "--prefix", "--config", "--dir", "-C", "-c"],
-    "verbs": ["deploy", "publish", "up", "run", "run-script", "land", "pages", "app", "functions", "webapp", "promote", "rollback", "workspaces", "foreach", "pr", "merge"],
+    "verbs": ["deploy", "publish", "up", "run", "run-script", "rum", "urn", "land", "pages", "app", "functions", "webapp", "promote", "rollback", "workspaces", "foreach", "pr", "merge"],
     "valueOptions": ["--token", "-t", "--scope", "-S", "--team", "--name", "-n", "--project", "--site", "--auth", "--alias", "--message", "-m", "--env", "-e",
       "--build-env", "-b", "--meta", "--regions", "--target", "--only", "--except", "--filter", "-F", "--workspace", "-w", "--account", "--profile", "--region",
       "--stage", "-s", "--app", "-a", "--loglevel", "--tag", "--access", "--otp"],
@@ -69,8 +71,8 @@
       "opts": "(?:\\s+--?\\w[\\w-]*(?:=\\S+|\\s+(?!-)[^\\s;&|]+)?)*"
     },
     "commands": [
-      { "say": "land a change", "pattern": "\\bnpm{exe}{opts}\\s+run(?:-script)?{opts}\\s+land(?![\\w:.-])" },
-      { "say": "deploy", "pattern": "\\b(?:npm|pnpm){exe}{opts}\\s+run(?:-script)?{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
+      { "say": "land a change", "pattern": "\\bnpm{exe}{opts}\\s+(?:run(?:-script)?|rum|urn){opts}\\s+land(?![\\w:.-])" },
+      { "say": "deploy", "pattern": "\\b(?:npm|pnpm){exe}{opts}\\s+(?:run(?:-script)?|rum|urn){opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bbun{exe}{opts}(?:\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bpnpm{exe}{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])(?<=\\s(?:--filter|-F)(?:=|\\s)[^\\n;&|]*)" },
       { "say": "deploy", "pattern": "\\bpnpm{exe}{opts}\\s+deploy:prod(?:uction)?(?![\\w:.-])" },

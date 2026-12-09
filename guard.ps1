@@ -22,6 +22,8 @@ $script:CHECK_MAX_AGE_MS = 2 * 60 * 60 * 1000     # a passing check counts for 2
 $script:LEASE_MAX_AGE_MS = 15 * 60 * 1000
 $script:CLOCK_SKEW_MS = 60 * 1000
 $script:ANSWER_LIMIT_S = 840                       # the hook times out at 900 s; deny cleanly before that
+# An open-window marker older than this was left by a guard that was stopped: no window outlives its answer limit.
+$script:MARKER_MAX_AGE_MS = ($script:ANSWER_LIMIT_S + 60) * 1000
 # Approve wakes up this long after its window is drawn or activated, so a stray or doubled click cannot land on it.
 $script:APPROVE_DELAY_MS = 600
 $script:WINDOW_STEP_PX = 44                        # each open window moves the next one this far, more than a button's height

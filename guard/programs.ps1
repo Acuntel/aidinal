@@ -1,10 +1,23 @@
 # Programs: each simple command read on its words. A package runner (npx, pnpm dlx, bunx) becomes the tool it
-# runs, Start-Process becomes the program it starts, and the rule text is rebuilt from the words so the patterns
-# in guard-rules.json see what the shell will run, however it was quoted or escaped.
+# runs, Start-Process becomes the program it starts, a wrapper (timeout, xargs, nice) the command it runs, and the
+# rule text is rebuilt from the words so the patterns in guard-rules.json see what the shell will run, however it
+# was quoted or escaped.
 
 # Words that may come before a program's name without changing which program runs.
-$script:LeadWords = @('sudo', 'doas', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'noglob', '!', '.', 'call', 'if', 'then', 'elif',
+$script:LeadWords = @('sudo', 'doas', 'command', 'builtin', 'exec', 'nohup', 'time', 'noglob', '!', '.', 'call', 'if', 'then', 'elif',
   'else', 'do', 'while', 'until', '{', '}')
+# Wrappers run the command after their own options. values names the options that take a value (case matters);
+# skip is how many words after the options are the wrapper's own (timeout's duration, taskset's mask).
+$script:Wrappers = @{
+  'timeout' = @{ values = @('-s', '-k', '--signal', '--kill-after'); skip = 1 }
+  'xargs' = @{ values = @('-I', '-n', '-P', '-d', '-L', '-s', '-E', '-a', '--max-args', '--max-procs', '--delimiter', '--max-lines', '--max-chars', '--eof', '--arg-file'); skip = 0 }
+  'stdbuf' = @{ values = @('-i', '-o', '-e', '--input', '--output', '--error'); skip = 0 }
+  'ionice' = @{ values = @('-c', '-n', '-p', '-P', '-u', '--class', '--classdata', '--pid', '--pgid', '--uid'); skip = 0 }
+  'setsid' = @{ values = @(); skip = 0 }
+  'taskset' = @{ values = @(); skip = 1 }
+  'chrt' = @{ values = @('-T', '-P', '-D', '--sched-runtime', '--sched-period', '--sched-deadline'); skip = 1 }
+  'nice' = @{ values = @('-n', '--adjustment'); skip = 0 }
+}
 $script:Runners = @('npx', 'bunx', 'pnpx')
 $script:ProgramExtRx = New-Regex '\.(?:exe|cmd|bat|com|ps1)$'
 $script:AssignRx = New-Regex '^[A-Za-z_][A-Za-z0-9_]*='
@@ -15,11 +28,13 @@ $script:StartSwitches = @('wait', 'passthru', 'nonewwindow', 'loaduserprofile', 
 $script:StartAliases = @{ 'args' = 'argumentlist'; 'path' = 'filepath'; 'pspath' = 'filepath'; 'lp' = 'filepath'; 'rso' = 'redirectstandardoutput'
   'rse' = 'redirectstandarderror'; 'rsi' = 'redirectstandardinput' }
 $script:StartParamRx = New-Regex '^[-\u2013\u2014\u2015](?<n>[A-Za-z]+)(?<c>:(?<v>.*))?$'
+$script:ProcessStartRx = New-Regex '^\[(?:system\.)?diagnostics\.process\]::start$'
 $script:ArgvRx = New-Regex '(?:"[^"]*(?:"|$)|[^\s"])+'
 # Between commands in the rule text: each operator as the old patterns read it.
 $script:OpText = @{ '&&' = ' && '; '||' = ' || '; '|' = ' | '; '&' = ' & '; '(' = ' ( '; ')' = ' ) ' }
-# A folder change the guard cannot follow (env -C, Start-Process -WorkingDirectory) is written into the rule text
-# as popd, which moves the folder where no cd rule follows it, so no local check can cover what runs after it.
+# A folder change the guard cannot follow (env -C, Start-Process -WorkingDirectory, cd to a folder it cannot read)
+# is written into the rule text as popd, which moves the folder where no cd rule follows it, so no local check can
+# cover what runs after it.
 $script:UNFOLLOWED = 'popd ; '
 # Characters that would read as quotes, operators or spaces in the rule text are written as private-use
 # characters (U+E100 plus the character's code), so each word stays one word. Paths turn them back (Resolve-PathFrom).
@@ -27,6 +42,23 @@ $script:RuleCharRx = New-Regex '[\x00-\x20;&|()<>#''"`{}]'
 $script:RuleCharEval = [System.Text.RegularExpressions.MatchEvaluator]{ param($m) [string][char](0xE100 + [int][char]$m.Value) }
 $script:PlainCharRx = New-Regex '[\uE100-\uE17F]'
 $script:PlainCharEval = [System.Text.RegularExpressions.MatchEvaluator]{ param($m) [string][char]([int][char]$m.Value - 0xE100) }
+# Programs a ship can be made with. An expansion the guard cannot read where one of these could stand, or as the
+# subcommand of one, or among a deploy tool's arguments, could make the command ship.
+$script:ShipPrograms = @('git', 'npm', 'pnpm', 'yarn', 'bun', 'npx', 'vercel', 'netlify', 'wrangler', 'firebase', 'fly', 'flyctl', 'railway', 'serverless',
+  'sls', 'cdk', 'sam', 'amplify', 'eb', 'gcloud', 'az', 'gh')
+$script:SubcommandTools = @{ 'git' = 1; 'npm' = 1; 'pnpm' = 1; 'yarn' = 1; 'bun' = 1; 'gh' = 2; 'gcloud' = 2; 'az' = 2 }
+$script:ScriptVerbs = @('run', 'run-script', 'rum', 'urn', 'exec', 'x', 'dlx')
+$script:DeployTools = @('vercel', 'netlify', 'wrangler', 'firebase', 'fly', 'flyctl', 'railway', 'serverless', 'sls', 'cdk', 'sam', 'amplify', 'eb')
+$script:AliasPrograms = @('alias', 'set-alias', 'sal', 'new-alias', 'nal')
+$script:DrivePrograms = @('new-psdrive', 'ndr', 'mount', 'subst', 'net')
+# Programs Read-Program reads (with the interpreters and [Diagnostics.Process]::Start); any other runs as written.
+$script:ReadPrograms = @{}
+@('start-process', 'saps', 'start', 'invoke-expression', 'iex', 'env', 'wsl', 'eval', 'source', 'find', 'npx', 'bunx', 'pnpx', 'pnpm',
+    'yarn', 'npm', 'cmd', 'powershell', 'pwsh', 'powershell_ise', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish') + @($script:Wrappers.Keys) | ForEach-Object { $script:ReadPrograms[$_] = $true }
+# Generic words that hold a command's text (watch 'git push', ssh host '...') are judged too, up to this many.
+$script:LOOSE_MAX = 32
+$script:LooseRx = New-Regex '[\s;&|]'
+$script:HidingRx = New-Regex '[''"\\`$^{}%@\[\]]'
 
 # A program's name as the rules read it: its file name, lower case, without .exe, .cmd, .bat, .com or .ps1.
 function Get-ProgramName([string]$w) {
@@ -56,6 +88,11 @@ function Get-WordsBefore($words, [int]$to) {
   return , @($words[0..($to - 1)])
 }
 
+# Words joined into a bash command line that reads back as the same words.
+function Join-QuotedWords($words) {
+  return (@(foreach ($w in $words) { $s = [string]$w; if ($s -match '^[\w@%+=:./-]+$') { $s } else { "'" + $s.Replace("'", "'\''") + "'" } }) -join ' ')
+}
+
 # The tool a package runs as: its entry in ship.packages, or its own name without a version, a scope or -cli.
 function Resolve-PackageTool([string]$spec, $rules) {
   $name = $spec.ToLowerInvariant()
@@ -76,7 +113,7 @@ function Read-PackageRunner($words, [int]$i, $rules) {
   while ($j -lt $words.Count -and ([string]$words[$j]).StartsWith('-')) {
     $o = ([string]$words[$j]).ToLowerInvariant()
     if ($o -eq '--') { $j++; break }
-    if ($o -cin '-c', '--call' -and $j + 1 -lt $words.Count) { [void]$nested.Add(@{ text = [string]$words[$j + 1]; shell = 'bash' }); $j += 2; continue }
+    if ($o -cin '-c', '--call' -and $j + 1 -lt $words.Count) { [void]$nested.Add(@{ text = [string]$words[$j + 1]; shell = 'bash'; mode = 'full' }); $j += 2; continue }
     if ($o -cin '-p', '--package') { $j += 2; continue }
     $j++
   }
@@ -101,8 +138,8 @@ function Split-ArgvText([string]$s) {
   return , @(foreach ($m in $script:ArgvRx.Matches($s)) { $m.Value.Replace('"', '') })
 }
 
-# Start-Process git -ArgumentList 'push origin main' runs git push origin main. Returns @{ words; moved },
-# where moved says -WorkingDirectory sends it to another folder.
+# Start-Process git -ArgumentList 'push origin main' (or an array of them) runs git push origin main. Returns
+# @{ words; moved }, where moved says -WorkingDirectory sends it to another folder.
 function Read-StartProcess($words, [int]$i) {
   $named = @{}; $pos = New-Object System.Collections.ArrayList; $argv = New-Object System.Collections.ArrayList; $key = ''
   foreach ($w in (Get-WordsFrom $words ($i + 1))) {
@@ -120,36 +157,181 @@ function Read-StartProcess($words, [int]$i) {
   return @{ words = @((Get-WordsBefore $words $i) + @($file) + $all); moved = $named.ContainsKey('workingdirectory') }
 }
 
-# A simple command's words as the program will see them. Returns @{ words; nested; moved }: nested holds the
-# texts it runs as commands of their own, and moved says it runs in a folder the guard did not follow.
+# timeout 60 cmd, nice -n 5 cmd, stdbuf -oL cmd, xargs -I{} cmd {}: the command they run. xargs adds the words it
+# reads, which the guard cannot know (ANY), at the end or where its replace string stands.
+function Read-Wrapper($words, [int]$i, [string]$name) {
+  $spec = $script:Wrappers[$name]; $j = $i + 1; $replace = ''
+  while ($j -lt $words.Count) {
+    $w = [string]$words[$j]
+    if ($w -eq '--') { $j++; break }
+    if (-not $w.StartsWith('-') -or $w -eq '-') { break }
+    if ($spec.values -ccontains $w) { if ($w -ceq '-I' -and $j + 1 -lt $words.Count) { $replace = [string]$words[$j + 1] }; $j += 2; continue }
+    if ($name -eq 'xargs' -and $w -cmatch '^-I(.+)$') { $replace = $Matches[1] }
+    elseif ($name -eq 'xargs' -and $w -cmatch '^(?:-i|--replace)(?:=(.*))?$') { $replace = $(if ($Matches[1]) { $Matches[1] } else { '{}' }) }
+    $j++
+  }
+  $j += $spec.skip
+  $rest = Get-WordsFrom $words $j
+  if ($name -eq 'xargs') {
+    if ($rest.Count -eq 0) { $rest = @('echo') }
+    if ($replace) { $rest = @($rest | ForEach-Object { ([string]$_).Replace($replace, $script:ANY) }) } else { $rest = @($rest) + @($script:ANY) }
+  }
+  return @{ words = @((Get-WordsBefore $words $i) + $rest) }
+}
+
+# eval runs its words joined as a bash command; when they hold what the guard cannot read, it cannot tell what runs.
+function Read-Eval($words, [int]$i) {
+  $text = (Get-WordsFrom $words ($i + 1)) -join ' '
+  return @{ words = $null; nested = @(@{ text = $text; shell = 'bash'; mode = 'full' }); unsure = $text.Contains($script:ANY) }
+}
+
+# Invoke-Expression text (iex, -Command text): the text runs as PowerShell. With no text it runs what the pipeline gives it.
+function Read-InvokeExpression($words, [int]$i) {
+  $rest = Get-WordsFrom $words ($i + 1); $text = $null
+  for ($k = 0; $k -lt $rest.Count; $k++) {
+    $w = [string]$rest[$k]
+    if ($w -match '^-c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?(?::(?<v>[\s\S]*))?$') { if ($Matches['v']) { $text = $Matches['v'] } elseif ($k + 1 -lt $rest.Count) { $text = [string]$rest[$k + 1] }; break }
+    if (-not $w.StartsWith('-')) { $text = $w; break }
+  }
+  if ($null -eq $text) { return @{ words = $null; nested = @(); stdin = @{ shell = 'powershell'; mode = 'full' } } }
+  return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full' }); unsure = $text.Contains($script:ANY) }
+}
+
+# find ... -exec cmd {} \; (and -execdir, -ok, -okdir): each command runs as a command of its own.
+function Read-FindExec($words, [int]$i) {
+  $keep = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList; $j = $i + 1
+  [void]$keep.Add($words[$i])
+  while ($j -lt $words.Count) {
+    $w = [string]$words[$j]
+    if ($w -in '-exec', '-execdir', '-ok', '-okdir') {
+      $seg = New-Object System.Collections.ArrayList; $j++
+      while ($j -lt $words.Count -and [string]$words[$j] -notin ';', '+') { [void]$seg.Add($words[$j]); $j++ }
+      $j++
+      if ($seg.Count -gt 0) { [void]$nested.Add(@{ text = (Join-QuotedWords $seg); shell = 'bash'; mode = 'full'; moved = ($w -like '*dir') }) }
+      continue
+    }
+    [void]$keep.Add($w); $j++
+  }
+  if ($nested.Count -eq 0) { return $null }
+  return @{ words = @((Get-WordsBefore $words $i) + @($keep)); nested = @($nested); final = $true }
+}
+
+# A simple command's words as the program will see them. Returns @{ words; nested; moved; unsure; stdin }: nested
+# holds the texts it runs as commands of their own, moved says it runs in a folder the guard did not follow, unsure
+# says the guard could not finish reading it, and stdin (@{ shell; mode }) says it runs what it reads on stdin.
 function Convert-SimpleCommand($words, [string]$shell, $rules) {
-  $out = @{ words = @($words); nested = @(); moved = $false }
-  $i = Find-ProgramIndex $out.words
-  $nested = New-Object System.Collections.ArrayList
+  $out = @{ words = @($words); nested = @(); moved = $false; unsure = $false; stdin = $null }
+  $nested = New-Object System.Collections.ArrayList; $done = $false
   for ($round = 0; $round -lt $script:CONVERT_MAX; $round++) {
     $i = Find-ProgramIndex $out.words
-    if ($i -lt 0) { break }
+    if ($i -lt 0) { $done = $true; break }
     $step = Read-Program $out.words $i $shell $rules
-    if ($null -eq $step) { break }
-    foreach ($n in @($step['nested'])) { if ($n) { [void]$nested.Add($n) } }
+    if ($null -eq $step) { $done = $true; break }
     $out.moved = $out.moved -or [bool]$step['moved']
-    if ($null -eq $step['words']) { break }
+    foreach ($n in @($step['nested'])) { if ($n) { $c = $n.Clone(); $c['moved'] = [bool]$n['moved'] -or $out.moved; [void]$nested.Add($c) } }
+    if ($step['unsure']) { $out.unsure = $true }
+    if ($step['stdin']) { $out.stdin = $step['stdin'] }
+    if ($null -eq $step['words']) { $done = $true; break }
     $out.words = @($step['words'])
+    if ($step['final']) { $done = $true; break }
   }
+  # Programs handing on past CONVERT_MAX (npx npx npx ...) leave the guard unsure what finally runs.
+  if (-not $done) { $out.unsure = $true }
   $out.nested = @($nested)
   return $out
 }
 
-# One program read on its words. Returns $null when it runs as written, or @{ words; nested; moved }: words is
-# what runs instead ($null when the program runs its text as a command of its own, given in nested).
+# One program read on its words. Returns $null when it runs as written, or @{ words; nested; moved; unsure; stdin;
+# final }: words is what runs instead ($null when the program runs its text as a command of its own, given in
+# nested), and final says words need no further reading.
 function Read-Program($words, [int]$i, [string]$shell, $rules) {
   $name = Get-ProgramName ([string]$words[$i])
-  if ($shell -eq 'powershell' -and $script:StartNames -contains $name) { return (Read-StartProcess $words $i) }
+  if (-not $script:ReadPrograms.ContainsKey($name) -and -not $script:InterpreterRx.IsMatch($name) -and -not $script:ProcessStartRx.IsMatch([string]$words[$i])) { return $null }
+  if ($shell -eq 'powershell') {
+    if ($script:StartNames -contains $name) { return (Read-StartProcess $words $i) }
+    if ($script:ProcessStartRx.IsMatch([string]$words[$i])) {
+      $argText = if ($i + 2 -lt $words.Count) { [string]$words[$i + 2] } else { '' }
+      $file = if ($i + 1 -lt $words.Count) { @($words[$i + 1]) } else { @() }
+      return @{ words = @((Get-WordsBefore $words $i) + $file + (Split-ArgvText $argText)); final = $true }
+    }
+    if ($name -in 'invoke-expression', 'iex') { return (Read-InvokeExpression $words $i) }
+  }
   if ($name -eq 'env') { return (Read-Env $words $i) }
   if ($name -eq 'wsl') { return (Read-Wsl $words $i) }
+  if ($script:Wrappers.ContainsKey($name)) { return (Read-Wrapper $words $i $name) }
+  if ($name -eq 'eval' -and $shell -eq 'bash') { return (Read-Eval $words $i) }
+  if ($name -eq 'source' -and $shell -eq 'bash' -and $i + 1 -lt $words.Count -and ([string]$words[$i + 1]).Contains($script:ANY)) { return @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'full' } } }
+  if ($name -eq 'find') { return (Read-FindExec $words $i) }
   $r = Read-PackageRunner $words $i $rules
   if ($r) { return $r }
   return (Read-NestedProgram $words $i $name)
+}
+
+# Whether one simple command holds an expansion the guard cannot read where it could make the command ship: as the
+# program (run by bash, or by PowerShell's &), as the subcommand of git or a package manager or the script it runs,
+# among a deploy tool's arguments, or an alias (git -c alias., alias, Set-Alias) that names a ship program.
+function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called) {
+  $i = Find-ProgramIndex $words
+  if ($i -lt 0) { return $false }
+  $any = $script:ANY; $prog = [string]$words[$i]
+  $rest = Get-WordsFrom $words ($i + 1)
+  if ($prog.Contains($any)) {
+    if ($shell -eq 'powershell' -and -not $called) { return $false }
+    if ($rest.Count -eq 0) { return $true }
+    $tail = ($rest | ForEach-Object { Format-RuleWord ([string]$_) }) -join ' '
+    foreach ($p in $script:ShipPrograms) { if (Test-ShipText ($p + ' ' + $tail) $rules) { return $true } }
+    return $false
+  }
+  $name = Get-ProgramName $prog
+  if ($script:AliasPrograms -contains $name) {
+    foreach ($w in $rest) { $v = ([string]$w -split '=', 2)[-1].Trim('''', '"'); if ($script:ShipPrograms -contains (Get-ProgramName (($v -split '\s+')[0]))) { return $true } }
+    return $false
+  }
+  if ($name -eq 'git') {
+    for ($k = 0; $k -lt $rest.Count; $k++) {
+      $s = [string]$rest[$k]
+      if (($s -ceq '-c' -and $k + 1 -lt $rest.Count -and ([string]$rest[$k + 1]) -match '^alias\.') -or $s -match '^--config-env=alias\.') { return $true }
+      if (-not $s.StartsWith('-') -and ($k -eq 0 -or [string]$rest[$k - 1] -cnotin '-c', '-C')) { break }
+    }
+  }
+  if ($script:SubcommandTools.ContainsKey($name)) {
+    $subs = Get-SubcommandWords $rest $name ($script:SubcommandTools[$name])
+    foreach ($s in $subs) { if ($s.Contains($any)) { return $true } }
+    return $false
+  }
+  if ($script:DeployTools -contains $name) {
+    $skip = $false
+    foreach ($w in $rest) {
+      $s = [string]$w
+      if ($skip) { $skip = $false; continue }
+      if ($s.StartsWith('-') -and -not $s.Contains('=') -and $rules.Ship.valueOptions -contains $s) { $skip = $true; continue }
+      if ($s.Contains($any)) { return $true }
+    }
+  }
+  return $false
+}
+
+# The first words of a tool's command that pick what it does: git's subcommand (past -c and -C values), a package
+# manager's subcommand and the script it runs, gh's or az's group and action.
+function Get-SubcommandWords($rest, [string]$name, [int]$count) {
+  $out = New-Object System.Collections.ArrayList; $skip = $false
+  foreach ($w in $rest) {
+    $s = [string]$w
+    if ($skip) { $skip = $false; continue }
+    if ($s.StartsWith('-')) { $skip = ($name -eq 'git' -and $s -cin '-c', '-C', '--git-dir', '--work-tree', '--namespace'); continue }
+    [void]$out.Add($s)
+    if ($out.Count -eq 1 -and $name -in 'npm', 'pnpm', 'yarn', 'bun' -and $script:ScriptVerbs -contains $s.ToLowerInvariant()) { $count++ }
+    if ($out.Count -ge $count) { break }
+  }
+  return , @($out)
+}
+
+# Whether a rule text would ship or send by the patterns alone (for a program the guard can only guess).
+function Test-ShipText([string]$text, $rules) {
+  if ($script:PushRx.IsMatch($text)) { return $true }
+  foreach ($s in $rules.Ship.commands) { if ($s.regex.IsMatch($text)) { return $true } }
+  foreach ($group in $rules.Commands) { foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return $true } } }
+  return $false
 }
 
 # One word for the rule text: characters that would split it or read as quotes become private-use characters.
@@ -165,32 +347,138 @@ function ConvertFrom-RuleText([string]$s) {
   return $script:PlainCharRx.Replace($s, $script:PlainCharEval)
 }
 
+# What a command writes to its stdout when the guard can read it: echo, printf or Write-Output of literal words, a
+# quoted PowerShell string, or cat of a heredoc. Returns @{ text; unsure }.
+function Get-OutputText($words, [bool]$quoted, $given, [string]$shell) {
+  if ($words.Count -eq 0) { return @{ text = $null; unsure = $true } }
+  if ((@($words) -join ' ').Contains($script:ANY)) { return @{ text = $null; unsure = $true } }
+  if ($quoted -and $shell -eq 'powershell' -and $words.Count -eq 1) { return @{ text = [string]$words[0]; unsure = $false } }
+  $name = Get-ProgramName ([string]$words[0])
+  $rest = Get-WordsFrom $words 1
+  if ($name -in 'echo', 'write-output', 'write') { return @{ text = (@($rest | Where-Object { $_ -notmatch '^-[neE]+$' }) -join ' '); unsure = $false } }
+  if ($name -eq 'printf' -and $rest.Count -gt 0) { return @{ text = (Format-Printf $rest); unsure = $false } }
+  if ($name -eq 'cat' -and $rest.Count -eq 0 -and $given -and $given.kind -eq 'text') { return @{ text = $given.text; unsure = $false } }
+  return @{ text = $null; unsure = $true }
+}
+
+# printf FORMAT ARGS as text: each %s (or %b, %d, %q) takes the next word; \n, \t, \\ and %% as printf reads them.
+function Format-Printf($rest) {
+  $fmt = [string]$rest[0]; $args2 = @($rest | Select-Object -Skip 1); $k = 0
+  $sb = New-Object System.Text.StringBuilder; $last = 0
+  foreach ($m in [regex]::Matches($fmt, '%[-#0 +]*\d*(?:\.\d+)?[sbdq]')) {
+    [void]$sb.Append($fmt.Substring($last, $m.Index - $last))
+    if ($k -lt $args2.Count) { [void]$sb.Append([string]$args2[$k]) }
+    $k++; $last = $m.Index + $m.Length
+  }
+  [void]$sb.Append($fmt.Substring($last))
+  return $sb.ToString().Replace('\n', "`n").Replace('\t', "`t").Replace('%%', '%').Replace('\\', '\')
+}
+
+# What a command that runs its stdin is given: a heredoc or here-string, a <( ) or < <( ), or the command piped into
+# it. Returns @{ text; unsure }: unsure when the text comes from a command the guard cannot read (curl ... | bash).
+function Get-StdinText($read, [int]$k, $prev, [string]$shell, $rules, $ctx) {
+  $in = $read.inputs[$k]
+  if ($in -and $in.kind -eq 'text') { return @{ text = $in.text; unsure = $false } }
+  if ($in -and $in.kind -eq 'psub') { return (Get-ProducedText $in.source $rules $ctx) }
+  if ($in) { return @{ text = $null; unsure = $false } }
+  if ($read.psubs.ContainsKey($k)) {
+    $texts = New-Object System.Collections.ArrayList
+    foreach ($s in $read.psubs[$k]) { $t = Get-ProducedText $s $rules $ctx; if ($t.unsure) { return $t }; [void]$texts.Add($t.text) }
+    return @{ text = ($texts -join "`n"); unsure = $false }
+  }
+  if ($prev) { return $prev }
+  return @{ text = $null; unsure = $false }
+}
+
+# What a whole command text writes to stdout, when it is one command the guard can read (see Get-OutputText).
+function Get-ProducedText([string]$text, $rules, $ctx) {
+  $r = Read-ShellText $text 'bash' $ctx
+  $cmds = @($r.parts | Where-Object { $_ -isnot [string] })
+  if ($cmds.Count -ne 1) { return @{ text = $null; unsure = $true } }
+  return (Get-OutputText (Convert-SimpleCommand $cmds[0] 'bash' $rules).words $false $r.inputs[0] 'bash')
+}
+
+# Folder state, as the shell keeps it: the folder changes so far (cds), whether the guard lost track (lost), the
+# folder before the last cd (for cd -) and the pushd stack.
+function Update-FolderState($st, $fc, [bool]$cdpath) {
+  switch ($fc.kind) {
+    'cd' { Set-FolderTo $st $fc.dir $cdpath }
+    'push' { $st.stack = @(, @{ cds = $st.cds; lost = $st.lost }) + @($st.stack); Set-FolderTo $st $fc.dir $cdpath }
+    'pop' {
+      if (@($st.stack).Count -eq 0) { $st.lost = $true; return }
+      $top = $st.stack[0]; $st.stack = @($st.stack | Select-Object -Skip 1)
+      $st.prev = @{ cds = $st.cds; lost = $st.lost }; $st.cds = $top.cds; $st.lost = $top.lost
+    }
+    'back' {
+      if ($null -eq $st.prev) { $st.lost = $true; return }
+      $cur = @{ cds = $st.cds; lost = $st.lost }; $st.cds = $st.prev.cds; $st.lost = $st.prev.lost; $st.prev = $cur
+    }
+    default { $st.lost = $true }
+  }
+}
+
+# A cd to one folder. A folder the guard cannot read ($(pwd)/x, $X), or one CDPATH may send elsewhere, loses track.
+function Set-FolderTo($st, [string]$dir, [bool]$cdpath) {
+  $st.prev = @{ cds = $st.cds; lost = $st.lost }
+  if ($dir.Contains($script:ANY) -or $dir.Contains($script:NUM)) { $st.lost = $true; return }
+  $rooted = $dir -match '^(?:[\\/~]|[A-Za-z]:)'
+  if ($cdpath -and -not $rooted -and $dir -notmatch '^\.\.?(?:[\\/]|$)') { $st.lost = $true; return }
+  if ($rooted) { $st.cds = @($dir); $st.lost = $false; return }
+  $st.cds = @($st.cds) + @($dir)
+}
+
 # The command rebuilt from its words, one simple command after another with their operators, for the patterns of
-# guard-rules.json. Returns @{ text; nested; writes }: nested holds each text a word runs, with the shell that reads
-# it; writes holds each path a command or redirection writes, as @{ path; cds; lost; removes } (see Test-ShellWrites).
-function Get-RuleText([string]$cmd, [string]$shell, $rules) {
-  $read = Read-ShellText $cmd $shell
+# guard-rules.json. Returns @{ text; nested; writes; unsure }: nested holds each text a word runs (@{ text; shell;
+# mode; cds; lost }); writes holds each path a command or redirection writes, as @{ path; reach; literal; cds; lost;
+# ix; drives; after } (see Test-ShellWrites), ix being where its command starts in the text and after saying a
+# command before it ran in a folder the guard did not follow (env -C); unsure says the guard cannot
+# tell everything the command runs. $ctx resolves expansions and gives the folder state nested text starts in.
+function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
+  $read = Read-ShellText $cmd $shell $ctx
   $sb = New-Object System.Text.StringBuilder
-  $nested = New-Object System.Collections.ArrayList
-  foreach ($n in $read.nested) { [void]$nested.Add($n) }
-  $writes = New-Object System.Collections.ArrayList; $cds = @(); $lost = $false; $before = @{}; $saved = New-Object System.Collections.Stack
+  $nested = New-Object System.Collections.ArrayList; $writes = New-Object System.Collections.ArrayList
+  $unsure = [bool]$read.unsure; $loose = 0; $drives = $false; $prev = $null; $after = $false
+  $st = @{ cds = @(); lost = ($null -ne $ctx -and [bool]$ctx['Lost']); prev = $null; stack = @() }
+  $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and [bool](Get-EnvValue $ctx 'CDPATH'))
+  $before = @{}; $saved = New-Object System.Collections.Stack
   for ($k = 0; $k -lt $read.parts.Count; $k++) {
     $p = $read.parts[$k]
-    $before[$k] = @{ cds = $cds; lost = $lost }
     if ($p -is [string]) {
       # A bash subshell's folder changes end at its ).
-      if ($shell -eq 'bash' -and $p -eq '(') { $saved.Push(@{ cds = $cds; lost = $lost }) }
-      elseif ($shell -eq 'bash' -and $p -eq ')' -and $saved.Count -gt 0) { $st = $saved.Pop(); $cds = $st.cds; $lost = $st.lost }
+      if ($shell -eq 'bash' -and $p -eq '(') { $saved.Push($st.Clone()) }
+      elseif ($shell -eq 'bash' -and $p -eq ')' -and $saved.Count -gt 0) { $st = $saved.Pop() }
+      if ($p -ne '|') { $prev = $null }
       [void]$sb.Append($(if ($script:OpText.ContainsKey($p)) { $script:OpText[$p] } else { ' ; ' })); continue
     }
+    $before[$k] = @{ cds = $st.cds; lost = $st.lost; ix = $sb.Length; drives = $drives; after = $after }
     $c = Convert-SimpleCommand $p $shell $rules
-    foreach ($n in $c.nested) { [void]$nested.Add($n) }
-    $lost = $lost -or [bool]$c.moved
-    $wr = Get-CommandWrites $c.words $shell
-    foreach ($w in $wr.paths) { [void]$writes.Add(@{ path = $w; cds = $cds; lost = $lost; removes = $wr.removes }) }
-    $fc = Get-FolderChange $c.words $shell
-    if ($fc -and $fc['lost']) { $lost = $true } elseif ($fc) { $cds = @($cds) + @($fc.dir) }
-    if ($c.moved) { [void]$sb.Append($script:UNFOLLOWED) }
+    $i = Find-ProgramIndex $c.words
+    $name = if ($i -ge 0) { Get-ProgramName ([string]$c.words[$i]) } else { '' }
+    $joined = $c.words -join ' '
+    # Only a command holding an expansion, or one that can name another program (git -c alias., alias), can be unsure.
+    if ($c.unsure -or (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name) -and
+        (Test-UnsureWords $c.words $shell $rules ($read.calls.ContainsKey($k))))) { $unsure = $true }
+    foreach ($n in $c.nested) { [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']) }) }
+    if ($c.stdin) {
+      $src = Get-StdinText $read $k $prev $shell $rules $ctx
+      if ($src.unsure) { $unsure = $true }
+      elseif ($src.text) { foreach ($n in (Get-StdinNested $src.text $c.stdin)) { [void]$nested.Add($n + @{ cds = $st.cds; lost = ($st.lost -or [bool]$n['moved'] -or $c.moved) }) } }
+    }
+    # What it writes to a pipe matters only when a pipe follows.
+    $prev = $null
+    if ($k + 1 -lt $read.parts.Count -and $read.parts[$k + 1] -is [string] -and $read.parts[$k + 1] -eq '|') { $prev = Get-OutputText $c.words ($read.quoted.ContainsKey($k)) $read.inputs[$k] $shell }
+    if ($c.nested.Count -eq 0 -and -not $c.stdin -and $script:HidingRx.IsMatch($joined)) { $loose = Add-LooseWords $c.words $nested $st $loose }
+    if ($loose -gt $script:LOOSE_MAX) { $unsure = $true }
+    $ix = $sb.Length
+    if ($script:WritePrograms.ContainsKey($name)) {
+      foreach ($w in (Get-CommandWrites $c.words $shell)) { [void]$writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $drives; after = $after }) }
+    }
+    $wasLost = $st.lost
+    if ($script:FolderPrograms.ContainsKey($name)) { $fc = Get-FolderChange $c.words $shell; if ($fc) { Update-FolderState $st $fc $cdpath } }
+    if ($c.moved -or ($st.lost -and -not $wasLost)) { [void]$sb.Append($script:UNFOLLOWED) }
+    if ($c.moved) { $after = $true }
+    if ($script:DrivePrograms -contains $name) { $drives = $true }
+    # Each word as Format-RuleWord writes it (inline: this runs for every word of every command).
     $sep = ''
     foreach ($w in $c.words) {
       $s = [string]$w
@@ -199,8 +487,32 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules) {
     }
   }
   foreach ($r in $read.writes) {
-    $st = if ($before.ContainsKey($r.at)) { $before[$r.at] } else { @{ cds = $cds; lost = $lost } }
-    [void]$writes.Add(@{ path = $r.path; cds = $st.cds; lost = $st.lost; removes = $false })
+    $b = if ($before.ContainsKey($r.at)) { $before[$r.at] } else { @{ cds = $st.cds; lost = $st.lost; ix = $sb.Length; drives = $drives; after = $after } }
+    [void]$writes.Add(@{ path = $r.path; reach = $false; literal = $false; cds = $b.cds; lost = $b.lost; ix = $b.ix; drives = $b.drives; after = $b.after })
   }
-  return @{ text = $sb.ToString(); nested = @($nested); writes = @($writes) }
+  foreach ($n in $read.nested) {
+    $b = if ($before.ContainsKey($n.at)) { $before[$n.at] } else { @{ cds = $st.cds; lost = $st.lost } }
+    [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = $b.lost })
+  }
+  return @{ text = $sb.ToString(); nested = @($nested); writes = @($writes); unsure = $unsure }
+}
+
+# The texts a stdin-fed program runs: a shell's script, or an interpreter's code (see Get-CodeNested).
+function Get-StdinNested([string]$text, $how) {
+  if ($how.mode -eq 'code') { return (Get-CodeNested $text) }
+  return , @(@{ text = $text; shell = $how.shell; mode = 'full' })
+}
+
+# Arguments that hold a command's text the guard has no reader for (watch 'git "push" origin main'): each is judged
+# for what it would send, spend or ship. Returns the count so far.
+function Add-LooseWords($words, $nested, $st, [int]$count) {
+  $i = Find-ProgramIndex $words
+  for ($j = $i + 1; $j -lt $words.Count -and $i -ge 0; $j++) {
+    $s = [string]$words[$j]
+    if (-not $script:LooseRx.IsMatch($s) -or -not $script:HidingRx.IsMatch($s) -or $s.Contains($script:ANY)) { continue }
+    $count++
+    if ($count -gt $script:LOOSE_MAX) { return $count }
+    [void]$nested.Add(@{ text = $s; shell = 'bash'; mode = 'loose'; cds = $st.cds; lost = $st.lost })
+  }
+  return $count
 }

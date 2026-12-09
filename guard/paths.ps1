@@ -14,6 +14,16 @@ $script:LinkSeen = @{}
 $script:StreamRx = New-Regex '(?<!^[a-z]):[^\\/]*'
 $script:PathApi = $null
 
+# A Git Bash path (one leading /) with its . and .. parts taken out as bash takes them out, so /dev/../c/x is /c/x.
+function Get-CollapsedPath([string]$p) {
+  if (-not $p.StartsWith('/') -or $p.StartsWith('//') -or ($p.IndexOf('/.') -lt 0)) { return $p }
+  $out = New-Object System.Collections.ArrayList
+  foreach ($s in $p.Split('/')) { if ($s -eq '' -or $s -eq '.') { continue }; if ($s -eq '..') { if ($out.Count) { $out.RemoveAt($out.Count - 1) } } else { [void]$out.Add($s) } }
+  $r = '/' + ($out -join '/')
+  if ($p.EndsWith('/') -and $r -ne '/') { $r += '/' }
+  return $r
+}
+
 function Resolve-PathFrom([string]$base, [string]$p) {
   try {
     $q = (ConvertFrom-RuleText $p).Trim().Trim('"', "'")
@@ -21,7 +31,12 @@ function Resolve-PathFrom([string]$base, [string]$p) {
     $q = $script:DriveDeviceRx.Replace($q, '')
     if ($script:DeviceRx.IsMatch($q)) { return (Resolve-DevicePath $q) }
     if ($q -eq '~' -or $q.StartsWith('~/') -or $q.StartsWith('~\')) { $q = $env:USERPROFILE + $q.Substring(1) }
-    if ($q -match '^/([a-zA-Z])(/|$)') { $q = $Matches[1] + ':/' + $q.Substring(3) }
+    $q = Get-CollapsedPath $q
+    # Git Bash spells a drive /c/ (and /cygdrive/c/, /proc/cygdrive/c/).
+    if ($q -match '^(?:/proc)?/cygdrive/([a-zA-Z])(?=/|$)') { $q = $Matches[1] + ':/' + $q.Substring($Matches[0].Length).TrimStart('/') }
+    elseif ($q -match '^/([a-zA-Z])(?=/|$)') { $q = $Matches[1] + ':/' + $q.Substring(2).TrimStart('/') }
+    # A PowerShell provider path to the file system (FileSystem::C:\x, Microsoft.PowerShell.Core\FileSystem::C:\x).
+    if ($q -match '^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::(?<r>[\s\S]+)$') { $q = $Matches['r'] }
     $q = $script:StreamRx.Replace($q, '')
     if (-not [IO.Path]::IsPathRooted($q)) { $q = [IO.Path]::Combine($base, $q) }
     return [IO.Path]::GetFullPath($q).TrimEnd('\', '/')
@@ -57,9 +72,11 @@ function Test-SamePath([string]$a, [string]$b) {
 # its drive, and in every part a stream name (name:stream, name::$DATA) and trailing dots and spaces dropped.
 function Get-PlainSpelling([string]$full, $ctx) {
   $p = $script:UncDeviceRx.Replace($full, '\\')
-  $names = @('localhost', '127.0.0.1', '::1', '[::1]', '.', (Get-EnvValue $ctx 'COMPUTERNAME')) | Where-Object { $_ }
   $m = [regex]::Match($p, '^\\\\([^\\]+)\\([A-Za-z])\$(?=\\|$)')
-  if ($m.Success -and ($names -contains $m.Groups[1].Value)) { $p = $m.Groups[2].Value + ':' + $p.Substring($m.Length) }
+  if ($m.Success) {
+    $server = $m.Groups[1].Value; $me = Get-EnvValue $ctx 'COMPUTERNAME'
+    if (@('localhost', '127.0.0.1', '::1', '[::1]', '.') -contains $server -or ($me -and $server -eq $me)) { $p = $m.Groups[2].Value + ':' + $p.Substring($m.Length) }
+  }
   $prefix = ''
   if ($p -match '^(\\\\[?.]\\[^\\]+|\\\\[^\\]+\\[^\\]+|[A-Za-z]:)') { $prefix = $Matches[1]; $p = $p.Substring($prefix.Length) }
   $parts = foreach ($s in $p.Split('\')) { $t = $s; $c = $t.IndexOf(':'); if ($c -ge 0) { $t = $t.Substring(0, $c) }; if ($t -ne '.' -and $t -ne '..') { $t = $t.TrimEnd('.', ' ') }; $t }
@@ -96,6 +113,7 @@ function Initialize-PathApi {
     @('CreateFileW', [IntPtr], @([string], [uint32], [uint32], [IntPtr], [uint32], [uint32], [IntPtr])),
     @('GetFinalPathNameByHandleW', [uint32], @([IntPtr], [Text.StringBuilder], [uint32], [uint32])),
     @('GetFileInformationByHandle', [bool], @([IntPtr], [byte[]])),
+    @('QueryDosDeviceW', [uint32], @([string], [Text.StringBuilder], [uint32])),
     @('CloseHandle', [bool], @([IntPtr]))
   )
   foreach ($c in $calls) {
@@ -124,17 +142,67 @@ function Get-FinalPath([string]$p) {
     })
 }
 
-# A file's identity (its volume and file number), the same through every spelling of its path, or ''.
-function Get-FileId([string]$p) {
+# A file's identity (its volume and file number), the same through every spelling of its path, or ''. With
+# $withLinks, '<identity> <number of names>' (a hard link gives a file a second name).
+function Get-FileId([string]$p, [bool]$withLinks = $false) {
   $id = Use-PathHandle $p {
     param($h)
     $info = New-Object byte[] 52
     if (-not $script:PathApi::GetFileInformationByHandle($h, $info)) { return '' }
     $vol = [BitConverter]::ToUInt32($info, 28); $hi = [BitConverter]::ToUInt32($info, 44); $lo = [BitConverter]::ToUInt32($info, 48)
     if ($hi -eq 0 -and $lo -eq 0) { return '' }
-    return ('{0:x}:{1:x}:{2:x}' -f $vol, $hi, $lo)
+    $text = '{0:x}:{1:x}:{2:x}' -f $vol, $hi, $lo
+    if ($withLinks) { $text += ' ' + [BitConverter]::ToUInt32($info, 40) }
+    return $text
   }
   return [string]$id
+}
+
+# What a drive letter is on this computer: volume (a disk), other (subst or a mapped share, which point into
+# another folder) or none (no such drive, so something could map it before the write runs). Kept per letter.
+$script:DriveKinds = @{}
+function Get-DriveKind([string]$letter) {
+  $l = $letter.ToUpperInvariant()
+  if ($script:DriveKinds.ContainsKey($l)) { return $script:DriveKinds[$l] }
+  Initialize-PathApi
+  $sb = New-Object Text.StringBuilder 1024
+  $n = $script:PathApi::QueryDosDeviceW($l + ':', $sb, [uint32]$sb.Capacity)
+  $target = $sb.ToString()
+  $kind = if ($n -eq 0) { 'none' } elseif ($target -match '^\\Device\\(?:HarddiskVolume|CdRom|Floppy|Harddisk)') { 'volume' } else { 'other' }
+  $script:DriveKinds[$l] = $kind
+  return $kind
+}
+
+# The identities of the protected files that exist, by every glob of every protected list. Kept for one decision.
+function Get-ProtectedIds($rules, $ctx) {
+  if ($ctx.Real.ContainsKey('|ids')) { return $ctx.Real['|ids'] }
+  $ids = @{}
+  foreach ($s in (Get-ProtectedSets $rules $ctx $false)) {
+    foreach ($g in $s.globs) {
+      $level = @($s.base)
+      foreach ($part in $g.Split('/')) {
+        $next = New-Object System.Collections.ArrayList
+        foreach ($d in $level) {
+          if (-not [IO.Directory]::Exists($d)) { continue }
+          try { foreach ($e in [IO.Directory]::EnumerateFileSystemEntries($d)) { if ([IO.Path]::GetFileName($e) -like $part) { [void]$next.Add($e) } } } catch { $null = $_ }
+        }
+        $level = @($next)
+      }
+      foreach ($f in $level) { if ([IO.File]::Exists($f)) { $id = Get-FileId $f; if ($id) { $ids[$id] = $true } } }
+    }
+  }
+  $ctx.Real['|ids'] = $ids
+  return $ids
+}
+
+# Whether an existing file is another name (a hard link) for a protected file.
+function Test-LinkedProtected([string]$full, $rules, $ctx) {
+  if (-not [IO.File]::Exists($full)) { return $false }
+  $both = Get-FileId $full $true
+  if (-not $both) { return $false }
+  $id, $links = $both.Split(' ')
+  if ([int]$links -le 1) { return $false }
+  return (Get-ProtectedIds $rules $ctx).ContainsKey($id)
 }
 
 # The path with every link, junction, short name and device prefix resolved through the nearest part that
@@ -212,8 +280,9 @@ function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
   }
   foreach ($b in $bases) {
     if (-not $b[0]) { continue }
-    [void]$sets.Add(@{ base = $b[0]; globs = $b[1] })
-    if ($withReal -and (Test-NeedsReal $b[0])) { $r = Get-RealPath $b[0] $ctx; if ($r -and $r -ne $b[0]) { [void]$sets.Add(@{ base = $r; globs = $b[1] }) } }
+    # Each set keeps its folder as Resolve-PathFrom spells it too, so a path is compared without resolving it again.
+    [void]$sets.Add(@{ base = $b[0]; full = (Resolve-PathFrom $b[0] $b[0]); globs = $b[1] })
+    if ($withReal -and (Test-NeedsReal $b[0])) { $r = Get-RealPath $b[0] $ctx; if ($r -and $r -ne $b[0]) { [void]$sets.Add(@{ base = $r; full = (Resolve-PathFrom $r $r); globs = $b[1] }) } }
   }
   return , @($sets)
 }
@@ -221,7 +290,10 @@ function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
 # The say for one spelling of a path, or $null.
 function Find-ProtectedSay([string]$full, $sets, $rules) {
   foreach ($s in $sets) {
-    $rel = Get-RelativePath $s.base $full
+    # The part of the path under the set's folder, as Get-RelativePath gives it (an empty part never matches).
+    $b = $s.full
+    if (-not $b -or -not $full.StartsWith($b + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+    $rel = $full.Substring($b.Length + 1).Replace('\', '/')
     if (-not $rel) { continue }
     foreach ($g in $s.globs) { if ($rel -like $g) { return $rules.Protected.say } }
   }
@@ -233,7 +305,7 @@ function Find-ProtectedSay([string]$full, $sets, $rules) {
 # Whether the last parts of a path could name a protected item under some folder: for a share or device path
 # that no file says where it is.
 function Test-TailProtected([string]$full, $rules) {
-  $parts = @($full.Replace('\', '/').Split('/') | Where-Object { $_ })
+  $parts = $full.Replace('\', '/').Split([char[]]'/', [StringSplitOptions]::RemoveEmptyEntries)
   $globs = @($rules.Protected.root) + @($rules.Protected.data) + @($rules.Protected.orb) + @($rules.Protected.anywhere)
   for ($k = 1; $k -le $parts.Count; $k++) {
     $tail = ($parts[($parts.Count - $k)..($parts.Count - 1)]) -join '/'
@@ -251,7 +323,12 @@ function Get-ProtectedSay([string]$full, $rules, $ctx) {
   if ($say) { return $say }
   $plain = Get-PlainSpelling $full $ctx
   if ($plain -ne $full) { $say = Find-ProtectedSay $plain (Get-ProtectedSets $rules $ctx $false) $rules; if ($say) { return $say } }
-  if (-not (Test-NeedsReal $plain)) { return $null }
+  if (Test-LinkedProtected $plain $rules $ctx) { return $rules.Protected.say }
+  # A drive letter that is no disk here: subst or a mapped share points into another folder; no drive at all could be
+  # mapped before the write runs, so its last parts count.
+  $drive = if ($plain -match '^([A-Za-z]):') { Get-DriveKind $Matches[1] } else { 'volume' }
+  if ($drive -eq 'none') { if (Test-TailProtected $plain $rules) { return $rules.Protected.say }; return $null }
+  if ($drive -ne 'other' -and -not (Test-NeedsReal $plain)) { return $null }
   $sets = Get-ProtectedSets $rules $ctx $true
   $real = Get-RealPath $plain $ctx
   if ($real) { $say = Find-ProtectedSay $real $sets $rules; if ($say) { return $say } }

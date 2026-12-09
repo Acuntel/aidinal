@@ -14,21 +14,109 @@ function Read-PushArgs([string[]]$toks) {
     if ($t.StartsWith('-')) { continue }
     [void]$pos.Add($t)
   }
-  return @{ all = $all; delete = $delete; specs = @($pos | Select-Object -Skip $(if ($repo) { 0 } else { 1 })) }
+  $remote = if (-not $repo -and $pos.Count -gt 0) { [string]$pos[0] } else { '' }
+  return @{ all = $all; delete = $delete; remote = $remote; specs = @($pos | Select-Object -Skip $(if ($repo) { 0 } else { 1 })) }
+}
+
+# git config as one push reads it (the command's own -c values included): @{ key = @(values) }, or $null.
+function Get-PushConfig([string]$dir, $cvals, $ctx) {
+  $key = 'cfg|' + $dir + '|' + ($cvals -join "`n")
+  if ($ctx.Git.ContainsKey($key)) { return $ctx.Git[$key] }
+  $gitArgs = @('-C', $dir) + @(foreach ($c in $cvals) { '-c'; $c }) + @('config', '--list')
+  $out = Invoke-Git $gitArgs
+  $cfg = $null
+  if ($null -ne $out) {
+    $cfg = @{}
+    foreach ($line in ($out -split '\r?\n')) {
+      $i = $line.IndexOf('='); if ($i -le 0) { continue }
+      $k = $line.Substring(0, $i).ToLowerInvariant()
+      if (-not $cfg.ContainsKey($k)) { $cfg[$k] = New-Object System.Collections.ArrayList }
+      [void]$cfg[$k].Add($line.Substring($i + 1))
+    }
+  }
+  $ctx.Git[$key] = $cfg
+  return $cfg
+}
+
+function Get-ConfigLast($cfg, [string]$key) {
+  $k = $key.ToLowerInvariant()
+  if (-not $cfg.ContainsKey($k)) { return '' }
+  return [string]$cfg[$k][$cfg[$k].Count - 1]
+}
+
+# What a push with no refspec sends, as git decides it from config: the refspecs it pushes, or every branch (all).
+# remote.<r>.mirror and push.default=matching push every branch; remote.<r>.push names refspecs; upstream pushes
+# to the branch the current one tracks; current and simple push the current branch to its own name. Returns
+# @{ all; specs }; all when the guard cannot read the config.
+function Get-ConfigPush($spec, [string]$dir, $cvals, $ctx) {
+  $git = Get-GitInfo $dir $ctx
+  $cfg = if ($git) { Get-PushConfig $dir $cvals $ctx } else { $null }
+  if ($null -eq $cfg -or $git.branch -eq 'HEAD') { return @{ all = $true; specs = @() } }
+  $cur = $git.branch
+  $remote = $spec.remote
+  if (-not $remote) {
+    foreach ($k in "branch.$cur.pushremote", 'remote.pushdefault', "branch.$cur.remote") { $remote = Get-ConfigLast $cfg $k; if ($remote) { break } }
+    if (-not $remote) { $remote = 'origin' }
+  }
+  if ((Get-ConfigLast $cfg "remote.$remote.mirror") -match '^(?:true|yes|on|1)$') { return @{ all = $true; specs = @() } }
+  $pk = "remote.$remote.push".ToLowerInvariant()
+  if ($cfg.ContainsKey($pk)) { return @{ all = $false; specs = @($cfg[$pk]) } }
+  switch ((Get-ConfigLast $cfg 'push.default').ToLowerInvariant()) {
+    'nothing' { return @{ all = $false; specs = @() } }
+    'matching' { return @{ all = $true; specs = @() } }
+    { $_ -in 'upstream', 'tracking' } {
+      $merge = Get-ConfigLast $cfg "branch.$cur.merge"
+      if (-not $merge) { return @{ all = $false; specs = @() } }
+      return @{ all = $false; specs = @('HEAD:' + $merge) }
+    }
+  }
+  return @{ all = $false; specs = @('HEAD:' + $cur) }
+}
+
+# Where git sends a branch named on the command line with no destination (git push origin fix), as git's own
+# refspec_append_mapped decides it: through a remote.<r>.push entry that maps the branch, else under
+# push.default=upstream to the one branch it tracks, else to its own name. HEAD goes to the current branch's
+# name. '' when the guard cannot read the config, which counts as main.
+function Get-MappedDst([string]$src, [string]$remote, $branches, [string]$dir, $cvals, $ctx) {
+  $name = $src -replace '^(?:refs/)?heads/', ''
+  if ($src -eq 'HEAD' -or $src -eq '@' -or $branches -contains $name) { return $name }
+  if ($name -notmatch '^[\w./-]+$') { return '' }
+  $cfg = Get-PushConfig $dir $cvals $ctx
+  if ($null -eq $cfg) { return '' }
+  $pk = ('remote.' + $remote + '.push').ToLowerInvariant()
+  if ($remote -and $cfg.ContainsKey($pk)) {
+    foreach ($entry in $cfg[$pk]) {
+      $r = ([string]$entry).TrimStart('+'); $i = $r.IndexOf(':')
+      if ($i -lt 0) { continue }
+      $ps = $r.Substring(0, $i) -replace '^(?:refs/)?heads/', ''; $pd = $r.Substring($i + 1) -replace '^(?:refs/)?heads/', ''
+      $star = $ps.IndexOf('*')
+      if ($star -lt 0) { if ($ps -eq $name -and $pd) { return $pd }; continue }
+      $head = $ps.Substring(0, $star); $tail = $ps.Substring($star + 1)
+      if ($name.Length -ge $head.Length + $tail.Length -and $name.StartsWith($head) -and $name.EndsWith($tail) -and $pd) {
+        return $pd.Replace('*', $name.Substring($head.Length, $name.Length - $head.Length - $tail.Length))
+      }
+    }
+  }
+  $mode = (Get-ConfigLast $cfg 'push.default').ToLowerInvariant()
+  $mk = ('branch.' + $name + '.merge').ToLowerInvariant()
+  if ($mode -in 'upstream', 'tracking' -and $cfg.ContainsKey($mk) -and $cfg[$mk].Count -eq 1) { return ([string]$cfg[$mk][0] -replace '^(?:refs/)?heads/', '') }
+  return $name
 }
 
 # Which protected branches a push reaches, the local refs it would send there, and whether it deletes one.
 # A branch name the guard cannot read, such as $BRANCH, counts as main.
-function Get-PushTargets($spec, [string]$dir, $rules, $ctx) {
+function Get-PushTargets($spec, [string]$dir, $rules, $ctx, $cvals = @()) {
   $branches = $rules.Ship.branches; $deletes = $spec.delete
   $hit = New-Object System.Collections.ArrayList; $refs = New-Object System.Collections.ArrayList
-  if ($spec.all) { [void]$hit.Add($branches[0]); $refs.AddRange(@($branches)) }
-  $specs = @($spec.specs)
-  if ($specs.Count -eq 0 -and -not $spec.all) { $specs = @('HEAD') }
+  $all = $spec.all
+  $specs = @($spec.specs); $typed = $true
+  if ($specs.Count -eq 0 -and -not $all) { $c = Get-ConfigPush $spec $dir $cvals $ctx; $all = $c.all; $specs = @($c.specs); $typed = $false }
+  if ($all) { [void]$hit.Add($branches[0]); $refs.AddRange(@($branches)) }
   foreach ($s in $specs) {
     $r = $s.TrimStart('+'); $src = $r; $dst = $r; $i = $r.LastIndexOf(':')
     if ($i -ge 0) { $src = $r.Substring(0, $i); $dst = $r.Substring($i + 1) }
-    $dst = $dst -replace '^refs/heads/', ''
+    elseif ($typed -and $r -ne 'tag') { $dst = Get-MappedDst $r $spec.remote $branches $dir $cvals $ctx }
+    $dst = $dst -replace '^(?:refs/)?heads/', ''
     if ($dst -eq 'HEAD' -or $dst -eq '@') { $git = Get-GitInfo $dir $ctx; $dst = $(if ($git) { $git.branch } else { $null }) }
     if ($dst -notmatch '^[\w./-]+$') { $dst = $null }
     if ($null -ne $dst -and $branches -notcontains $dst) { continue }
@@ -45,13 +133,17 @@ function Get-PushWords([string]$rest) {
   return , @(foreach ($t in $words) { $w = $t -replace '["''\\`]', ''; if ($w) { $w } })
 }
 
+# Variables and options that point git at another repository, index or object store than the folder's own.
+$script:GitRepoVarRx = New-Regex '\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|NAMESPACE|ALTERNATE_OBJECT_DIRECTORIES)\b'
+
 function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
   $pre = $m.Groups['pre'].Value
   $dir = Resolve-CommandDir $cmd $m.Index $ctx
-  $c = [regex]::Match($pre, '-C\s+("[^"]*"|''[^'']*''|\S+)')
-  if ($c.Success -and $dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value }
-  if ($pre -match '--(git-dir|work-tree)' -or $cmd -match '\bGIT_(DIR|WORK_TREE)\b') { $dir = $null }
-  $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx
+  # Every -C applies, each from the folder the one before reached.
+  foreach ($c in [regex]::Matches($pre, '(?:^|\s)-C\s+("[^"]*"|''[^'']*''|\S+)')) { if ($dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value } }
+  if ($pre -match '--(?:git-dir|work-tree|namespace)\b' -or $script:GitRepoVarRx.IsMatch($cmd)) { $dir = $null }
+  $cvals = @(foreach ($c in [regex]::Matches($pre, '(?:^|\s)-c\s+("[^"]*"|''[^'']*''|\S+)')) { $c.Groups[1].Value.Trim('"', "'") })
+  $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx $cvals
   if ($target.branches.Count -eq 0) { return $null }
   return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes); kind = 'push' }
 }
@@ -61,13 +153,18 @@ function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
 # not cover that.
 function Test-OtherPlace([string]$cmd, [int]$index, $rules) {
   $words = Split-ShellWords $script:StatementRx.Match($cmd, $index).Value
-  $skip = $false
+  $skip = $false; $lead = New-Object System.Collections.ArrayList; $names = $false
   foreach ($w in @($words | Select-Object -Skip 1)) {
     $t = ConvertFrom-RuleText ($w -replace '["'']', '')
     if ($rules.Ship.placeOptions -contains ($t -split '=', 2)[0]) { return $true }
     if ($t -match '[\\/]' -or $t -eq '..' -or $t.StartsWith('~')) { return $true }
     if ($skip) { $skip = $false; continue }
     if ($t.StartsWith('-')) { $skip = (-not $t.Contains('=')) -and ($rules.Ship.valueOptions -contains $t); continue }
+    if (-not $names) {
+      # cdk deploy MyStack, eb deploy prod-env, gcloud run deploy web: after these, bare words name what ships.
+      [void]$lead.Add($t.ToLowerInvariant())
+      $names = $rules.Ship.nameCommands -contains ((@(Get-ProgramName ([string]$words[0])) + @($lead)) -join ' ')
+    } elseif ($names) { continue }
     if (Test-ShipWord $t $rules) { continue }
     return $true
   }
@@ -82,6 +179,7 @@ function Test-ShipWord([string]$t, $rules) {
 }
 
 function Find-Ships([string]$cmd, $rules, $ctx) {
+  if (-not $rules.Ship.anyRx.IsMatch($cmd)) { return , @() }
   $found = New-Object System.Collections.ArrayList
   foreach ($s in $rules.Ship.commands) {
     foreach ($m in $s.regex.Matches($cmd)) {
@@ -90,6 +188,7 @@ function Find-Ships([string]$cmd, $rules, $ctx) {
     }
   }
   foreach ($m in $script:PushRx.Matches($cmd)) { $p = Get-PushShip $m $cmd $rules $ctx; if ($p) { [void]$found.Add($p) } }
+  if ($found.Count -le 1) { return , $found.ToArray() }
   return , @($found | Sort-Object { $_.index })
 }
 
@@ -129,10 +228,11 @@ function Read-OrbJson($ctx, [string]$name) {
 # push, every ref it pushes is that HEAD; for a ship of the working folder, its tree is the folder's tree now),
 # and only when nothing earlier in the same command can move HEAD before the ship runs, change the folder
 # where the guard cannot follow, or hand the ship to another shell.
-function Test-FreshCheck($ship, [string]$cmd, $ctx) {
+function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   if (-not $ship.checkable) { return $false }
   $before = $cmd.Substring(0, $ship.index)
   if ($script:MovesHeadRx.IsMatch($before) -or $script:NestedShellRx.IsMatch($before) -or (Test-UnplacedCd $cmd $ship.index)) { return $false }
+  if ($ship.kind -ne 'push' -and $script:DirtiesTreeRx.IsMatch($before)) { return $false }
   $checks = Read-OrbJson $ctx 'checks.json'
   if ($null -eq $checks -or -not (Test-IsOne (Get-Prop $checks 'v'))) { return $false }
   $ok = Get-Prop $checks 'ok'
@@ -146,20 +246,45 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx) {
     if (-not $sha -or -not $git.head.Equals($sha, [StringComparison]::OrdinalIgnoreCase)) { return $false }
   }
   if ($ship.kind -eq 'push') { return $true }
-  # A ship that publishes the working folder passes only when the folder is what was checked.
+  # A ship that publishes the working folder passes only when the folder is what was checked, and nothing before it
+  # in the same command writes into the repo (or somewhere the guard cannot place).
+  if (Test-WritesBefore $ship $writes $git.top $ctx) { return $false }
   $tree = Get-Str $checks 'tree'
   return ([bool]$tree -and $tree -ceq (Get-GitTree $git.top $ctx))
 }
 
+# git commands that change the working folder without moving HEAD.
+$script:DirtiesTreeRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:stash|restore|apply|clean|checkout|reset|am|mv|rm|merge-file|read-tree|checkout-index)(?![\w-])')
+
+# Whether a write of the same command, before the ship, lands in the repo or where the guard cannot tell.
+function Test-WritesBefore($ship, $writes, [string]$top, $ctx) {
+  if ($null -eq $writes) { return $false }
+  foreach ($w in $writes) {
+    if ($w.ix -ge $ship.index) { continue }
+    $p = (ConvertFrom-RuleText ([string]$w.path)).Trim()
+    if (-not $p) { continue }
+    if ($p.Contains($script:ANY) -or $w.lost) { return $true }
+    $p = Get-CollapsedPath $p
+    if ($script:NullDeviceRx.IsMatch($p)) { continue }
+    $rooted = $p -match '^(?:[\\/]|[A-Za-z]:|~)'
+    $base = if ($rooted) { $ctx.Cwd } else { Get-WriteBase $w.cds $ctx }
+    $full = if ($base) { Resolve-PathFrom $base ($p.Replace($script:NUM, 'x')) } else { $null }
+    if (-not $full -or -not $top) { return $true }
+    $t = (Resolve-PathFrom $top $top)
+    if ($full.Equals($t, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($t + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+  }
+  return $false
+}
+
 # Under the checks gate a ship passes when it is listed as self-checking, or when a fresh passing check covers
 # exactly what it ships. A ship that runs on another computer ($remote, a server's shell) is never covered.
-function Test-ShipGate($ships, [string]$cmd, $ctx, [bool]$remote = $false) {
+function Test-ShipGate($ships, [string]$cmd, $ctx, [bool]$remote = $false, $writes = $null) {
   $gate = (Get-EnvValue $ctx 'AIDINAL_SHIP_GATE').Trim().ToLowerInvariant()
   if ($gate -ne 'checks') { return (New-Verdict 'ask' 'ship' $ships[0].say) }
   $self = Get-SelfChecking $ctx
   foreach ($s in $ships) {
     if (Test-SelfChecking $cmd $s.index $self) { continue }
-    if ($remote -or -not (Test-FreshCheck $s $cmd $ctx)) { return (New-Verdict 'ask' 'ship-unchecked' $s.say) }
+    if ($remote -or -not (Test-FreshCheck $s $cmd $ctx $writes)) { return (New-Verdict 'ask' 'ship-unchecked' $s.say) }
   }
   return (New-Verdict 'allow' '' '')
 }

@@ -26,10 +26,14 @@ $script:AskWords = @{
     approve = 'Approve the change'; next = 'Tell {owner} what you wanted to change in this file and why, and wait.' }
 }
 
+# Why the guard asks when it cannot tell everything a command would run.
+$script:UnsureReason = 'The guard cannot tell everything this command would run, so it could send, spend or make a change live.'
+
 # The words for one ask. "shown" is the reason in the window, which for driving also says how long an Approve lasts.
+# An ask may carry its own reason (see New-UnsureVerdict).
 function Get-Words($d) {
   $w = $script:AskWords[$d.why]
-  if ($d.why -ne 'drive') { return @{ reason = $w.reason; shown = $w.reason; note = $w.note; approve = $w.approve; next = $w.next } }
+  if ($d.why -ne 'drive') { $r = if ($d['reason']) { [string]$d['reason'] } else { $w.reason }; return @{ reason = $r; shown = $r; note = $w.note; approve = $w.approve; next = $w.next } }
   $reason = $w.reason.Replace('{where}', $(if ($d['kind'] -eq 'screen') { 'on your screen' } else { 'in your browser' }))
   # The lease has no kind yet, so one Approve covers screen and browser tools alike; the words say so.
   $span = if ($d.lease) { 'One Approve lets it click and type on your screen and in your browser for the rest of this turn.' } else { 'Each step asks again.' }

@@ -7,6 +7,14 @@ function New-Regex([string]$pattern) {
   return (New-Object System.Text.RegularExpressions.Regex($pattern, $opts, $script:REGEX_TIMEOUT))
 }
 
+# One regex that matches wherever any of the patterns does. A pattern that names a group by number or name (\1,
+# \k<name>, (?(1)...)) would point at another pattern's group once joined, so then the joined regex matches
+# everything instead and each pattern is still tried on its own.
+function Join-AnyRegex($patterns) {
+  foreach ($p in $patterns) { if ($p -match '\\(?:[1-9]|k)|\(\?\(') { return (New-Regex '') } }
+  return (New-Regex (@($patterns) -join '|'))
+}
+
 # Like Get-Prop, but a list comes back whole, so an empty list stays a list. Assign it; never wrap it in @().
 function Get-RawProp($obj, [string]$name) {
   if ($obj -is [System.Collections.IDictionary]) { if ($obj.Contains($name)) { return , $obj[$name] }; return $null }
@@ -89,8 +97,10 @@ function Read-ShipRules($json) {
     if ($p.Value -isnot [string] -or $p.Value -notmatch '^[\w.-]+$') { throw 'The rules file has a bad entry in ship packages.' }
     $packages[$p.Name.ToLowerInvariant()] = $p.Value.ToLowerInvariant()
   }
+  $names = @(foreach ($n in (Get-NeedList $ship 'nameCommands')) { ($n.Trim().ToLowerInvariant() -split '\s+') -join ' ' })
   return @{ branches = $branches; pushSay = [string](Get-Need $ship 'pushSay'); commands = $cmds; placeOptions = (Get-NeedList $ship 'placeOptions')
-    packages = $packages; verbs = (Get-NeedList $ship 'verbs'); valueOptions = (Get-NeedList $ship 'valueOptions') }
+    packages = $packages; verbs = (Get-NeedList $ship 'verbs'); valueOptions = (Get-NeedList $ship 'valueOptions'); nameCommands = $names
+    unsureSay = [string](Get-Need $ship 'unsureSay') }
 }
 
 function Read-ConnectorRules($json) {
@@ -119,6 +129,12 @@ function Read-Rules([string]$dir = $script:Root) {
     Ship = (Read-ShipRules $json); Connectors = (Read-ConnectorRules $json); Drive = (Read-DriveRules $json)
     Protected = @{ root = (Get-NeedList $prot 'root'); data = (Get-NeedList $prot 'data'); orb = (Get-NeedList $prot 'orb')
       anywhere = (Get-NeedList $prot 'anywhere'); say = [string](Get-Need $prot 'say'); anywhereSay = [string](Get-Need $prot 'anywhereSay') } }
+  # Every command pattern as one, and every ship pattern with git push as one, so a command that matches none is
+  # told apart with one match.
+  $all = @(foreach ($g in $rules.Commands) { foreach ($rx in $g.regex) { '(?:' + $rx.ToString() + ')' } })
+  $rules['CommandsAny'] = $(if ($all.Count -gt 0) { Join-AnyRegex $all } else { $null })
+  $ships = @(foreach ($s in $rules.Ship.commands) { '(?:' + $s.regex.ToString() + ')' }) + @('(?:' + $script:PushRx.ToString() + ')')
+  $rules.Ship['anyRx'] = Join-AnyRegex $ships
   $script:Stage = 'decide'
   return $rules
 }
