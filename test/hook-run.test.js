@@ -21,6 +21,7 @@ const FIXTURES = path.join(__dirname, 'fixtures', 'hooks', 'inputs.json');
 
 require('./fixtures/hooks/check-cases.js');
 require('./fixtures/hooks/overlap-cases.js');
+require('./fixtures/hooks/held-cases.js');
 require('./fixtures/hooks/config-cases.js');
 
 // ---------- toEvent ----------

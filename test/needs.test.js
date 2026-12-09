@@ -157,6 +157,13 @@ test('a line whose text or detail holds a character no one can see is refused wh
   assert.deepEqual(N.createStore({ file }).list().map(l => l.id), ['kept'], 'needs.json lines with hidden characters are dropped as the list loads');
 });
 
+test('the list refuses exactly the characters the hook holds a prompt as hidden for: one set, not a copy of it', () => {
+  const gates = require('../lib/hook-prewrite.js');
+  assert.equal(N.HIDDEN, gates.HIDDEN, 'lib/needs.js takes the set from lib/hook-prewrite.js, which the hook can load');
+  for (const [name, c] of HIDDEN_KINDS) assert.equal(gates.heldFate('Your orb is busy.', `Update the totals.${c}`), 'hidden', name);
+  for (const words of ['Update the totals.', 'Room\tTotal\nKitchen\t12.', 'a red heart \u{2764}\u{FE0F}']) assert.notEqual(gates.heldFate('Your orb is busy.', words), 'hidden', words);
+});
+
 test('an emoji with the one selector it is drawn with, accents and other scripts are seen, so lines and typed words may hold them', () => {
   const seen = ['a red heart \u{2764}\u{FE0F}', 'a plain heart \u{2764}\u{FE0E}', 'a thumbs up \u{1F44D}\u{1F3FD}', 'a cafe\u{301}', 'Korean \u{C548}\u{B155}\u{D558}\u{C138}\u{C694}'];
   const { store } = makeStore();

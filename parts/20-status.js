@@ -6,11 +6,12 @@
 // the exit line when Claude Code ends. It is the one writer of board.json (it takes over ctx.board, so main.js's own
 // writes come through it), status.json, context.txt, touching-others.json and go-ahead.json. Waits, ends, failures,
 // prompts and writes the hooks held, ctx.problems and every ctx.notice become lines in the Needs you list (ctx.needs,
-// lib/needs.js), and the list's buttons act here: Go ahead anyway types back exactly the held prompt its line shows,
-// once, as one paste. A prompt too long to show beside its sentence, or one holding a character no one can see, is never
-// typed (its line offers Open orb), and neither is one Claude Code would run as a command. Suggest types only into
-// another of the person's own orbs that is open. A usage limit P13's account line already tells of gets no failed line
-// of its own.
+// lib/needs.js), and the list's buttons act here. What Go ahead anyway does for a held prompt comes from the rule the
+// hook's words come from (lib/hook-prewrite.js heldFate): it types back exactly the prompt its line shows, once, as one
+// paste; for a prompt too long to show it types nothing and gives the orb a pass to send that prompt once (go-ahead.json
+// once, spent at the orb's next prompt); a prompt holding a character no one can see gets Open orb in its place. One
+// Claude Code would run as a command is never typed. Suggest types only into another of the person's own orbs that is
+// open. A usage limit P13's account line already tells of gets no failed line of its own.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -47,12 +48,15 @@ const HELD_COMMAND = 'The held prompt starts with an exclamation mark, which Cla
 const HELD_UNSHOWN = 'This line does not show the held prompt it would type, so nothing was typed.';
 const HELD_HIDDEN = 'This prompt holds characters that cannot be shown, so nothing was typed.';
 const HELD_LONG = 'This prompt is too long to show here, so nothing was typed.';
-const HELD_LABEL = 'The held prompt: "';
-// What an overlap line says in place of a held prompt it cannot show whole, and why Go ahead anyway is not offered.
-const UNSHOWN = Object.freeze({
-  long: Object.freeze({ say: 'The held prompt is too long to show here, so it will not be typed back.', why: HELD_LONG }),
-  hidden: Object.freeze({ say: 'The held prompt holds characters that cannot be shown, so it will not be typed back.', why: HELD_HIDDEN }),
+// What an overlap line says in place of a held prompt it does not show: one too long to show, which Go ahead anyway
+// gives a pass; one too long whose fingerprint is not known (a held file from before passes), which it cannot; and one
+// holding a character no one can see.
+const UNSHOWN_SAY = Object.freeze({
+  long: 'The held prompt is too long to show here. Go ahead anyway lets this orb send it once and types nothing for you, so send it again yourself in the orb.',
+  lost: 'The held prompt is too long to show here, so it will not be typed back.',
+  hidden: 'The held prompt holds characters that cannot be shown, so it will not be typed back.',
 });
+const PASSES_KEPT = 50;                 // passes go-ahead.json keeps at most, the newest
 const LIMIT_TEXT = 'The usage limit for this account was reached.';   // lib/status.js says a usage limit so
 // The word main.js sends the orb's page and the hub reads: a question, keys or a failure all need the person.
 const WORDS = Object.freeze({ working: 'working', question: 'waiting', keys: 'waiting', failed: 'waiting', done: 'done', idle: 'idle' });
@@ -62,16 +66,15 @@ const ORB_LINES = Object.freeze(['question', 'keys', 'failed', 'finished']);
 const GONE_WITH_WAIT = new Set(['question', 'keys']);
 const PASTE_START = '\x1b[200~';
 const PASTE_END = '\x1b[201~';
-// Words a line only shows lose the characters no one can see (lib/needs.js refuses a line that holds them).
-const SHOWN_HIDDEN = new RegExp(needsLib.HIDDEN.source, 'gu');
-const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 const REDUCE_OPTS = Object.freeze({ repoOf: file => touching.repoOf(file) });
 
 const str = v => (typeof v === 'string' ? v : '');
 const list = v => (Array.isArray(v) ? v : []);
 const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const why = e => String(e && e.message ? e.message : e).replace(/[.\s]+$/, '');
-const plain = (s, n) => needsLib.cutText(str(s).replace(CONTROLS, ' ').replace(SHOWN_HIDDEN, '').replace(/\s+/g, ' ').trim(), n);
+// Words a line only shows lose the characters no one can see (lib/needs.js refuses a line that holds them), as the hook
+// measures them.
+const plain = (s, n) => needsLib.cutText(gates.shownText(s), n);
 const upperFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const hashOf = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
 const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
@@ -132,7 +135,7 @@ function openTracker(state, rec) {
     workspace: str(config.space) || 'personal' });
   const t = {
     rec, status, shown: status, events: createTail(path.join(rec.dir, FILES.events), { from: 'end' }), transcript: null, tp: '',
-    echoes: [], replies: [], contexts: [], goAhead: [], word: '', since: 0, lines: {}, written: {}, seen: {}, metas: new Map(),
+    echoes: [], replies: [], contexts: [], word: '', since: 0, lines: {}, written: {}, seen: {}, metas: new Map(),
   };
   state.trackers.set(rec.key, t);
   return t;
@@ -211,7 +214,10 @@ function foldOne(state, t, ev) {
   const forBoard = ev.e === 'stop' ? { ...ev, reply: replyFor(t, ev.t) } : ev;
   state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t) }, forBoard));
   if (RESOLVES.has(ev.e)) state.store.resolveFor(str(t.rec.orbId), ev);
-  if (ev.e === 'prompt') t.lines = {};
+  if (ev.e === 'prompt') {
+    t.lines = {};
+    spendPasses(state, t, ev.t);
+  }
   if ((ev.e === 'prompt' || ev.e === 'session') && ev.ctx) delivered(state, t, str(ev.ctx));
   const runId = isObj(ev.wf) ? str(ev.wf.runId) : '';
   if ((ev.e === 'substart' || ev.e === 'substop') && runId) t.seen = withSeen(t.seen, runId, [str(ev.agent)]);
@@ -389,8 +395,8 @@ function takeHeld(state, t) {
 }
 
 // A held prompt as Go ahead anyway would type it, and as its line shows it: CRLF as LF, nothing else changed.
-const typedText = prompt => str(prompt).replace(/\r\n/g, '\n');
-const heldPart = words => `${HELD_LABEL}${words}"`;
+const typedText = gates.heldWords;
+const heldPart = words => `${gates.HELD_LABEL}${words}"`;
 
 // The first sentences of say that fit in room, whole, or '' when not even the first one does.
 function sentencesIn(say, room) {
@@ -408,31 +414,36 @@ function besideSay(say, part) {
   return kept ? `${kept} ${part}` : '';
 }
 
-// What an overlap line shows of a held prompt: all of it exactly as Go ahead anyway would type it, beside the hook's
-// sentence, or a sentence saying why it cannot be shown. A prompt the hook did not keep was too long for it.
-function heldView(say, prompt) {
-  const words = typedText(prompt);
-  const hidden = needsLib.HIDDEN.test(words);
-  const detail = words && !hidden ? besideSay(say, heldPart(words)) : '';
-  if (detail) return { detail, data: { prompt: words }, unshown: '' };
-  const unshown = hidden ? 'hidden' : 'long';
-  return { detail: besideSay(say, UNSHOWN[unshown].say) || UNSHOWN[unshown].say, data: { prompt: '', unshown }, unshown };
+// What an overlap line shows of a held prompt, by the rule the hook's words came from (gates.heldFate): all of it,
+// exactly as Go ahead anyway would type it, beside the hook's sentences; for one too long to show, what Go ahead anyway
+// does for it, with the fingerprint its pass names the prompt by; or why it is not shown. The prompt in the held file
+// is measured here again, so its words decide; with none kept, the hook's fate does (a prompt it could not keep).
+function heldView(held) {
+  const kept = str(held.prompt);
+  const fate = kept ? gates.heldFate(held.say, kept) : (held.fate === 'hidden' ? 'hidden' : 'long');
+  const words = typedText(kept);
+  const detail = fate === 'typable' ? besideSay(held.say, heldPart(words)) : '';
+  if (detail) return { detail, data: { prompt: words }, last: 'go-ahead' };
+  const hash = kept ? gates.promptHash(kept) : str(held.hash);
+  const key = fate === 'hidden' ? 'hidden' : gates.HASH.test(hash) ? 'long' : 'lost';
+  const data = key === 'long' ? { prompt: '', unshown: 'long', hash } : { prompt: '', unshown: key === 'hidden' ? 'hidden' : 'long' };
+  return { detail: besideSay(held.say, UNSHOWN_SAY[key]) || UNSHOWN_SAY[key], data, last: key === 'long' ? 'go-ahead' : 'open-orb' };
 }
 
-// Suggest types into another of the person's own orbs, so a line about a teammate's orb has no Suggest. A held
-// prompt the line cannot show whole is never typed back, so that line offers Open orb in place of Go ahead anyway.
-const overlapButtons = (own, unshown) => [...(own ? ['see-orb', 'suggest'] : ['see-orb']), unshown ? 'open-orb' : 'go-ahead'];
+// Suggest types into another of the person's own orbs, so a line about a teammate's orb has no Suggest. The last button
+// is Go ahead anyway, or Open orb for a held prompt Go ahead anyway can neither type nor give a pass.
+const overlapButtons = (own, last) => [...(own ? ['see-orb', 'suggest'] : ['see-orb']), last];
 
 function addOverlap(state, t, held, kind) {
   const m = held.match;
   const own = m.own === true;
   const name = upperFirst(shortName(nameOf(t))) || 'an orb';
-  const view = kind === 'prompt' ? heldView(held.say, held.prompt) : { detail: plain(held.say, DETAIL_MAX), data: { prompt: '' }, unshown: '' };
+  const view = kind === 'prompt' ? heldView(held) : { detail: plain(held.say, DETAIL_MAX), data: { prompt: '' }, last: 'go-ahead' };
   const r = state.store.add({
     kind: 'overlap', orb: str(t.rec.orbId), orbName: plain(nameOf(t), 80), detail: view.detail,
     text: kind === 'prompt' ? `A prompt for ${name} was held so two orbs do not change the same files.` : `A write by ${name} was held so two orbs do not change the same file.`,
     data: { ...view.data, other: str(m.orb), otherName: str(m.name), own, owner: str(m.owner), file: str(held.file) },
-    dedupe: `overlap|${t.rec.orbId}|${m.orb}`, buttons: overlapButtons(own, view.unshown),
+    dedupe: `overlap|${t.rec.orbId}|${m.orb}`, buttons: overlapButtons(own, view.last),
   });
   if (!r.ok) report(state, `Aidinal could not add a line to the Needs you list (${why(r.why)}).`);
 }
@@ -578,13 +589,16 @@ function sweep(state) {
 // Claude Code runs a prompt that starts with an exclamation mark as a shell command.
 const runsAsCommand = words => words.trimStart().startsWith('!');
 
-// Why Go ahead anyway types nothing for this line, or '' when it types exactly the prompt the line shows, compared
-// character for character as it is pressed. A line read back from needs.json, which nothing protects, may hold a
-// prompt its detail leaves out or changes, or one with characters no one can see.
+// Why Go ahead anyway does nothing for this line, or '' when it can: give the pass a line for a prompt too long to show
+// offers (it types nothing), or type exactly the prompt the line shows, compared character for character as it is
+// pressed. A line read back from needs.json, which nothing protects, may hold a prompt its detail leaves out or
+// changes, or one with characters no one can see.
 function heldRefusal(line) {
+  const unshown = str(line.data.unshown);
+  if (unshown === 'long') return gates.HASH.test(str(line.data.hash)) ? '' : HELD_LONG;
+  if (unshown === 'hidden') return HELD_HIDDEN;
   const words = typedText(line.data.prompt);
-  if (Object.hasOwn(UNSHOWN, str(line.data.unshown))) return UNSHOWN[line.data.unshown].why;
-  if (needsLib.HIDDEN.test(words)) return HELD_HIDDEN;
+  if (gates.HIDDEN.test(words)) return HELD_HIDDEN;
   if (runsAsCommand(words)) return HELD_COMMAND;
   return words && !str(line.detail).endsWith(heldPart(words)) ? HELD_UNSHOWN : '';
 }
@@ -592,25 +606,54 @@ function heldRefusal(line) {
 // A held prompt goes back as one paste, so no word in it acts as a key or opens a menu.
 function typeBack(state, t, prompt) {
   const text = typedText(prompt);
-  if (!text.trim() || runsAsCommand(text) || needsLib.HIDDEN.test(text)) return '';
+  if (!text.trim() || runsAsCommand(text) || gates.HIDDEN.test(text)) return '';
   return state.ctx.typeWhenReady(t.rec, `${PASTE_START}${text}${PASTE_END}`, { enter: true });
 }
 
-// Go ahead anyway: the orb may now go on past the other one, and a held prompt is typed back once. When go-ahead.json
-// cannot be written, the line comes back with its prompt, to be pressed again.
+// go-ahead.json as it is on disk, what an earlier start left in it included, with only the entries the gates read.
+const readGoAhead = t => gates.goAheadOf(atomic.readJson(path.join(t.rec.dir, gates.GO_AHEAD_FILE), null));
+
+function writeGoAhead(t, g) {
+  atomic.writeJsonAtomic(path.join(t.rec.dir, gates.GO_AHEAD_FILE), { v: 1, ids: g.ids, ...(g.once.length ? { once: g.once } : {}) });
+}
+
+// A pass is for the orb's next prompt: that prompt spends every pass given before it, the one it went through on or not.
+function spendPasses(state, t, at) {
+  if (!fs.existsSync(path.join(t.rec.dir, gates.GO_AHEAD_FILE))) return;
+  const had = readGoAhead(t);
+  const left = had.once.filter(o => o.at > at);
+  if (left.length === had.once.length) return;
+  try {
+    writeGoAhead(t, { ...had, once: left });
+  } catch (e) {
+    report(state, `Aidinal could not spend the pass Go ahead anyway gave ${nameOf(t)} (${why(e)}).`);
+  }
+}
+
+// What Go ahead anyway records: the pair for good, so the orb may go on past the other one; or, for a prompt too long
+// to show, a pass for that prompt alone, given anew when pressed again.
+function goAheadAfter(had, line, other) {
+  if (str(line.data.unshown) !== 'long') return { ...had, ids: [...new Set([...had.ids, other])] };
+  const hash = str(line.data.hash);
+  const kept = had.once.filter(o => o.other !== other || o.hash !== hash);
+  return { ...had, once: [...kept, { other, hash, at: Date.now() }].slice(-PASSES_KEPT) };
+}
+
+// Go ahead anyway: the pair or the pass is recorded, then a held prompt the line shows is typed back once; for a pass
+// nothing is typed, and the person sends the prompt again. When go-ahead.json cannot be written, the line comes back
+// as it was, to be pressed again.
 function goAhead(state, line) {
   const t = trackerByOrb(state, line.orb);
   const other = str(line.data.other);
   if (!t || !other) return '';
-  const ids = [...new Set([...t.goAhead, other])];
   try {
-    atomic.writeJsonAtomic(path.join(t.rec.dir, gates.GO_AHEAD_FILE), { v: 1, ids });
+    writeGoAhead(t, goAheadAfter(readGoAhead(t), line, other));
   } catch (e) {
     state.store.add(line);
     throw e;
   }
-  t.goAhead = ids;
-  return str(line.data.prompt) ? typeBack(state, t, str(line.data.prompt)) : 'recorded';
+  const pass = str(line.data.unshown) === 'long';
+  return !pass && str(line.data.prompt) ? typeBack(state, t, str(line.data.prompt)) : 'recorded';
 }
 
 // See his orb: an own orb comes to the front. The hidden self-check never shows a window.

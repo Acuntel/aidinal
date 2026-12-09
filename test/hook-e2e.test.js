@@ -155,6 +155,35 @@ test('an Edit of the settings the orb runs under goes to the guard, which blocks
   }
 });
 
+// The prompt gate through the generated settings: a prompt too long to show that names a file another orb is touching
+// is held with the words for a long prompt, and runs once go-ahead.json holds a pass for it, as the status part writes
+// one when Go ahead anyway is pressed.
+test('a held prompt too long to show is held with its hint through the generated settings, and runs once it has a pass', { timeout: RUN_TIMEOUT_MS }, async () => {
+  const sb = sandbox('held');
+  const touching = files => ({ project: 'work', areas: [], files });
+  const other = { id: 'pc1_orb2', name: 'Work: readme', owner: 'pat', ownerName: 'Pat', state: 'working', step: { n: 1, of: 3 }, done: [], touching: touching(['README.md']), at: Date.now() };
+  const mine = { id: 'pc1_orb1', owner: 'pat', project: 'work', touching: touching([]) };
+  fs.writeFileSync(path.join(sb.orb, 'touching-others.json'), JSON.stringify({ v: 1, mine, others: [other], at: Date.now() }));
+  const prompt = `Update README.md for the new rooms. ${'Keep each room on its own line. '.repeat(25)}Then stop.`;
+  const send = async () => {
+    const stdin = new PassThrough();
+    stdin.end();
+    const [stdout, stderr] = [sink(), sink()];
+    const code = await fake.main(['-p', '--settings', sb.settings, prompt], { env: sb.env, cwd: sb.work, stdin, stdout, stderr });
+    return { code, out: stdout.text(), err: stderr.text() };
+  };
+  const prompts = () => jsonLines(path.join(sb.orb, 'events.jsonl')).filter(l => l.e === 'prompt');
+  const held = await send();
+  assert.equal(held.code, 1, held.err);
+  assert.ok(held.out.trimEnd().endsWith(' The prompt was not sent. Press Go ahead anyway in the Needs you list, then send it again in this orb.'), held.out);
+  const kept = JSON.parse(fs.readFileSync(path.join(sb.orb, 'blocked-prompt.json'), 'utf8'));
+  assert.deepEqual([kept.fate, kept.prompt, prompts().length], ['long', prompt, 0], 'held, and kept for the status part');
+  fs.writeFileSync(path.join(sb.orb, 'go-ahead.json'), JSON.stringify({ v: 1, ids: [], once: [{ other: 'pc1_orb2', hash: kept.hash, at: Date.now() }] }));
+  const sent = await send();
+  assert.equal(sent.code, 0, `${sent.err} ${sent.out}`);
+  assert.deepEqual(prompts().map(l => l.task.slice(0, 20)), ['Update README.md for'], 'the turn ran');
+});
+
 test('the run leaves checks, the lease and the status line meter as formats.md says, and no board or state word', { timeout: RUN_TIMEOUT_MS }, async () => {
   for (const { name, sb, lines } of await both()) {
     const checks = JSON.parse(fs.readFileSync(path.join(sb.orb, 'checks.json'), 'utf8'));
