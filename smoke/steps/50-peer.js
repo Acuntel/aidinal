@@ -28,6 +28,7 @@ const SYNC_MS = 150000;
 const LOAD_MS = 45000;
 const SETTLE_MS = 1500;                                  // for a sync round still running when the step ends
 const REMOVE_MS = 5000;                                  // a git the sync started may hold the temp repo a little longer
+const QUIET_AFTER_MS = 20000;                            // for the PC to settle after the git work (see putBack)
 const PUBLIC = new Set([...statusLib.PUBLIC_KEYS, 'satellites', 'more']);
 
 const call = (h, win, name, payload) => h.js(win, `window.aidinal.call(${JSON.stringify(name)}${payload === undefined ? '' : `, ${JSON.stringify(payload)}`})`);
@@ -194,6 +195,10 @@ async function putBack(h, place, state) {
   try { await h.until(removed, { timeout: REMOVE_MS, every: 500, what: 'the temp repo to be removed' }); } catch {
     h.note('The app still held the temp repo, so it goes with the run\'s own temp folder when the app quits.');
   }
+  // The git work above leaves hundreds of new files that keep a busy PC working for a while, and the next steps open
+  // new hidden windows, whose pages run at background priority: started at once, the next step's settings page often
+  // drew nothing for 45 s, while the app itself sat idle; after this pause it drew in seconds.
+  await h.wait(QUIET_AFTER_MS);
 }
 
 module.exports = {
