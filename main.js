@@ -120,7 +120,7 @@ const ctx = {
   rulesVars: rulesFile.createVars(),
   board: { file: BOARD, read: readBoard, write: writeBoard },
   context: { addSource: contextSources.add, sources: contextSources.all },
-  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, hub: null,
+  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, flipToTerminal, hub: null,
 };
 ctx.doors.handle('app.ping', '*', () => 'pong');
 
@@ -202,8 +202,8 @@ function lookAgain() {
 }
 
 // The self-check runs every Claude Code it starts against a temp folder of its own, with no sign-in from this
-// computer: orbs and the main orb through launch, the server's own runs through this process's variables. A page
-// asking for the weekly use would start claude -p for one word, so in the self-check that request never leaves.
+// computer: orbs and the main orb through launch, the server's own runs through this process's variables. The weekly
+// use a page asks for comes from the accounts part's record (ctx.usage), which runs nothing.
 function isolateSmoke() {
   if (!launch.smokeClaudeDir(process.env)) {
     smokeClaude = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-smoke-claude-'));
@@ -211,9 +211,7 @@ function isolateSmoke() {
   }
   process.env.CLAUDE_CONFIG_DIR = process.env.AIDINAL_SMOKE_CLAUDE_CONFIG;
   for (const k of launch.signInVars(process.env)) delete process.env[k];
-  session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: isUsageRead(details.url) }));
 }
-const isUsageRead = u => { try { return new URL(u).pathname === '/api/usage'; } catch { return false; } };
 
 // The person's own notice hooks stay quiet inside orbs. On a new computer, claude-notify.mjs is told to print instead
 // of showing (CLAUDE_NOTIFY_DRY=1 in orb.env), and any other hook that also runs inside orbs is named once.
@@ -314,7 +312,7 @@ function openOrb(id, opt = {}) {
   const win = orbWindow(id, at, opt);
   const key = id + '#' + (++seq), same = [...orbs.values()].filter(o => o.id === id).length;
   const rec = { win, id, key, orbId, dir, size: at.size, pin: at.pin, name: '', boardName: modelOf(id).name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null,
-    session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy, stateFile: path.join(os.tmpdir(), 'aidinal-orb-' + process.pid + '-' + seq + '.state'),
+    session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy,
     stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0 };
   orbs.set(key, rec);
   // Each beat looks at what Claude Code's hooks say it is doing, and whether its session has started.
@@ -332,7 +330,6 @@ function openOrb(id, opt = {}) {
 
 function orbClosed(rec) {
   clearInterval(rec.watch);
-  fs.unlink(rec.stateFile, () => { });
   stopTerm(rec, { quiet: true });
   orbs.delete(rec.key);
   ctx.board.write(b => { delete b.orbs[rec.key]; delete b.inbox[rec.key]; });
@@ -420,12 +417,14 @@ function showTerminalIfStuck(rec) {
   flipToTerminal(rec);
 }
 
-const stateFromFile = rec => fs.promises.readFile(rec.stateFile, 'utf8').catch(() => '');
+// Orbs no longer write a state file; the state an orb shows comes from the part that gives it (ctx.shownState), and
+// is empty until one does. fromFile stays in the call for parts that still ask for it.
+const noState = () => Promise.resolve('');
 function showState(rec) {
   if (rec.reading) return;
   rec.reading = true;
-  const shown = seams.shownState || stateFromFile;
-  Promise.resolve().then(() => shown(rec, stateFromFile)).then(text => {
+  const shown = seams.shownState || noState;
+  Promise.resolve().then(() => shown(rec, noState)).then(text => {
     rec.reading = false;
     if (typeof text !== 'string' || !text || text === rec.stateSeen || rec.win.isDestroyed()) return;
     rec.stateSeen = text;
