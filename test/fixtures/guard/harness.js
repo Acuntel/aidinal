@@ -18,7 +18,9 @@ const RULES = path.join(ROOT, 'guard-rules.json');
 const CASES = path.join(__dirname, 'cases.jsonl');
 const RUN_TIMEOUT_MS = 120000;
 const PS_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
+// The owner as launch passes them (formats.md, Orb environment): the name for sentences, the id for the board.
 const OWNER = 'Pat';
+const OWNER_ID = 'pat';
 const COMMIT_ARGS = ['-c', 'user.name=Pat', '-c', 'user.email=pat@example.com', '-c', 'commit.gpgsign=false'];
 
 function tempDir(tag) {
@@ -126,7 +128,7 @@ function answeredRun(answer, call, extraEnv = {}) {
   const data = tempDir('data');
   const orb = path.join(data, 'orbs', 'own');
   fs.mkdirSync(orb, { recursive: true });
-  const env = { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER, AIDINAL_DRIVE_LEASE: 'turn', ...extraEnv };
+  const env = { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER_ID, AIDINAL_OWNER_NAME: OWNER, AIDINAL_DRIVE_LEASE: 'turn', ...extraEnv };
   return { data, orb, r: runAnswered(answer, call, env) };
 }
 
@@ -136,7 +138,7 @@ function driveRun(harness, call, otherPid, stamp, extraArgs = []) {
   const orb = path.join(data, 'orbs', 'own');
   fs.mkdirSync(orb, { recursive: true });
   const record = path.join(data, 'shown.txt');
-  const env = { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER, AIDINAL_DRIVE_LEASE: 'turn' };
+  const env = { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER_ID, AIDINAL_OWNER_NAME: OWNER, AIDINAL_DRIVE_LEASE: 'turn' };
   const r = runHarness(harness, ['-Record', record, '-OtherPid', String(otherPid), '-Stamp', stamp, ...extraArgs], { input: JSON.stringify(call), env });
   const shown = fs.existsSync(record) ? fs.readFileSync(record, 'utf8').split(/\r?\n/).filter(Boolean) : [];
   return { data, orb, r, shown, lease: fs.existsSync(path.join(orb, 'drive-lease.json')) };
@@ -261,7 +263,7 @@ function nodeTree(repo) {
 }
 
 module.exports = {
-  ROOT, GUARD, RULES, CASES, RUN_TIMEOUT_MS, PS_ARGS, OWNER, COMMIT_ARGS,
+  ROOT, GUARD, RULES, CASES, RUN_TIMEOUT_MS, PS_ARGS, OWNER, OWNER_ID, COMMIT_ARGS,
   tempDir, cleanEnv, assertPreflight, preflight, runGuard, readCases, runCheck, runCheckTimed, checkCases, runHarness, runAnswered,
   answeredRun, driveRun, readLog, guardCopy, runWords, formatBox, readPng, hex, near, render, renderSample,
   git, makeRepo, nodeTree,

@@ -2,9 +2,12 @@
 
 # ---------- words ----------
 
+# The person's name (AIDINAL_OWNER_NAME), else their id (AIDINAL_OWNER), else "the owner" (formats.md, Orb environment).
 function Get-Owner($ctx, [bool]$startOfSentence) {
-  $o = if ($ctx) { Get-EnvValue $ctx 'AIDINAL_OWNER' } else { [string][Environment]::GetEnvironmentVariable('AIDINAL_OWNER') }
-  if ($o.Trim()) { return $o.Trim() }
+  foreach ($k in 'AIDINAL_OWNER_NAME', 'AIDINAL_OWNER') {
+    $o = if ($ctx) { Get-EnvValue $ctx $k } else { [string][Environment]::GetEnvironmentVariable($k) }
+    if ($o -and $o.Trim()) { return $o.Trim() }
+  }
   if ($startOfSentence) { return 'The owner' }
   return 'the owner'
 }

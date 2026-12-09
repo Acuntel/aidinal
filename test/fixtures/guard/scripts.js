@@ -12,7 +12,7 @@ $env:AIDINAL_GUARD_HEADLESS = '1'
 Remove-Item Env:AIDINAL_GUARD_HEADLESS
 function Show-Dialog($view, [int]$offset = 0) {
   $marker = Join-Path $env:AIDINAL_DATA ('guard-open\' + $PID)
-  $seen = [ordered]@{ title = $view.title; approve = $view.approve; reason = $view.reason; marker = (Test-Path -LiteralPath $marker); offset = $offset }
+  $seen = [ordered]@{ header = $view.header; title = $view.title; approve = $view.approve; reason = $view.reason; marker = (Test-Path -LiteralPath $marker); offset = $offset }
   [IO.File]::AppendAllText($Record, (ConvertTo-Json -InputObject $seen -Compress) + [Environment]::NewLine)
   return $Answer
 }

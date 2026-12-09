@@ -14,7 +14,7 @@ const S = require('./fixtures/guard/scripts');
 const { PUSH, WORD_TABLE, OLD_PATTERNS, CONNECTOR_WORDS } = require('./fixtures/guard/words');
 const { tableCases } = require('./fixtures/guard/pstable');
 
-const { ROOT, GUARD, RULES, CASES, OWNER, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
+const { ROOT, GUARD, RULES, CASES, OWNER, OWNER_ID, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
 const HEADLESS_LIMIT_MS = 5000;
 // Timing is measured against the computer's own speed (see Measure-Calibration in guard/check.ps1): the guard's time
 // divided by a calibration loop's time, both taken in the same process. Load, slower cores and an Arm PC slow both
@@ -143,10 +143,10 @@ test('an allowed call exits 0 quickly and says nothing', () => {
 test('HEADLESS blocks a send within 5 s, names the owner, and logs no command text', () => {
   const data = tempDir('data');
   try {
-    const r = runGuard({ input: JSON.stringify(SEND_CALL), env: { AIDINAL_DATA: data, AIDINAL_OWNER: OWNER } });
+    const r = runGuard({ input: JSON.stringify(SEND_CALL), env: { AIDINAL_DATA: data, AIDINAL_OWNER: OWNER_ID, AIDINAL_OWNER_NAME: OWNER } });
     assert.equal(r.code, 2);
     assert.ok(r.ms < HEADLESS_LIMIT_MS, `took ${r.ms} ms`);
-    assert.ok(r.err.includes(OWNER), r.err);
+    assert.ok(r.err.startsWith(`${OWNER} has not approved this`), r.err);
     assert.ok(isSentence(r.err), r.err);
     const log = fs.readFileSync(path.join(data, 'guard-log.txt'), 'utf8').trim().split(/\r?\n/);
     assert.equal(log.length, 1);
@@ -179,6 +179,12 @@ test('a log over 1 MB moves aside to guard-log.txt.old before the next line', ()
     assert.equal(fs.statSync(path.join(data, 'guard-log.txt.old')).size, 1048577);
     assert.match(fs.readFileSync(log, 'utf8'), /^\S+Z {2}BLOCKED {2}send {2}Bash {2}sha256:[0-9a-f]{12}\r?\n$/);
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+test('the refusal falls back to the owner id when AIDINAL_OWNER_NAME is not set', () => {
+  const r = runGuard({ input: JSON.stringify(SEND_CALL), env: { AIDINAL_OWNER: OWNER_ID } });
+  assert.equal(r.code, 2);
+  assert.ok(r.err.startsWith(`${OWNER_ID} has not approved this`), r.err);
 });
 
 test('the refusal says the owner when AIDINAL_OWNER is not set', () => {
@@ -245,7 +251,7 @@ test('FORCE_ERROR=build makes the window step throw: exit 2, no window, leases r
   try {
     const own = path.join(data, 'orbs', 'own'); const other = path.join(data, 'orbs', 'other');
     for (const d of [own, other]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'drive-lease.json'), JSON.stringify({ v: 1, at: Date.now() })); }
-    const r = runGuard({ input: JSON.stringify(SEND_CALL), env: { AIDINAL_GUARD_FORCE_ERROR: 'build', AIDINAL_DATA: data, AIDINAL_ORB_DIR: own, AIDINAL_OWNER: OWNER } });
+    const r = runGuard({ input: JSON.stringify(SEND_CALL), env: { AIDINAL_GUARD_FORCE_ERROR: 'build', AIDINAL_DATA: data, AIDINAL_ORB_DIR: own, AIDINAL_OWNER: OWNER_ID, AIDINAL_OWNER_NAME: OWNER } });
     assert.equal(r.code, 2);
     assert.ok(r.ms < 20000, `took ${r.ms} ms`);
     assert.ok(isSentence(r.err), r.err);
@@ -376,6 +382,16 @@ test('Approve on a send exits 0, logs APPROVED, writes no lease and leaves no op
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
+test('the Approve window header shows AIDINAL_ORB_NAME, and Claude Code with the model when it is unset', () => {
+  const named = h.answeredRun('deny', SEND_CALL, { AIDINAL_ORB_NAME: 'Rooms', AIDINAL_ORB_MODEL: 'sonnet' });
+  const unnamed = h.answeredRun('deny', SEND_CALL, { AIDINAL_ORB_MODEL: 'sonnet' });
+  try {
+    assert.equal(named.r.shown[0].header, `Rooms ${DOT} Sonnet`);
+    assert.equal(unnamed.r.shown[0].header, `Claude Code ${DOT} Sonnet`);
+    assert.ok(named.r.err.startsWith(`${OWNER} did not approve this.`), named.r.err);
+  } finally { for (const x of [named, unnamed]) fs.rmSync(x.data, { recursive: true, force: true }); }
+});
+
 test('Approve on a driving call in turn mode writes exactly {"v":1,"at":ms}', () => {
   const { data, orb, r } = h.answeredRun('approve', CLICK_CALL);
   try {
@@ -428,7 +444,7 @@ test('a driving lease that cannot be ended blocks the call without opening the w
     fs.mkdirSync(orb, { recursive: true });
     const lease = path.join(orb, 'drive-lease.json');
     fs.writeFileSync(lease, JSON.stringify({ v: 1, at: Date.now() }));
-    const r = h.runAnswered('approve', SEND_CALL, { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER }, lease);
+    const r = h.runAnswered('approve', SEND_CALL, { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER_ID, AIDINAL_OWNER_NAME: OWNER }, lease);
     assert.equal(r.code, 2);
     assert.deepEqual(r.shown, [], 'no window was shown');
     assert.ok(isSentence(r.err), r.err);
