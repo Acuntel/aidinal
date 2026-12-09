@@ -3,16 +3,18 @@
 #   accounts.ps1 signin 1..5 openai     sign an OpenAI (Codex) account in
 #   accounts.ps1 status                 show every slot
 #   accounts.ps1 status -Json           every slot and whether it is signed in, as JSON, from its files only
+#   -SlotsDir <folder>                  the slots folder, when Aidinal's setting moved it from .claude-accounts in your home
 # Nothing here reads, prints or copies a sign-in token. Each program keeps its own in the profile folder.
 # Aidinal shares your own settings, rules, skills, agents and memory with a Claude slot before each start on it.
 param(
   [Parameter(Position = 0)][ValidateSet('signin', 'status')][string]$Action = 'status',
   [Parameter(Position = 1)][ValidateRange(1, 5)][int]$Number = 1,
   [Parameter(Position = 2)][ValidateSet('claude', 'openai')][string]$Provider = 'claude',
-  [switch]$Json
+  [switch]$Json,
+  [string]$SlotsDir = ''
 )
 
-$root = Join-Path $env:USERPROFILE '.claude-accounts'
+$root = if ($SlotsDir) { $SlotsDir } else { Join-Path $env:USERPROFILE '.claude-accounts' }
 
 function Get-ProfileDir([string]$provider, [int]$n) {
   if ($provider -eq 'claude') { Join-Path $root "account-$n" } else { Join-Path $root "openai-$n" }

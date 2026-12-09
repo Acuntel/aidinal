@@ -36,7 +36,12 @@ const DOC = Object.freeze({
     { id: 'lee-9', label: 'Lee Old', provider: 'claude', slot: 'account-4', owner: 'lee', pooled: true },
   ],
 });
-const PEERS = Object.freeze([{ owner: 'lee', name: 'Lee', pooled: [{ id: 'lee-1', label: 'Lee Max', provider: 'claude' }, { id: 'lee-2', label: 'Lee Team', provider: 'claude' }] }]);
+// Teammates' pooled accounts as readPeers gives them from peer-accounts.json (P15 writes it).
+const PEERS = Object.freeze([
+  { id: 'lee-1', label: 'Lee Max', provider: 'claude', owner: 'lee', ownerName: 'Lee', workspace: 'shop' },
+  { id: 'lee-2', label: 'Lee Team', provider: 'claude', owner: 'lee', ownerName: 'Lee', workspace: 'shop' },
+]);
+const PEER_FILE = path.join(__dirname, 'fixtures', 'accounts-slots', 'peer-accounts.json');
 const MEMBERS = Object.freeze([{ id: 'pat', name: 'Pat' }, { id: 'lee', name: 'Lee' }]);
 const SIGNED = Object.freeze({ 'pat-main': true, 'pat-2': true, 'pat-3': false, 'lee-1': true });
 const menu = (over = {}) => accounts.menuFor({ me: 'pat', space: 'shop', accounts: DOC, peerPooled: PEERS, signedIn: SIGNED, members: MEMBERS, ...over });
@@ -58,9 +63,17 @@ test('menuFor shows an unlinked or signed-out account off with a sentence, and n
   assert.equal(unlinked.say, 'Lee signs in to this account once on this computer, and then it works here.');
   const signedOut = items.find(i => i.id === 'pat-3');
   assert.equal(signedOut.on, false);
-  assert.match(signedOut.say, /^This account is signed out on this computer\..*\.$/);
+  assert.equal(signedOut.say, 'This account is signed out on this computer. Sign in to it again with accounts.ps1 signin 5.', 'the command names its own slot');
   assert.ok(!items.some(i => i.id === 'lee-9'), 'an account Lee left out never appears, even though it was linked here once');
   assert.ok(items.filter(i => i.on).every(i => i.say === ''), 'an account that can be used has no sentence');
+  const mainOut = menu({ signedIn: { ...SIGNED, 'pat-main': false } }).find(i => i.id === 'pat-main');
+  assert.equal(mainOut.say, 'This account is signed out on this computer. Run claude in a terminal to sign in to it again.');
+});
+
+test('menuFor names the slots folder in the sign-in command when the setting moved it', () => {
+  const moved = path.join('E:', 'slots');
+  assert.equal(menu({ slotsDir: moved }).find(i => i.id === 'pat-3').say,
+    `This account is signed out on this computer. Sign in to it again with accounts.ps1 signin 5 -SlotsDir "${moved}".`);
 });
 
 test('menuFor in the personal space shows no pooled account and tags every own account Yours', () => {
@@ -69,23 +82,69 @@ test('menuFor in the personal space shows no pooled account and tags every own a
 });
 
 test('menuFor names a teammate from members, else the name the pooled list gave, else the id with a capital', () => {
-  const peers = [{ owner: 'kim', pooled: [{ id: 'kim-1', label: 'Kim Max', provider: 'claude' }] }];
+  const peers = [{ id: 'kim-1', label: 'Kim Max', provider: 'claude', owner: 'kim', workspace: 'shop' }];
   assert.equal(menu({ peerPooled: peers, members: [] }).find(i => i.id === 'kim-1').tag, 'Pooled, from Kim');
-  assert.equal(menu({ peerPooled: [{ ...peers[0], name: 'Kimberly' }], members: [] }).find(i => i.id === 'kim-1').tag, 'Pooled, from Kimberly');
+  assert.equal(menu({ peerPooled: [{ ...peers[0], ownerName: 'Kimberly' }], members: [] }).find(i => i.id === 'kim-1').tag, 'Pooled, from Kimberly');
   assert.equal(menu({ peerPooled: peers, members: [{ id: 'kim', name: 'Kim L' }] }).find(i => i.id === 'kim-1').tag, 'Pooled, from Kim L');
 });
 
-test('menuFor leaves out accounts of another provider and your own name in a peer list', () => {
+test('menuFor leaves out accounts of another provider, your own name in a peer list, and the pooled accounts of another space', () => {
   const doc = { v: 1, accounts: [...DOC.accounts, { id: 'pat-codex', label: 'Codex', provider: 'openai', slot: 'openai-1', owner: 'pat', pooled: false }] };
-  const peers = [...PEERS, { owner: 'pat', pooled: [{ id: 'pat-x', label: 'Not mine twice', provider: 'claude' }] }];
+  const peers = [...PEERS, { id: 'pat-x', label: 'Not mine twice', provider: 'claude', owner: 'pat', ownerName: 'Pat', workspace: 'shop' },
+    { id: 'lee-7', label: 'Lee Other', provider: 'claude', owner: 'lee', ownerName: 'Lee', workspace: 'other' }];
   const items = menu({ accounts: doc, peerPooled: peers });
-  assert.ok(!items.some(i => i.id === 'pat-codex' || i.id === 'pat-x'));
+  assert.ok(!items.some(i => ['pat-codex', 'pat-x', 'lee-7'].includes(i.id)));
+  assert.deepEqual(menu({ peerPooled: peers, space: 'other' }).filter(i => i.group === 'pooled').map(i => i.id), ['lee-7']);
+});
+
+test('readPeers reads peer-accounts.json in the shape the workspace part writes it, and leaves out what is not valid', () => {
+  const peers = accounts.readPeers(PEER_FILE);
+  assert.deepEqual(peers, [
+    { id: 'lee-1', label: 'Lee Max', provider: 'claude', owner: 'lee', ownerName: 'Lee', workspace: 'shop' },
+    { id: 'lee-2', label: 'Lee Team', provider: 'claude', owner: 'lee', ownerName: 'Lee', workspace: 'shop' },
+    { id: 'kim-1', label: 'Kim Max', provider: 'claude', owner: 'kim', ownerName: 'Kim Long', workspace: 'other' },
+  ], 'a bad id, no workspace, a bad owner and the personal space are left out');
+  const items = accounts.menuFor({ me: 'pat', space: 'shop', accounts: DOC, peerPooled: peers, signedIn: SIGNED, members: [] });
+  assert.deepEqual(items.filter(i => i.group === 'pooled').map(i => [i.id, i.tag, i.on]), [['lee-1', 'Pooled, from Lee', true], ['lee-2', 'Pooled, from Lee', false]]);
+  assert.deepEqual(accounts.menuFor({ me: 'pat', space: 'other', accounts: DOC, peerPooled: peers, members: [] }).filter(i => i.group === 'pooled').map(i => i.tag), ['Pooled, from Kim Long']);
+  assert.deepEqual(accounts.readPeers(path.join(tempDir('peers'), 'missing.json')), []);
+});
+
+test('a sign-in found in a slot is off and nobody\'s until the person says it is theirs, or links it to a teammate\'s pooled account', () => {
+  const found = accounts.ensure({ v: 1, accounts: [] }, 'pat', ['account-3']);
+  const item = accounts.menuFor({ me: 'pat', space: 'shop', accounts: found, signedIn: { 'pat-3': true } }).find(i => i.slot === 'account-3');
+  assert.deepEqual([item.id, item.on, item.tag], ['pat-3', false, 'New sign-in']);
+  assert.equal(item.say, 'Someone signed in to account-3 on this computer. Say whose sign-in it is in Settings, under Accounts, and then it works here.');
+  assert.deepEqual(accounts.publishable(found, 'pat'), [], 'a found sign-in is never offered to the workspace');
+  assert.throws(() => accounts.setPooled(found, 'pat-3', true, 'pat'), /^Error: Say whose sign-in is in account-3 first, in Settings under Accounts\.$/);
+  const mine = accounts.claim(found, 'account-3', 'pat');
+  assert.equal(found.accounts[1].found, true, 'the list given is never changed');
+  const own = accounts.menuFor({ me: 'pat', space: 'shop', accounts: mine, signedIn: { 'pat-3': true } }).find(i => i.slot === 'account-3');
+  assert.deepEqual([own.on, own.tag], [true, 'Yours']);
+  assert.deepEqual(accounts.publishable(accounts.setPooled(mine, 'pat-3', true, 'pat'), 'pat'), [{ id: 'pat-3', label: 'Account 3', provider: 'claude' }]);
+  assert.throws(() => accounts.claim(mine, 'account-3', 'pat'), /^Error: There is no new sign-in in account-3 to mark as yours\.$/);
+  const linked = accounts.link(found, { id: 'lee-1', label: 'Lee Max', provider: 'claude', owner: 'lee' }, 'account-3');
+  assert.deepEqual(linked.accounts.map(a => [a.id, a.slot, a.owner, a.found === true]), [['pat-main', '', 'pat', false], ['lee-1', 'account-3', 'lee', false]]);
+});
+
+test('ensure gives what the person\'s old id owned on this computer to the new id, keeping the ids, and leaves a teammate\'s linked account alone', () => {
+  const old = { v: 1, accounts: [
+    { id: 'owner-main', label: 'Main', provider: 'claude', slot: '', owner: 'owner', pooled: false },
+    { id: 'owner-1', label: 'Account 1', provider: 'claude', slot: 'account-1', owner: 'owner', pooled: true },
+    { id: 'owner-2', label: 'Account 2', provider: 'claude', slot: 'account-2', owner: 'owner', pooled: false, found: true },
+    { id: 'lee-1', label: 'Lee Max', provider: 'claude', slot: 'account-3', owner: 'lee', pooled: true },
+  ] };
+  const next = accounts.ensure(old, 'pat', ['account-1', 'account-2', 'account-3']);
+  assert.deepEqual(next.accounts.map(a => [a.id, a.owner]), [['owner-main', 'pat'], ['owner-1', 'pat'], ['owner-2', 'pat'], ['lee-1', 'lee']]);
+  assert.deepEqual(accounts.menuFor({ me: 'pat', space: 'personal', accounts: next }).map(i => i.id), ['owner-main', 'owner-1', 'owner-2'], 'both slots stay in the menu');
+  assert.deepEqual(accounts.ensure(next, 'pat', ['account-1', 'account-2', 'account-3']), next, 'nothing new means the same list');
 });
 
 test('setPooled and link give a new list that save writes to accounts.json, and load reads it back', () => {
   const dir = tempDir('accounts');
-  const start = accounts.ensure(accounts.load(dir), 'pat', ['account-1']);
-  assert.deepEqual(start.accounts.map(a => [a.id, a.label, a.slot, a.owner, a.pooled]), [['pat-main', 'Main', '', 'pat', false], ['pat-1', 'Account 1', 'account-1', 'pat', false]]);
+  const found = accounts.ensure(accounts.load(dir), 'pat', ['account-1']);
+  assert.deepEqual(found.accounts.map(a => [a.id, a.label, a.slot, a.owner, a.pooled, a.found === true]), [['pat-main', 'Main', '', 'pat', false, false], ['pat-1', 'Account 1', 'account-1', 'pat', false, true]]);
+  const start = accounts.claim(found, 'account-1', 'pat');
   const pooled = accounts.setPooled(start, 'pat-1', true, 'pat');
   assert.equal(start.accounts[1].pooled, false, 'the list given is never changed');
   accounts.save(dir, pooled);
@@ -115,8 +174,24 @@ test('load keeps only valid accounts, sets a broken file aside, and ensure finds
   fs.writeFileSync(path.join(dir, 'accounts.json'), '{ not json');
   const broken = accounts.load(dir);
   assert.deepEqual(broken.accounts, []);
+  assert.notEqual(broken.blocked, true, 'a list really set aside starts again');
   assert.match(broken.problem, /^The account list could not be read, so it was kept as accounts\.json\.bad/);
   assert.ok(fs.existsSync(path.join(dir, 'accounts.json.bad')));
+  // A broken list that cannot be set aside stays as it is, and nothing may be saved over it.
+  fs.writeFileSync(path.join(dir, 'accounts.json'), '{ broken');
+  fs.rmSync(path.join(dir, 'accounts.json.bad'));
+  fs.mkdirSync(path.join(dir, 'accounts.json.bad'));
+  fs.writeFileSync(path.join(dir, 'accounts.json.bad', 'kept.txt'), 'x');
+  const stuck = accounts.load(dir);
+  assert.equal(stuck.blocked, true);
+  assert.match(stuck.problem, /^The account list could not be read or set aside \(.+\), so nothing is saved to it until it can be\.$/);
+  assert.equal(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8'), '{ broken');
+  // A list that cannot be read at all (here a folder in its place) blocks saving too.
+  fs.rmSync(path.join(dir, 'accounts.json'));
+  fs.mkdirSync(path.join(dir, 'accounts.json'));
+  const unreadable = accounts.load(dir);
+  assert.deepEqual([unreadable.accounts, unreadable.blocked], [[], true]);
+  assert.match(unreadable.problem, /^The account list could not be read \(.+\), so nothing is saved to it until it can be\.$/);
   const once = accounts.ensure({ v: 1, accounts: [] }, 'pat', ['account-2', 'account-10', 'account-1']);
   assert.deepEqual(once.accounts.map(a => a.slot), ['', 'account-1', 'account-2', 'account-10']);
   assert.deepEqual(accounts.ensure(once, 'pat', ['account-2']), once, 'nothing new means the same list');
@@ -136,16 +211,6 @@ test('findSlots lists the account-<n> folders of the slots folder, and slotsDirF
 test('publishable gives only your own pooled accounts, with no slot, owner or sign-in', () => {
   assert.deepEqual(accounts.publishable(DOC, 'pat'), [{ id: 'pat-2', label: 'Pat Max', provider: 'claude' }]);
   assert.deepEqual(accounts.publishable(DOC, 'lee'), [{ id: 'lee-1', label: 'Lee Max', provider: 'claude' }, { id: 'lee-9', label: 'Lee Old', provider: 'claude' }]);
-});
-
-test('readPeers reads peer-accounts.json as a map or a list, and ignores what is not valid', () => {
-  const dir = tempDir('peers');
-  const file = path.join(dir, 'peer-accounts.json');
-  fs.writeFileSync(file, JSON.stringify({ v: 1, peers: { lee: { name: 'Lee', pooled: [{ id: 'lee-1', label: 'Lee Max', provider: 'claude' }, { id: 'BAD', label: 'x' }] } } }));
-  assert.deepEqual(accounts.readPeers(file), [{ owner: 'lee', name: 'Lee', pooled: [{ id: 'lee-1', label: 'Lee Max', provider: 'claude' }] }]);
-  fs.writeFileSync(file, JSON.stringify({ v: 1, peers: [{ person: 'lee', pooled: [{ id: 'lee-2', label: 'Lee Team', provider: 'claude' }] }, { person: '../x', pooled: [] }] }));
-  assert.deepEqual(accounts.readPeers(file), [{ owner: 'lee', name: '', pooled: [{ id: 'lee-2', label: 'Lee Team', provider: 'claude' }] }]);
-  assert.deepEqual(accounts.readPeers(path.join(dir, 'missing.json')), []);
 });
 
 // ---------- envFor and launch: the slot reaches orbs and the main orb ----------
@@ -337,8 +402,8 @@ test('mirror makes a slot ready from the home folder in one call, and hasSession
   assert.deepEqual(r.problems, []);
   assert.equal(slots.ready(readJson(path.join(h.slot, '.claude.json')), path.join('D:', 'work')).ok, true);
   fs.mkdirSync(path.join(h.claude, 'projects', 'D--work'));
-  fs.writeFileSync(path.join(h.claude, 'projects', 'D--work', '0b7a51e4-1111-4c1a-9d1e-2a3b4c5d6e7f.jsonl'), '{}\n');
-  assert.equal(slots.hasSession(h.slot, '0b7a51e4-1111-4c1a-9d1e-2a3b4c5d6e7f'), true);
+  fs.writeFileSync(path.join(h.claude, 'projects', 'D--work', '00000000-0000-4000-8000-000000000021.jsonl'), '{}\n');
+  assert.equal(slots.hasSession(h.slot, '00000000-0000-4000-8000-000000000021'), true);
   assert.equal(slots.hasSession(h.slot, 'missing-session'), false);
   assert.equal(slots.hasSession(h.slot, '../../x'), false);
 });

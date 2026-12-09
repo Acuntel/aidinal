@@ -22,6 +22,9 @@ function tempDir(label) {
 
 const NOW = 4102000000000;
 const LATER = 4102531200000;
+const SESSION = '00000000-0000-4000-8000-000000000031';
+const GENERIC = 'This chat moved to another account. Ask me what we were working on, and carry on from there.';
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const MODELS = Object.freeze([
   { id: 'fable', name: 'Fable', kind: 'claude' },
   { id: 'opus', name: 'Opus', kind: 'claude', limitKeys: ['seven_day_opus'] },
@@ -58,6 +61,14 @@ test('next with no account left means wait, with a sentence that names the model
   assert.deepEqual(r, { action: 'wait', model: 'opus', account: null, say: 'No other account has Opus left, so this orb waits for its own to reset.' });
 });
 
+test('next never offers an account just marked out for a dashed model id or one that starts with a digit', () => {
+  const menu = [{ id: 'pat-main', label: 'Main', group: 'yours', on: true }, { id: 'pat-1', label: 'Pat Max', group: 'yours', on: true }];
+  for (const model of ['sonnet-1m', '4o']) {
+    const marked = usage.markOut(usage.empty(), 'pat-1', model, LATER);
+    assert.equal(switcher.next({ model, current: 'pat-main', menu, usage: marked, ready: () => true, now: NOW }).action, 'wait', model);
+  }
+});
+
 test('next switches by itself only when the setting is on, and a ready function works like a table', () => {
   assert.equal(ask({ auto: true }).action, 'switch');
   assert.equal(ask({ auto: true, ready: id => id === 'lee-1' }).account.id, 'lee-1');
@@ -74,8 +85,27 @@ test('plan resumes once when the chat is in the shared projects folder, else sta
   assert.ok(fresh.words.includes('Price list update') && fresh.words.includes('Changed three prices') && fresh.words.includes('Checking the totals'));
 });
 
+test('plan types nothing when there is no chat to resume and the status holds nothing, and keeps the summary for a chat that exists', () => {
+  const empty = { v: 2, name: '', done: [], doing: '', step: null };
+  assert.deepEqual(switcher.plan({ canResume: false, status: empty }), { resume: false, words: '' }, 'no prompt the person never wrote');
+  assert.deepEqual(switcher.plan({ canResume: false, status: null }), { resume: false, words: '' });
+  assert.deepEqual(switcher.plan({ canResume: false, status: { ...empty, done: ['Ran `npm test`'] } }), { resume: false, words: '' }, 'a status with only code in it holds nothing to carry');
+  assert.deepEqual(switcher.plan({ canResume: true, status: empty }), { resume: true, words: GENERIC }, 'a chat that exists keeps words ready in case its resume finds no conversation');
+});
+
+test('summaryFor leaves out any part with a control character, so nothing typed acts as a key press', () => {
+  const status = {
+    name: 'Price list\u0003 update', doing: 'Checking\u001b[31m the totals', step: null,
+    done: ['Changed three prices', 'Pasted \u001b[201~ the rest', 'Stopped\u0003 here', 'Marked \u202e it', 'Line one\nline two'],
+  };
+  const words = switcher.summaryFor(status);
+  assert.ok(!CONTROLS.test(words), JSON.stringify(words));
+  assert.ok(words.includes('Changed three prices') && words.includes('Line one line two'), words);
+  for (const gone of ['Price list', 'Checking', 'Pasted', 'Stopped', 'Marked']) assert.ok(!words.includes(gone), `${gone} is left out`);
+});
+
 test('a resume that finds no conversation is known by Claude Code\'s own words', () => {
-  assert.equal(switcher.resumeFailed('\r\nNo conversation found with session ID: 0b7a51e4-1111\r\n'), true);
+  assert.equal(switcher.resumeFailed('\r\nNo conversation found with session ID: 00000000-0000\r\n'), true);
   assert.equal(switcher.resumeFailed('Resuming the conversation.'), false);
 });
 
@@ -102,7 +132,7 @@ function probeHome() {
   const key = work.replace(/[^A-Za-z0-9]/g, '-');
   fs.mkdirSync(path.join(claude, 'projects', key), { recursive: true });
   fs.mkdirSync(work);
-  fs.writeFileSync(path.join(claude, 'projects', key, '0b7a51e4-1111-4c1a-9d1e-2a3b4c5d6e7f.jsonl'), '{}\n');
+  fs.writeFileSync(path.join(claude, 'projects', key, `${SESSION}.jsonl`), '{}\n');
   fs.writeFileSync(path.join(claude, 'settings.json'), '{}');
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark' }));
   fs.mkdirSync(path.join(home, '.claude-accounts', 'account-1'), { recursive: true });
@@ -116,7 +146,7 @@ test('resume-probe mirrors the slot, finds the newest chat through the shared pr
   const spawned = [];
   const code = await probe.main(['--home', h.home, '--cwd', h.work], { stdout: out, stderr: err, spawn: (...a) => { spawned.push(a); } });
   assert.equal(code, 0, err.text());
-  assert.match(out.text(), /0b7a51e4-1111-4c1a-9d1e-2a3b4c5d6e7f/);
+  assert.match(out.text(), new RegExp(SESSION));
   assert.match(out.text(), /account-1 sees this chat through the shared projects folder\./);
   assert.match(out.text(), /Nothing was started\. Run it again with --run/);
   assert.deepEqual(spawned, []);
@@ -134,7 +164,7 @@ test('resume-probe with --run starts Claude Code on the slot with --resume, in t
   assert.equal(spawned.length, 1);
   const [file, args, opts] = spawned[0];
   assert.equal(file, claude);
-  assert.deepEqual(args, ['--resume', '0b7a51e4-1111-4c1a-9d1e-2a3b4c5d6e7f']);
+  assert.deepEqual(args, ['--resume', SESSION]);
   assert.equal(opts.env.CLAUDE_CONFIG_DIR, path.join(h.home, '.claude-accounts', 'account-1'));
   assert.equal(opts.cwd, h.work);
   assert.equal(opts.stdio, 'inherit');

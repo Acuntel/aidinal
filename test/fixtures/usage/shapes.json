@@ -1,5 +1,5 @@
 {
-  "about": "Made-up usage shapes in the forms Claude Code 2.1.334 writes them: the status line's rate_limits (used_percentage 0 to 100, resets_at in epoch seconds) and the stream-json rate_limit_event (utilization 0 to 1, resetsAt in epoch seconds). Keys past five_hour and seven_day are ones the binary names (seven_day_opus, seven_day_sonnet, seven_day_omelette) and must each show as their own line.",
+  "about": "Made-up usage shapes in the forms Claude Code 2.1.334 writes them: the status line's rate_limits (used_percentage 0 to 100, resets_at in epoch seconds) and the stream-json rate_limit_event (utilization 0 to 1, resetsAt in epoch seconds). Keys past five_hour and seven_day are ones the binary names (seven_day_opus, seven_day_sonnet, seven_day_omelette) and must each show as their own line. meters are made-up meter.json files as the status line writes them, each with the orb, model and account it counts for.",
   "statusLine": {
     "five_hour": { "used_percentage": 12, "resets_at": 4102444800 },
     "seven_day": { "used_percentage": 44.5, "resets_at": 4102531200 },
@@ -30,10 +30,10 @@
     "type": "rate_limit_event",
     "rate_limit_info": { "status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour" }
   },
-  "orbs": {
-    "patpc0a1b_orb1_0a01": { "tokens": 1200, "costUsd": 0.5, "minutes": 3, "model": "fable", "account": "pat-main" },
-    "patpc0a1b_orb2_0a02": { "tokens": 800, "costUsd": 0.25, "minutes": 2, "model": "fable", "account": "pat-main" },
-    "patpc0a1b_orb3_0a03": { "tokens": 500, "costUsd": 0.1, "minutes": 1, "model": "sonnet", "account": "pat-main" },
-    "patpc0a1b_orb4_0a04": { "tokens": 9000, "costUsd": 4, "minutes": 9, "model": "sonnet", "account": "pat-2" }
-  }
+  "meters": [
+    { "orb": "patpc0a1b_orb1_0a01", "model": "fable", "account": "pat-main", "meter": { "v": 1, "at": 4102000001000, "tokens": { "in": 1000, "out": 200 }, "costUsd": 0.5 } },
+    { "orb": "patpc0a1b_orb2_0a02", "model": "fable", "account": "pat-main", "meter": { "v": 1, "at": 4102000002000, "tokens": { "in": 700, "out": 100 }, "costUsd": 0.25 } },
+    { "orb": "patpc0a1b_orb3_0a03", "model": "sonnet", "account": "pat-main", "meter": { "v": 1, "at": 4102000003000, "tokens": { "in": 400, "out": 100 }, "costUsd": 0.1 } },
+    { "orb": "patpc0a1b_orb4_0a04", "model": "sonnet", "account": "pat-2", "meter": { "v": 1, "at": 4102000004000, "tokens": { "in": 8000, "out": 1000 }, "costUsd": 4 } }
+  ]
 }

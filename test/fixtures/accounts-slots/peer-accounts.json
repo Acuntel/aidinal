@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "at": 1700000000000,
+  "pooled": [
+    { "id": "lee-1", "label": "Lee Max", "provider": "claude", "owner": "lee", "ownerName": "Lee", "workspace": "shop" },
+    { "id": "lee-2", "label": "Lee Team", "provider": "claude", "owner": "lee", "ownerName": "Lee", "workspace": "shop" },
+    { "id": "kim-1", "label": "Kim Max", "provider": "claude", "owner": "kim", "ownerName": "Kim Long", "workspace": "other" },
+    { "id": "BAD", "label": "Not an id", "provider": "claude", "owner": "lee", "ownerName": "Lee", "workspace": "shop" },
+    { "id": "lee-3", "label": "No space named", "provider": "claude", "owner": "lee", "ownerName": "Lee" },
+    { "id": "lee-4", "label": "Lee Four", "provider": "claude", "owner": "../x", "ownerName": "Lee", "workspace": "shop" },
+    { "id": "lee-5", "label": "Lee Personal", "provider": "claude", "owner": "lee", "ownerName": "Lee", "workspace": "personal" }
+  ]
+}

@@ -1,7 +1,8 @@
 'use strict';
 // The accounts part in the running app (parts/30-accounts.js), on two made-up slots in the check's own temp folder:
-// account-1 signed in (a made-up credentials file) and account-2 not. The check's own Claude Code folder stands in for
-// ~/.claude, with a made-up settings.json, memory file, skill and finished first run. With the fake Claude Code an orb
+// account-1 signed in (a made-up credentials file, marked as the person's in Settings) and account-2 not. The check's
+// own Claude Code folder stands in for ~/.claude, with a made-up settings.json, memory file, skill and finished first
+// run. With the fake Claude Code an orb
 // starts on Main, [stopfail limit] makes an account line naming Account 1, and Switch account restarts the fake on the
 // slot with --resume once: the same chat comes back from the slot's shared projects folder, [env CLAUDE_CONFIG_DIR]
 // prints set there, and the slot's settings.json equals the home's. Main's own start, as the app makes it outside the
@@ -50,10 +51,15 @@ function madeUpSlots() {
   return root;
 }
 
-/** The setting that points the app at the slots, and the menu once the part has found them. */
+/**
+ * The setting that points the app at the slots; once the part has found them, the person says in Settings that the
+ * sign-in in account-1 is theirs, as a found sign-in is nobody's until then. Then the menu.
+ */
 async function pointAt(h, home, root) {
   const { ctx } = h;
   ctx.setConfig({ ...ctx.config, accounts: { ...ctx.config.accounts, slotsDir: root } });
+  await h.until(() => ctx.accounts.menu().some(i => i.slot === 'account-1'), { what: 'the part to find account-1' });
+  await require(path.join(ctx.ROOT, 'lib', 'settings-model.js')).of(ctx).set('accounts.whose.account_1', 'mine');
   const items = await h.until(() => {
     const menu = ctx.accounts.menu();
     return menu.some(i => i.slot === 'account-1' && i.on) && menu.some(i => i.slot === 'account-2' && !i.on) ? menu : null;
