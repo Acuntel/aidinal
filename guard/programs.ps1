@@ -54,6 +54,12 @@ $script:AliasPrograms = @('alias', 'set-alias', 'sal', 'new-alias', 'nal', 'hash
 # PowerShell's alias: drive written ($alias:g = 'git', Set-Item alias:g git, ni alias:g -Value git): g then runs git.
 $script:AliasDriveRx = New-Regex ('\$\{?alias:\w+\}?\s*[+]?=(?!=)|\b(?:Set-Item|si|New-Item|ni|Copy-Item|cpi|copy|cp|Rename-Item|rni|ren|Move-Item|mi|move|mv' +
   '|Set-Content|sc|Add-Content|ac)\b[^;&|\n]*?(?<![\w$])alias:')
+# PowerShell's command lookup hooks ($ExecutionContext.InvokeCommand.PreCommandLookupAction and the like) and bash's
+# BASH_CMDS (hash's table) and BASH_ALIASES (alias's) set by name: any name may then run another program.
+$script:LookupActionRx = New-Regex '(?:Pre|Post)CommandLookupAction|CommandNotFoundAction'
+$script:BashMapNames = @('BASH_CMDS', 'BASH_ALIASES')
+# The word at each command's place in an alias's text (alias g='true; $X'): bash reads that text again when g runs.
+$script:AliasCmdRx = New-Regex '(?:^|[;&|(){}\n]|\b(?:then|do|else|elif|if|while|until)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?<w>[^\s;&|(){}]+)'
 # PowerShell's own APIs that move its location (SessionState.Path.SetLocation and the like), in a command's words:
 # not followed.
 $script:PsLocationApiRx = New-Regex '\.(?:SetLocation|PushCurrentLocation|PopLocation)\b'
@@ -289,6 +295,28 @@ function Read-Program($words, [int]$i, [string]$shell, $rules) {
   return (Read-NestedProgram $words $i $name)
 }
 
+# Whether a word of an alias (or hash -p's file) may name a ship program: any of its words names one (alias g='true;
+# env git', Set-Alias g -Value:git), or it holds an expansion the guard cannot read (Set-Alias g $p), or a word at a
+# command's place in its text is one that bash expands only when the alias runs (alias g='$X').
+function Test-AliasText([string]$s) {
+  if ($s.Contains($script:ANY)) { return $true }
+  foreach ($t in ($s -split '[\s;&|(){}=:''"]+')) { if ($t -and $script:ShipPrograms -contains (Get-ProgramName $t)) { return $true } }
+  foreach ($m in $script:AliasCmdRx.Matches(($s -split '=', 2)[-1])) { if ($m.Groups['w'].Value.IndexOfAny([char[]]'$`') -ge 0) { return $true } }
+  return $false
+}
+
+# Whether a command could ship were its program another ship program, once a name the guard could not read may have
+# remapped it (as BASH_CMDS or BASH_ALIASES can).
+function Test-RemapShips($words, $rules) {
+  $i = Find-ProgramIndex $words
+  if ($i -lt 0) { return $false }
+  $rest = Get-WordsFrom $words ($i + 1)
+  if ($rest.Count -eq 0) { return $false }
+  $tail = ($rest | ForEach-Object { Format-RuleWord ([string]$_) }) -join ' '
+  foreach ($p in $script:ShipPrograms) { if (Test-ShipText ($p + ' ' + $tail) $rules) { return $true } }
+  return $false
+}
+
 # Whether one simple command holds an expansion the guard cannot read where it could make the command ship: as the
 # program (run by bash, or by PowerShell's &), as the subcommand of git or a package manager or the script it runs,
 # among a deploy tool's arguments, or an alias (git -c alias., alias, Set-Alias) that names a ship program.
@@ -308,11 +336,7 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called) {
   # Only hash -p names a program (hash git just looks git up).
   if ($name -eq 'hash' -and -not @($rest | Where-Object { [string]$_ -cmatch '^-[a-z]*p' }).Count) { return $false }
   if ($script:AliasPrograms -contains $name) {
-    # An alias whose program the guard cannot read (Set-Alias g $p) may name one too.
-    foreach ($w in $rest) {
-      $v = ([string]$w -split '=', 2)[-1].Trim('''', '"')
-      if ($v.Contains($any) -or $script:ShipPrograms -contains (Get-ProgramName (($v -split '\s+')[0]))) { return $true }
-    }
+    foreach ($w in $rest) { if (Test-AliasText ([string]$w)) { return $true } }
     return $false
   }
   if ($name -eq 'git') {
@@ -470,15 +494,22 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   $sb = New-Object System.Text.StringBuilder
   $nested = New-Object System.Collections.ArrayList; $writes = New-Object System.Collections.ArrayList
   $unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd)) -or
-    ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd))
+    ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd)) -or
+    ($cmd.IndexOf('Action', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:LookupActionRx.IsMatch($cmd))
   $loose = 0; $drives = $false; $prev = $null; $after = $false
   # Only a command that may ship under the checks gate needs to know whether text it runs inside writes first (see
   # Add-NestedHint and Test-WritesBefore).
   $mayShip = $null -ne $ctx -and ([string]$ctx.Env['AIDINAL_SHIP_GATE']).Trim() -eq 'checks' -and $rules.Ship.anyRx.IsMatch($cmd)
   $st = @{ cds = @(); lost = ($null -ne $ctx -and [bool]$ctx['Lost']); prev = $null; stack = @() }
-  $cdpath =$cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
-  # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias).
+  $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
+  # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias), or
+  # bash's BASH_CMDS or BASH_ALIASES, which can make any name run another program.
   $wild = $null -ne $ctx -and $ctx['Assigned'] -and $ctx.Assigned.ContainsKey('*')
+  $remap = $wild -and $shell -eq 'bash'
+  if ($shell -eq 'bash' -and $null -ne $ctx -and $ctx['Assigned']) {
+    foreach ($n in $script:BashMapNames) { if ($ctx.Assigned.ContainsKey($n)) { $unsure = $true } }
+    if ($remap -and $cmd -match 'expand_aliases|\bbash\s+(?:-\w+\s+)*-\w*i') { $unsure = $true }
+  }
   $before = @{}; $saved = New-Object System.Collections.Stack
   for ($k = 0; $k -lt $read.parts.Count; $k++) {
     $p = $read.parts[$k]
@@ -496,7 +527,8 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     $joined = $c.words -join ' '
     # Only a command holding an expansion, or one that can name another program (git -c alias., alias), can be unsure.
     if ($c.unsure -or (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name) -and
-        (Test-UnsureWords $c.words $shell $rules ($read.calls.ContainsKey($k)))) -or ($wild -and $name -eq 'git')) { $unsure = $true }
+        (Test-UnsureWords $c.words $shell $rules ($read.calls.ContainsKey($k)))) -or ($wild -and $name -eq 'git') -or
+        ($remap -and (Test-RemapShips $c.words $rules))) { $unsure = $true }
     if ($shell -eq 'powershell' -and $joined.IndexOf('Diagnostics.Process', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
       foreach ($w in $c.words) { if ($script:ProcessTypeRx.IsMatch([string]$w)) { $unsure = $true } }
     }
