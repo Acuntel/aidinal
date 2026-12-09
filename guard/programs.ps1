@@ -530,7 +530,10 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = $b.lost })
     if ($mayShip) { Add-NestedHint $writes $n $b $rules }
   }
-  return @{ text = $sb.ToString(); nested = @($nested); writes = @($writes); unsure = $unsure }
+  $text = $sb.ToString()
+  # A GIT_CONFIG_* name split by quotes (export GIT_CONFIG''_PARAMETERS=...) is whole once its quotes are gone.
+  if ($text.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($text)) { $unsure = $true }
+  return @{ text = $text; nested = @($nested); writes = @($writes); unsure = $unsure }
 }
 
 # When text a command runs inside ($( ), eval, a heredoc fed to bash) writes a file, a hint goes with the command's
