@@ -6,11 +6,12 @@
 #   guard.ps1                    the hook (stdin: the tool call)
 #   guard.ps1 -Check cases.jsonl test only: prints {"verdict","why"} per case, opens nothing, never approves
 #   guard.ps1 -RenderTo out.png  test only: draws the Approve window off screen (-Sample call.json picks the call)
+#   guard.ps1 -Words lines.jsonl test only: one {"shell","command"} per line in, its commands' words as JSON out
 # AIDINAL_GUARD_HEADLESS=1 blocks without loading WPF. AIDINAL_GUARD_FORCE_ERROR=build makes the window
 # step throw (tests only). The log is <AIDINAL_DATA>/guard-log.txt, moved to guard-log.txt.old past 1 MB,
 # and it never holds the command itself, only a sha256 prefix of it. Dot-sourcing the file (tests only)
 # loads its functions and runs nothing.
-param([string]$Check = '', [string]$RenderTo = '', [string]$Sample = '')
+param([string]$Check = '', [string]$RenderTo = '', [string]$Sample = '', [string]$Words = '')
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
@@ -39,7 +40,7 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # The guard's parts, loaded in this order (later parts use what earlier ones define). A part that is missing or
 # broken blocks the call: nothing can be decided without it.
-$script:Parts = @('util', 'paths', 'rules', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
+$script:Parts = @('util', 'paths', 'rules', 'words', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
 try {
   foreach ($script:Part in $script:Parts) { . (Join-Path $PSScriptRoot ('guard/' + $script:Part + '.ps1')) }
 } catch {
@@ -113,6 +114,7 @@ function Invoke-Main {
   $script:Mode = 'hook'
   try {
     if ($Check) { $code = Invoke-CheckFile $Check }
+    elseif ($Words) { $code = Invoke-WordsFile $Words }
     elseif ($RenderTo) { $code = Invoke-Render $RenderTo $Sample }
     else { $code = Invoke-Hook }
     if ($code -isnot [int]) { throw 'The guard reached no clear answer.' }

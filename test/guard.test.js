@@ -276,6 +276,80 @@ test('-Check runs every case in one PowerShell start and prints one expected ver
   assert.deepEqual(wrong, []);
 });
 
+// The tokenizer table: every spelling of one command, in bash, PowerShell and cmd, gives the same words.
+const PUSH = ['git', 'push', 'origin', 'main'];
+const DEPLOY = ['npm', 'run', 'deploy'];
+const SPACED = ['npm', '--prefix', '../my site', 'run', 'deploy'];
+const WORD_TABLE = [
+  [PUSH, 'bash', 'git "push" origin main'],
+  [PUSH, 'bash', "git 'push' origin main"],
+  [PUSH, 'bash', 'git pu\\\nsh origin main'],
+  [PUSH, 'bash', 'git push \\\n  origin main'],
+  [PUSH, 'bash', 'git \\p\\u\\s\\h origin main'],
+  [PUSH, 'bash', '"git" push origin \'main\' 2>&1 # a note'],
+  [PUSH, 'bash', 'git push origin main > out.txt 2> err.txt'],
+  [PUSH, 'bash', "git $'push' origin main"],
+  [PUSH, 'powershell', "git 'push' origin main"],
+  [PUSH, 'powershell', '& git "push" origin main 2>&1'],
+  [PUSH, 'powershell', 'git `p`u`s`h origin main'],
+  [PUSH, 'powershell', 'git push `\r\n  origin main'],
+  [PUSH, 'powershell', 'git ‘push’ origin “main”'],
+  [PUSH, 'powershell', 'git push <# a note #> origin main # the end'],
+  [PUSH, 'powershell', 'git "pu`sh" origin main'],
+  [PUSH, 'cmd', 'git ^push "origin" main'],
+  [PUSH, 'cmd', 'git p^u^s^h origin main 2>&1'],
+  [PUSH, 'cmd', '"git" push origin main > out.txt'],
+  [DEPLOY, 'bash', "npm run 'deploy'"],
+  [DEPLOY, 'bash', 'npm "run" deploy >> log.txt'],
+  [DEPLOY, 'powershell', 'npm run "deploy" *> $null'],
+  [DEPLOY, 'powershell', 'npm run `deploy'],
+  [DEPLOY, 'cmd', 'npm run ^deploy'],
+  [DEPLOY, 'cmd', 'npm "run" "deploy"'],
+  [SPACED, 'bash', 'npm --prefix "../my site" run deploy'],
+  [SPACED, 'bash', 'npm --prefix ../my\\ site run deploy'],
+  [SPACED, 'powershell', "npm --prefix '../my site' run deploy"],
+  [SPACED, 'powershell', 'npm --prefix ../my` site run deploy'],
+  [SPACED, 'cmd', 'npm --prefix "../my site" run deploy'],
+];
+
+function runWords(lines) {
+  const dir = tempDir('words');
+  try {
+    const file = path.join(dir, 'words.jsonl');
+    fs.writeFileSync(file, lines.map(([shell, command]) => JSON.stringify({ shell, command })).join('\n'));
+    const r = runGuard({ args: ['-Words', file] });
+    assert.equal(r.code, 0, r.err);
+    return r.out.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('-Words: bash, PowerShell and cmd spellings of the same push and deploy give the same words', () => {
+  const got = runWords(WORD_TABLE.map(([, shell, command]) => [shell, command]));
+  assert.equal(got.length, WORD_TABLE.length);
+  const wrong = WORD_TABLE.filter(([want], i) => JSON.stringify(got[i]) !== JSON.stringify([want]))
+    .map(([want, shell, command]) => `${shell}: ${JSON.stringify(command)} gave ${JSON.stringify(got[WORD_TABLE.findIndex(r => r[2] === command)])}`);
+  assert.deepEqual(wrong, []);
+});
+
+test('-Words: operators split commands, and each shell keeps its own separators and literals', () => {
+  const got = runWords([
+    ['bash', 'cd site && git push origin main; echo done | tee log'],
+    ['powershell', 'Set-Location site; git push origin main | Out-Null'],
+    ['cmd', 'cd site & git push origin main && echo ok'],
+    ['bash', 'echo a,b "x;y" \'$(z)\''],
+    ['powershell', "echo a,b 'x;y'"],
+    ['bash', "echo 'never closed"],
+  ]);
+  assert.deepEqual(got, [
+    [['cd', 'site'], PUSH, ['echo', 'done'], ['tee', 'log']],
+    [['Set-Location', 'site'], PUSH, ['Out-Null']],
+    [['cd', 'site'], PUSH, ['echo', 'ok']],
+    [['echo', 'a,b', 'x;y', '$(z)']],
+    [['echo', 'a', 'b', 'x;y']],
+    [['echo', 'never closed']],
+  ]);
+});
+
 test('every send and spend pattern of the old guard has a case that asks', () => {
   const shell = readCases().filter(c => (c.tool_name === 'Bash' || c.tool_name === 'PowerShell') && c.tool_input && c.tool_input.command);
   const missing = OLD_PATTERNS.filter(p => !shell.some(c => c.expect === 'ask' && new RegExp(p, 'i').test(c.tool_input.command)));

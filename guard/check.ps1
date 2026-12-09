@@ -79,3 +79,29 @@ function Invoke-CheckFile([string]$file) {
   Write-Stream ($out -join [Environment]::NewLine) $false
   return 0
 }
+
+# ---------- -Words (test only) ----------
+
+# The simple commands of a text as lists of words, for the tokenizer table. Assign it; never wrap it in @().
+function Get-ShellWords([string]$text, [string]$shell) {
+  $read = Read-ShellText $text $shell
+  return , @(foreach ($p in $read.parts) { if ($p -isnot [string]) { , (Convert-SimpleCommand $p $shell) } })
+}
+
+# Prints, for each {"shell","command"} line, one JSON array: each simple command's words. Opens nothing.
+function Invoke-WordsFile([string]$file) {
+  $script:Mode = 'check'
+  $null = Read-Rules
+  $out = New-Object System.Collections.ArrayList
+  foreach ($line in [IO.File]::ReadAllLines((Resolve-PathFrom (Get-Location).ProviderPath $file), $script:Utf8)) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    $o = ConvertFrom-JsonSafe $line
+    $shell = [string](Get-Str $o 'shell'); $cmd = Get-Str $o 'command'
+    if ($null -eq $cmd -or -not $script:TokenRx.ContainsKey($shell)) { throw 'A words line needs a shell (bash, powershell or cmd) and a command.' }
+    $cmds = Get-ShellWords $cmd $shell
+    $json = '[' + (@(foreach ($c in $cmds) { '[' + (@(foreach ($w in $c) { ConvertTo-Json -InputObject ([string]$w) -Compress }) -join ',') + ']' }) -join ',') + ']'
+    [void]$out.Add($json)
+  }
+  Write-Stream ($out -join [Environment]::NewLine) $false
+  return 0
+}

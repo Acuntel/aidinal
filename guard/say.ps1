@@ -11,7 +11,7 @@ function Get-Owner($ctx, [bool]$startOfSentence) {
 
 # For each kind of ask: why it asks, the quiet line under the box, the Approve button, and what the model does after a Deny.
 $script:LEAVES = 'Nothing leaves this computer until you approve.'
-$script:Words = @{
+$script:AskWords = @{
   'send' = @{ reason = 'This looks like sending a message to a person.'; note = $script:LEAVES; approve = 'Approve and send'
     next = 'Show {owner} the draft and what it would cost, and wait.' }
   'spend' = @{ reason = 'This looks like spending money.'; note = $script:LEAVES; approve = 'Approve and spend'
@@ -28,7 +28,7 @@ $script:Words = @{
 
 # The words for one ask. "shown" is the reason in the window, which for driving also says how long an Approve lasts.
 function Get-Words($d) {
-  $w = $script:Words[$d.why]
+  $w = $script:AskWords[$d.why]
   if ($d.why -ne 'drive') { return @{ reason = $w.reason; shown = $w.reason; note = $w.note; approve = $w.approve; next = $w.next } }
   $reason = $w.reason.Replace('{where}', $(if ($d['kind'] -eq 'screen') { 'on your screen' } else { 'in your browser' }))
   # The lease has no kind yet, so one Approve covers screen and browser tools alike; the words say so.
