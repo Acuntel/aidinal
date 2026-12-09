@@ -1,0 +1,662 @@
+'use strict';
+// The viewer window (parts/36-viewer.js and web/viewer.js), on a fake ctx with an orb's own files on disk: a satellite
+// opens its viewer from its drop, with Plain fields and a read-only Terminal (a background shell's output file or an
+// agent's transcript, tailed from an offset; a foreground shell's output once it ends), and a Stop that goes through the
+// orb's own Claude Code or says why not; stopping the whole orb asks first and ends Claude Code's whole process tree. A
+// teammate's orb shows only its public view, with Suggest and Start mine, and Only mine opens no teammate windows.
+// web/viewer.js draws all of it, and the orb's account menu and usage lines, from data alone.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { fakeCtx } = require('../test-support/fake-ctx');
+const { createDoors } = require('../lib/doors');
+const configLib = require('../lib/config.js');
+const mailbox = require('../lib/mailbox.js');
+const suggest = require('../lib/suggest.js');
+const VIEW = require('../web/viewer.js');
+const part = require('../parts/36-viewer.js');
+
+const ORB_ID = 'patpc0a1b_mb2k1x9z_4c1a';
+const PEER_ORB = 'leepc9f2e_mb2k1y0a_7d3e';
+const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
+const NOW = 1800000000000;
+const MIN = 60000;
+const SECRET_CMD = 'npm run build -- --token-file C:/made/up/key.txt';
+
+// ---------- a fake app around the part ----------
+
+function fakeWin(opts = {}) {
+  const on = new Map();
+  const add = (name, fn) => on.set(name, [...(on.get(name) || []), fn]);
+  const w = {
+    opts, closed: false, shown: 0, inactive: 0, focused: 0,
+    bounds: { x: opts.x || 0, y: opts.y || 0, width: opts.width || 230, height: opts.height || 204 },
+    on(name, fn) { add(name, fn); return w; },
+    once(name, fn) { add(name, fn); return w; },
+    emit(name, ...args) { for (const fn of on.get(name) || []) fn(...args); },
+    isDestroyed: () => w.closed,
+    close() { if (!w.closed) { w.closed = true; w.emit('closed'); } },
+    getBounds: () => ({ ...w.bounds }),
+    setBounds(b) { w.bounds = { ...w.bounds, ...b }; },
+    show() { w.shown += 1; }, showInactive() { w.inactive += 1; }, focus() { w.focused += 1; },
+    isMinimized: () => false, restore() {},
+    webContents: { isDestroyed: () => false },
+  };
+  return w;
+}
+
+function teammate(orbOver = {}, over = {}) {
+  return {
+    person: 'lee', name: 'Lee', color: '#e3a6ff', computer: 'leepc9f2e', online: true, working: true, beat: NOW, main: { doing: '' }, pooled: [],
+    orbs: [{
+      v: 2, id: PEER_ORB, name: 'Romo: owner report', owner: 'lee', computer: 'leepc9f2e', model: { id: 'opus', name: 'Opus' }, workspace: 'restomo',
+      state: 'working', waiting: null, mainFailed: '', step: { n: 3, of: 5 }, doing: 'Writing the Monday summary', done: ['Pulled last week\'s jobs and payments.'],
+      question: '', options: [], failed: '', touching: { project: 'restomo', areas: ['apps/web'], files: ['apps/web/report.ts'] }, tokens: 1200, minutes: 14,
+      driving: false, sats: { agents: { running: 1, done: 0 }, shells: { running: 0, done: 2 } }, at: NOW, satellites: [], more: { agents: 0, shells: 0 }, ...orbOver,
+    }],
+    ...over,
+  };
+}
+
+function rig(t, over = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-viewer-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'orbs', ORB_ID);
+  fs.mkdirSync(path.join(dir, 'shells'), { recursive: true });
+  const windows = [], typed = [], opened = [], stops = [], restarts = [], mails = [];
+  const rec = { key: 'fable#1', id: 'fable', orbId: ORB_ID, dir, win: fakeWin({ x: 600, y: 300, width: 230, height: 204 }), name: '', mode: 'small',
+    term: { pid: 0, writes: [], write(d) { this.writes.push(d); } } };
+  const peers = { list: over.peers || [teammate()] };
+  const config = { ...configLib.DEFAULTS, person: { id: 'pat', name: 'Pat' }, space: 'restomo',
+    workspaces: [{ id: 'restomo', remote: '', branch: 'mailbox', show: 'everyone', sync: true }], ...over.config };
+  const ctx = fakeCtx({
+    cfg: require('../models.json'), dataDir: root, config, orbs: new Map([[rec.key, rec]]),
+    doors: createDoors({ kindOf: s => s.kind, callerOf: s => ({ win: s.win, rec: s.rec }) }),
+    openWindow: spec => { const w = fakeWin(spec.opts); w.spec = spec; windows.push(w); return w; },
+    typeWhenReady: (r, words, opts) => { typed.push({ key: r.key, words, opts }); return 'queued'; },
+    stopTerm: r => { stops.push(r.key); r.term = null; return true; },
+    restartTerm: r => { restarts.push(r.key); return true; },
+    openOrb: (id, opt) => { opened.push({ id, opt }); return { key: `${id}#2` }; },
+    mail: { peers: space => (space === 'restomo' ? peers.list : []), send: async m => { mails.push(m); return over.sendAnswer || { ok: true, id: 'pat-0001' }; } },
+    ...over.ctx,
+  });
+  const deps = { workArea: () => AREA, env: { CLAUDE_CODE_TMPDIR: path.join(root, 'tmp') }, setInterval: () => 0, clearInterval: () => {}, now: () => NOW };
+  const handle = part.start(ctx, over.realKill ? deps : { ...deps, killTree: over.killTree || (async () => ({ ok: true })) });
+  t.after(() => handle.stop());
+  return {
+    ctx, rec, dir, root, windows, typed, opened, stops, restarts, mails, peers, handle,
+    orbCall: (name, payload) => ctx.doors.run(name, payload, { kind: 'orb', rec, win: rec.win }),
+    viewerCall: (name, payload, win) => ctx.doors.run(name, payload, { kind: 'viewer', win }),
+  };
+}
+
+function sat(over = {}) {
+  return { id: 'toolu_bg1', kind: 'shell', parent: '', monitor: false, state: 'running', bg: true, say: 'Run the build in the background', type: '', model: '',
+    step: '', done: [], touching: { files: ['apps/web/build.ts'] }, startedAt: NOW - 3 * MIN, endedAt: 0, taskId: 'bsmoke1', atp: '', inferred: false, ...over };
+}
+
+function writeStatus(r, satellites, local = {}) {
+  const status = {
+    v: 2, id: ORB_ID, name: 'Estimates: room quantities', owner: 'pat', computer: 'patpc0a1b', model: { id: 'fable', name: 'Fable' }, workspace: 'personal',
+    state: 'working', waiting: null, mainFailed: '', step: null, doing: 'Wiring quantities', done: [], question: '', options: [], failed: '',
+    touching: { project: '', areas: [], files: [] }, tokens: 0, minutes: 6, driving: false, sats: { agents: { running: 0, done: 0 }, shells: { running: 1, done: 0 } },
+    satellites, at: NOW, local: { session: 'sess-1', tp: path.join(r.root, 'projects', 'key', 'sess-1.jsonl'), ...local },
+  };
+  fs.writeFileSync(path.join(r.dir, 'status.json'), JSON.stringify(status));
+}
+
+function shellRecord(r, id, fields) {
+  fs.writeFileSync(path.join(r.dir, 'shells', `${id}.json`), JSON.stringify({ v: 1, cmd: SECRET_CMD, desc: 'Run the build in the background', shell: 'Bash', bg: true, out: '', agent: '', startedAt: NOW - 3 * MIN, ...fields }));
+}
+
+// Opens the viewer of one satellite and gives its window.
+async function viewerFor(r, id) {
+  const before = r.windows.length;
+  assert.deepEqual(await r.orbCall('sat.open', { id }), { ok: true });
+  assert.equal(r.windows.length, before + 1);
+  return r.windows.at(-1);
+}
+
+const record = (role, content) => JSON.stringify({ type: role, message: { role, content } }) + '\n';
+
+// ---------- the doors and the page ----------
+
+test('the part opens sat.open to orbs, the viewer doors to viewers, peer.open to the main orb too, and serves the viewer page', t => {
+  const r = rig(t);
+  for (const name of ['sat.open', 'sat.view', 'sat.terminal', 'sat.stop', 'sat.stopOrb', 'sat.resume', 'peer.open', 'peer.state', 'peer.suggest', 'peer.startMine', 'viewer.fit']) {
+    assert.ok(r.ctx.doors.has(name), name);
+  }
+  assert.equal(r.ctx.pages.file('viewer'), path.join(__dirname, '..', 'viewer.html'));
+  assert.ok(fs.existsSync(r.ctx.pages.file('viewer')));
+});
+
+// ---------- sat.open and sat.view ----------
+
+test('sat.open opens one viewer beside its orb, made hidden by the factory, and a second click brings the same one up', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  assert.equal(win.spec.kind, 'viewer');
+  assert.match(win.spec.path, /^\/p\/viewer\?as=sat$/);
+  assert.equal(win.spec.show, true, 'the shell shows it once drawn, never in the self-check');
+  assert.deepEqual([win.opts.frame, win.opts.transparent, win.opts.resizable], [false, true, false]);
+  assert.equal(win.opts.x, 600 + 230 + part.GAP, 'to the right of its orb');
+  assert.deepEqual(await r.orbCall('sat.open', { id: 'toolu_bg1' }), { ok: true });
+  assert.equal(r.windows.length, 1);
+  assert.deepEqual([win.shown, win.focused], [1, 1]);
+  win.close();
+  await viewerFor(r, 'toolu_bg1');
+  assert.equal(r.windows.length, 2, 'a closed viewer is made again');
+});
+
+test('sat.open refuses a helper that is not on the map, a window that is no orb, and a viewer', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  assert.deepEqual(await r.orbCall('sat.open', { id: 'toolu_gone' }), { error: 'That helper is no longer on the map.' });
+  assert.deepEqual(await r.orbCall('sat.open', { id: '../x' }), { error: 'That helper is no longer on the map.' });
+  assert.deepEqual(await r.orbCall('sat.open', 'toolu_bg1'), { error: 'That helper is no longer on the map.' });
+  assert.deepEqual(await r.ctx.doors.run('sat.open', { id: 'toolu_bg1' }, { kind: 'orb' }), { error: 'This window has no orb.' });
+  assert.deepEqual(await r.viewerCall('sat.open', { id: 'toolu_bg1' }, fakeWin()), { error: 'The sat.open door is not open to this window.' });
+  assert.equal(r.windows.length, 0);
+});
+
+test('sat.view gives the helper\'s Plain fields, how long it ran, what it touches and how Stop works, and never its command', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  shellRecord(r, 'toolu_bg1', { out: path.join(r.root, 'out.output') });
+  const win = await viewerFor(r, 'toolu_bg1');
+  const v = await r.viewerCall('sat.view', {}, win);
+  assert.equal(v.as, 'sat');
+  assert.deepEqual([v.id, v.kind, v.kindWord, v.state, v.running, v.minutes], ['toolu_bg1', 'shell', 'shell', 'running', true, 3]);
+  assert.equal(v.heading, 'Run the build in the background.');
+  assert.equal(v.label, 'A shell is running. Run the build in the background.');
+  assert.deepEqual(v.touching, ['apps/web/build.ts']);
+  assert.deepEqual(v.orb, { name: 'Estimates: room quantities', model: 'Fable' });
+  assert.equal(v.color, '#E2620E', 'a helper with no model of its own has its orb\'s glass');
+  assert.equal(v.glow, 'working');
+  assert.deepEqual(v.stop, { how: 'ask-orb', say: 'Stop asks the orb to end this background task and leave the rest running.', offer: [] });
+  assert.equal(v.terminal, 'live');
+  assert.doesNotMatch(JSON.stringify(v), /npm run build|token-file|sess-1/, 'the exact command shows only in its Terminal view');
+});
+
+test('sat.view of an agent says what it was asked, the step it is on and what it has done', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat({ id: 'agent1', kind: 'agent', bg: true, taskId: 'agent1', say: 'check the login page', model: 'claude-opus-5-5', step: 'step 2 of 4',
+    done: ['Opened the page.', 'Found the form.'], touching: { files: ['apps/web/login.ts'] } })]);
+  const win = await viewerFor(r, 'agent1');
+  const v = await r.viewerCall('sat.view', {}, win);
+  assert.equal(v.heading, 'Check the login page.');
+  assert.deepEqual(v.step, { n: 2, of: 4, label: 'Step 2 of 4' });
+  assert.deepEqual(v.done, ['Opened the page.', 'Found the form.']);
+  assert.equal(v.model, 'claude-opus-5-5');
+  assert.equal(v.color, '#7C3AED', 'its own model\'s glass');
+  assert.equal(v.terminal, 'transcript');
+});
+
+test('the viewer doors answer only a viewer window of a helper, and say so when its orb has closed', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  assert.deepEqual(await r.viewerCall('sat.view', {}, fakeWin()), { error: 'This window shows no helper.' });
+  const win = await viewerFor(r, 'toolu_bg1');
+  writeStatus(r, []);
+  assert.deepEqual(await r.viewerCall('sat.view', {}, win), { error: 'That helper is no longer on the map.' });
+  r.ctx.orbs.delete(r.rec.key);
+  assert.deepEqual(await r.viewerCall('sat.terminal', {}, win), { error: 'Its orb has closed, so there is nothing more to show.' });
+});
+
+// ---------- sat.terminal ----------
+
+test('sat.terminal tails a background shell\'s output file from an offset, with its exact command', async t => {
+  const r = rig(t);
+  const out = path.join(r.root, 'claude-out', 'bsmoke1.output');
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, 'line 1\nline 2\n');
+  writeStatus(r, [sat()]);
+  shellRecord(r, 'toolu_bg1', { out });
+  const win = await viewerFor(r, 'toolu_bg1');
+  const first = await r.viewerCall('sat.terminal', {}, win);
+  assert.deepEqual(first, { cmd: SECRET_CMD, text: 'line 1\nline 2\n', offset: 14, more: false, reset: false, live: true, say: '' });
+  fs.appendFileSync(out, 'line 3\n');
+  const next = await r.viewerCall('sat.terminal', { from: 14 }, win);
+  assert.deepEqual([next.text, next.offset], ['line 3\n', 21]);
+  assert.deepEqual([(await r.viewerCall('sat.terminal', { from: 21 }, win)).text], ['']);
+  fs.writeFileSync(out, 'new\n');
+  const again = await r.viewerCall('sat.terminal', { from: 21 }, win);
+  assert.deepEqual([again.text, again.offset, again.reset], ['new\n', 4, true], 'a file that got shorter is read again from its start');
+});
+
+test('sat.terminal holds back a character cut in half, and gives a large file\'s end first', async t => {
+  const r = rig(t);
+  const out = path.join(r.root, 'big.output');
+  fs.writeFileSync(out, Buffer.concat([Buffer.from('caf'), Buffer.from('é', 'utf8').subarray(0, 1)]));
+  writeStatus(r, [sat()]);
+  shellRecord(r, 'toolu_bg1', { out });
+  const win = await viewerFor(r, 'toolu_bg1');
+  const cut = await r.viewerCall('sat.terminal', {}, win);
+  assert.deepEqual([cut.text, cut.offset], ['caf', 3]);
+  fs.writeFileSync(out, Buffer.concat([Buffer.from('caf'), Buffer.from('é\n', 'utf8')]));
+  assert.equal((await r.viewerCall('sat.terminal', { from: 3 }, win)).text, 'é\n');
+  fs.writeFileSync(out, 'x'.repeat(part.READ_MAX * 3));
+  const big = await r.viewerCall('sat.terminal', {}, win);
+  assert.equal(big.offset, part.READ_MAX * 3, 'the first read is the newest part');
+  assert.equal(big.text.length, part.READ_MAX);
+  const slow = await r.viewerCall('sat.terminal', { from: 0 }, win);
+  assert.deepEqual([slow.offset, slow.more], [part.READ_MAX, true], 'one read takes at most READ_MAX bytes');
+});
+
+test('a background shell with no output path in its record is found under Claude Code\'s temp folder by its task id', async t => {
+  const r = rig(t);
+  const tasks = path.join(r.root, 'tmp', 'claude', 'a1b2c3d4e5f60718', 'sess-1', 'tasks');
+  fs.mkdirSync(tasks, { recursive: true });
+  fs.writeFileSync(path.join(tasks, 'bsmoke1.output'), 'from the task file\n');
+  fs.writeFileSync(path.join(tasks, 'bsmoke2.output'), 'an inferred shell\n');
+  writeStatus(r, [sat(), sat({ id: 'bsmoke2', taskId: 'bsmoke2', inferred: true, say: '' })]);
+  shellRecord(r, 'toolu_bg1', { out: '' });
+  const a = await r.viewerCall('sat.terminal', {}, await viewerFor(r, 'toolu_bg1'));
+  assert.deepEqual([a.text, a.cmd], ['from the task file\n', SECRET_CMD]);
+  const b = await r.viewerCall('sat.terminal', {}, await viewerFor(r, 'bsmoke2'));
+  assert.deepEqual([b.text, b.cmd], ['an inferred shell\n', '']);
+});
+
+test('a foreground shell shows its output once the command ends', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '' })]);
+  shellRecord(r, 'toolu_fg1', { bg: false, cmd: 'npm test' });
+  const win = await viewerFor(r, 'toolu_fg1');
+  assert.deepEqual(await r.viewerCall('sat.terminal', {}, win), { cmd: 'npm test', text: '', offset: 0, more: false, reset: false, live: false,
+    say: 'The output shows here when the command finishes.' });
+  assert.equal((await r.viewerCall('sat.view', {}, win)).terminal, 'after');
+  fs.writeFileSync(path.join(r.dir, 'shells', 'toolu_fg1.out'), '212 passed\n');
+  writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '', state: 'done', endedAt: NOW })]);
+  const done = await r.viewerCall('sat.terminal', {}, win);
+  assert.deepEqual([done.text, done.say, done.live], ['212 passed\n', '', false]);
+});
+
+test('an agent\'s Terminal is its transcript as a terminal would read it, tailed from an offset, a record cut short waiting', async t => {
+  const r = rig(t);
+  const atp = path.join(r.root, 'agent1.jsonl');
+  fs.writeFileSync(atp, record('user', 'Check the login page') + record('assistant', [{ type: 'text', text: 'Looking at it now.' }]));
+  writeStatus(r, [sat({ id: 'agent1', kind: 'agent', taskId: 'agent1', atp })]);
+  const win = await viewerFor(r, 'agent1');
+  const first = await r.viewerCall('sat.terminal', {}, win);
+  assert.equal(first.text, '> Check the login page\r\n⏺ Looking at it now.\r\n');
+  assert.deepEqual([first.cmd, first.live], ['', true]);
+  const half = record('assistant', [{ type: 'text', text: 'Found the form.' }]);
+  fs.appendFileSync(atp, half.slice(0, 20));
+  const waiting = await r.viewerCall('sat.terminal', { from: first.offset }, win);
+  assert.deepEqual([waiting.text, waiting.offset], ['', first.offset]);
+  fs.appendFileSync(atp, half.slice(20));
+  assert.equal((await r.viewerCall('sat.terminal', { from: first.offset }, win)).text, '⏺ Found the form.\r\n');
+});
+
+test('an agent with no transcript path yet is read beside its session\'s transcript; a workflow has none of its own', async t => {
+  const r = rig(t);
+  const sub = path.join(r.root, 'projects', 'key', 'sess-1', 'subagents');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.writeFileSync(path.join(sub, 'agent-agent2.jsonl'), record('assistant', [{ type: 'text', text: 'Started.' }]));
+  writeStatus(r, [sat({ id: 'agent2', kind: 'agent', taskId: 'agent2', atp: '' }), sat({ id: 'wf1', kind: 'workflow', taskId: 'wf1' })]);
+  assert.equal((await r.viewerCall('sat.terminal', {}, await viewerFor(r, 'agent2'))).text, '⏺ Started.\r\n');
+  const wf = await r.viewerCall('sat.terminal', {}, await viewerFor(r, 'wf1'));
+  assert.deepEqual([wf.text, wf.say], ['', 'A workflow has no terminal of its own. Each of its agents has one.']);
+});
+
+// ---------- Stop ----------
+
+test('Stop on a background shell types the TaskStop instruction into the orb as a queued message', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  const a = await r.viewerCall('sat.stop', {}, win);
+  assert.deepEqual(a, { ok: true, how: 'ask-orb', did: 'queued', said: 'The orb was asked to stop it. Claude Code reads the message as soon as it can.' });
+  assert.deepEqual(r.typed, [{ key: 'fable#1', words: 'Please use TaskStop to stop the background task bsmoke1 now, and leave every other task running.', opts: { enter: true } }]);
+  assert.deepEqual(r.rec.term.writes, []);
+});
+
+test('Stop on a foreground shell presses Esc in the orb, and says it also stops the orb\'s turn', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '' })]);
+  const win = await viewerFor(r, 'toolu_fg1');
+  assert.deepEqual((await r.viewerCall('sat.view', {}, win)).stop, { how: 'interrupt', say: 'Stopping this shell also stops the orb\'s current turn.', offer: [] });
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: true, how: 'interrupt', said: 'Stopping this shell also stops the orb\'s current turn.' });
+  assert.deepEqual(r.rec.term.writes, ['\x1b']);
+  r.rec.term = null;
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: false, why: 'Claude Code is not running in this orb, so there was nothing to stop.' });
+});
+
+test('a helper that cannot be stopped alone says so and offers its workflow or the whole orb, and only those', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat({ id: 'wf1', kind: 'workflow', taskId: 'wf1', say: 'Review the changes' }), sat({ id: 'toolu_in', bg: false, taskId: '', parent: 'wf1' })]);
+  const win = await viewerFor(r, 'toolu_in');
+  const a = await r.viewerCall('sat.stop', {}, win);
+  assert.equal(a.ok, false);
+  assert.equal(a.how, 'cannot');
+  assert.equal(a.why, 'This shell is part of a workflow and cannot be stopped alone. You can stop its workflow or the whole orb.');
+  assert.deepEqual(a.offer, [{ kind: 'workflow', id: 'wf1' }, { kind: 'orb', id: ORB_ID }]);
+  assert.deepEqual(await r.viewerCall('sat.stop', { id: 'toolu_bg9' }, win), { ok: false, why: 'That is not something this helper can stop.' });
+  const wf = await r.viewerCall('sat.stop', { id: 'wf1' }, win);
+  assert.deepEqual([wf.ok, wf.how], [true, 'ask-orb']);
+  assert.match(r.typed[0].words, /TaskStop to stop the background task wf1 now/);
+  const done = await r.viewerCall('sat.stop', {}, await viewerFor(r, 'wf1'));
+  assert.deepEqual([done.ok, done.how], [true, 'ask-orb']);
+});
+
+test('stopping the whole orb asks first, then ends Claude Code\'s process tree, stops its terminal and offers resume', async t => {
+  const r = rig(t, { realKill: true });
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  const pidFile = path.join(r.root, 'pids.json');
+  const fake = spawn(process.execPath, [path.join(__dirname, 'fixtures', 'viewer-part', 'tree.js'), pidFile], { stdio: 'ignore', windowsHide: true });
+  const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  let pids = null;
+  t.after(() => { for (const pid of pids ? [pids.root, pids.child] : [fake.pid]) if (alive(pid)) { try { process.kill(pid); } catch { /* already gone */ } } });
+  for (let i = 0; i < 200 && !pids; i++) {
+    try { pids = JSON.parse(fs.readFileSync(pidFile, 'utf8')); } catch { await new Promise(res => setTimeout(res, 50)); }
+  }
+  assert.ok(pids && alive(pids.root) && alive(pids.child), 'the fake Claude Code and its own process are running');
+  r.rec.term = { pid: pids.root, writes: [], write(d) { this.writes.push(d); } };
+  assert.deepEqual(await r.viewerCall('sat.stopOrb', {}, win), { ok: false, ask: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.' });
+  assert.ok(alive(pids.root), 'nothing ends before the person says so');
+  const a = await r.viewerCall('sat.stopOrb', { confirm: true }, win);
+  assert.deepEqual(a, { ok: true, stopped: true, said: 'The orb stopped, with everything it started. Resume starts it again on the same chat.', offer: [{ kind: 'resume' }] });
+  for (let i = 0; i < 200 && (alive(pids.root) || alive(pids.child)); i++) await new Promise(res => setTimeout(res, 50));
+  assert.equal(alive(pids.child), false, 'the process the fake started is gone');
+  assert.equal(alive(pids.root), false);
+  assert.deepEqual(r.stops, ['fable#1']);
+  assert.deepEqual(await r.viewerCall('sat.resume', {}, win), { ok: true, said: 'Claude Code is starting again on the same chat.' });
+  assert.deepEqual(r.restarts, ['fable#1']);
+});
+
+test('stopping the whole orb with nothing running, or a tree that would not end, says so', async t => {
+  const r = rig(t, { killTree: async () => ({ ok: false }) });
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  r.rec.term = null;
+  assert.deepEqual(await r.viewerCall('sat.stopOrb', { confirm: true }, win), { ok: false, why: 'Claude Code is not running in this orb, so there was nothing to stop.' });
+  r.rec.term = { pid: 4242, write() {} };
+  const a = await r.viewerCall('sat.stopOrb', { confirm: true }, win);
+  assert.deepEqual(a, { ok: true, stopped: true, said: 'The orb stopped, but Aidinal could not end every process it started, so some may still be running.', offer: [{ kind: 'resume' }] });
+  assert.deepEqual(r.stops, ['fable#1'], 'its terminal is stopped all the same');
+  r.ctx.restartTerm = () => false;
+  assert.deepEqual(await r.viewerCall('sat.resume', {}, win), { ok: false, why: 'Claude Code could not start again in this orb.' });
+});
+
+// ---------- teammates' orbs ----------
+
+test('teammates\' orbs open as small viewer windows that show without taking focus, and Only mine opens none', async t => {
+  const r = rig(t);
+  r.handle.tick();
+  assert.equal(r.windows.length, 1);
+  const w = r.windows[0];
+  assert.equal(w.spec.path, '/p/viewer?as=peer');
+  assert.equal(w.spec.show, false);
+  w.emit('ready-to-show');
+  assert.deepEqual([w.inactive, w.shown, w.focused], [1, 0, 0]);
+  assert.equal(w.opts.x, AREA.width - 230 - part.EDGE, 'in a column at the right edge');
+  r.handle.tick();
+  assert.equal(r.windows.length, 1, 'one window an orb');
+  r.ctx.config.workspaces = [{ ...r.ctx.config.workspaces[0], show: 'mine' }];
+  r.ctx.bus.emit('config', r.ctx.config);
+  assert.equal(w.closed, true);
+  r.handle.tick();
+  assert.equal(r.windows.length, 1, 'show mine opens no peer windows');
+  assert.deepEqual(await r.ctx.doors.run('peer.open', { person: 'lee', orb: PEER_ORB }, { kind: 'hub' }), { error: 'Only mine is on for this workspace, so teammates\' orbs are not shown. Choose Everyone to see them.' });
+  assert.equal(r.windows.length, 1);
+});
+
+test('no teammate windows in the personal space, for a teammate offline, for my own person, or without the mailbox', t => {
+  const personal = rig(t, { config: { space: 'personal' } });
+  personal.handle.tick();
+  assert.equal(personal.windows.length, 0);
+  const offline = rig(t, { peers: [teammate({}, { online: false }), teammate({}, { person: 'pat' })] });
+  offline.handle.tick();
+  assert.equal(offline.windows.length, 0);
+  const none = rig(t, { ctx: { mail: undefined } });
+  none.handle.tick();
+  assert.equal(none.windows.length, 0);
+});
+
+test('a teammate leaving the map closes its window', t => {
+  const r = rig(t);
+  r.handle.tick();
+  r.peers.list = [teammate({ id: 'leepc9f2e_mb2k1y0a_9999' })];
+  r.handle.tick();
+  assert.equal(r.windows[0].closed, true);
+  assert.equal(r.windows.length, 2);
+});
+
+test('peer.state shows only the public view of a teammate\'s orb', async t => {
+  const leaky = teammate({ local: { session: 'sess-9', tp: 'C:/made/up/t.jsonl' }, cmd: SECRET_CMD, transcript: 'everything said' });
+  const r = rig(t, { peers: [leaky] });
+  r.handle.tick();
+  const a = await r.viewerCall('peer.state', {}, r.windows[0]);
+  assert.equal(a.as, 'peer');
+  assert.deepEqual(a.person, { id: 'lee', name: 'Lee', color: '#e3a6ff', online: true });
+  assert.deepEqual(a.orb, mailbox.cleanOrb(leaky.orbs[0]));
+  assert.equal(a.view.heading, 'Writing the Monday summary');
+  assert.deepEqual(a.view.done, ['Pulled last week\'s jobs and payments.']);
+  assert.equal(a.color, '#7C3AED', 'its model\'s glass');
+  assert.doesNotMatch(JSON.stringify(a), /sess-9|made\/up|token-file|everything said|"local"/);
+  assert.deepEqual(await r.viewerCall('peer.state', {}, fakeWin()), { error: 'This window shows no teammate\'s orb.' });
+});
+
+test('peer.open opens the teammate\'s orb card beside its orb, and brings it up again; a teammate\'s orb that is gone says so', async t => {
+  const r = rig(t);
+  r.handle.tick();
+  const small = r.windows[0];
+  assert.deepEqual(await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, small), { ok: true });
+  const card = r.windows[1];
+  assert.equal(card.spec.path, '/p/viewer?as=card');
+  assert.equal(card.spec.show, true);
+  assert.equal(card.opts.x, small.opts.x - part.CARD.width - part.GAP, 'the card goes where there is room, here to its left');
+  assert.equal((await r.viewerCall('peer.state', {}, card)).as, 'card');
+  assert.deepEqual(await r.ctx.doors.run('peer.open', { person: 'lee', orb: PEER_ORB }, { kind: 'orb', rec: r.rec }), { ok: true });
+  assert.deepEqual([r.windows.length, card.focused], [2, 1]);
+  assert.deepEqual(await r.viewerCall('peer.open', { person: 'lee', orb: 'leepc9f2e_mb2k1y0a_0000' }, small), { error: 'That orb is not on the map now.' });
+  assert.deepEqual(await r.viewerCall('peer.open', { person: '../x', orb: PEER_ORB }, small), { error: 'That orb is not on the map now.' });
+  r.peers.list = [];
+  const gone = await r.viewerCall('peer.state', {}, card);
+  assert.deepEqual(gone, { as: 'card', gone: true, say: 'Lee\'s orb is not on the map now.' });
+});
+
+test('Suggest sends the words through the mailbox to the orb\'s owner, and the card remembers what was sent', async t => {
+  const r = rig(t);
+  r.handle.tick();
+  await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows[0]);
+  const card = r.windows[1];
+  const a = await r.viewerCall('peer.suggest', { text: 'Lead with the money collected this week.' }, card);
+  assert.deepEqual(a, { ok: true, said: 'Lee sees it as From Pat and says yes or no. Nothing changes in the orb until then.' });
+  assert.deepEqual(r.mails, [{ to: 'lee', orb: PEER_ORB, orbName: 'Romo: owner report', text: 'Lead with the money collected this week.', space: 'restomo' }]);
+  assert.deepEqual((await r.viewerCall('peer.state', {}, card)).sent, [{ text: 'Lead with the money collected this week.', at: NOW }]);
+  assert.deepEqual(await r.viewerCall('peer.suggest', { text: '   ' }, card), { ok: false, why: 'Write what should change first.' });
+  assert.deepEqual(await r.viewerCall('peer.suggest', { text: 'x'.repeat(601) }, card), { ok: false, why: 'That is longer than 600 characters, so say it in fewer words.' });
+  assert.deepEqual(await r.viewerCall('peer.suggest', { text: 'Hi.' }, r.windows[0]), { error: 'Suggest and Start mine are on the orb\'s card.' });
+  assert.equal(r.mails.length, 1);
+});
+
+test('a suggestion the mailbox refuses says why', async t => {
+  const r = rig(t, { sendAnswer: { ok: false, why: 'This computer is not connected to the workspace yet.' } });
+  r.handle.tick();
+  await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows[0]);
+  assert.deepEqual(await r.viewerCall('peer.suggest', { text: 'Please add a test.' }, r.windows[1]), { ok: false, why: 'This computer is not connected to the workspace yet.' });
+  assert.deepEqual((await r.viewerCall('peer.state', {}, r.windows[1])).sent, []);
+});
+
+test('Start mine opens an orb on this computer and account with a first prompt from the name, what was done and what it touches', async t => {
+  const r = rig(t);
+  r.handle.tick();
+  await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows[0]);
+  const a = await r.viewerCall('peer.startMine', {}, r.windows[1]);
+  assert.deepEqual(a, { ok: true, model: 'Opus', said: 'Your own orb is opening with its first words typed in. Press Enter there to start it.' });
+  const first = suggest.startFrom(mailbox.cleanOrb(teammate().orbs[0]), 'Lee');
+  assert.deepEqual(r.opened, [{ id: 'opus', opt: { pending: first } }]);
+  assert.match(first, /Lee's orb "Romo: owner report"/);
+  assert.match(first, /It works in restomo\./);
+  assert.match(first, /Pulled last week's jobs and payments\./);
+  assert.deepEqual(r.mails, [{ kind: 'started-from', to: 'lee', orb: PEER_ORB, orbName: 'Romo: owner report', space: 'restomo' }], 'the owner is told');
+});
+
+test('Start mine takes a model this computer has, and refuses an orb with nothing public to start from', async t => {
+  const r = rig(t, { peers: [teammate({ model: { id: 'made-up', name: 'Made Up' } })] });
+  r.handle.tick();
+  await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows[0]);
+  assert.equal((await r.viewerCall('peer.startMine', {}, r.windows[1])).model, 'Fable', 'the first Claude model when the teammate\'s is not here');
+  assert.equal(r.opened[0].id, 'fable');
+  r.peers.list = [];
+  assert.deepEqual(await r.viewerCall('peer.startMine', {}, r.windows[1]), { ok: false, why: 'That orb is not on the map now.' });
+});
+
+test('viewer.fit sizes a viewer\'s window to what it shows, within limits', async t => {
+  const r = rig(t);
+  r.handle.tick();
+  const w = r.windows[0];
+  assert.deepEqual(await r.viewerCall('viewer.fit', { height: 333.4 }, w), { ok: true, height: 333 });
+  assert.equal(w.bounds.height, 333);
+  assert.equal((await r.viewerCall('viewer.fit', { height: 99999 }, w)).height, part.FIT.most);
+  assert.equal((await r.viewerCall('viewer.fit', { height: 1 }, w)).height, part.FIT.least);
+  assert.deepEqual(await r.viewerCall('viewer.fit', { height: 'tall' }, w), { error: 'Say how tall the window should be.' });
+  assert.deepEqual(await r.viewerCall('viewer.fit', { height: 300 }, fakeWin()), { error: 'This window is not a viewer.' });
+});
+
+test('nothing the doors see is logged: no console line, no problem, no notice', async t => {
+  const r = rig(t);
+  const said = [];
+  for (const k of ['log', 'info', 'warn', 'error', 'debug']) t.mock.method(console, k, (...args) => said.push(args));
+  writeStatus(r, [sat(), sat({ id: 'toolu_fg1', bg: false, taskId: '' })]);
+  shellRecord(r, 'toolu_bg1', { out: path.join(r.root, 'missing.output') });
+  const win = await viewerFor(r, 'toolu_bg1');
+  for (const [name, payload] of [['sat.view', {}], ['sat.terminal', {}], ['sat.terminal', { from: -4 }], ['sat.stop', {}], ['sat.stopOrb', {}], ['sat.stop', { id: 'x' }]]) {
+    await r.viewerCall(name, payload, win);
+  }
+  r.handle.tick();
+  await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows.at(-1));
+  await r.viewerCall('peer.suggest', { text: 'Use the short job names.' }, r.windows.at(-1));
+  await r.viewerCall('peer.state', {}, r.windows.at(-1));
+  assert.deepEqual(said, []);
+  assert.deepEqual(r.ctx.problems, []);
+  assert.deepEqual(r.ctx.notices, []);
+});
+
+// ---------- web/viewer.js ----------
+
+const SAT_VIEW = {
+  as: 'sat', id: 'toolu_bg1', kind: 'shell', kindWord: 'shell', state: 'running', running: true, label: 'A shell is running. Run the build.', heading: 'Run the build <now>.',
+  minutes: 3, model: '', step: null, done: ['Compiled the pages.'], touching: ['apps/web/build.ts'], orb: { name: 'Estimates: room quantities', model: 'Fable' },
+  color: '#E2620E', glow: 'working', stop: { how: 'interrupt', say: 'Stopping this shell also stops the orb\'s current turn.', offer: [] }, terminal: 'after',
+};
+
+test('render draws a helper\'s viewer: both views, its Plain words escaped, how long it ran, what it touches and Stop', () => {
+  const html = VIEW.render({ as: 'sat', sat: SAT_VIEW, tab: 'plain' });
+  assert.match(html, /role="tab"[^>]*aria-selected="true"[^>]*>Plain</);
+  assert.match(html, /role="tab"[^>]*aria-selected="false"[^>]*>Terminal</);
+  assert.match(html, /Run the build &lt;now&gt;\./);
+  assert.doesNotMatch(html, /<now>/);
+  assert.match(html, /Compiled the pages\./);
+  assert.match(html, /Shell · running · 3 minutes/);
+  assert.match(html, /apps\/web\/build\.ts/);
+  assert.match(html, /data-act="stop"/);
+  assert.match(html, /Stopping this shell also stops the orb&#39;s current turn\./);
+  assert.match(html, /Estimates: room quantities/);
+  const term = VIEW.render({ as: 'sat', sat: SAT_VIEW, tab: 'terminal' });
+  assert.match(term, /aria-selected="true"[^>]*>Terminal</);
+  assert.match(term, /Read only/);
+});
+
+test('render shows what Stop answered: a question for the whole orb, offers, and Resume', () => {
+  const ask = VIEW.render({ as: 'sat', sat: SAT_VIEW, tab: 'plain', stop: { ask: 'Stop the whole orb?', offer: [] } });
+  assert.match(ask, /Stop the whole orb\?/);
+  assert.match(ask, /data-act="stop-orb-yes"/);
+  const offers = VIEW.render({ as: 'sat', sat: SAT_VIEW, tab: 'plain', stop: { why: 'This shell is part of a workflow.', offer: [{ kind: 'workflow', id: 'wf1' }, { kind: 'orb', id: ORB_ID }] } });
+  assert.match(offers, /data-act="stop-other" data-id="wf1"[^>]*>Stop its workflow</);
+  assert.match(offers, /data-act="stop-orb"[^>]*>Stop the whole orb</);
+  const resume = VIEW.render({ as: 'sat', sat: SAT_VIEW, tab: 'plain', stop: { said: 'The orb stopped.', offer: [{ kind: 'resume' }] } });
+  assert.match(resume, /data-act="resume"[^>]*>Resume</);
+  assert.equal(VIEW.render({ as: 'sat', sat: { error: 'That helper is no longer on the map.' } }).includes('That helper is no longer on the map.'), true);
+});
+
+const PEER = { as: 'card', person: { id: 'lee', name: 'Lee', color: '#e3a6ff', online: true }, color: '#7C3AED',
+  orb: { name: 'Romo: owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14 },
+  view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: ['Pulled last week\'s jobs.'], say: '', tone: 'working' }, sent: [] };
+
+test('render draws a teammate\'s orb card in Plain only, with its owner\'s dot, Suggest and Start mine', () => {
+  const html = VIEW.render(PEER);
+  assert.match(html, /class="dot" style="background:#e3a6ff"/);
+  assert.match(html, /View only/);
+  assert.match(html, /Romo: owner report/);
+  assert.match(html, /Opus · working · 14 min/);
+  assert.match(html, /Step 3 of 5\. Writing the Monday summary\./);
+  assert.match(html, /data-act="suggest"[^>]*>Suggest a change</);
+  assert.match(html, /data-act="start-mine"[^>]*>Start my own from this</);
+  assert.match(html, /You can look and suggest\. Only Lee types into this orb\./);
+  assert.doesNotMatch(html, /Terminal/);
+  const small = VIEW.render({ ...PEER, as: 'peer' });
+  assert.match(small, /class="dot" style="background:#e3a6ff"/);
+  assert.match(small, /Lee · Opus · working/);
+  assert.doesNotMatch(small, /Suggest a change/);
+  assert.match(VIEW.render({ as: 'card', gone: true, say: 'Lee\'s orb is not on the map now.' }), /Lee&#39;s orb is not on the map now\./);
+  assert.match(VIEW.render({ ...PEER, person: { ...PEER.person, color: 'red;background:url(x)' } }), /class="dot" style="background:#9fb4ac"/, 'only a #rrggbb colour reaches a style');
+});
+
+test('render draws the Suggest box with what was sent earlier', () => {
+  const html = VIEW.render({ ...PEER, suggest: { open: true, text: 'Lead <b>', said: '', why: '' }, sent: [{ text: 'Use the short job names.', at: NOW }] });
+  assert.match(html, /Suggest to Lee/);
+  assert.match(html, /What should change/);
+  assert.match(html, /<textarea[^>]*>Lead &lt;b&gt;<\/textarea>/);
+  assert.match(html, /data-act="send"[^>]*>Send to Lee</);
+  assert.match(html, /Lee sees it as From you and says yes or no\. Nothing changes in the orb until then\./);
+  assert.match(html, /Sent from here/);
+  assert.match(html, /Use the short job names\./);
+  assert.match(VIEW.render({ ...PEER, suggest: { open: true, text: '', why: 'Write what should change first.' } }), /class="said needs">Write what should change first\./);
+});
+
+const ACCOUNTS = { current: 'pat-1', items: [
+  { id: 'pat-1', label: 'Pat Max 1', group: 'yours', tag: 'Yours, pooled', on: true, signedIn: true, say: '' },
+  { id: 'pat-2', label: 'Pat Max 2', group: 'yours', tag: 'Yours', on: true, signedIn: true, say: '' },
+  { id: 'lee-3', label: 'Lee Max 3', group: 'pooled', tag: 'Pooled, from Lee', on: false, signedIn: false, say: 'Lee signs in to this account once on this computer, and then it works here.' },
+] };
+const USAGE = { at: NOW, week: { used: 0.38, resets: NOW + 86400000 }, account: { id: 'pat-1', label: 'Pat Max 1', tag: 'Yours, pooled' },
+  windows: [{ key: 'seven_day', label: 'Weekly limit', used: 0.38, resetsAt: 0, say: 'Weekly limit: 38 percent used.', models: ['fable'] }],
+  models: [{ model: 'fable', name: 'Fable', tokens: 0, costUsd: 0, limits: [], say: 'No separate limit is reported for it.' }], orb: { tokens: 48210, costUsd: 0, minutes: 6, model: 'fable', account: 'pat-1' } };
+
+test('the account menu and its usage lines draw from the orb.accounts and orb.usage answers', () => {
+  const html = VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE });
+  assert.match(html, /<h4>Yours<\/h4>/);
+  assert.match(html, /<h4>Pooled<\/h4>/);
+  assert.match(html, /data-account="pat-1"[^>]*aria-checked="true"/);
+  assert.match(html, /data-account="pat-2"[^>]*aria-checked="false"/);
+  assert.match(html, /data-account="lee-3"[^>]*disabled/);
+  assert.match(html, /Yours, pooled/);
+  assert.match(html, /Pooled, from Lee/);
+  assert.match(html, /This orb is on it\./);
+  assert.match(html, /Lee signs in to this account once on this computer, and then it works here\./);
+  assert.match(html, /62% left/);
+  assert.match(html, /Weekly limit: 38 percent used\./);
+  assert.match(html, /Fable: No separate limit is reported for it\./);
+  assert.match(html, /This orb has used 48,210 tokens\./);
+  assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: USAGE }), /Pat Max 1[\s\S]*Yours, pooled[\s\S]*62% left/);
+});
+
+test('the account menu and usage lines hide when P13\'s doors are absent', () => {
+  const absent = { error: 'Aidinal has no door called orb.accounts.' };
+  assert.equal(VIEW.accountMenu({ accounts: absent, usage: USAGE }), '');
+  assert.equal(VIEW.accountPill({ accounts: absent, usage: USAGE }), '');
+  assert.equal(VIEW.accountMenu({ accounts: { current: '', items: [] }, usage: null }), '');
+  const noUsage = VIEW.accountMenu({ accounts: ACCOUNTS, usage: { error: 'Aidinal has no door called orb.usage.' } });
+  assert.match(noUsage, /Pat Max 1/);
+  assert.doesNotMatch(noUsage, /percent used|left|tokens/);
+  assert.equal(VIEW.usageLines(null), '');
+  assert.equal(VIEW.usageLines({ at: 0, week: null }), '');
+  assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: null }), /Pat Max 1/);
+  assert.match(VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE, said: 'Switching restarts the orb.' }), /Switching restarts the orb\./);
+});
+
+test('the Live panel draws the orb\'s name, Live on screen with its model, what it is doing and Stop', () => {
+  const html = VIEW.livePanel({ name: 'Calendar: sync <button>', model: 'Opus', doing: 'Clicking Save on the settings page.' });
+  assert.match(html, /Calendar: sync &lt;button&gt;/);
+  assert.match(html, /Live on screen · Opus/);
+  assert.match(html, /Clicking Save on the settings page\./);
+  assert.match(html, /data-act="live-stop"[^>]*>Stop</);
+  assert.match(VIEW.livePanel({}), /It is working on the screen\./);
+});
