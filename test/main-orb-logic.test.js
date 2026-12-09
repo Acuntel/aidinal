@@ -297,19 +297,23 @@ test('the brief says each orb in one line, the owner\'s counts without zeros, an
 test('a Needs line on the page: its name, sentence, detail, options and labelled buttons, and never its data', () => {
   const colorOf = orb => (orb === 'desk1-sonnet-1' ? '#2563EB' : '');
   const q = chat.lineView({ id: 'a', kind: 'question', orb: 'desk1-sonnet-1', orbName: 'Price book', text: 'Price book has a question for you.', detail: 'Which column — the second?', buttons: ['answer'], data: { toolId: 'x' } }, { colorOf, me: 'pat' });
-  assert.deepEqual(q, { id: 'a', kind: 'question', name: 'Price book', text: 'Price book has a question for you.', detail: 'Which column, the second?', options: [],
-    buttons: [{ id: 'answer', label: 'Answer', words: true }], color: '#2563EB', from: '', unshown: false, at: 0 });
+  assert.deepEqual(q, { id: 'a', kind: 'question', name: 'Price book', text: 'Price book has a question for you.', detail: 'Which column, the second?',
+    say: 'Which column, the second?', more: '', options: [], buttons: [{ id: 'answer', label: 'Answer', words: true }], color: '#2563EB', from: '', unshown: false, at: 0 });
+  const done = chat.lineView({ kind: 'finished', orbName: 'Calendar', text: 'Calendar is done.', detail: 'The mock is ready.', buttons: ['open-mock'] });
+  assert.deepEqual([done.say, done.more], ['Finished. The mock is ready.', '']);
+  assert.deepEqual([chat.lineView({ kind: 'finished', orbName: 'Calendar', text: 'Calendar is done.' }).say], ['Calendar is done.']);
   const held = 'Fix it — now!';
   const overlap = chat.lineView({ id: 'b', kind: 'overlap', orbName: 'Login', from: 'Bo', fromColor: '#e3a6ff', text: 'Bo is on it.', detail: `The held prompt: "${held}"`,
     buttons: ['see-orb', 'go-ahead'], data: { prompt: held, own: false } }, { colorOf, me: 'pat' });
   assert.equal(overlap.detail, `The held prompt: "${held}"`, 'a held prompt is shown exactly as it would be typed');
+  assert.deepEqual([overlap.say, overlap.more], ['Bo is on it.', `The held prompt: "${held}"`], 'its sentence, then the detail in full');
   assert.deepEqual(overlap.buttons.map(b => b.label), ['See his orb', 'Go ahead anyway']);
   assert.equal(overlap.color, '#e3a6ff');
   assert.equal('data' in overlap, false);
   const own = chat.lineView({ id: 'c', kind: 'overlap', orbName: 'Login', text: 'Held.', buttons: ['see-orb', 'open-orb'], data: { own: true, unshown: 'long' } });
   assert.deepEqual([own.buttons[0].label, own.unshown], ['See that orb', true]);
-  const sug = chat.lineView({ id: 'd', kind: 'suggestion', from: 'Bo', text: 'Bo suggests a change.', buttons: ['yes', 'no', 'reword'] });
-  assert.deepEqual([sug.name, sug.buttons.map(b => b.words)], ['From Bo', [false, false, true]]);
+  const sug = chat.lineView({ id: 'd', kind: 'suggestion', from: 'Bo', text: 'Bo suggests a change.', detail: 'Put overhead above tax.', buttons: ['yes', 'no', 'reword'] });
+  assert.deepEqual([sug.name, sug.say, sug.buttons.map(b => b.words)], ['From Bo', 'Put overhead above tax.', [false, false, true]]);
   assert.equal(chat.lineView({ kind: 'failed', orbName: 'Tests', text: 'It stopped.', buttons: ['open-orb'] }).buttons[0].label, 'See what failed');
   assert.equal(chat.lineView({ kind: 'notice', text: 'Saved.' }).name, 'Aidinal');
   assert.equal(chat.lineView(null).name, 'Aidinal');

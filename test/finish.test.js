@@ -10,8 +10,8 @@ const W = require('../lib/water.js');
 
 const ROOT = path.join(__dirname, '..');
 const REFERENCES = new Set(['voice-orb-mock.html', 'water-terminal-mock.html', 'orb-terminal-mock.html', 'logo-mocks.html', 'logo-orb.html']);
-// Surfaces another package brings to the finish. Take a line out when that package is done.
-const PENDING = Object.freeze({ 'hub.html': 'P16' });
+// Surfaces another package brings to the finish. Take a line out when that package is done (P16 brought hub.html).
+const PENDING = Object.freeze({});
 const FAMILIES = new Set(['georgia', 'segoe ui', 'consolas']);
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'inherit', 'initial', 'unset']);
 const NUMBERS = /\.(num|count|meter)\b/;
@@ -146,7 +146,7 @@ test('the state colours are exactly mint #c2efd0 for working and orange #ff8a1f 
   assert.equal(W.GLOW.working, MINT);
   assert.equal(W.GLOW.needs, ORANGE);
   assert.deepEqual(surfaces().flatMap(stateProblems), []);
-  for (const file of ['orb.html', 'app.html']) {
+  for (const file of ['orb.html', 'app.html', 'hub.html']) {
     const { rules } = cssOf(file);
     const stated = rules.filter(r => STATES.some(([re]) => re.test(r.selector)));
     assert.ok(stated.length > 0, file + ' shows its states in words too');
@@ -176,8 +176,14 @@ test('the reader catches what the finish rules out', () => {
   assert.equal(scriptFonts("term = new Terminal({ fontSize: 11, fontFamily: 'Consolas, monospace' })")[0].where, 'xterm option');
 });
 
-test('hub.html is pending for P16, and a pending surface that already meets the finish leaves the list', () => {
-  assert.equal(PENDING['hub.html'], 'P16');
+test('the main orb left the pending list: hub.html is a surface and meets the finish, and a pending surface must still miss it', () => {
+  assert.equal(PENDING['hub.html'], undefined);
+  assert.ok(surfaces().includes('hub.html'), 'the main orb is checked like every other surface');
+  assert.deepEqual([...fontProblems('hub.html'), ...stateProblems('hub.html')], []);
+  const hub = read('hub.html');
+  assert.ok(fontsOf('hub.html').some(f => f.families.includes('georgia')), 'its heading is in Georgia');
+  assert.doesNotMatch(hub, /id="(list|lines)"/, 'no list of orbs and no lines to them (spec: the main orb holds Needs you and the chat)');
+  assert.match(hub, /src="\/x\/water\.js"/, 'its glass is Brady\'s water');
   for (const file of Object.keys(PENDING)) {
     assert.ok(fs.existsSync(path.join(ROOT, file)), file + ' is still in the repo');
     const problems = [...fontProblems(file), ...stateProblems(file)];
