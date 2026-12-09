@@ -488,6 +488,27 @@ test('a held prompt holding a character no one can see is refused with a sentenc
   assert.deepEqual([t.typed, goAheadFile(b)], [[], false]);
 });
 
+// What the hook prints when it holds a prompt sends the person to the Needs you list. When it names Go ahead anyway, the
+// line made from that prompt must offer it. The hook's words are in lib/hook-prewrite.js, which this package may not
+// change, so this test runs as a todo until they are changed there; then the todo goes and the test guards the pair.
+const HOOK_HINTS = Object.freeze({ todo: 'lib/hook-prewrite.js PROMPT_HINT and TOO_LONG_HINT still name Go ahead anyway for a line that offers Open orb.' });
+test('the hook names Go ahead anyway after it holds a prompt only when the line made from that prompt offers it', HOOK_HINTS, () => {
+  const t = H.setup();
+  const { b, repo } = overlapPair(t);
+  const cases = [['a prompt that fits', 'Update the totals in src/prices.md.'], ['700 characters', heldOf(700)], ['70,000 characters', heldOf(70000)],
+    ['a character no one can see', 'Update the totals in src/prices.md. \u{200B}Then stop.']];
+  const promised = [];
+  for (const [name, words] of cases) {
+    const held = gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now());
+    t.beat(b);
+    const line = ownLine(t, b, name);
+    const hint = held.text.slice(held.say.length).trim();
+    if (/Go ahead anyway/.test(hint) && !line.buttons.includes('go-ahead')) promised.push(`${name}: the hook said '${hint}', and the line offers ${line.buttons.join(', ')}.`);
+    putAway(t, line, name);
+  }
+  assert.deepEqual(promised, []);
+});
+
 test('words a line only shows lose the characters no one can see, so the line is still added: a name, a question, its options and a notice', () => {
   const t = H.setup();
   const rec = H.openOrb(t, { boardName: 'Sonnet\u{200B}\u{E0041}\u{3164}\u{FE00}' });
