@@ -12,6 +12,7 @@ const { booted } = require('./30-plain.js');
 const wordFeed = require('../../lib/word-feed');
 
 const MODEL = 'sonnet';
+const VOICE_HEADER = 'x-aidinal-voice';
 const PASTED = 'Wire the quantities to the room size';
 const POSTED = Object.freeze([[4], [6], [3]]);
 const SETTLE_MS = 1500;                      // longer than the widest gap between two pushes, 500 ms, and the 600 ms flush
@@ -65,7 +66,7 @@ function post(voice, body) {
   const data = JSON.stringify({ v: 1, engine: ENGINE, ...body });
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port: voice.port, path: '/api/voice/words', method: 'POST',
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-aidinal-voice': voice.token } }, res => {
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), [VOICE_HEADER]: voice.token } }, res => {
       let text = '';
       res.setEncoding('utf8');
       res.on('data', c => { text += c; });

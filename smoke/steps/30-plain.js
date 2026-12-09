@@ -4,18 +4,22 @@
 // plan and what it has done, built only from its status. Words in the box reach Claude Code as a paste and then Enter;
 // Shift with Enter sends nothing. Keys, a question with a picker and a crash each turn the face to the real terminal;
 // after the crash nothing starts Claude Code again, not even opening the orb once more, until Restart in Plain or
-// Enter in the terminal asks. OSC 8 links in the terminal go through the link door: an https link, a typed web address and a temp .html file
-// reach openExternal, which this step catches, and a .bat file is refused in a sentence. Every key is a KeyboardEvent
-// made inside the page on xterm's own textarea or the box, never the computer's input and never a window's focus:
-// Ctrl+T reaches Claude Code, and Ctrl+Shift+T switches the view and reaches nothing. A drop round the orb answers a
-// click through the sat.open door. With the real Claude Code, or with --no-prompt, nothing is started or typed: the
-// page is told Claude Code runs, hook lines written by hand drive Plain and the terminal, and what the terminal would
-// send is read inside the page.
+// Enter in the terminal asks; words that wait for that start (the shell's line asking for Enter) never pass for one, and
+// a restart the shell makes by itself shows the terminal until its first hook line. OSC 8 links in the terminal go
+// through the link door: an https link, a typed web address and a temp .html file reach openExternal, which this step
+// catches, and a .bat and a .sh file are refused in a sentence. Every key is a KeyboardEvent made inside the page on
+// xterm's own textarea or the box, never the computer's input and never a window's focus: Ctrl+T reaches Claude Code,
+// Ctrl+Shift+T switches the view and reaches nothing, and after one with Shift let go first a double / still clears the
+// box. A drop round the orb answers a click through the sat.open door. With the real Claude Code, or with --no-prompt,
+// nothing is started or typed: the page is told Claude Code runs (and later that the shell started it, or that it
+// ended), hook lines written by hand drive Plain and the terminal, and what the terminal would send is read inside the
+// page.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const S = require('./20-status.js');
+const P = require('../../lib/plain-model');
 
 const MODEL = 'sonnet';
 const START_MS = 60000;
@@ -30,13 +34,30 @@ const ASK = '[ask Which way should the summary go?|Up|Down]';
 const KEYS = '[keys elicitation]';
 const WEB = 'https://example.com/smoke-plain';
 const TYPED = 'https://example.com/smoke-typed';
-const LABELS = Object.freeze({ web: 'Open the web page', file: 'Open the page file', bat: 'Run the script file' });
-const REFUSED = 'That file runs a program or a script, so it does not open from an orb.';
+const LABELS = Object.freeze({ web: 'Open the web page', file: 'Open the page file', bat: 'Run the script file', sh: 'Run the shell script' });
+const REFUSED = P.WHY.type;
+// Words for an orb whose Claude Code ended, as an answer from the Needs you list sends them, and the shell's line then.
+const WAITING = 'Smoke words that waited for a start';
+const ASKS_ENTER = 'Press Enter to start Claude Code here.';
+const BOX_WORDS = 'Use the second way';
+const PASTED_IN = 'Pasted words\x1b[201~\x1b[31m and the rest\x07';   // an end of paste, a colour and a bell inside
+const ENDED_SAY = 'Claude Code has ended. Restart it, then send this again.';
+const QUIET_MS_BEFORE_TAPS = 700;            // longer than orb-keys' quietMs, 500 ms, so the first / starts a double tap
+const TAP_GAP_MS = 80;                       // well inside its tapMs, 300 ms
+const CLEARED_MS = 3000;
 
 const VIEW = "document.body.classList.contains('plain') ? 'plain' : 'terminal'";
 const PLAIN = "document.querySelector('#plain').textContent";
 const SAY = "document.querySelector('#say').textContent";
+const FACTS = 'JSON.stringify({ started, ended, startedAt })';
 const BOOTED = "typeof M !== 'undefined' && !!M && typeof openOrb === 'function'";
+// The terminal's words, a wrapped line joined back into one.
+const TERM_TEXT = "(() => { const b = term.buffer.active; let out = ''; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) out += (l.isWrapped ? '' : '\\n') + l.translateToString(true); } return out; })()";
+// Each view the face turns to from now on, with the start the page counts from and its status's time then.
+const VIEW_LOG = `(() => { window.__views = []; const log = () => { const v = ${VIEW}, last = window.__views[window.__views.length - 1];
+  if (!last || last.v !== v) window.__views.push({ v, startedAt, at: (orbStatus && orbStatus.at) || 0 }); };
+  window.__viewsWatch = new MutationObserver(log); window.__viewsWatch.observe(document.body, { attributes: true, attributeFilter: ['class'] }); return true; })()`;
+const VIEW_LOG_END = 'window.__viewsWatch.disconnect(); window.__views';
 // What xterm sends on, recorded inside the page; the box's paste markers are left out.
 const RECORD = "window.__sent = []; term.onData(d => window.__sent.push(d)); true";
 const SENT = "window.__sent.join('').replace(/\\x1b\\[20[01]~/g, '')";
@@ -67,6 +88,22 @@ function press(h, rec, where, key, mods = {}) {
     return true;
   })()`);
 }
+
+/** Key events made inside the page, in order, on xterm's textarea or the box: [type, key, code, ctrl, shift]. */
+function keyRun(h, rec, where, list) {
+  const el = where === 'term' ? 'term.textarea' : "document.querySelector('#box')";
+  return h.js(rec.win, `(() => {
+    const el = ${el};
+    for (const [type, key, code, ctrlKey, shiftKey] of ${JSON.stringify(list)}) {
+      el.dispatchEvent(new KeyboardEvent(type, { key, code, ctrlKey, shiftKey, altKey: false, metaKey: false, bubbles: true, cancelable: true, composed: true }));
+    }
+    return true;
+  })()`);
+}
+// Ctrl+Shift+T with Shift let go before T, so T comes up as t; then one tap of /.
+const SHIFT_FIRST = Object.freeze([['keydown', 'Control', 'ControlLeft', true, false], ['keydown', 'Shift', 'ShiftLeft', true, true], ['keydown', 'T', 'KeyT', true, true],
+  ['keyup', 'Shift', 'ShiftLeft', true, false], ['keyup', 't', 'KeyT', true, false], ['keyup', 'Control', 'ControlLeft', false, false]]);
+const SLASH = Object.freeze([['keydown', '/', 'Slash', false, false], ['keyup', '/', 'Slash', false, false]]);
 
 /** Words written into the box and sent with Enter; gives the number of event lines there were before them. */
 async function sendFromBox(h, rec, text) {
@@ -163,6 +200,27 @@ async function startsAgain(h, rec, run, ask, how) {
   await h.until(() => rec.ready, { timeout: START_MS, what: `the start from ${how} to see its session` });
 }
 
+// Claude Code ended and words with Enter came for it (an answer from the Needs you list): the shell writes its line
+// asking for Enter into the terminal, which must not pass for a start. Plain keeps Restart, and the box says it ended
+// and keeps its words.
+async function endedWhileWordsWait(h, rec) {
+  h.assert(h.ctx.typeWhenReady(rec, WAITING, { enter: true }) === 'queued', 'The words for an orb whose Claude Code ended were not queued.');
+  await h.until(async () => (await h.js(rec.win, TERM_TEXT)).includes(ASKS_ENTER), { what: "the shell's line asking for Enter" });
+  const facts = JSON.parse(await h.js(rec.win, FACTS));
+  h.assert(facts.started === false && facts.ended === true, `After the line asking for Enter the page had ${JSON.stringify(facts)}.`);
+  await plainShows(h, rec, ['Restart Claude Code'], 'Plain to keep Restart');
+  await click(h, rec, '#vPlain');
+  await viewIs(h, rec, 'plain', 'Plain, where the box is');
+  await h.js(rec.win, `(() => { const b = document.querySelector('#box'); b.value = ${JSON.stringify(BOX_WORDS)}; b.dispatchEvent(new Event('input')); return true; })()`);
+  await press(h, rec, 'box', 'Enter');
+  await h.until(async () => (await h.js(rec.win, SAY)) === ENDED_SAY, { what: 'the box to say Claude Code has ended' });
+  const kept = await h.js(rec.win, "document.querySelector('#box').value");
+  h.assert(kept === BOX_WORDS, `The box kept ${JSON.stringify(kept)} when nothing ran to send it to.`);
+  await h.js(rec.win, "document.querySelector('#box').value = ''; true");
+  await click(h, rec, '#vTerm');
+  await viewIs(h, rec, 'terminal', 'the terminal once its tab was pressed');
+}
+
 async function crashThenAsk(h, rec, run) {
   await crashed(h, rec);
   await h.js(rec.win, 'foldOrb().then(() => openOrb()).then(() => true)');
@@ -174,8 +232,32 @@ async function crashThenAsk(h, rec, run) {
   await startsAgain(h, rec, run, () => click(h, rec, '#plain [data-act="restart"]'), 'Restart in Plain');
   await viewIs(h, rec, 'plain', 'Plain once the new start wrote its first hook line');
   await crashed(h, rec);
+  const from = S.linesOf(rec).length;
+  await endedWhileWordsWait(h, rec);
   await startsAgain(h, rec, run, () => press(h, rec, 'term', 'Enter'), 'Enter in the terminal');
-  h.note('[crash 3] turned the face to the terminal; folded, opened and left alone it started nothing; Plain said why, and its Restart started Claude Code again; after a second [crash 3], Enter in the terminal did.');
+  const t = await S.doneAfter(h, rec, from, 'the words that waited for the start to be typed and answered');
+  h.assert(t.prompt && String(t.prompt.task).includes(WAITING), `The prompt line after the start is ${JSON.stringify(t.prompt)}.`);
+  h.note('[crash 3] turned the face to the terminal; folded, opened and left alone it started nothing; Plain said why, and its Restart started Claude Code again. ' +
+    'After a second [crash 3], words with Enter came for the orb: the line asking for Enter started nothing, Plain kept Restart, the box said Claude Code had ended and kept its words, ' +
+    'and Enter in the terminal started Claude Code, which got the words.');
+}
+
+// The shell starts Claude Code again by itself (restartTerm, as an account switch does), with no exit for the page to
+// hear: the face shows the terminal from the new start's first output until its first hook line, then Plain again.
+async function quietRestart(h, rec, run) {
+  await click(h, rec, '#vPlain');
+  await viewIs(h, rec, 'plain', 'Plain before the restart');
+  const before = rec.startedAt, out = run.screen().length;
+  await h.js(rec.win, VIEW_LOG);
+  h.assert(h.ctx.restartTerm(rec) === true, 'restartTerm did not start Claude Code again.');
+  await h.until(() => rec.ready && rec.startedAt > before && /> $/.test(run.screen().slice(out)), { timeout: START_MS, what: 'the restarted Claude Code to see its session' });
+  await viewIs(h, rec, 'plain', 'Plain once the restart wrote its first hook line');
+  const log = await h.js(rec.win, VIEW_LOG_END);
+  const shown = log.findIndex(x => x.v === 'terminal' && x.startedAt === rec.startedAt);
+  h.assert(shown >= 0, `The face did not show the terminal for the shell's own restart: ${JSON.stringify(log)}.`);
+  const back = log.slice(shown + 1).find(x => x.v === 'plain');
+  h.assert(back && back.at >= rec.startedAt, `Plain came back before the restart's first hook line: ${JSON.stringify(log)}.`);
+  h.note(`A restart by the shell, with no exit for the page: the face showed the terminal from the new start and Plain again once its first hook line came (${log.map(x => x.v).join(', ')}).`);
 }
 
 async function withFake(h) {
@@ -190,6 +272,7 @@ async function withFake(h) {
     h.note(`${KEYS} and [ask] each turned the face to the terminal, 1 answered there, and Plain came back.`);
     await linksAndKeys(h, rec, run.screen);
     await crashThenAsk(h, rec, run);
+    await quietRestart(h, rec, run);
     await dropDoor(h, rec);
   } finally {
     if (run) run.stop();
@@ -235,22 +318,26 @@ async function links(h, rec) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p14-links-'));
   const caught = catchOpens(h);
   try {
-    const page = path.join(dir, 'smoke page.html'), bat = path.join(dir, 'run.bat');
+    const page = path.join(dir, 'smoke page.html'), bat = path.join(dir, 'run.bat'), sh = path.join(dir, 'deploy.sh');
     fs.writeFileSync(page, '<!doctype html><title>Smoke</title>\n');
     fs.writeFileSync(bat, 'rem smoke\r\n');
-    const to = { web: WEB, file: pathToFileURL(page).href, bat: pathToFileURL(bat).href };
-    const text = ['', osc8(to.web, LABELS.web), osc8(to.file, LABELS.file), osc8(to.bat, LABELS.bat), `See ${TYPED} for more.`, ''].join('\r\n');
+    fs.writeFileSync(sh, 'echo smoke\n');
+    const to = { web: WEB, file: pathToFileURL(page).href, bat: pathToFileURL(bat).href, sh: pathToFileURL(sh).href };
+    const text = ['', osc8(to.web, LABELS.web), osc8(to.file, LABELS.file), osc8(to.bat, LABELS.bat), osc8(to.sh, LABELS.sh), `See ${TYPED} for more.`, ''].join('\r\n');
     await h.js(rec.win, `new Promise(r => term.write(${JSON.stringify(text)}, () => r(true)))`);
     await clickLink(h, rec, LABELS.web, caught, 1);
     await clickLink(h, rec, LABELS.file, caught, 2);
     h.assert(await h.js(rec.win, "typeof WebLinksAddon === 'object'"), 'The link addon did not load from /vendor.');
     await clickLink(h, rec, TYPED, caught, 3);
-    const how = await h.js(rec.win, clickLabel(LABELS.bat));
-    h.assert(how === 'clicked', `The link ${LABELS.bat} was ${how}.`);
-    await h.until(async () => (await h.js(rec.win, SAY)) === REFUSED, { what: 'the .bat link to be refused in a sentence' });
+    for (const kind of ['bat', 'sh']) {
+      await h.js(rec.win, "say(''); true");
+      const how = await h.js(rec.win, clickLabel(LABELS[kind]));
+      h.assert(how === 'clicked', `The link ${LABELS[kind]} was ${how}.`);
+      await h.until(async () => (await h.js(rec.win, SAY)) === REFUSED, { what: `the .${kind} link to be refused in a sentence` });
+    }
     await h.wait(NOTHING_MS);
     h.assert(JSON.stringify(caught.calls) === JSON.stringify([to.web, to.file, TYPED]), `openExternal was asked for ${caught.calls.join(', ')}.`);
-    h.note(`OSC 8 links opened ${to.web} and a temp .html file, the link addon opened a typed address, and the .bat file was refused: ${REFUSED}`);
+    h.note(`OSC 8 links opened ${to.web} and a temp .html file, the link addon opened a typed address, and a .bat and a .sh file were refused: ${REFUSED}`);
   } finally {
     caught.restore();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -277,6 +364,20 @@ async function ctrlKeys(h, rec, screen) {
   h.note('Ctrl+T reached the terminal' + (screen ? ' and Claude Code' : '') + '; Ctrl+Shift+T switched the view twice and reached nothing.');
 }
 
+// Ctrl+Shift+T from the terminal with Shift let go before T: T comes up as t. Back in Plain, a double / still clears the
+// box, so no key was left counted as held.
+async function heldKeys(h, rec) {
+  await keyRun(h, rec, 'term', SHIFT_FIRST);
+  await viewIs(h, rec, 'plain', 'Ctrl+Shift+T to switch to Plain');
+  await h.js(rec.win, "document.querySelector('#box').value = 'abc'; true");
+  await h.wait(QUIET_MS_BEFORE_TAPS);
+  const tap = `(() => { const el = document.querySelector('#box'); for (const [type, key, code] of ${JSON.stringify(SLASH)}) el.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true, composed: true })); })`;
+  await h.js(rec.win, `new Promise(r => { const tap = ${tap}; tap(); setTimeout(() => { tap(); r(true); }, ${TAP_GAP_MS}); })`);
+  await h.until(async () => (await h.js(rec.win, "document.querySelector('#box').value")) === '', { timeout: CLEARED_MS, what: 'a double / to clear the box after Shift was let go before T' })
+    .catch(async e => { throw new Error(`${e.message} The keys held were ${JSON.stringify(await h.js(rec.win, '[...down]'))}.`); });
+  h.note('Ctrl+Shift+T with Shift let go before T switched to Plain, and a double / then still cleared the box.');
+}
+
 async function linksAndKeys(h, rec, screen) {
   await click(h, rec, '#vTerm');
   await viewIs(h, rec, 'terminal', 'the terminal once its tab was pressed');
@@ -284,6 +385,7 @@ async function linksAndKeys(h, rec, screen) {
   h.assert(hidden, 'In Plain the terminal is not kept laid out and hidden.');
   await links(h, rec);
   await ctrlKeys(h, rec, screen);
+  await heldKeys(h, rec);
 }
 
 // A drop round the orb: its button calls sat.open, which the viewer part answers; until it is there the door says so.
@@ -331,6 +433,44 @@ async function byHandViews(h, rec, write) {
   h.note('Hook lines by hand: Plain showed Step 1 of 3 and its done list; keys, a picker and a sign-in each turned the face to the terminal, and Plain came back.');
 }
 
+// A start the shell made by itself, by hand: views.started names a start this page did not make, as the views part does
+// for a restart, and the face shows the terminal until that start's first hook line.
+async function shellStartByHand(h, rec, write) {
+  await click(h, rec, '#vPlain');
+  await viewIs(h, rec, 'plain', 'Plain before the shell names a start');
+  const at = Date.now();
+  h.ctx.send(rec, 'views.started', { startedAt: at });
+  await viewIs(h, rec, 'terminal', 'the terminal for a start the shell made');
+  const facts = JSON.parse(await h.js(rec.win, FACTS));
+  h.assert(facts.started === true && facts.ended === false && facts.startedAt === at, `After the shell named a start the page had ${JSON.stringify(facts)}.`);
+  write([{ e: 'session', session: SESSION, source: 'resume' }]);
+  await viewIs(h, rec, 'plain', 'Plain once that start wrote its first hook line');
+  h.note('A start the shell named by itself showed the terminal until its first hook line, and Plain came back.');
+}
+
+// Ctrl+V in the terminal, by hand: the words reach it without the controls inside them, so an end of paste among them
+// cannot end Claude Code's paste early and leave the rest to run as typed keys.
+async function pasteInTerm(h, rec) {
+  await click(h, rec, '#vTerm');
+  await viewIs(h, rec, 'terminal', 'the terminal, to paste into');
+  const sent = await h.js(rec.win, 'window.__sent.length');
+  await h.js(rec.win, `(() => { const d = new DataTransfer(); d.setData('text/plain', ${JSON.stringify(PASTED_IN)});
+    term.textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true, composed: true })); return true; })()`);
+  const got = await h.until(async () => (await h.js(rec.win, `window.__sent.slice(${sent}).join('')`)) || '', { what: 'the paste to reach the terminal' });
+  const body = got.replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
+  h.assert(body === P.pasteText(PASTED_IN), `The terminal sent ${JSON.stringify(got)} for the paste.`);
+  h.note('Words pasted into the terminal reached it without the controls inside them, an end of paste among them.');
+}
+
+// Claude Code ended, by hand, and words with Enter came for it: nothing is started, the page stays ended.
+async function endedByHand(h, rec) {
+  rec.win.webContents.send('term-exit', 0);
+  await h.until(async () => JSON.parse(await h.js(rec.win, FACTS)).ended === true, { what: 'the page to hear Claude Code ended' });
+  await endedWhileWordsWait(h, rec);
+  h.assert(!rec.term, 'Claude Code was started with --no-prompt.');
+  h.note('After an end, the line asking for Enter started nothing: Plain kept Restart, and the box said Claude Code had ended and kept its words.');
+}
+
 async function byHand(h) {
   const rec = h.ctx.openOrb(MODEL, { quiet: true });
   try {
@@ -339,12 +479,16 @@ async function byHand(h) {
     await h.js(rec.win, RECORD);
     h.assert(!rec.term, 'Opening the orb started Claude Code with --no-prompt.');
     h.assert((await h.js(rec.win, VIEW)) === 'terminal', 'Before its first hook event the face did not show the terminal.');
-    await byHandViews(h, rec, handWriter(rec));
+    const write = handWriter(rec);
+    await byHandViews(h, rec, write);
     await shiftEnter(h, rec);
     await sendFromBox(h, rec, 'Smoke plain words');
     h.note('The box words, then Enter, left the terminal; Shift with Enter sent nothing.');
     await linksAndKeys(h, rec, null);
     await dropDoor(h, rec);
+    await pasteInTerm(h, rec);
+    await shellStartByHand(h, rec, write);
+    await endedByHand(h, rec);
     h.assert(!rec.term, 'Claude Code was started with --no-prompt.');
   } finally {
     await S.closeOrb(h, rec);

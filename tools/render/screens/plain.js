@@ -4,8 +4,10 @@
 //   plain-question.png, plain-failed.png        a question asked in words, and Claude Code ended, with Restart
 //   terminal-keys.png                            the real terminal, which opens by itself when Claude Code needs keys
 //   sats-open.png, sats-small.png                3 running, 2 done and 30 workflow drops round the open and small orb
+//   say-460.png, say-small.png                   the longest sentence the orb says for a moment, open at 460 and small
 //   bench.json                                   300 frames of the open 540 orb with its 35 drops, dragged while words come
-// Every line of words on the face must sit inside the face's circle, and nothing in Plain may be cut off.
+// Every line of words on the face must sit inside the face's circle, and nothing in Plain may be cut off. Every sentence
+// the orb says for a moment (tell) fits whole in its line, open at 460 and under the small orb.
 const SAT = require('../../../lib/satellite-model');
 
 const SIZES = Object.freeze([460, 540, 640]);
@@ -198,6 +200,56 @@ async function drops(kit) {
   return { shot: shot.file, drawn, bench };
 }
 
+// Runs in the page: every sentence tell() may show, each told in turn, and whether it fits whole in its line. Open, the
+// line sits low in the face, so it must also stay out of the meter's line; small, the name tag must stay in the window.
+const TELLS = "[...Object.values(P.WHY), P.sendPlan('').why, P.sendPlan('x'.repeat(P.MAX_SEND + 1)).why, ...Object.values(BOX_SAYS)]";
+function toldFits(sentences) {
+  const line = document.querySelector(isOpen ? '#say' : '#state'), meter = document.querySelector('#meter'), tag = document.querySelector('.tag span');
+  const across = (a, b) => a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+  return sentences.map(text => {
+    tell(text);
+    const r = line.getBoundingClientRect(), t = tag.getBoundingClientRect(), m = meter.getBoundingClientRect();
+    const box = b => `${Math.round(b.left)} to ${Math.round(b.right)} across, ${b.top.toFixed(1)} to ${b.bottom.toFixed(1)} down`;
+    const problems = [line.scrollWidth > line.clientWidth && 'too wide', line.scrollHeight > line.clientHeight && 'cut after two lines',
+      isOpen && getComputedStyle(meter).visibility !== 'hidden' && across(r, m) && 'over the meter',
+      !isOpen && (t.left < 0 || t.top < 0 || t.right > innerWidth || t.bottom > innerHeight) && `out of the ${innerWidth} by ${innerHeight} window (${box(t)})`,
+      !isOpen && line.title !== text && 'no title'].filter(Boolean);
+    return { text, lines: Math.round(r.height / parseFloat(getComputedStyle(line).lineHeight)), problems };
+  });
+}
+
+async function tells(kit) {
+  const out = {};
+  const open = await openAt(kit, SIZES[0]);
+  await open.js(emitStatus(WORKING));
+  out.open = await toldSentences(kit, open, 'say-460.png');
+  open.close();
+  const small = await kit.open({ path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, transparent: true, inject: [kit.shell({})] });
+  await small.until("!!document.querySelector('#title') && document.querySelector('#title').textContent.length > 0");
+  await small.js(emitStatus(WORKING));
+  await small.wait(250);   // the keys the page loads after it boots paint the name tag once more
+  out.small = await toldSentences(kit, small, 'say-small.png');
+  small.close();
+  return out;
+}
+
+// Each sentence told in the page, then the longest told again for its picture; open, the face's words are checked too.
+async function toldSentences(kit, page, name) {
+  const sentences = await page.js(TELLS);
+  const fits = await page.js('(' + toldFits.toString() + ')(' + JSON.stringify(sentences) + ')');
+  const longest = sentences.reduce((a, b) => (b.length > a.length ? b : a), '');
+  await page.js('tell(' + JSON.stringify(longest) + '); true');
+  await page.wait(250);    // a frame painted with it, as look() waits for one
+  const face = await page.js("isOpen ? (" + wordsOutside.toString() + ")() : null");
+  const told = await page.js(`document.querySelector(isOpen ? '#say' : '#state').textContent === ${JSON.stringify(longest)}`);
+  const shot = await page.shot(name);
+  const bad = fits.filter(f => f.problems.length).map(f => `${JSON.stringify(f.text)} ${f.problems.join(', ')}`);
+  if (face && face.out.length) bad.push('outside the face: ' + face.out.join(', '));
+  if (!told) bad.push('the picture does not hold the sentence');
+  if (bad.length) kit.fail(name + ': ' + bad.join('; ') + '.');
+  return { shot: shot.file, longest, lines: (fits.find(f => f.text === longest) || {}).lines, told: fits.length, problems: bad };
+}
+
 async function smallDrops(kit) {
   const list = satellites(), pad = padFor(SMALL, list);
   const page = await kit.open({ path: '/orb?id=fable&test', width: SMALL.width + 2 * pad, height: SMALL.height + 2 * pad, transparent: true, inject: [kit.shell({})] });
@@ -215,5 +267,5 @@ async function smallDrops(kit) {
 module.exports = async function plain(kit) {
   kit.route('GET /api/state', () => kit.state(STATE_EXTRAS));
   const shots = await sizes(kit);
-  return { shots, open: await drops(kit), small: await smallDrops(kit) };
+  return { shots, open: await drops(kit), small: await smallDrops(kit), told: await tells(kit) };
 };

@@ -9,6 +9,10 @@
 //   views.set    the view the face shows now (rec.view), so the rest of the shell can read it.
 //   views.pad    room around the orb for its drops: the small window grows by twice the pad, the open one too, and the
 //                window is placed again around the orb's own middle.
+// It also tells an orb's page each start of Claude Code it sees output from (the event views.started, {startedAt}), a
+// restart by the shell included, which the page hears no exit for. Only real Claude Code output comes on the bus's
+// term-data; the shell's own lines to a page (asking for Enter, or saying words were dropped) never do, so they never
+// pass for a start.
 // /api/state?orb=<key> also carries the orb's meter, its status without the local part, and its view. sat.open, which
 // a click on a drop calls, belongs to the viewer part; until it is there the door answers with a sentence.
 const fs = require('fs');
@@ -100,6 +104,17 @@ function setDoor(rec, payload) {
   return { ok: true, view };
 }
 
+// The start each orb's page was last told of, by the time main.js startTerm gave it; a closed orb's entry goes with it.
+function startTeller(ctx) {
+  const told = new WeakMap();
+  return rec => {
+    const at = isObj(rec) && count(rec.startedAt) ? rec.startedAt : 0;
+    if (!at || told.get(rec) === at) return;
+    told.set(rec, at);
+    ctx.send(rec, 'views.started', { startedAt: at });
+  };
+}
+
 function padDoor(ctx) {
   return (rec, payload) => {
     const asked = isObj(payload) ? payload.pad : NaN;
@@ -115,7 +130,7 @@ function padDoor(ctx) {
 }
 
 /**
- * Starts the views part.
+ * Starts the views part: its doors, the /vendor entry, the orb's extras in /api/state, and the starts it tells pages of.
  * @param {object} ctx the shell context
  * @param {{openExternal?: Function, isFile?: Function, realPath?: Function}} [deps] stand-ins for tests
  */
@@ -130,6 +145,7 @@ function start(ctx, deps = {}) {
   ctx.doors.handle('views.set', [...ORB_KINDS], forOrb(setDoor));
   ctx.doors.handle('views.pad', [...ORB_KINDS], forOrb(padDoor(ctx)));
   ctx.extendState(rec => (isObj(rec) ? { meter: meterOf(rec), status: statusOf(rec), view: viewOf(ctx, rec) } : {}));
+  ctx.bus.on('term-data', startTeller(ctx));
 }
 
 module.exports = { start, PAD_MOST };

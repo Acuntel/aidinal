@@ -36,6 +36,10 @@
   .tag span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); }
   .tag b { display:block; font:600 12.5px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tag small { display:block; font:10.5px/1.3 "Segoe UI",sans-serif; color:#b4c9bc; white-space:nowrap; }
+  /* a sentence for a moment under a small orb: in the name's place, on up to two lines, the whole of it in the line's title.
+     The name comes back with the next paint of the tag. */
+  .tag.told b { display:none; }
+  .tag.told small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow:hidden; overflow-wrap:anywhere; }
   body.working .tag small { color:#c2efd0; } body.done .tag small, body.waiting .tag small { color:#ff8a1f; } body.listening .tag small { color:#e5fff5; }
 
   .face { position:absolute; inset:4.5%; border-radius:50%; cursor:default; overflow:hidden;
@@ -84,7 +88,11 @@
   .box::placeholder { color:#7d9188; }
   .meter { position:absolute; left:19%; right:19%; bottom:13.5%; text-align:center; font-family:Consolas,monospace; font-size:10.5px; line-height:1.3; color:#8fa59a;
            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
-  .say { position:absolute; left:26%; right:26%; bottom:7.5%; text-align:center; color:#8fa59a; font:10.5px/1.3 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  /* the orb's own line: a hint, or a sentence for a moment on up to two lines. Two lines reach the meter's line on the
+     smaller orbs, so the meter steps aside while they show. */
+  .meter.aside { visibility:hidden; }
+  .say { position:absolute; left:26%; right:26%; bottom:7.5%; text-align:center; color:#8fa59a; font:10.5px/1.3 "Segoe UI",sans-serif;
+         display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; pointer-events:none; }
   .say.on { color:#fff; } .say.bad { color:#ffa9a0; }
 </style>
 </head>
@@ -292,7 +300,9 @@ function nameTag() {
   const st = orbStatus && SHOWN[orbStatus.state] === state ? orbStatus.state : state, word = listening ? 'listening' : WORDS[st] || '';
   const named = topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : ''), mins = st === 'working' && orbStatus && orbStatus.minutes > 0 ? ' · ' + orbStatus.minutes + ' min' : '';
   if (shell && shell.title) shell.title((named ? named + ' · ' : '') + M.name + (word ? ' · ' + word : ''));
-  $('#title').textContent = named || M.name; $('#state').textContent = (named ? M.name : M.kind === 'claude' ? 'Claude Code' : 'local') + (word ? ' · ' + word + mins : '');
+  const line = $('#state');
+  $('#title').textContent = named || M.name; line.textContent = (named ? M.name : M.kind === 'claude' ? 'Claude Code' : 'local') + (word ? ' · ' + word + mins : '');
+  $('.tag').classList.remove('told'); line.removeAttribute('title');
 }
 function paintTag() {
   if (!M) return;
@@ -301,11 +311,17 @@ function paintTag() {
   if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
 }
 function setState(s) { if (state === s) return; state = s; paintTag(); draw(); if (s === 'done' || s === 'waiting') nudge(.045); else run(); }
-function say(text, cls = '') { const e = $('#say'); e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : ''); }
-// A sentence for a moment: in the open orb's own line, or under a small one.
+function say(text, cls = '') {
+  const e = $('#say'), meter = $('#meter');
+  e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : '');
+  meter.classList.toggle('aside', Boolean(text) && e.getBoundingClientRect().top < meter.getBoundingClientRect().bottom);
+}
+// A sentence for a moment: in the open orb's own line, or under a small one, each on up to two lines.
 function tell(text, cls = 'bad') {
   clearTimeout(tellTimer);
-  if (isOpen) { say(text, cls); tellTimer = setTimeout(paintTag, 5000); } else { $('#state').textContent = text; tellTimer = setTimeout(nameTag, 5000); }
+  if (isOpen) { say(text, cls); tellTimer = setTimeout(paintTag, 5000); return; }
+  const line = $('#state');
+  line.textContent = text; line.title = text; $('.tag').classList.add('told'); tellTimer = setTimeout(nameTag, 5000);
 }
 // A name Claude Code gives its own session (the same words a terminal tab shows), without its spinner mark.
 function fromTitle(t) { t = String(t || '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); return /^claude( code)?$/i.test(t) ? '' : t; }
@@ -363,12 +379,15 @@ $('#plain').addEventListener('click', e => { if (e.target.closest('[data-act="re
 
 /* ---------- the box: Enter sends it to Claude Code as a paste, then Enter; Shift and Enter make a new line ---------- */
 const box = $('#box');
+// What the orb says when the box has nothing running to go to, and when a picture went in.
+const BOX_SAYS = Object.freeze({ ended: 'Claude Code has ended. Restart it, then send this again.', notYet: 'Claude Code is not running in this orb yet.',
+  picture: 'The picture is in. It goes with your next message.' });
 function fitBox() { box.style.height = 'auto'; box.style.height = box.scrollHeight + 2 + 'px'; }
 box.addEventListener('input', fitBox);
 function sendBox() {
   const plan = P.sendPlan(box.value);
   if (!plan.ok) { tell(plan.why); return; }
-  if (!started || !term) { tell(ended ? 'Claude Code has ended. Restart it, then send this again.' : 'Claude Code is not running in this orb yet.'); return; }
+  if (!started || !term) { tell(ended ? BOX_SAYS.ended : BOX_SAYS.notYet); return; }
   if (plan.slash) slashAt = Date.now();
   for (const s of plan.steps) { if (typeof s.paste === 'string') term.paste(s.paste); else setTimeout(() => term.input('\r', false), s.after); }
   box.value = ''; fitBox(); setChoice(null);
@@ -394,10 +413,19 @@ function makeTerm() {
 }
 const ENDED = '\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n';
 if (shell && shell.onTermData) {
-  // Output from a start this page did not make (the shell's own restart): it counts from now, so the terminal shows
-  // until that start's first hook line.
-  shell.onTermData(d => { if (!started) { started = true; ended = false; startedAt = Date.now(); } if (term) term.write(d); else early = (early + d).slice(-200000); });
+  // What comes for the terminal is only written into it. The shell writes lines of its own there too (asking for Enter,
+  // or saying words were dropped), so output never counts as a start: the shell names each start (onStarted).
+  shell.onTermData(d => { if (term) term.write(d); else early = (early + d).slice(-200000); });
   shell.onTermExit(() => { started = false; ended = true; if (term) term.write(ENDED); else early += ENDED; face(); });
+}
+// A start the shell saw Claude Code's output from: this page's own, or one the shell made by itself, such as a restart
+// for an account switch, which ends the last start with no exit to hear. It counts from the shell's own time, so the
+// terminal shows until that start's first hook line, and Enter or Restart start nothing while it runs.
+function onStarted(p) {
+  const at = p && typeof p === 'object' && Number.isFinite(p.startedAt) ? p.startedAt : 0;
+  if (!at || at < startedAt || (started && at === startedAt)) return;
+  started = true; ended = false; startedAt = at;
+  if (M) face();
 }
 // Starts Claude Code in this orb: on the first open, and after it ended only when the person asks.
 function begin(asked = false) {
@@ -429,7 +457,7 @@ async function foldOrb() {
 new ResizeObserver(() => { if (isOpen && fit) { try { fit.fit(); } catch { /* hidden for a moment */ } } }).observe($('#screen'));
 window.addEventListener('resize', () => { if (isOpen && shell) shell.mode('open').then(d => { sizeWater(d); layoutSats(); face(); }); else layoutSats(); });
 if (shell && shell.onState) shell.onState(s => setState(s === 'working' || s === 'done' || s === 'waiting' ? s : 'idle'));
-if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); }
+if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); }
 
 /* ---------- copy and paste: text goes in as a paste; a picture is handed to Claude Code as a picture ---------- */
 function selectedText() {
@@ -438,18 +466,24 @@ function selectedText() {
   return String(getSelection() || '');
 }
 function copyOut() { const t = selectedText(); if (t && shell) shell.copy(t); if (term && shownView === 'terminal') term.clearSelection(); }
+// Text pasted into the terminal goes in without the controls that would act as keys inside the paste (pasteText).
 async function pasteIn() {
   if (!shell) return; const c = (await shell.clip()) || {};
-  if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(c.text); pasteWords(c.text); }
+  if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(P.pasteText(c.text)); pasteWords(c.text); }
   else if (c.image && started) shell.termWrite('\x1bv');   // Alt+V: Claude Code picks the picture up from the clipboard itself
+}
+// Ctrl+V in the terminal: the same paste as pasteIn's, in place of xterm's own, which keeps every control.
+function pasteIntoTerm(e, text) {
+  if (!term || !(e.target instanceof Element) || !e.target.closest('#screen')) return;
+  e.preventDefault(); e.stopPropagation(); term.paste(P.pasteText(text));
 }
 window.addEventListener('paste', e => {
   const d = e.clipboardData; if (!d) return;
   const text = d.getData('text/plain');
-  if (text) { pasteWords(text); return; }
+  if (text) { pasteWords(text); pasteIntoTerm(e, text); return; }
   if (![...d.items].some(i => i.kind === 'file' && /^image\//.test(i.type))) return;
   e.preventDefault(); e.stopPropagation();
-  if (shell && started) { shell.termWrite('\x1bv'); tell('The picture is in. It goes with your next message.', 'on'); }
+  if (shell && started) { shell.termWrite('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
 }, true);
 // Two quick slashes clear the box; in the terminal, as Brady's script does: a space, then Escape three times.
 function clearBox() {
@@ -462,7 +496,10 @@ function clearBox() {
 const OWN_KEYS = { shortcuts: [['orb.send', 'press', 'Enter'], ['orb.copy', 'press', 'Ctrl+C'], ['orb.paste', 'press', 'Ctrl+V'], ['orb.copyOrPaste', 'press', 'Ctrl+Insert'],
   ['orb.clearBox', 'double', '/'], ['orb.toggleView', 'press', 'Ctrl+Shift+T']].map(([action, type, key]) => ({ owner: 'app', action, gesture: { type, key } })) };
 let keyFile = OWN_KEYS, keyState = null, settleTimer = 0;
+// The keys held down, each by where it is on the keyboard: its name can change between going down and coming up (Shift
+// let go before T, or an input method's Process), and a key left here would keep the double / from ever settling.
 const down = new Set();
+const heldKey = e => e.code || e.key;
 async function loadKeys() {
   const a = await call('shortcuts.get');
   if (a && Array.isArray(a.shortcuts)) keyFile = { timings: a.timings, shortcuts: a.shortcuts };
@@ -472,7 +509,7 @@ async function loadKeys() {
 }
 function decideKey(ev) { const a = window.AidinalOrbKeys.decide(ev, shownView, keyState, keyFile, talkKeys); keyState = a.state; return a; }
 function onKey(e) {
-  if (e.type === 'keydown') down.add(e.key); else down.delete(e.key);
+  if (e.type === 'keydown') down.add(heldKey(e)); else down.delete(heldKey(e));
   const a = decideKey({ type: e.type, key: e.key, code: e.code, keyCode: e.keyCode, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     repeat: e.repeat, t: e.timeStamp, selected: Boolean(selectedText()) });
   if (!a.pass) e.stopPropagation();

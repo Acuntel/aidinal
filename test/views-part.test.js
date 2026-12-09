@@ -162,20 +162,42 @@ test('link.open opens web links from an orb, the main orb and a viewer, and from
   assert.equal(opened.length, 3, 'nothing else was opened');
 });
 
-test('link.open opens a file that is there and is not a program, and says why it opens nothing else', async t => {
+test('link.open opens a file that is there and shows a page, and says why it opens nothing else', async t => {
   const dir = tempDir('links');
-  const html = path.join(dir, 'mock page.html'), bat = path.join(dir, 'run.bat');
+  const html = path.join(dir, 'mock page.html'), bat = path.join(dir, 'run.bat'), sh = path.join(dir, 'deploy.sh'), py = path.join(dir, 'clean.pyw');
   fs.writeFileSync(html, '<p>A mock.</p>');
-  fs.writeFileSync(bat, 'echo hi');
+  for (const script of [bat, sh, py]) fs.writeFileSync(script, 'echo hi');
   const { call, opened } = startPart(t);
-  const href = new URL(`file:///${html.replace(/\\/g, '/')}`).href;
-  assert.deepEqual(await call('link.open', { uri: href }), { ok: true, kind: 'file' });
-  assert.deepEqual(opened, [href]);
-  const batRef = new URL(`file:///${bat.replace(/\\/g, '/')}`).href;
-  assert.match((await call('link.open', { uri: batRef })).error, /program or a script/);
-  assert.match((await call('link.open', { uri: new URL(`file:///${path.join(dir, 'gone.html').replace(/\\/g, '/')}`).href })).error, /not there/);
+  const ref = file => new URL(`file:///${file.replace(/\\/g, '/')}`).href;
+  assert.deepEqual(await call('link.open', { uri: ref(html) }), { ok: true, kind: 'file' });
+  assert.deepEqual(opened, [ref(html)]);
+  for (const script of [bat, sh, py]) assert.equal((await call('link.open', { uri: ref(script) })).error, P.WHY.type, script);
+  assert.match((await call('link.open', { uri: ref(path.join(dir, 'gone.html')) })).error, /not there/);
   assert.match((await call('link.open', { uri: new URL(`file:///${dir.replace(/\\/g, '/')}/`).href })).error, /./, 'a folder is not a file');
   assert.equal(opened.length, 1);
+});
+
+test('the part tells an orb page of each start of Claude Code it sees output from, a restart by the shell included', t => {
+  const dir = tempDir('starts');
+  const { ctx } = startPart(t);
+  const sent = () => ctx.called('send').filter(a => a[1] === 'views.started');
+  const rec = orbRec(dir, { term: {}, startedAt: 5000 });
+  // Only real Claude Code output comes on the bus (main.js termData); the shell's own lines to a page never do.
+  ctx.bus.emit('term-data', rec, 'Claude Code 2.1');
+  ctx.bus.emit('term-data', rec, '> ');
+  assert.deepEqual(sent(), [[rec, 'views.started', { startedAt: 5000 }]], 'once for each start');
+  // A quiet restart (an account switch): main.js startTerm gives the same orb a new start, and the page hears no exit.
+  Object.assign(rec, { term: {}, startedAt: 9000 });
+  ctx.bus.emit('term-data', rec, 'Claude Code 2.1');
+  assert.deepEqual(sent().slice(1), [[rec, 'views.started', { startedAt: 9000 }]]);
+  ctx.bus.emit('term-data', rec, 'more');
+  assert.equal(sent().length, 2);
+  const other = orbRec(dir, { key: 'fable#2', term: {}, startedAt: 5000 });
+  ctx.bus.emit('term-data', other, 'x');
+  assert.deepEqual(sent()[2], [other, 'views.started', { startedAt: 5000 }], 'each orb has its own starts');
+  for (const odd of [orbRec(dir, { startedAt: 0 }), orbRec(dir, { startedAt: -4 }), orbRec(dir, { startedAt: 'soon' }), null, 'fable#1']) ctx.bus.emit('term-data', odd, 'x');
+  assert.equal(sent().length, 3, 'nothing without a start');
+  assert.deepEqual(ctx.problems, []);
 });
 
 test('link.open says so in a sentence when the browser cannot be reached', async t => {
@@ -273,6 +295,27 @@ test('orb.html starts Claude Code on open only the first time, and again only wh
   assert.match(ORB_HTML, /key === 'Enter'[^\n]*!started[^\n]*begin\(true\)/, 'Enter in the terminal starts it again');
   assert.doesNotMatch(ORB_HTML, /lastData > 10000/, 'the ten-second idle guess is gone');
   assert.doesNotMatch(ORB_HTML, /api\('usage'\)/, 'the usage poll is gone');
+});
+
+test('orb.html learns a start only from the shell: lines in its terminal never count as one', () => {
+  const onData = /shell\.onTermData\(([^\n]*)\);/.exec(ORB_HTML);
+  assert.ok(onData, 'the page writes what the terminal gets');
+  assert.doesNotMatch(onData[1], /\b(?:started|ended|startedAt)\s*=/, 'output alone never makes a start');
+  assert.match(ORB_HTML, /\.on\('views\.started',/, 'the shell names each start, its own restarts included');
+});
+
+test('orb.html pastes into the terminal only words without the controls that would act as keys inside a paste', () => {
+  const pastes = ORB_HTML.match(/term\.paste\([^;]*\);/g) || [];
+  assert.ok(pastes.length >= 3, `the box, the paste menu and Ctrl+V each paste: ${pastes.join(' ')}`);
+  for (const p of pastes) assert.match(p, /^term\.paste\((?:s\.paste\)|P\.pasteText\()/, p);
+  assert.match(ORB_HTML, /pasteIntoTerm\(e, text\)/, 'Ctrl+V in the terminal goes through the same paste, not xterm\'s own');
+});
+
+test('orb.html keeps the keys held down by where they are, so a key let go under another name is still let go', () => {
+  assert.doesNotMatch(ORB_HTML, /down\.(?:add|delete)\(e\.key\)/, 'e.key changes with Shift and with an input method');
+  assert.match(ORB_HTML, /down\.add\(heldKey\(e\)\)/);
+  assert.match(ORB_HTML, /down\.delete\(heldKey\(e\)\)/);
+  assert.match(ORB_HTML, /const heldKey = e => e\.code \|\| e\.key/);
 });
 
 test('orb.html takes its keys from lib/orb-keys.js and the shortcuts door, and never names the talk key itself', () => {

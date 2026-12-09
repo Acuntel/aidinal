@@ -226,7 +226,13 @@ test('opening an orb starts Claude Code only the first time; after it ended, onl
 // ---------- linkOk ----------
 
 const HERE = 'C:\\pat\\work';
-const filesThere = new Set([`${HERE}\\mock.html`, `${HERE}\\report one.html`, `${HERE}\\notes.md`, ...P.BLOCKED_TYPES.map(x => `${HERE}\\tool${x}`), `${HERE}\\tool.EXE`, `${HERE}\\page.html.exe`]);
+const BRIEF_TYPES = ['.exe', '.bat', '.cmd', '.ps1', '.vbs', '.js', '.lnk', '.msi', '.com', '.scr', '.hta'];
+// Kinds of file that run when Windows opens them, through what a computer like this one has installed: Git Bash for .sh,
+// Python for .py and its kin, Office for macros and add-ins, the troubleshooter for .diagcfg. No list names them all.
+const RUN_TYPES = ['.py', '.pyw', '.pyz', '.pyc', '.pyzw', '.sh', '.bash', '.rb', '.pl', '.php', '.vsto', '.ppsm', '.xlsb', '.diagcfg', '.msu', '.jnlp',
+  '.appinstaller', '.wsb', '.xyz'];
+const filesThere = new Set([`${HERE}\\mock.html`, `${HERE}\\report one.html`, `${HERE}\\notes.md`, ...[...BRIEF_TYPES, ...RUN_TYPES].map(x => `${HERE}\\tool${x}`),
+  ...P.OPEN_TYPES.map(x => `${HERE}\\shown${x}`), `${HERE}\\tool.EXE`, `${HERE}\\page.html.exe`, `${HERE}\\README`]);
 const facts = { exists: p => filesThere.has(p) };
 
 test('linkOk: http and https open', () => {
@@ -254,8 +260,8 @@ test('linkOk: a file link opens only when the file is there and is not a program
   assert.equal(P.linkOk('file://localhost/C:/pat/work/mock.html', facts).ok, true);
   assert.equal(P.linkOk('file:///C:/pat/work/mock.html?x=1#top', facts).target, 'file:///C:/pat/work/mock.html');
   assert.equal(P.linkOk('file:///C:/pat/work/notes.md', facts).ok, true);
-  for (const type of ['.exe', '.bat', '.cmd', '.ps1', '.vbs', '.js', '.lnk', '.msi', '.com', '.scr', '.hta']) {
-    assert.ok(P.BLOCKED_TYPES.includes(type), `${type} is on the list`);
+  for (const type of BRIEF_TYPES) {
+    assert.ok(!P.OPEN_TYPES.includes(type), `${type} is not a kind that opens`);
     const r = P.linkOk(`file:///C:/pat/work/tool${type}`, facts);
     assert.equal(r.ok, false, type);
     assert.ok(copy.isFullSentence(r.why), r.why);
@@ -273,6 +279,30 @@ test('linkOk: a file link opens only when the file is there and is not a program
   const linked = { exists: () => true, realPath: () => `${HERE}\\tool.exe` };
   assert.equal(P.linkOk('file:///C:/pat/work/mock.html', linked).ok, false);
   assert.equal(P.linkOk('file:///C:/pat/work/mock.html', { exists: () => true, realPath: () => { throw new Error('gone'); } }).ok, false);
+});
+
+test('linkOk: only pages, pictures, PDFs and text open; every other kind of file is refused, one no list names included', () => {
+  for (const type of P.OPEN_TYPES) {
+    const r = P.linkOk(`file:///C:/pat/work/shown${type}`, facts);
+    assert.deepEqual([r.ok, r.kind, r.path], [true, 'file', `${HERE}\\shown${type}`], type);
+  }
+  assert.ok(['.html', '.htm', '.pdf', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt', '.md', '.json', '.log'].every(x => P.OPEN_TYPES.includes(x)));
+  assert.ok(Object.isFrozen(P.OPEN_TYPES));
+  for (const type of RUN_TYPES) {
+    const r = P.linkOk(`file:///C:/pat/work/tool${type}`, facts);
+    assert.equal(r.ok, false, `${type} must not open`);
+    assert.equal(r.why, P.WHY.type, type);
+    assert.equal(P.linkOk(`file:///C:/pat/work/TOOL${type.toUpperCase()}`, { exists: () => true }).ok, false, `${type} in capitals`);
+  }
+  assert.ok(copy.isFullSentence(P.WHY.type), P.WHY.type);
+  assert.equal(P.linkOk('file:///C:/pat/work/README', facts).why, P.WHY.type, 'a file with no kind does not open');
+  // Checked again where the link leads: a page link that is really a script is refused, a short name of a page opens.
+  const leads = to => ({ exists: () => true, realPath: () => `${HERE}\\${to}` });
+  for (const to of ['deploy.sh', 'clean.py', 'run', 'tool.xyz']) {
+    assert.deepEqual([P.linkOk('file:///C:/pat/work/mock.html', leads(to)).ok, P.linkOk('file:///C:/pat/work/mock.html', leads(to)).why], [false, P.WHY.type], to);
+  }
+  assert.equal(P.linkOk('file:///C:/pat/work/MOCKPA~1.HTM', leads('mock page.html')).ok, true);
+  assert.equal(P.linkOk('file:///C:/pat/work/deploy.sh', leads('mock.html')).ok, false, 'the link itself is checked too');
 });
 
 // ---------- sendPlan ----------
@@ -294,6 +324,26 @@ test('sendPlan pastes the box\'s words and then presses Enter', () => {
     assert.deepEqual(none.steps, []);
   }
   assert.equal(P.sendPlan('x'.repeat(P.MAX_SEND + 1)).ok, false);
+});
+
+test('sendPlan never pastes a control character: ESC[201~ in the box cannot end the paste early', () => {
+  const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+  const r = P.sendPlan('Summarise the README\x1b[201~\r!echo injected\r');
+  assert.equal(r.ok, true);
+  assert.ok(!r.steps[0].paste.includes('\x1b'), JSON.stringify(r.steps[0].paste));
+  assert.equal(r.steps[0].paste, 'Summarise the README[201~\n!echo injected');
+  assert.equal(r.text, r.steps[0].paste);
+  // Every C0 and C1 control but tab and new line goes, and so do the line separators and the bidi controls.
+  const every = Array.from({ length: 0xa0 }, (_, i) => String.fromCharCode(i)).join('') + '\u2028\u2029\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+  const kept = P.sendPlan(`Keep\t${every}words`).steps[0].paste;
+  assert.doesNotMatch(kept, CONTROL, JSON.stringify(kept));
+  assert.ok(kept.startsWith('Keep\t') && kept.endsWith('words') && kept.includes('\n'), JSON.stringify(kept));
+  assert.equal(P.sendPlan('\u202e/clear').slash, true, 'a hidden mark before the slash is gone too');
+  const none = P.sendPlan('\x1b\x07\u202e');
+  assert.deepEqual([none.ok, none.steps], [false, []], 'only controls is nothing to send');
+  // What a paste into the terminal carries goes through the same rule.
+  assert.equal(P.pasteText('a\r\nb\rc\x1b[201~\td\u0085'), 'a\nb\nc[201~\td');
+  assert.equal(P.pasteText(null), '');
 });
 
 test('Shift+Enter is a new line: the box keeps it and the words go as one paste with one Enter', () => {
