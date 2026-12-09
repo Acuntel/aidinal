@@ -130,10 +130,10 @@ function Step-Calibration([string]$s, $table, $rx) {
 
 # Milliseconds the calibration loop takes now. Load, slower cores and another processor slow it as they slow the
 # guard, so the guard's own time divided by this stays about the same on every computer.
-function Measure-Calibration {
+function Measure-Calibration([int]$rounds = $script:CALIBRATION_ROUNDS) {
   $rx = New-Regex '\bgit\s+push\b'; $table = @{}
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  for ($i = 0; $i -lt $script:CALIBRATION_ROUNDS; $i++) {
+  for ($i = 0; $i -lt $rounds; $i++) {
     $n = Step-Calibration ('git push origin feature-' + ($i % 97)) $table $rx
     if ($n -lt 0) { break }
   }
@@ -141,25 +141,36 @@ function Measure-Calibration {
   return [long]$sw.ElapsedMilliseconds
 }
 
-# Prints {"verdict","why"} for each case line, then {"calibrationMs","decisionsMs"}: the larger of two calibration
-# runs (before and after the cases) and the cases' own time. Never shows a window, never approves, never logs.
+# The calibration loop is also run in this many slices spread between the cases (one loop's worth in all), so a
+# load that comes and goes while the cases run slows the calibration as it slows the cases.
+$script:CALIBRATION_SLICES = 20
+
+# Prints {"verdict","why"} for each case line, then {"calibrationMs","decisionsMs"}: the largest of the calibration
+# runs (before the cases, after them, and the slices spread between them, summed) and the cases' own time. Never
+# shows a window, never approves, never logs.
 function Invoke-CheckFile([string]$file) {
   $script:Mode = 'check'
   $rules = Read-Rules
   $lines = [IO.File]::ReadAllLines((Resolve-PathFrom (Get-Location).ProviderPath $file), $script:Utf8)
   $places = @{ root = ($script:Root -replace '\\', '/'); git = @{} }
   $out = New-Object System.Collections.ArrayList
+  $every = [Math]::Max(1, [Math]::Ceiling($lines.Count / $script:CALIBRATION_SLICES))
+  $sliceRounds = [int]($script:CALIBRATION_ROUNDS / $script:CALIBRATION_SLICES)
+  $spread = 0L; $slices = 0
   $before = Measure-Calibration
-  $sw = [Diagnostics.Stopwatch]::StartNew()
-  foreach ($line in $lines) {
+  $sw = New-Object Diagnostics.Stopwatch
+  for ($k = 0; $k -lt $lines.Count; $k++) {
+    if ($k % $every -eq 0) { $spread += Measure-Calibration $sliceRounds; $slices++ }
+    $line = $lines[$k]
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
-    $d = Invoke-CheckCase $line $rules $places
+    $sw.Start(); $d = Invoke-CheckCase $line $rules $places; $sw.Stop()
     # The same line ConvertTo-Json -Compress writes (both values are plain words), without its cost for each case.
     [void]$out.Add('{"verdict":"' + (ConvertTo-JsonInner ([string]$d.verdict)) + '","why":"' + (ConvertTo-JsonInner ([string]$d.why)) + '"}')
   }
-  $sw.Stop()
   $after = Measure-Calibration
-  [void]$out.Add('{"calibrationMs":' + [Math]::Max($before, $after) + ',"decisionsMs":' + [long]$sw.ElapsedMilliseconds + '}')
+  # The slices, scaled to one whole loop when there were fewer of them (a short file).
+  $spreadMs = if ($slices -gt 0) { [long]($spread * $script:CALIBRATION_SLICES / $slices) } else { 0L }
+  [void]$out.Add('{"calibrationMs":' + [Math]::Max([Math]::Max($before, $after), $spreadMs) + ',"decisionsMs":' + [long]$sw.ElapsedMilliseconds + '}')
   Write-Stream ($out -join [Environment]::NewLine) $false
   return 0
 }
