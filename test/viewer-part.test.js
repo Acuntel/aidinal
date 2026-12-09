@@ -432,6 +432,14 @@ test('no teammate windows in the personal space, for a teammate offline, for my 
   assert.equal(none.windows.length, 0);
 });
 
+test('only a teammate\'s orbs in the workspace shown open, as the workspace part reads them', async t => {
+  const elsewhere = teammate({ workspace: 'shop' });
+  const r = rig(t, { peers: [elsewhere] });
+  r.handle.tick();
+  assert.equal(r.windows.length, 0);
+  assert.deepEqual(await r.ctx.doors.run('peer.open', { person: 'lee', orb: PEER_ORB }, { kind: 'hub' }), { error: 'That orb is not on the map now.' });
+});
+
 test('a teammate\'s orb that comes later takes the first free place in the column, never one in use', t => {
   const base = teammate(), [first] = base.orbs;
   const second = { ...first, id: 'leepc9f2e_mb2k1y0a_0b0b', name: 'Second' }, third = { ...first, id: 'leepc9f2e_mb2k1y0a_0c0c', name: 'Third' };

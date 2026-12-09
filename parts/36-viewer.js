@@ -433,10 +433,13 @@ function peersIn(state, space) {
   }
 }
 
+// A teammate's orb counts only in the workspace it says it is in, as the workspace part reads it.
+const inSpace = (o, space) => isObj(o) && o.workspace === space;
+
 function peerOrb(state, space, who, orbId) {
   const p = peersIn(state, space).find(x => x.person === who);
   if (!p || p.online !== true) return null;
-  const raw = list(p.orbs).find(o => isObj(o) && o.id === orbId);
+  const raw = list(p.orbs).find(o => inSpace(o, space) && o.id === orbId);
   const orb = raw ? mailbox.cleanOrb(raw) : null;
   return orb ? { p, orb } : null;
 }
@@ -447,7 +450,7 @@ const keyOf = t => `${t.person}/${t.orb}`;
 function wantedPeers(state) {
   const sv = spaceView(state);
   if (sv.why) return [];
-  return peersIn(state, sv.space).filter(p => p.online === true).flatMap(p => list(p.orbs).map(o => mailbox.cleanOrb(o)).filter(Boolean)
+  return peersIn(state, sv.space).filter(p => p.online === true).flatMap(p => list(p.orbs).filter(o => inSpace(o, sv.space)).map(o => mailbox.cleanOrb(o)).filter(Boolean)
     .map(o => ({ person: p.person, orb: o.id, space: sv.space, name: peerName(p) }))).slice(0, PEER_WINDOWS);
 }
 
