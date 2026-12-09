@@ -5,9 +5,14 @@
 function ConvertTo-JsonInner([string]$s) { $j = ConvertTo-Json -InputObject $s -Compress; return $j.Substring(1, $j.Length - 2) }
 
 # {root}, {tmp}, {orb}, {repo}, {head} and {tree} in a case line become real paths, the current commit and the
-# working folder's fingerprint ({tree} needs {repo} or {head} on the same line).
+# working folder's fingerprint ({tree} needs {repo} or {head} on the same line). {ppid} and {ppidstamp} are the
+# process id and start stamp of the process that started this run, a live process other than the guard.
 function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
   $map = @{ '{root}' = $places['root']; '{tmp}' = ($tmp -replace '\\', '/'); '{orb}' = ($orb -replace '\\', '/') }
+  if ($line.Contains('{ppid}')) {
+    if (-not $places.ContainsKey('ppid')) { $places['ppid'] = Get-ParentStamp }
+    $map['{ppid}'] = $places['ppid'].id; $map['{ppidstamp}'] = $places['ppid'].stamp
+  }
   if ($line.Contains('{repo}') -or $line.Contains('{head}')) {
     if (-not $places.ContainsKey('repo')) {
       $g = Get-GitInfo (Get-Location).ProviderPath @{ Git = @{} }
@@ -22,6 +27,12 @@ function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
   $text = $line
   foreach ($k in $map.Keys) { $text = $text.Replace($k, (ConvertTo-JsonInner $map[$k])) }
   return $text
+}
+
+# The id and start stamp of the process that started this one.
+function Get-ParentStamp {
+  $id = [int](Get-CimInstance Win32_Process -Filter "ProcessId = $PID").ParentProcessId
+  return @{ id = [string]$id; stamp = (Get-ProcessStamp (Get-Process -Id $id)) }
 }
 
 # The case runs with no AIDINAL_ setting from outside: only its own env, and its own temp orb folder.
@@ -44,15 +55,20 @@ function Resolve-CaseTimes($obj) {
   return $copy
 }
 
+# Each file goes into the case's orb folder, except guard-open/<name>, an open-window marker, which goes under
+# AIDINAL_DATA as the hook writes it.
 function Write-CaseFiles($case, $envTable) {
   $files = Get-Prop $case 'files'
   $orb = [string]$envTable['AIDINAL_ORB_DIR']
   if (-not $orb -or $files -isnot [System.Management.Automation.PSCustomObject]) { return }
   [void][IO.Directory]::CreateDirectory($orb)
   foreach ($p in $files.PSObject.Properties) {
-    if ($p.Name -notmatch '^[\w.-]+$') { throw 'A case file name must be a plain file name.' }
     $text = if ($p.Value -is [string]) { $p.Value } else { ConvertTo-Json -InputObject (Resolve-CaseTimes $p.Value) -Depth 10 -Compress }
-    [IO.File]::WriteAllText((Join-Path $orb $p.Name), $text, $script:Utf8)
+    $file = Join-Path $orb $p.Name
+    if ($p.Name -match '^guard-open/[\w.-]+$' -and $envTable['AIDINAL_DATA']) { $file = Join-Path ([string]$envTable['AIDINAL_DATA']) $p.Name }
+    elseif ($p.Name -notmatch '^[\w.-]+$') { throw 'A case file name must be a plain file name.' }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+    [IO.File]::WriteAllText($file, $text, $script:Utf8)
   }
 }
 

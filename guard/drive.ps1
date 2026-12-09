@@ -6,8 +6,8 @@ function Get-LeaseMode($ctx) {
   return 'each'
 }
 
-# A lease counts only while no Approve window is open anywhere, so a driving orb's clicks and keys cannot
-# reach another window's Approve. Without AIDINAL_DATA the guard cannot see the open windows, so no lease counts.
+# A lease counts only while no Approve window is open anywhere. Without AIDINAL_DATA the guard cannot see the open
+# windows, so no lease counts.
 function Test-Lease($ctx) {
   $lease = Read-OrbJson $ctx 'drive-lease.json'
   if ($null -eq $lease -or -not (Test-IsOne (Get-Prop $lease 'v')) -or -not (Test-Recent (Get-Prop $lease 'at') $ctx $script:LEASE_MAX_AGE_MS)) { return $false }
@@ -15,13 +15,16 @@ function Test-Lease($ctx) {
   return ((Get-LiveMarkers $ctx).Count -eq 0)
 }
 
-# A screen or browser tool: reads pass; anything that acts asks, unless this turn already has a lease.
+# A screen or browser tool: reads pass. While another Approve window is open, anything that acts is blocked, with
+# no window and no lease, because a click or a key aimed at that window could press its Approve (the person
+# approving this step cannot tell where a click lands). Otherwise it asks, unless this turn already has a lease.
 function Test-DriveCall([string]$kind, [string]$name, $toolInput, $rules, $ctx) {
   $d = $rules.Drive
   if ($d.actionTools -contains $name) {
     $action = Get-Str $toolInput 'action'
     if ($action -and $d.passiveActions -contains $action) { return (New-Verdict 'allow' '' '') }
   } elseif ($d.passiveTools -contains $name) { return (New-Verdict 'allow' '' '') }
+  if ((Get-OtherMarkers $ctx).Count -gt 0) { return @{ verdict = 'block'; why = 'drive'; say = ''; lease = $false; kind = $kind; busy = $true } }
   $mode = Get-LeaseMode $ctx
   if ($mode -eq 'turn' -and (Test-Lease $ctx)) { return (New-Verdict 'allow' '' '') }
   $say = if ($kind -eq 'screen') { $d.screenSay } else { $d.browserSay }
@@ -30,7 +33,7 @@ function Test-DriveCall([string]$kind, [string]$name, $toolInput, $rules, $ctx) 
   return @{ verdict = 'ask'; why = 'drive'; say = $say; lease = $canLease; kind = $kind }
 }
 
-# Any open Approve window ends every driving lease, so a driving orb cannot click Approve on it.
+# Any open Approve window ends every driving lease, so no driving step runs without its own Approve while it is up.
 function Clear-DriveLeases($ctx) {
   $files = New-Object System.Collections.ArrayList
   $orb = Get-EnvValue $ctx 'AIDINAL_ORB_DIR'
@@ -75,6 +78,12 @@ function Get-LiveMarkers($ctx) {
   $dir = Get-MarkerDir $ctx
   if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return , @() }
   return , @([IO.Directory]::GetFiles($dir) | Where-Object { Test-MarkerLive $_ })
+}
+
+# The markers of Approve windows other processes have open right now. Assign the result; never wrap it in @().
+function Get-OtherMarkers($ctx) {
+  $live = Get-LiveMarkers $ctx
+  return , @($live | Where-Object { [IO.Path]::GetFileName($_) -ne [string]$PID })
 }
 
 # How far this window moves from the center, one step for each other Approve window already open.

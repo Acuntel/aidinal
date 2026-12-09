@@ -47,6 +47,14 @@ function Get-HeadlessText($d, $ctx) {
   return "$(Get-Owner $ctx $true) has not approved this, and the Approve window cannot open in this run, so it was blocked. $((Get-Words $d).reason) Do not try another way to do the same thing."
 }
 
+function Get-DriveBusyText($ctx) {
+  return "Another Approve window is open, so the guard blocks every step that drives the screen or the browser until it closes, and no click can land on it. Wait until $(Get-Owner $ctx $false) has answered it, then try again."
+}
+
+function Get-DriveLateText($ctx) {
+  return "$(Get-Owner $ctx $true) approved this step, but another Approve window opened while this one was up, so the step did not run, because its click could land on that window. Wait until $(Get-Owner $ctx $false) has answered it, then ask again."
+}
+
 function Get-UnreadableText($ctx) {
   return "The guard could not read this tool call, so it blocked it. Tell $(Get-Owner $ctx $false) the guard needs a look."
 }

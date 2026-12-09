@@ -58,8 +58,9 @@ function Stop-Call($ctx, $d, [string]$text) {
   return 2
 }
 
-# While the window is open its marker stops every driving lease from counting, and leases are ended first,
-# so a driving orb cannot click or type into it. If a lease cannot be ended, the window does not open.
+# While the window is open its marker blocks every driving step of every orb and stops every lease from counting,
+# and leases are ended first. If a lease cannot be ended, the window does not open. An approved driving step is
+# refused when another Approve window opened while this one was up: run now, its click could land on that window.
 function Invoke-Ask($d, [string]$subject, $ctx) {
   $script:Stage = 'window'
   $offset = Get-WindowOffset $ctx
@@ -70,6 +71,9 @@ function Invoke-Ask($d, [string]$subject, $ctx) {
     $answer = Show-Dialog (New-DialogView $d $subject $ctx $false) $offset
   } finally { Close-WindowMarker $marker }
   $script:Stage = 'decide'
+  if ($answer -eq 'approve' -and $d.why -eq 'drive' -and (Get-OtherMarkers $ctx).Count -gt 0) {
+    return (Stop-Call $ctx $d (Get-DriveLateText $ctx))
+  }
   if ($answer -eq 'approve') {
     if ($d.why -eq 'drive' -and $d.lease) { Write-DriveLease $ctx }
     Write-GuardLog $ctx 'APPROVED' $d.why $script:LogTool $subject
@@ -93,7 +97,7 @@ function Invoke-Hook {
   if ($d.verdict -eq 'allow') { return 0 }
   $script:LogWhy = $d.why
   if ($tool) { $script:LogSubject = Get-Subject $call $rules }
-  if ($d.verdict -ne 'ask') { return (Stop-Call $ctx $d (Get-UnreadableText $ctx)) }
+  if ($d.verdict -ne 'ask') { return (Stop-Call $ctx $d $(if ($d['busy']) { Get-DriveBusyText $ctx } else { Get-UnreadableText $ctx })) }
   if ((Get-EnvValue $ctx 'AIDINAL_GUARD_HEADLESS') -eq '1') { return (Stop-Call $ctx $d (Get-HeadlessText $d $ctx)) }
   return (Invoke-Ask $d $script:LogSubject $ctx)
 }

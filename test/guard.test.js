@@ -730,11 +730,97 @@ test('no lease counts while any Approve window is open, and stacked windows step
     assert.equal(got.offsetAlone, 0);
     assert.ok(got.step >= 40, `step ${got.step}`);
     assert.equal(got.offsetOne, got.step, 'one other open window moves the next one by one step');
-    assert.equal(got.withOther, 'ask');
+    assert.equal(got.withOther, 'block', 'a click is blocked while another process has an Approve window open');
     assert.equal(got.approveAfterActivate, false, 'Approve sleeps again each time its window is activated');
     assert.equal(got.wakeRestarted, true);
     assert.deepEqual(got.moved, [144, 244]);
     assert.equal(got.sources, 0, 'no window was opened');
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+// Writes a marker for another live process (this test's own node process) into guard-open, as if its Approve
+// window were open. $Stamp 'live' writes that process's real start stamp; anything else is a reused process id.
+const MARKER_PS = String.raw`function Write-OtherMarker([string]$Data, [int]$OtherPid, [string]$Stamp) {
+  $dir = Join-Path $Data 'guard-open'
+  [void][IO.Directory]::CreateDirectory($dir)
+  $text = if ($Stamp -eq 'live') { Get-ProcessStamp (Get-Process -Id $OtherPid) } else { $Stamp }
+  [IO.File]::WriteAllText((Join-Path $dir ([string]$OtherPid)), $text)
+}
+`;
+
+// The hook with a fake window that, while it is up, has another Approve window open, then answers Approve.
+const LATE_HARNESS = String.raw`param([string]$Guard, [string]$Record, [int]$OtherPid, [string]$Stamp)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+Remove-Item Env:AIDINAL_GUARD_HEADLESS
+` + MARKER_PS + String.raw`function Show-Dialog($view, [int]$offset = 0) {
+  Write-OtherMarker $env:AIDINAL_DATA $OtherPid $Stamp
+  [IO.File]::AppendAllText($Record, $view.title + [Environment]::NewLine)
+  return 'approve'
+}
+exit (Invoke-Main)
+`;
+
+// The hook, headless, with another Approve window already open before the call.
+const BUSY_HARNESS = String.raw`param([string]$Guard, [string]$Record, [int]$OtherPid, [string]$Stamp)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+Remove-Item Env:AIDINAL_GUARD_HEADLESS
+` + MARKER_PS + String.raw`function Show-Dialog($view, [int]$offset = 0) { [IO.File]::AppendAllText($Record, $view.title + [Environment]::NewLine); return 'approve' }
+Write-OtherMarker $env:AIDINAL_DATA $OtherPid $Stamp
+exit (Invoke-Main)
+`;
+
+function driveRun(harness, stamp, call = CLICK_CALL) {
+  const data = tempDir('data');
+  const orb = path.join(data, 'orbs', 'own');
+  fs.mkdirSync(orb, { recursive: true });
+  const record = path.join(data, 'shown.txt');
+  const env = { AIDINAL_DATA: data, AIDINAL_ORB_DIR: orb, AIDINAL_OWNER: OWNER, AIDINAL_DRIVE_LEASE: 'turn' };
+  const r = runHarness(harness, ['-Record', record, '-OtherPid', String(process.pid), '-Stamp', stamp], { input: JSON.stringify(call), env });
+  const shown = fs.existsSync(record) ? fs.readFileSync(record, 'utf8').split(/\r?\n/).filter(Boolean) : [];
+  return { data, orb, r, shown, lease: fs.existsSync(path.join(orb, 'drive-lease.json')) };
+}
+
+test('a driving step is blocked with a sentence and no window while another orb has an Approve window open', () => {
+  const { data, r, shown, lease } = driveRun(BUSY_HARNESS, 'live');
+  try {
+    assert.equal(r.code, 2);
+    assert.deepEqual(shown, [], 'no window was shown');
+    assert.equal(lease, false);
+    assert.ok(isSentence(r.err), r.err);
+    assert.match(r.err, /Another Approve window is open/);
+    assert.ok(r.err.includes(OWNER), r.err);
+    assert.match(readLog(data)[0], /^\S+Z {2}BLOCKED {2}drive {2}mcp__computer-use__left_click {2}sha256:[0-9a-f]{12}$/);
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+test('a dead marker from a reused process id does not block a driving step', () => {
+  const { data, r, shown, lease } = driveRun(BUSY_HARNESS, 'another start time');
+  try {
+    assert.equal(r.code, 0, r.err);
+    assert.equal(shown.length, 1);
+    assert.equal(lease, true);
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+test('an approved driving step is refused when another Approve window opened while its own was up', () => {
+  const { data, r, shown, lease } = driveRun(LATE_HARNESS, 'live');
+  try {
+    assert.equal(r.code, 2);
+    assert.equal(shown.length, 1, 'its own window was shown');
+    assert.equal(lease, false, 'no lease was written');
+    assert.ok(isSentence(r.err), r.err);
+    assert.ok(r.err.startsWith(`${OWNER} approved this step, but another Approve window opened`), r.err);
+    assert.match(readLog(data)[0], /BLOCKED {2}drive {2}mcp__computer-use__left_click/);
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
+
+test('an approved send is not refused when another Approve window opened meanwhile', () => {
+  const { data, r } = driveRun(LATE_HARNESS, 'live', SEND_CALL);
+  try {
+    assert.equal(r.code, 0, r.err);
+    assert.match(readLog(data)[0], /APPROVED {2}send/);
   } finally { fs.rmSync(data, { recursive: true, force: true }); }
 });
 
