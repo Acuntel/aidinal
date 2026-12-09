@@ -125,21 +125,37 @@ function Read-StartProcess($words, [int]$i) {
 function Convert-SimpleCommand($words, [string]$shell, $rules) {
   $out = @{ words = @($words); nested = @(); moved = $false }
   $i = Find-ProgramIndex $out.words
-  if ($i -lt 0) { return $out }
-  if ($shell -eq 'powershell' -and $script:StartNames -contains (Get-ProgramName ([string]$out.words[$i]))) {
-    $s = Read-StartProcess $out.words $i
-    $out = @{ words = $s.words; nested = @(); moved = $s.moved }
+  $nested = New-Object System.Collections.ArrayList
+  for ($round = 0; $round -lt $script:CONVERT_MAX; $round++) {
     $i = Find-ProgramIndex $out.words
-    if ($i -lt 0) { return $out }
+    if ($i -lt 0) { break }
+    $step = Read-Program $out.words $i $shell $rules
+    if ($null -eq $step) { break }
+    foreach ($n in @($step['nested'])) { if ($n) { [void]$nested.Add($n) } }
+    $out.moved = $out.moved -or [bool]$step['moved']
+    if ($null -eq $step['words']) { break }
+    $out.words = @($step['words'])
   }
-  $r = Read-PackageRunner $out.words $i $rules
-  if ($r) { $out = @{ words = $r.words; nested = $r.nested; moved = $out.moved } }
+  $out.nested = @($nested)
   return $out
+}
+
+# One program read on its words. Returns $null when it runs as written, or @{ words; nested; moved }: words is
+# what runs instead ($null when the program runs its text as a command of its own, given in nested).
+function Read-Program($words, [int]$i, [string]$shell, $rules) {
+  $name = Get-ProgramName ([string]$words[$i])
+  if ($shell -eq 'powershell' -and $script:StartNames -contains $name) { return (Read-StartProcess $words $i) }
+  if ($name -eq 'env') { return (Read-Env $words $i) }
+  if ($name -eq 'wsl') { return (Read-Wsl $words $i) }
+  $r = Read-PackageRunner $words $i $rules
+  if ($r) { return $r }
+  return (Read-NestedProgram $words $i $name)
 }
 
 # One word for the rule text: characters that would split it or read as quotes become private-use characters.
 function Format-RuleWord([string]$w) {
   if ($w -eq '') { return [string][char]0xE100 }
+  if (-not $script:RuleCharRx.IsMatch($w)) { return $w }
   return $script:RuleCharRx.Replace($w, $script:RuleCharEval)
 }
 
@@ -161,7 +177,12 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules) {
     $c = Convert-SimpleCommand $p $shell $rules
     foreach ($n in $c.nested) { [void]$nested.Add($n) }
     if ($c.moved) { [void]$sb.Append($script:UNFOLLOWED) }
-    [void]$sb.Append((@($c.words | ForEach-Object { Format-RuleWord ([string]$_) }) -join ' '))
+    $sep = ''
+    foreach ($w in $c.words) {
+      $s = [string]$w
+      if ($s -eq '') { $s = [string][char]0xE100 } elseif ($script:RuleCharRx.IsMatch($s)) { $s = $script:RuleCharRx.Replace($s, $script:RuleCharEval) }
+      [void]$sb.Append($sep).Append($s); $sep = ' '
+    }
   }
   return @{ text = $sb.ToString(); nested = @($nested) }
 }

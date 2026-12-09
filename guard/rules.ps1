@@ -90,7 +90,7 @@ function Read-ShipRules($json) {
     $packages[$p.Name.ToLowerInvariant()] = $p.Value.ToLowerInvariant()
   }
   return @{ branches = $branches; pushSay = [string](Get-Need $ship 'pushSay'); commands = $cmds; placeOptions = (Get-NeedList $ship 'placeOptions')
-    packages = $packages }
+    packages = $packages; verbs = (Get-NeedList $ship 'verbs'); valueOptions = (Get-NeedList $ship 'valueOptions') }
 }
 
 function Read-ConnectorRules($json) {

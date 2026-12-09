@@ -2,21 +2,21 @@
 # cmd). Quotes and escapes are taken off each word, redirections drop out with their targets, comments end where
 # their shell ends them, and the text inside $( ), backticks and the like is kept aside to be judged on its own.
 
-# One token at a time: spaces, a comment, a redirection, an operator between commands, a word, or (an unclosed
-# quote) the rest of the text as one word. Every pattern reads each character once, so a long command stays quick.
+# One token at a time, after any spaces: a comment, a redirection, an operator between commands, a word, or (an
+# unclosed quote) the rest of the text as one word. Every pattern reads each character once, so a long command stays quick.
 $script:SubRx = '\$\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)'
 $script:SQ = '[''\u2018\u2019\u201A\u201B]'
 $script:DQ = '["\u201C\u201D\u201E]'
 $script:TokenRx = @{
-  bash = New-Regex ('\G(?:(?<sp>[ \t]+|\\\r?\n)|(?<cm>#[^\n]*)|(?<rd>(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||>&|<&|>|<))' +
+  bash = New-Regex ('\G(?:[ \t]+|\\\r?\n)*(?:(?<cm>#[^\n]*)|(?<rd>(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||>&|<&|>|<))' +
     '|(?<op>&&|\|\||;;|[;&|()\n]|\r\n?)|(?<wd>(?:''[^'']*''|\$''(?:[^''\\]|\\[\s\S])*''|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|' +
-    $script:SubRx + '|`(?:[^`\\]|\\[\s\S])*`|[^\s''"\\;&|()<>`$]|\$)+)|(?<bad>[\s\S]+))')
-  powershell = New-Regex ('\G(?:(?<sp>[ \t,]+|`\r?\n)|(?<cm><#[\s\S]*?(?:#>|$)|#[^\n]*)|(?<rd>[1-6*]?>>?(?:&[12])?|<)' +
+    $script:SubRx + '|`(?:[^`\\]|\\[\s\S])*`|[^\s''"\\;&|()<>`$]|\$)+)|(?<bad>[\s\S]+)|$)')
+  powershell = New-Regex ('\G(?:[ \t,]+|`\r?\n)*(?:(?<cm><#[\s\S]*?(?:#>|$)|#[^\n]*)|(?<rd>[1-6*]?>>?(?:&[12])?|<)' +
     '|(?<op>&&|\|\||[;|(){}\n&]|\r\n?)|(?<wd>(?:' + $script:SQ + '(?:[^''\u2018\u2019\u201A\u201B]|' + $script:SQ + $script:SQ + ')*' + $script:SQ +
     '|' + $script:DQ + '(?:[^"\u201C\u201D\u201E`]|`[\s\S]|' + $script:DQ + $script:DQ + ')*' + $script:DQ + '|`[\s\S]|' + $script:SubRx +
-    '|[^\s''"\u2018\u2019\u201A\u201B\u201C\u201D\u201E`;|(){}<>,&#]|(?<=[^\s;|(){}<>,&])#)+)|(?<bad>[\s\S]+))')
-  cmd = New-Regex ('\G(?:(?<sp>[ \t]+|\^\r?\n)|(?<rd>\d?(?:>>|>&|<&|>|<))|(?<op>&&|\|\||[&|()\n]|\r\n?)' +
-    '|(?<wd>(?:"[^"\r\n]*(?:"|(?=[\r\n])|$)|\^[\s\S]|[^\s"^&|()<>])+)|(?<bad>[\s\S]+))')
+    '|[^\s''"\u2018\u2019\u201A\u201B\u201C\u201D\u201E`;|(){}<>,&#]|(?<=[^\s;|(){}<>,&])#)+)|(?<bad>[\s\S]+)|$)')
+  cmd = New-Regex ('\G(?:[ \t]+|\^\r?\n)*(?:(?<rd>\d?(?:>>|>&|<&|>|<))|(?<op>&&|\|\||[&|()\n]|\r\n?)' +
+    '|(?<wd>(?:"[^"\r\n]*(?:"|(?=[\r\n])|$)|\^[\s\S]|[^\s"^&|()<>])+)|(?<bad>[\s\S]+)|$)')
 }
 # The pieces of one word, by shell: quoted parts, escapes, command substitutions and plain runs.
 $script:PieceRx = @{
@@ -25,6 +25,9 @@ $script:PieceRx = @{
     '(?<d>(?:[^"\u201C\u201D\u201E`]|`[\s\S]|' + $script:DQ + $script:DQ + ')*)' + $script:DQ + '|`(?<e>[\s\S])|(?<p>[^''"\u2018\u2019\u201A\u201B\u201C\u201D\u201E`]+|[\s\S])')
   cmd = New-Regex ('"(?<s>[^"]*)"?|\^(?<e>[\s\S])|(?<p>[^"^]+)')
 }
+# A word without these characters is already as its program receives it, and runs no text of its own.
+$script:QuoteChars = @{ bash = [char[]]('''"\'); powershell = [char[]]('''"`' + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + [char]0x201C + [char]0x201D + [char]0x201E); cmd = [char[]]'"^' }
+$script:InnerChars = [char[]]'$`'
 # Text run by the command itself: $( ... ) in bash and PowerShell, `...` in bash.
 $script:InnerRx = @{
   bash = New-Regex ('\$\((?<t>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`(?<t>(?:[^`\\]|\\[\s\S])*)`')
@@ -50,8 +53,21 @@ function ConvertFrom-PsDouble([string]$s) {
   return [regex]::Replace($t, '["\u201C\u201D\u201E]{2}', '"')
 }
 
+# Quotes with no escape inside come off in one step; anything else is read piece by piece.
+$script:PlainQuoteRx = @{
+  bash = New-Regex '''(?<s>[^'']*)''|"(?<s>[^"]*)"'
+  powershell = New-Regex ('[''\u2018\u2019\u201A\u201B](?<s>[^''\u2018\u2019\u201A\u201B]*)[''\u2018\u2019\u201A\u201B]|["\u201C\u201D\u201E](?<s>[^"\u201C\u201D\u201E]*)["\u201C\u201D\u201E]')
+  cmd = New-Regex '"(?<s>[^"]*)"?'
+}
+$script:EscapeLikeRx = @{
+  bash = New-Regex '[\\]|\$'''
+  powershell = New-Regex '`|[''\u2018\u2019\u201A\u201B]{2}|["\u201C\u201D\u201E]{2}'
+  cmd = New-Regex '\^'
+}
+
 # A word's text as its program receives it: quotes off, escapes resolved.
 function ConvertFrom-ShellWord([string]$raw, [string]$shell) {
+  if (-not $script:EscapeLikeRx[$shell].IsMatch($raw)) { return $script:PlainQuoteRx[$shell].Replace($raw, '${s}') }
   $sb = New-Object System.Text.StringBuilder
   foreach ($m in $script:PieceRx[$shell].Matches($raw)) {
     $g = $m.Groups
@@ -82,19 +98,24 @@ function Test-NeedsTarget([string]$op, [string]$shell) {
 function Read-ShellText([string]$text, [string]$shell) {
   $parts = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList
   $words = New-Object System.Collections.ArrayList; $target = $false
+  $quotes = $script:QuoteChars[$shell]
   foreach ($m in $script:TokenRx[$shell].Matches($text)) {
-    $g = $m.Groups
-    if ($g['sp'].Success -or $g['cm'].Success) { continue }
-    if ($g['rd'].Success) { $target = Test-NeedsTarget $m.Value $shell; continue }
+    $g = $m.Groups; $wd = $g['wd']
+    if (-not $wd.Success) { $wd = $g['bad'] }
+    if ($wd.Success) {
+      $raw = $wd.Value
+      if ($raw.IndexOfAny($script:InnerChars) -ge 0) { foreach ($n in (Get-InnerTexts $raw $shell)) { [void]$nested.Add($n) } }
+      if ($target) { $target = $false; continue }
+      if ($g['bad'].Success) { [void]$words.Add(($raw -replace '["''\u2018\u2019\u201A\u201B\u201C\u201D\u201E]', '')) }
+      elseif ($raw.IndexOfAny($quotes) -lt 0) { [void]$words.Add($raw) }
+      else { [void]$words.Add((ConvertFrom-ShellWord $raw $shell)) }
+      continue
+    }
     if ($g['op'].Success) {
       if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = New-Object System.Collections.ArrayList }
-      [void]$parts.Add($m.Value); $target = $false; continue
+      [void]$parts.Add($g['op'].Value); $target = $false; continue
     }
-    $raw = $m.Value
-    foreach ($n in (Get-InnerTexts $raw $shell)) { [void]$nested.Add($n) }
-    if ($target) { $target = $false; continue }
-    $word = if ($g['bad'].Success) { $raw -replace '["''\u2018\u2019\u201A\u201B\u201C\u201D\u201E]', '' } else { ConvertFrom-ShellWord $raw $shell }
-    [void]$words.Add($word)
+    if ($g['rd'].Success) { $target = Test-NeedsTarget $g['rd'].Value $shell }
   }
   if ($words.Count -gt 0) { [void]$parts.Add(@($words)) }
   return @{ parts = $parts; nested = $nested }

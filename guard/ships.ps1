@@ -53,19 +53,32 @@ function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
   if ($pre -match '--(git-dir|work-tree)' -or $cmd -match '\bGIT_(DIR|WORK_TREE)\b') { $dir = $null }
   $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx
   if ($target.branches.Count -eq 0) { return $null }
-  return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes) }
+  return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes); kind = 'push' }
 }
 
-# Whether a ship command names another folder or config: an argument that is a path, or an option such as
-# --cwd, --prefix or --config. A check of this folder's HEAD does not cover that.
+# Whether a ship command names another folder or config: an argument that is a path, an option such as --cwd,
+# --prefix or --config, or a bare word that is not a subcommand (vercel deploy site). A check of this folder does
+# not cover that.
 function Test-OtherPlace([string]$cmd, [int]$index, $rules) {
   $words = Split-ShellWords $script:StatementRx.Match($cmd, $index).Value
+  $skip = $false
   foreach ($w in @($words | Select-Object -Skip 1)) {
-    $t = $w -replace '["'']', ''
+    $t = ConvertFrom-RuleText ($w -replace '["'']', '')
     if ($rules.Ship.placeOptions -contains ($t -split '=', 2)[0]) { return $true }
     if ($t -match '[\\/]' -or $t -eq '..' -or $t.StartsWith('~')) { return $true }
+    if ($skip) { $skip = $false; continue }
+    if ($t.StartsWith('-')) { $skip = (-not $t.Contains('=')) -and ($rules.Ship.valueOptions -contains $t); continue }
+    if (Test-ShipWord $t $rules) { continue }
+    return $true
   }
   return $false
+}
+
+# A word of a ship command that names no place: . (this folder), a subcommand such as deploy or up, or a deploy
+# script's name.
+function Test-ShipWord([string]$t, $rules) {
+  if ($t -eq '.' -or $t -eq '') { return $true }
+  return ($rules.Ship.verbs -contains $t.ToLowerInvariant() -or $t -match '^deploy(?::prod(?:uction)?)?$')
 }
 
 function Find-Ships([string]$cmd, $rules, $ctx) {
@@ -73,7 +86,7 @@ function Find-Ships([string]$cmd, $rules, $ctx) {
   foreach ($s in $rules.Ship.commands) {
     foreach ($m in $s.regex.Matches($cmd)) {
       $checkable = $s.checkable -and -not (Test-OtherPlace $cmd $m.Index $rules)
-      [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @(); checkable = $checkable })
+      [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @(); checkable = $checkable; kind = 'folder' })
     }
   }
   foreach ($m in $script:PushRx.Matches($cmd)) { $p = Get-PushShip $m $cmd $rules $ctx; if ($p) { [void]$found.Add($p) } }
@@ -112,7 +125,8 @@ function Read-OrbJson($ctx, [string]$name) {
   return (Read-JsonFile (Join-Path $orb $name))
 }
 
-# checks.json passes only when ok, under 2 hours old, and for the HEAD of the repo the command runs in,
+# checks.json passes only when ok, under 2 hours old, and for the HEAD of the repo the command runs in (for a
+# push, every ref it pushes is that HEAD; for a ship of the working folder, its tree is the folder's tree now),
 # and only when nothing earlier in the same command can move HEAD before the ship runs, change the folder
 # where the guard cannot follow, or hand the ship to another shell.
 function Test-FreshCheck($ship, [string]$cmd, $ctx) {
@@ -131,7 +145,10 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx) {
   foreach ($sha in (Get-GitRefShas $ship.dir $ship.refs)) {
     if (-not $sha -or -not $git.head.Equals($sha, [StringComparison]::OrdinalIgnoreCase)) { return $false }
   }
-  return $true
+  if ($ship.kind -eq 'push') { return $true }
+  # A ship that publishes the working folder passes only when the folder is what was checked.
+  $tree = Get-Str $checks 'tree'
+  return ([bool]$tree -and $tree -ceq (Get-GitTree $git.top $ctx))
 }
 
 # Under the checks gate a ship passes when it is listed as self-checking, or when a fresh passing check covers

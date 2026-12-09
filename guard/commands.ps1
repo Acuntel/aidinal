@@ -16,12 +16,16 @@ $script:PushRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+push
 $script:MovesHeadRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:commit|merge|rebase|cherry-pick|am|reset|pull|checkout|switch|revert|update-ref|symbolic-ref|branch)(?![\w-])|\b(?:npm|yarn|pnpm)' + $script:ExeRx + $script:RunnerOpts + '\s+version\b')
 $script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?<cd>cd|chdir|pushd|sl|Set-Location|Push-Location)(?:\s+/d)?\s+(?:-(?:Literal)?Path\s+)?(?<path>"[^"]*"|''[^'']*''|[^\s;&|)]+)'
 # Any word that changes the folder. One that CdRx did not follow ({ cd x; ...}, then cd x) leaves the folder unknown.
-$script:CdWordRx = New-Regex '(?<![\w.-])(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location)(?![\w.-])'
+# A flag is looked for within this many characters of its program's name, so a long command stays quick to read.
+$script:SHELL_FLAG_REACH = 300
+# Options that change the folder count too: --cd and --chdir (wsl, env), env -C, and -WorkingDirectory.
+$script:CdWordRx = New-Regex ('(?<![\w.-])-{0,2}(?:cd|chdir|pushd|popd|sl|Set-Location|Push-Location|Pop-Location|WorkingDirectory)(?![\w.-])' +
+  '|(?<![\w.-])env(?:\.exe)?["'']?[^\n;&|]{0,' + $script:SHELL_FLAG_REACH + '}?\s-[a-z]*C(?![\w-])')
 # A shell started with a command string (bash -c, cmd /c, pwsh -Command), or a command run on another computer
 # through ssh. What runs there is out of the guard's sight. An ssh that only sets git's key (GIT_SSH_COMMAND="ssh -i k") is not one.
 # The command-string flag is looked for within SHELL_FLAG_REACH characters of the shell's name, so a long command stays quick to read.
-$script:SHELL_FLAG_REACH = 300
-$script:NestedShellRx = New-Regex ('(?<![\w.-])(?:bash|sh|zsh|dash|ksh|cmd|powershell|pwsh)(?:\.exe)?["'']?[^\n;&|]{0,' + $script:SHELL_FLAG_REACH + '}?\s(?:-[a-z]*c|-com\w*|-e|-enc\w*|/[ckr])(?![\w-])|(?<![\w.-]|=["'']?)ssh(?:\.exe)?["'']?\s')
+$script:NestedShellRx = New-Regex ('(?<![\w.-])(?:bash|sh|zsh|dash|ksh|cmd|powershell|pwsh)(?:\.exe)?["'']?[^\n;&|]{0,' + $script:SHELL_FLAG_REACH + '}?\s(?:-[a-z]*c|-com\w*|-e|-enc\w*|/[ckr])(?![\w-])|(?<![\w.-]|=["'']?)ssh(?:\.exe)?["'']?\s' +
+  '|(?<![\w.-])(?:python[\d.]*|py|node|perl|ruby)(?:\.exe)?["'']?[^\n;&|]{0,' + $script:SHELL_FLAG_REACH + '}?\s(?:-[a-z]*[ce]|--eval|-p|--print)(?![\w-])')
 $script:RefRx = New-Regex '^[\w./@{}^~-]+$'
 # One shell word at a time: a # that starts a word (a comment), a redirection operator, a word with its quotes, or an unclosed quote to the end.
 $script:ShellTokenRx = New-Regex '\G\s*(?:(?<hash>(?<![^\s])#.*)|(?<redir>(?:\d+|[&*])?(?:<<<|<<-?|<>|<&|>>|>\||>&|<|>))|(?<word>(?:"[^"]*"|''[^'']*''|[\\`][<>"''#]|[^\s"''<>])+)|(?<word>["''].*))'
@@ -125,7 +129,7 @@ function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote) {
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0) {
   $flat = Get-FlatCommand $cmd
   $texts = @($flat)
-  if ($flat -cne $cmd) { $texts += ($cmd -replace '[\`]\r?\n', '') }
+  if ($flat -cne $cmd) { $texts += ($cmd -replace '[\\`]\r?\n', '') }
   $read = Get-RuleText $cmd $shell $rules
   if ($read.text -cne $flat) { $texts += $read.text }
   foreach ($text in $texts) {

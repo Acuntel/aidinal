@@ -65,7 +65,10 @@ function Invoke-CheckCase([string]$line, $rules, $places) {
     if ($null -eq $case) { return (New-Verdict 'block' 'unreadable' '') }
     $envTable = Get-CaseEnv $case $orb
     Write-CaseFiles $case $envTable
-    return (Get-Decision $case $rules (New-Context $envTable ([string](Get-Str $case 'cwd'))))
+    $ctx = New-Context $envTable ([string](Get-Str $case 'cwd'))
+    # One -Check run reads one unchanging repo, so what git says is kept across its cases.
+    $ctx.Git = $places['git']
+    return (Get-Decision $case $rules $ctx)
   } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
@@ -74,7 +77,7 @@ function Invoke-CheckFile([string]$file) {
   $script:Mode = 'check'
   $rules = Read-Rules
   $lines = [IO.File]::ReadAllLines((Resolve-PathFrom (Get-Location).ProviderPath $file), $script:Utf8)
-  $places = @{ root = ($script:Root -replace '\\', '/') }
+  $places = @{ root = ($script:Root -replace '\\', '/'); git = @{} }
   $out = New-Object System.Collections.ArrayList
   foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }

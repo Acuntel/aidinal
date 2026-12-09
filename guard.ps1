@@ -30,6 +30,7 @@ $script:EMPTY_RUN_MIN = 3                          # this many empty lines in a 
 $script:BOX_MAX_CHARS = 100000
 $script:GIT_TIMEOUT_MS = 5000
 $script:NEST_MAX = 4                              # how deep commands inside commands are read (bash -c "pwsh -c ...")
+$script:CONVERT_MAX = 8                           # how many programs one simple command may hand on to (env wsl npx ...)
 $script:REGEX_TIMEOUT = [TimeSpan]::FromSeconds(2)
 $script:LOG_MAX_BYTES = 1048576
 $script:Stage = 'start'
@@ -41,7 +42,7 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # The guard's parts, loaded in this order (later parts use what earlier ones define). A part that is missing or
 # broken blocks the call: nothing can be decided without it.
-$script:Parts = @('util', 'paths', 'rules', 'words', 'programs', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
+$script:Parts = @('util', 'paths', 'rules', 'words', 'programs', 'inner', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
 try {
   foreach ($script:Part in $script:Parts) { . (Join-Path $PSScriptRoot ('guard/' + $script:Part + '.ps1')) }
 } catch {

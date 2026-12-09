@@ -19,6 +19,8 @@ const RULES = path.join(ROOT, 'guard-rules.json');
 const CASES = path.join(__dirname, 'fixtures', 'guard', 'cases.jsonl');
 const RUN_TIMEOUT_MS = 120000;
 const HEADLESS_LIMIT_MS = 5000;
+const CHECK_LIMIT_MS = 10000;
+const DECISION_LIMIT_MS = 1000;
 const OWNER = 'Pat';
 const EM_DASH = '—';
 const DOT = '·';
@@ -262,9 +264,12 @@ function near(rgb, want, tol) {
   return rgb.every((v, i) => Math.abs(v - w[i]) <= tol);
 }
 
-test('-Check runs every case in one PowerShell start and prints one expected verdict per case', () => {
+test('-Check runs every case in one PowerShell start, in under 10 s, and prints one expected verdict per case', () => {
   const cases = readCases();
+  const started = Date.now();
   const results = runCheck(CASES);
+  const ms = Date.now() - started;
+  assert.ok(ms < CHECK_LIMIT_MS, `-Check took ${ms} ms for ${cases.length} cases`);
   assert.equal(results.length, cases.length, 'one verdict line per case');
   const wrong = [];
   cases.forEach((c, i) => {
@@ -743,6 +748,92 @@ test('an empty list in the rules file turns that rule off and blocks nothing els
     assert.equal(ok.code, 0, ok.err);
     assert.equal(runGuard({ input: JSON.stringify(SEND_CALL), script }).code, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// formats.md's three tree commands, run exactly as lib/hook-run.js runs them: cmd /d /c in the repo root.
+const TREE_PARTS = [
+  'git diff HEAD --binary | git hash-object --stdin',
+  'git ls-files -o --exclude-standard | git hash-object --stdin',
+  'git ls-files -o --exclude-standard | git hash-object --stdin-paths | git hash-object --stdin',
+];
+
+function nodeTree(repo) {
+  const comspec = process.env.ComSpec || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  return TREE_PARTS.map(part => {
+    const r = spawnSync(comspec, ['/d', '/c', part], { cwd: repo, env: { ...cleanEnv(), GIT_OPTIONAL_LOCKS: '0' }, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+    assert.equal(r.status, 0, r.stderr);
+    return String(r.stdout).trim();
+  }).join(':');
+}
+
+const TREE_HARNESS = String.raw`param([string]$Guard, [string]$Repo)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+[Console]::Out.WriteLine((Get-GitTree $Repo (New-Context (Get-ProcessEnv) '')))
+`;
+
+function guardTree(repo) {
+  const r = runHarness(TREE_HARNESS, ['-Repo', repo]);
+  assert.equal(r.code, 0, r.err);
+  return r.out.trim().split(/\r?\n/).pop();
+}
+
+function git(repo, args) {
+  const r = spawnSync('git', ['-C', repo, ...args], { env: cleanEnv(), encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+}
+
+test('the tree guard.ps1 computes is the text of formats.md\'s three commands, and both follow one changed byte', () => {
+  const repo = tempDir('tree');
+  try {
+    git(repo, ['init', '-q']);
+    fs.writeFileSync(path.join(repo, 'rooms.txt'), 'kitchen\n');
+    git(repo, ['add', 'rooms.txt']);
+    git(repo, ['-c', 'user.name=Pat', '-c', 'user.email=pat@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'rooms']);
+    fs.writeFileSync(path.join(repo, 'rooms.txt'), 'kitchen\nbath\n');
+    fs.writeFileSync(path.join(repo, 'notes.txt'), 'draft one\n');
+    const before = nodeTree(repo);
+    assert.match(before, /^[0-9a-f]{40}:[0-9a-f]{40}:[0-9a-f]{40}$/);
+    assert.equal(guardTree(repo), before);
+    fs.writeFileSync(path.join(repo, 'notes.txt'), 'draft onf\n');
+    const after = nodeTree(repo);
+    assert.notEqual(after, before);
+    assert.equal(guardTree(repo), after);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// One decision on a command with 3,000 options, timed inside PowerShell after one warm-up decision.
+const LONG_HARNESS = String.raw`param([string]$Guard)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+$rules = Read-Rules
+$ctx = New-Context @{ AIDINAL_SHIP_GATE = 'ask' } ''
+$q = [char]34
+$cmds = @(
+  @('Bash', ('git ' + ((1..3000 | ForEach-Object { '-c k' + $_ + '=' + $q + 'v ' + $_ + $q }) -join ' ') + ' push origin main')),
+  @('Bash', ('npm ' + ((1..3000 | ForEach-Object { '--x' + $_ + ' ' + $q + 'v ' + $_ + $q }) -join ' ') + ' run deploy')),
+  @('PowerShell', ('git ' + ((1..3000 | ForEach-Object { "-c 'k" + $_ + "=v " + $_ + "'" }) -join ' ') + ' push origin main'))
+)
+$null = Get-Decision ([pscustomobject]@{ tool_name = 'Bash'; tool_input = [pscustomobject]@{ command = 'git "push" origin main' } }) $rules $ctx
+foreach ($c in $cmds) {
+  $call = [pscustomobject]@{ tool_name = $c[0]; tool_input = [pscustomobject]@{ command = $c[1] } }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $d = Get-Decision $call $rules $ctx
+  $sw.Stop()
+  [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ verdict = $d.verdict; why = $d.why; ms = $sw.ElapsedMilliseconds }) -Compress))
+}
+`;
+
+test('one decision on a command with 3,000 options takes under 1 s and still asks', () => {
+  const r = runHarness(LONG_HARNESS, []);
+  assert.equal(r.code, 0, r.err);
+  const got = r.out.trim().split(/\r?\n/).map(l => JSON.parse(l));
+  assert.equal(got.length, 3);
+  for (const g of got) {
+    assert.deepEqual([g.verdict, g.why], ['ask', 'ship']);
+    assert.ok(g.ms < DECISION_LIMIT_MS, `took ${g.ms} ms`);
+  }
 });
 
 test('a push of HEAD with --set-upstream and 2>&1 asks only when HEAD is main or master', () => {
