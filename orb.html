@@ -5,16 +5,18 @@
 <title>Aidinal</title>
 <link rel="stylesheet" href="/x/xterm.css">
 <style>
-  /* One orb on the desktop. At rest it is a small water drop. Tapped, it opens into a round terminal that runs the
-     real Claude Code, inside a ring of the same water. The water is Brady's drop (lib/water.js): it shakes when the
-     orb is moved, takes each spoken word, and glows mint while working and orange when it needs you. The face
-     inside never moves because of the water. The window around it is see-through. */
+  /* One orb on the desktop. At rest it is a small water drop. Tapped, it opens inside a ring of the same water onto
+     Plain: what Claude Code is doing in words, built only from its status (the step of its plan, what it has done, its
+     helpers counted), with a box to write in. One tap or Ctrl+Shift+T shows the real terminal, which also opens by
+     itself when Claude Code needs keys or failed. The water is Brady's drop (lib/water.js): it shakes when the orb is
+     moved, takes each spoken word, and glows mint while working and orange when it needs you. Every helper the orb runs
+     is a smaller drop around it. The face inside never moves because of the water. The window is see-through. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
-  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:116px; --x:1.65; --c:#9fb4ac; }
+  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:116px; --x:1.65; --c:#9fb4ac; --k:1; }
   body.test { background:#1b2a3a; }
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
-  button:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  button:focus-visible, .box:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   [hidden] { display:none !important; }
 
   .blob { position:absolute; left:50%; top:calc(50% - 15px); width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); cursor:grab; }
@@ -22,32 +24,80 @@
   /* the water is drawn larger than the glass so its waves and glow have room. It alone trails the window; one shadow. */
   .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x)); margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2);
            pointer-events:none; will-change:transform; filter:drop-shadow(0 9px 8px #040e1780); }
+  /* the helpers' drops, drawn in the orb's own water loop, each with a see-through button over it */
+  .sats, .satbtns { position:absolute; inset:0; pointer-events:none; }
+  .sats { will-change:transform; }
+  .sats canvas { position:absolute; }
+  .sat { position:absolute; padding:0; border-radius:50%; pointer-events:auto; }
+  .sat:hover { box-shadow:0 0 0 1px rgba(255,255,255,.45); }
 
   /* the orb's own title sits just under the glass: what it is working on, then the model and its state */
   .tag { position:absolute; left:4px; right:4px; top:calc(50% - 15px + var(--d) / 2 + 9px); text-align:center; pointer-events:none; }
   .tag span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); }
   .tag b { display:block; font:600 12.5px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tag small { display:block; font:10.5px/1.3 "Segoe UI",sans-serif; color:#b4c9bc; white-space:nowrap; }
+  /* a sentence for a moment under a small orb: in the name's place, on up to two lines, the whole of it in the line's title.
+     The name comes back with the next paint of the tag. */
+  .tag.told b { display:none; }
+  .tag.told small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow:hidden; overflow-wrap:anywhere; }
   body.working .tag small { color:#c2efd0; } body.done .tag small, body.waiting .tag small { color:#ff8a1f; } body.listening .tag small { color:#e5fff5; }
 
   .face { position:absolute; inset:4.5%; border-radius:50%; cursor:default; overflow:hidden;
           background:radial-gradient(circle at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
   body.small .face { display:none; }
-  .cap { position:absolute; left:0; right:0; top:7.5%; display:flex; align-items:center; justify-content:center; gap:5px; }
+  .cap { position:absolute; left:0; right:0; top:8%; display:flex; align-items:center; justify-content:center; gap:5px; }
   .cap b { font:normal 14.5px/1.1 Georgia,serif; letter-spacing:-.03em; white-space:nowrap; padding:0 5px; }
   .rnd.lit { background:#c2efd0; color:#13221a; border-color:#c2efd0; }
   .star { position:absolute; right:14%; top:8%; width:20px; height:20px; border-radius:50%; background:#c2efd0; color:#13221a; display:none; place-items:center; font:12px/1 "Segoe UI",sans-serif; pointer-events:none; }
   body.small.pinned .star { display:grid; }
   .rnd { width:24px; height:24px; border-radius:50%; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; font:14px/1 "Segoe UI",sans-serif; }
   .rnd:hover { border-color:#fff; } #close:hover { background:#7a2a22; border-color:#ffb4a8; }
-  /* the widest clean rectangle of text a circle can hold */
-  .screen { position:absolute; left:10.5%; right:10.5%; top:20%; bottom:19%; user-select:text; -webkit-user-select:text; }
+  /* Plain or Terminal, under the name */
+  .views { position:absolute; left:50%; top:15.6%; transform:translateX(-50%); display:flex; gap:2px; padding:2px; border-radius:13px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
+  .views button { padding:2px 12px 3px; border-radius:10px; font-size:11.5px; line-height:1.3; color:#9fb4ac; }
+  .views button:hover { color:#eef2ed; }
+  .views button[aria-selected="true"] { background:#c2efd0; color:#13221a; }
+  /* the widest clean rectangle of text a circle can hold. Hidden, the terminal keeps its size, so nothing reflows. */
+  .screen { position:absolute; left:10.5%; right:10.5%; top:23%; bottom:20%; user-select:text; -webkit-user-select:text; }
   .screen .xterm { height:100%; } .screen .xterm-viewport { background:transparent !important; overflow-y:hidden !important; }
-  .say { position:absolute; left:22%; right:22%; bottom:7.5%; text-align:center; color:#8fa59a; font:10.5px/1.3 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  body.plain .screen { visibility:hidden; pointer-events:none; }
+  body:not(.plain) .plainwrap { display:none; }
+  .plainwrap { position:absolute; left:12.5%; right:12.5%; top:23%; bottom:19.5%; display:flex; flex-direction:column; }
+  .plain { flex:1; min-height:0; overflow:hidden; font-size:calc(12.5px * var(--k)); line-height:1.38; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+  .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+  .plain .num { font-family:Consolas,monospace; font-size:calc(10.5px * var(--k)); color:#9fb4ac; white-space:nowrap; }
+  .plain .bar { display:flex; gap:4px; flex:1; }
+  .plain .bar i { flex:1; height:3px; border-radius:2px; background:#2b3933; }
+  .plain .bar i.on { background:#c2efd0; }
+  .plain .head { margin:0 0 5px; font-family:Georgia,serif; font-weight:normal; font-size:calc(18.5px * var(--k)); line-height:1.22; letter-spacing:-.01em; }
+  .plain .said { margin:0 0 6px; color:#b8c8bf; }
+  .plain .said.needs { color:#ff8a1f; }
+  .plain .opts { margin:0 0 3px; padding-left:1.5em; color:#d5e0d9; }
+  .plain .hint { margin:0 0 5px; color:#8fa59a; }
+  .plain .count { margin:0 0 5px; font-family:Consolas,monospace; font-size:calc(10.5px * var(--k)); color:#9fb4ac; }
+  .plain .again { margin:2px 0 6px; }
+  .plain .restart { padding:3px 12px 4px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; }
+  .plain .restart:hover { border-color:#fff; }
+  .plain .sofar { margin-top:9px; padding-top:8px; border-top:1px solid rgba(255,255,255,.08); }
+  .plain .sofar h3 { margin:0 0 4px; font-size:calc(11.5px * var(--k)); font-weight:normal; color:#8fa59a; }
+  .plain .sofar ul { margin:0; padding:0; list-style:none; color:#d5e0d9; }
+  .plain .sofar li { position:relative; margin:3px 0; padding-left:1.45em; }
+  .plain .sofar li::before { content:'✓'; position:absolute; left:0; color:#8fa59a; }
+  .box { margin:8px 12.7% 0; resize:none; max-height:calc(3 * 1.35em + 12px); padding:5px 11px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05);
+         color:#eef2ed; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
+  .box::placeholder { color:#7d9188; }
+  .meter { position:absolute; left:19%; right:19%; bottom:13.5%; text-align:center; font-family:Consolas,monospace; font-size:10.5px; line-height:1.3; color:#8fa59a;
+           white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  /* the orb's own line: a hint, or a sentence for a moment on up to two lines. Two lines reach the meter's line on the
+     smaller orbs, so the meter steps aside while they show. */
+  .meter.aside { visibility:hidden; }
+  .say { position:absolute; left:26%; right:26%; bottom:7.5%; text-align:center; color:#8fa59a; font:10.5px/1.3 "Segoe UI",sans-serif;
+         display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; pointer-events:none; }
   .say.on { color:#fff; } .say.bad { color:#ffa9a0; }
 </style>
 </head>
-<body class="small">
+<body class="small plain">
+<div class="sats" id="sats" aria-hidden="true"></div>
 <div class="blob" id="blob">
   <canvas class="water" id="water" aria-hidden="true"></canvas>
   <div class="star" aria-hidden="true">★</div>
@@ -60,135 +110,422 @@
       <button class="rnd" id="fold" aria-label="Fold back into a small orb" title="Fold back into a small orb">–</button>
       <button class="rnd" id="close" aria-label="Close this orb" title="Close this orb">✕</button>
     </div>
+    <div class="views" role="tablist" aria-label="What the orb shows">
+      <button role="tab" id="vPlain" aria-selected="true" title="What it is doing, in plain words">Plain</button>
+      <button role="tab" id="vTerm" aria-selected="false" title="The real Claude Code terminal">Terminal</button>
+    </div>
     <div class="screen" id="screen"></div>
+    <div class="plainwrap" id="plainwrap">
+      <div class="plain" id="plain"></div>
+      <textarea class="box" id="box" rows="1" aria-label="A message for Claude Code. Enter sends it, and Shift with Enter starts a new line."></textarea>
+    </div>
+    <div class="meter" id="meter"></div>
     <div class="say" id="say" role="status"></div>
   </div>
 </div>
 <div class="tag"><span><b id="title"></b><small id="state"></small></span></div>
+<div class="satbtns" id="satbtns"></div>
 <script src="/x/xterm.js"></script>
 <script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
+<script src="/x/copy.js"></script>
+<script src="/x/plain-model.js"></script>
+<script src="/x/satellite-model.js"></script>
+<script src="/x/orb-keys.js"></script>
+<script src="/x/word-schedule.js"></script>
+<script src="/web/plain.js"></script>
+<script src="/web/satellites.js"></script>
 <script>
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), ID = Q.get('id'), shell = window.aidinal;
 const $ = s => document.querySelector(s), blob = $('#blob'), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-let M = null, index = 0, isOpen = false, press = null, term = null, fit = null, started = false, lastData = 0, state = 'idle', topic = '', hint = '';
+let M = null, models = [], index = 0, isOpen = false, press = null, term = null, fit = null, state = 'idle', topic = '', hint = '';
+let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false;
 if (Q.has('test')) document.body.classList.add('test');
 const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That did not work.'); return j; });
+const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
+const nextFrame = () => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 60); });
+// The window's room around the glass, as lib/place.js lays it out; views.state gives the shell's own numbers.
+let room = { small: { width: 230, height: 204 }, open: { trim: 22, pad: 48, label: 30 } };
 
 /* ---------- the water: Brady's drop from lib/water.js. It trails the window, shakes when moved, and takes each word ---------- */
 const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const SMALL = 116, TRAIL = .155, OPEN_ROOM = 1.13, WORDS_AT_ONCE = 12;   // a small drop trails by at most 18 px; an open one stays round the face
-let look = WATER.readLook({}), drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
+let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
 let diameter = SMALL, view = WATER.orbView({ open: false }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0;
+let pushes = 0, lastLiveAt = -1e9, lastPushAt = -1e9;
 const angles = new Map();
 const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+// Reduce motion from the settings: on, off, or as Windows says.
+const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
 
-// The glass is d pixels wide. Open, the water's canvas is no wider than the window, which is a little wider than the glass.
+// The glass is d pixels wide. Open, the water's canvas is no wider than the window around the glass, without the room
+// the helpers' drops take.
 function sizeWater(d) {
-  diameter = d; view = WATER.orbView({ open: isOpen, look, diameter: d, side: Math.max(innerWidth, d * OPEN_ROOM) });
-  document.body.style.setProperty('--d', d + 'px'); document.body.style.setProperty('--x', String(view.extent)); draw();
+  diameter = d; view = WATER.orbView({ open: isOpen, look, diameter: d, side: Math.max(d + room.open.trim + room.open.pad, d * OPEN_ROOM) });
+  const body = document.body.style;
+  body.setProperty('--d', d + 'px'); body.setProperty('--x', String(view.extent)); body.setProperty('--k', String(clamp(d / 518, .8, 1.2)));
+  draw();
 }
 function draw() {
   if (!M) return;
-  const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: calm.matches, angles: anglesFor(lv.samples) };
+  const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o), lim = isOpen ? 0 : diameter * TRAIL;
   WATER.drawGlow(pen, drop, listening ? 'listening' : state, { ...o, points });
-  water.style.transform = `translate3d(${clamp(drop.x, -lim, lim).toFixed(1)}px,${clamp(drop.y, -lim, lim).toFixed(1)}px,0)`;
+  const moved = `translate3d(${clamp(drop.x, -lim, lim).toFixed(1)}px,${clamp(drop.y, -lim, lim).toFixed(1)}px,0)`;
+  water.style.transform = moved; satLayer.style.transform = moved;
 }
-// The loop runs only while something moves, and stops by itself once the water is still.
-const facts = () => ({ hidden: document.hidden, reducedMotion: calm.matches, dragging: held, listening, working: state === 'working', energy: WATER.energy(drop) });
+// The loop runs only while something moves, and stops by itself once the water and the drops are still.
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: state === 'working', moving: sats.moving, energy: WATER.energy(drop) });
 function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
 function frame(now) {
   const began = performance.now(), opts = { jiggle: look.jiggle };
   let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; phase += dt / 60;
+  const step = dt;
   while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0, dragging: held }, s, opts); dt -= s; }
-  draw();
+  draw(); stepSats(step);
   const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
   if (next.log) console.warn(next.log);
   frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
 }
 // A small push from a random side, for a state change or a tap. Scaled by Jiggle, like every push from a hand.
-function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: calm.matches }); run(); }
+function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: still() }); run(); }
 // The window moved by dx, dy under the pointer: the drop stays where it was for a moment, then follows.
-function trail(dx, dy) { if (calm.matches) return; drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; held = true; run(); }
+function trail(dx, dy) { if (still()) return; drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; held = true; run(); }
 // The word feed: each word's length pushes the skin once. Only lengths arrive, never the words themselves.
 const lengthsOf = p => (typeof p === 'number' ? [p] : Array.isArray(p) ? p : p && Array.isArray(p.lens) ? p.lens : p && typeof p.len === 'number' ? [p.len] : [])
   .filter(n => typeof n === 'number' && Number.isFinite(n)).slice(0, WORDS_AT_ONCE);
-function words(payload) {
-  if (calm.matches) return;
-  for (const len of lengthsOf(payload)) drop = WATER.wordPush(drop, len, { strength: 1 }, Math.random);
+function push(lens) {
+  if (still()) return;
+  for (const len of lens) { drop = WATER.wordPush(drop, len, { strength: 1 }, Math.random); pushes++; }
   run();
 }
-function hear(on) { listening = !!on; document.body.classList.toggle('listening', listening); nameTag(); draw(); run(); }
+function words(payload) { lastLiveAt = lastPushAt = performance.now(); push(lengthsOf(payload)); }
+// Text pasted with no words coming from a dictation program moves the water one word at a time, as speech does.
+function pasteWords(text) {
+  const WS = window.AidinalWordSchedule, now = performance.now();
+  for (const p of WS.forPaste(text, lastLiveAt, lastPushAt, now, Math.random)) { lastPushAt = p.at; setTimeout(() => push(p.lens), Math.max(0, p.at - now)); }
+}
+function hear(on) { listening = !!on; document.body.classList.toggle('listening', listening); nameTag(); if (!(press && press.kind === 'voice')) paintTag(); draw(); run(); }
 document.addEventListener('visibilitychange', run);
 calm.addEventListener('change', () => { draw(); run(); });
+// The look from the settings applies at once: Jiggle, the open depth, reduce motion and the view a new orb shows.
+let picked = false;
+function applyLook(l, first) {
+  const o = l && typeof l === 'object' ? l : {};
+  look = WATER.readLook({ look: o }); reduce = ['on', 'off'].includes(o.reduceMotion) ? o.reduceMotion : 'system';
+  if (['plain', 'terminal'].includes(o.view) && !picked) choice = { ...choice, chosen: o.view };
+  if (!first) { sizeWater(diameter); setChoice(null); run(); }
+}
+
+/* ---------- the helpers: every satellite is a small water drop around the orb, laid out by lib/satellite-model.js ---------- */
+const SAT = window.AidinalSatelliteModel, SATS = window.AidinalSatellitesPage, satLayer = $('#sats'), satAngles = WATER.makeAngles(48);
+const SAT_PAINTS = 3, SAT_BEAT = 45, SAT_KNOCK = .025;   // drops redrawn per frame at most; a running drop is knocked every 45 frames
+const sats = { list: [], byId: new Map(), drops: [], pad: 0, sprites: new Map(), turn: 0, beat: 0, moving: false };
+const centerOf = () => ({ x: innerWidth / 2, y: innerHeight / 2 - 15 });
+function geometry() {
+  const base = isOpen ? { width: diameter + room.open.trim + room.open.pad, height: diameter + room.open.trim + room.open.pad + room.open.label } : room.small;
+  return { glass: isOpen ? diameter : SMALL, base, center: { x: base.width / 2, y: base.height / 2 - 15 }, area: { width: screen.availWidth, height: screen.availHeight } };
+}
+function layoutSats() {
+  if (!M) return;
+  const laid = SAT.layout(sats.list, geometry()), now = Date.now(), named = {};
+  sats.drops = laid.drops;
+  if (laid.pad !== sats.pad) { sats.pad = laid.pad; call('views.pad', { pad: laid.pad }); }
+  for (const s of sats.list) named[s.id] = SAT.view(s, now);
+  $('#satbtns').innerHTML = SATS.render({ drops: sats.drops, views: named, center: centerOf() });
+  placeSprites(); run();
+}
+function placeSprites() {
+  const keep = new Set(sats.drops.map(d => d.id)), c = centerOf();
+  for (const [id, sp] of sats.sprites) if (!keep.has(id)) { sp.canvas.remove(); sats.sprites.delete(id); }
+  for (const d of sats.drops) {
+    const sp = spriteOf(d), color = SAT.glassFor(sats.byId.get(d.id), M, models), key = color + d.state + d.r.toFixed(2);
+    if (sp.key !== key) { Object.assign(sp, { key, color, state: d.state, r: d.r }); paintSprite(sp); }
+    const half = d.r * sp.extent;
+    Object.assign(sp.canvas.style, { left: (c.x + d.x - half) + 'px', top: (c.y + d.y - half) + 'px', width: 2 * half + 'px', height: 2 * half + 'px', opacity: d.running || d.state === 'failed' ? '1' : '.62' });
+  }
+}
+function spriteOf(d) {
+  if (sats.sprites.has(d.id)) return sats.sprites.get(d.id);
+  const canvas = document.createElement('canvas'), body = WATER.disturb({ ...WATER.waterBody(), x: 0, y: 0 }, Math.random() * WATER.TAU, SAT_KNOCK, { paused: still() });
+  satLayer.append(canvas); sats.moving = true;
+  const sp = { canvas, g: canvas.getContext('2d'), body, seed: Math.random() * 9, key: '', extent: 1, r: d.r, state: d.state, color: '' };
+  sats.sprites.set(d.id, sp);
+  return sp;
+}
+// One drop: its own model's glass, a mint line while it runs and an orange one when it failed, sized to the drop.
+function paintSprite(sp) {
+  const r = sp.r, gap = Math.max(1, r * .18), blur = clamp(r * .7, 2, 10), extent = 1 + (gap + 2.2 * blur) / r;
+  const o = { diameter: 2 * r, dpr: Math.min(devicePixelRatio || 1, 1.8), phase: phase + sp.seed, index: sp.seed, color: sp.color, paused: still(), angles: satAngles, extent };
+  const points = WATER.drawWater(sp.g, sp.body, o), glow = sp.state === 'running' ? 'working' : sp.state === 'failed' ? 'failed' : '';
+  if (glow) WATER.drawGlow(sp.g, sp.body, glow, { ...o, points, gap, blur, width: Math.max(.6, r * .09) });
+  sp.extent = extent;
+}
+// Each frame: the drops still moving settle, a few are drawn again, and now and then a running one is knocked.
+function stepSats(dt) {
+  if (!sats.drops.length) { sats.moving = false; return; }
+  if (++sats.beat % SAT_BEAT === 0 && !still()) {
+    const live = sats.drops.filter(d => d.running), d = live[Math.floor(sats.beat / SAT_BEAT) % Math.max(1, live.length)], sp = d && sats.sprites.get(d.id);
+    if (sp) sp.body = WATER.disturb(sp.body, Math.random() * WATER.TAU, SAT_KNOCK, {});
+  }
+  const due = [];
+  for (const sp of sats.sprites.values()) {
+    if (WATER.energy(sp.body) <= LOOP.REST) { if (sp.live) { sp.live = false; paintSprite(sp); } continue; }   // drawn once more at rest
+    sp.live = true; sp.body = WATER.stepBody(sp.body, { x: 0, y: 0 }, Math.min(dt, 1), { jiggle: look.jiggle }); due.push(sp);
+  }
+  for (let k = 0; k < Math.min(SAT_PAINTS, due.length); k++) paintSprite(due[(sats.turn + k) % due.length]);
+  sats.turn += SAT_PAINTS; sats.moving = due.length > 0;
+}
+$('#satbtns').addEventListener('click', async e => {
+  const b = e.target.closest('.sat'); if (!b) return;
+  const a = await call('sat.open', { id: b.dataset.sat });
+  if (a && a.error) tell(a.error);
+});
 
 /* ---------- what it is doing, and what it is called ---------- */
-const WORDS = { idle: '', working: 'working', done: 'done', waiting: 'needs you' };
+const WORDS = { idle: '', working: 'working', done: 'done', waiting: 'needs you', question: 'has a question', keys: 'needs you', failed: 'stopped' };
+const SHOWN = { idle: 'idle', working: 'working', done: 'done', question: 'waiting', keys: 'waiting', failed: 'waiting' };
+const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage;
+let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0;
+const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
+let talkKeys = [];
+const hintText = () => (talkKeys[0] ? 'Hold ' + keyLabel(talkKeys[0]) + ' to talk' : voiceOn ? 'Hold anywhere to talk' : '');
+const letGo = () => (talkKeys[0] ? 'Let go of ' + keyLabel(talkKeys[0]) + ' to drop it in' : 'Listening.');
 // The name under the orb and on its window, with what it is doing; while it hears you, that it is listening.
 function nameTag() {
   if (!M) return;
-  const word = listening ? 'listening' : WORDS[state];
-  if (shell && shell.title) shell.title((topic ? topic + ' · ' : '') + M.name + (word ? ' · ' + word : ''));
-  $('#title').textContent = topic || M.name; $('#state').textContent = (topic ? M.name : M.kind === 'claude' ? 'Claude Code' : 'local') + (word ? ' · ' + word : '');
+  const st = orbStatus && SHOWN[orbStatus.state] === state ? orbStatus.state : state, word = listening ? 'listening' : WORDS[st] || '';
+  const named = topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : ''), mins = st === 'working' && orbStatus && orbStatus.minutes > 0 ? ' · ' + orbStatus.minutes + ' min' : '';
+  if (shell && shell.title) shell.title((named ? named + ' · ' : '') + M.name + (word ? ' · ' + word : ''));
+  const line = $('#state');
+  $('#title').textContent = named || M.name; line.textContent = (named ? M.name : M.kind === 'claude' ? 'Claude Code' : 'local') + (word ? ' · ' + word + mins : '');
+  $('.tag').classList.remove('told'); line.removeAttribute('title');
 }
 function paintTag() {
   if (!M) return;
   document.body.classList.remove('working', 'done', 'waiting'); if (state !== 'idle') document.body.classList.add(state);
   nameTag();
-  if (isOpen) say(state === 'working' ? 'Working' : state === 'done' ? 'Done' : state === 'waiting' ? 'It is waiting on you' : hint);
+  if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
 }
 function setState(s) { if (state === s) return; state = s; paintTag(); draw(); if (s === 'done' || s === 'waiting') nudge(.045); else run(); }
-function say(text, cls = '') { const e = $('#say'); e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : ''); }
+function say(text, cls = '') {
+  const e = $('#say'), meter = $('#meter');
+  e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : '');
+  meter.classList.toggle('aside', Boolean(text) && e.getBoundingClientRect().top < meter.getBoundingClientRect().bottom);
+}
+// A sentence for a moment: in the open orb's own line, or under a small one, each on up to two lines.
+function tell(text, cls = 'bad') {
+  clearTimeout(tellTimer);
+  if (isOpen) { say(text, cls); tellTimer = setTimeout(paintTag, 5000); return; }
+  const line = $('#state');
+  line.textContent = text; line.title = text; $('.tag').classList.add('told'); tellTimer = setTimeout(nameTag, 5000);
+}
 // A name Claude Code gives its own session (the same words a terminal tab shows), without its spinner mark.
 function fromTitle(t) { t = String(t || '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); return /^claude( code)?$/i.test(t) ? '' : t; }
 
+/* ---------- Plain: built only from the status part's status and the meter ---------- */
+function onStatus(s) {
+  orbStatus = s && typeof s === 'object' ? s : null;
+  const list = orbStatus && Array.isArray(orbStatus.satellites) ? orbStatus.satellites.filter(x => x && typeof x.id === 'string' && x.id) : [];
+  sats.list = list; sats.byId = new Map(list.map(x => [x.id, x]));
+  if (orbStatus) setState(SHOWN[orbStatus.state] || 'idle');
+  nameTag(); layoutSats(); face(); freshMeter();
+}
+// The face: Plain drawn again, the meter line, and the view it shows.
+let plainView = null;
+function face() {
+  plainView = P.view(orbStatus, meter);
+  drawPlain();
+  $('#meter').textContent = plainView.meter;
+  setChoice(null);
+}
+// Plain with the newest done lines that fit. Only a Plain on screen can be measured, so it is drawn again as it shows.
+function drawPlain() {
+  const v = plainView || P.view(orbStatus, meter), el = $('#plain');
+  let shown = 8;
+  el.innerHTML = PAGE.render({ view: v, ended, doneShown: shown });
+  while (isOpen && shownView === 'plain' && shown > 0 && el.scrollHeight > el.clientHeight + 1) el.innerHTML = PAGE.render({ view: v, ended, doneShown: --shown });
+}
+let meterAt = 0, meterTimer = 0;
+function freshMeter() {
+  if (!shell || meterTimer) return;
+  meterTimer = setTimeout(async () => {
+    meterTimer = 0; meterAt = Date.now();
+    const a = await call('views.meter');
+    if (a && typeof a === 'object' && 'meter' in a) { meter = a.meter; $('#meter').textContent = P.view(orbStatus, meter).meter; }
+  }, Math.max(0, meterAt + 2000 - Date.now()));
+}
+// Which view shows: the person's choice, unless the terminal is wanted (keys, a picker, a sign-in, a start, an end).
+function setChoice(input, asked = false) {
+  if (input) picked = true;
+  choice = P.choose(choice, P.wantsTerminal(orbStatus, { started, ended, startedAt, slashAt }), input);
+  showView(choice.shown, asked);
+}
+function showView(v, asked) {
+  const was = shownView; shownView = v;
+  document.body.classList.toggle('plain', v === 'plain');
+  $('#vPlain').setAttribute('aria-selected', String(v === 'plain')); $('#vTerm').setAttribute('aria-selected', String(v === 'terminal'));
+  if (was !== v) call('views.set', { view: v });
+  if (was !== v && v === 'plain') drawPlain();
+  if (was !== v && v === 'terminal' && fit) { try { fit.fit(); } catch { /* not laid out yet */ } }
+  if (asked && isOpen) { if (v === 'terminal') { if (term) term.focus(); } else $('#box').focus(); }
+}
+$('#vPlain').onclick = () => setChoice({ set: 'plain' }, true);
+$('#vTerm').onclick = () => setChoice({ set: 'terminal' }, true);
+$('#plain').addEventListener('click', e => { if (e.target.closest('[data-act="restart"]')) begin(true); });
+
+/* ---------- the box: Enter sends it to Claude Code as a paste, then Enter; Shift and Enter make a new line ---------- */
+const box = $('#box');
+// What the orb says when the box has nothing running to go to, and when a picture went in.
+const BOX_SAYS = Object.freeze({ ended: 'Claude Code has ended. Restart it, then send this again.', notYet: 'Claude Code is not running in this orb yet.',
+  picture: 'The picture is in. It goes with your next message.' });
+function fitBox() { box.style.height = 'auto'; box.style.height = box.scrollHeight + 2 + 'px'; }
+box.addEventListener('input', fitBox);
+function sendBox() {
+  const plan = P.sendPlan(box.value);
+  if (!plan.ok) { tell(plan.why); return; }
+  if (!started || !term) { tell(ended ? BOX_SAYS.ended : BOX_SAYS.notYet); return; }
+  if (plan.slash) slashAt = Date.now();
+  for (const s of plan.steps) { if (typeof s.paste === 'string') term.paste(s.paste); else setTimeout(() => term.input('\r', false), s.after); }
+  box.value = ''; fitBox(); setChoice(null);
+}
+function intoBox(text) { box.value += text; fitBox(); box.focus(); }
+
 /* ---------- the terminal: the real Claude Code, drawn inside the orb ---------- */
+async function openLink(uri) { const a = await call('link.open', { uri }); if (a && a.error) tell(a.error); }
+const loadScript = src => new Promise(resolve => { const s = document.createElement('script'); s.src = src; s.onload = () => resolve(true); s.onerror = () => resolve(false); document.head.append(s); });
 function makeTerm() {
   term = new Terminal({ fontFamily: 'Consolas, monospace', fontSize: 11.5, lineHeight: 1.12, cursorBlink: true, scrollback: 8000, allowTransparency: true,
+    linkHandler: { activate: (e, uri) => openLink(uri), allowNonHttpProtocols: true },
     theme: { background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', selectionBackground: '#3b5346' } });
   fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#screen'));
+  if (links) loadScript(links).then(ok => { if (ok && window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(uri))); });
   term.onData(d => shell && shell.termWrite(d));
   term.onResize(({ cols, rows }) => shell && shell.termResize(cols, rows));
   term.onTitleChange(t => { topic = fromTitle(t); paintTag(); });
-  // Copy and paste the way a terminal tab does. A picture on the clipboard is handed to Claude Code as a picture.
-  term.attachCustomKeyEventHandler(e => {
-    if (e.type !== 'keydown') return true;
-    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c' && term.hasSelection()) { shell && shell.copy(term.getSelection()); term.clearSelection(); return false; }
-    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v') { e.preventDefault(); paste(); return false; }
-    return true;
-  });
-  $('#screen').addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if (term.hasSelection()) { shell && shell.copy(term.getSelection()); term.clearSelection(); } else paste(); });
-  if (shell) {
-    shell.onTermData(d => { term.write(d); lastData = performance.now(); });
-    shell.onTermExit(() => { started = false; setState('idle'); term.write('\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n'); });
-  }
-  term.onKey(({ domEvent }) => { if (!started && domEvent.key === 'Enter') begin(); });
+  // After Claude Code ended, Enter in the terminal starts it again, and that Enter goes nowhere else.
+  term.attachCustomKeyEventHandler(e => { if (e.type === 'keydown' && e.key === 'Enter' && !e.shiftKey && !started) { begin(true); return false; } return true; });
+  $('#screen').addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if (term.hasSelection()) copyOut(); else pasteIn(); });
+  if (early) { term.write(early); early = ''; }
 }
-async function paste() {
-  if (!shell) return; const c = await shell.clip();
-  if (c.text) term.paste(c.text);                       // text goes in as pasted text, so Claude Code shows it as a paste
-  else if (c.image) shell.termWrite('\x1bv');           // Alt+V: Claude Code picks the picture up from the clipboard itself
+const ENDED = '\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n';
+if (shell && shell.onTermData) {
+  // What comes for the terminal is only written into it. The shell writes lines of its own there too (asking for Enter,
+  // or saying words were dropped), so output never counts as a start: the shell names each start (onStarted).
+  shell.onTermData(d => { if (term) term.write(d); else early = (early + d).slice(-200000); });
+  shell.onTermExit(() => { started = false; ended = true; if (term) term.write(ENDED); else early += ENDED; face(); });
 }
-function begin() { if (!shell || started) return; started = true; fit.fit(); shell.termStart(term.cols, term.rows); }
+// A start the shell saw Claude Code's output from: this page's own, or one the shell made by itself, such as a restart
+// for an account switch, which ends the last start with no exit to hear. It counts from the shell's own time, so the
+// terminal shows until that start's first hook line, and Enter or Restart start nothing while it runs.
+function onStarted(p) {
+  const at = p && typeof p === 'object' && Number.isFinite(p.startedAt) ? p.startedAt : 0;
+  if (!at || at < startedAt || (started && at === startedAt)) return;
+  started = true; ended = false; startedAt = at;
+  if (M) face();
+}
+// Starts Claude Code in this orb: on the first open, and after it ended only when the person asks.
+function begin(asked = false) {
+  if (!shell || started || !term) return;
+  started = true; ended = false; startedAt = Date.now();
+  try { fit.fit(); } catch { /* the screen is not laid out yet */ }
+  shell.termStart(term.cols, term.rows); face();
+  if (asked) term.focus();
+}
 async function openOrb() {
   if (isOpen) return; isOpen = true; const d = shell ? await shell.mode('open') : Math.min(innerWidth, innerHeight) - 70;
   document.body.classList.remove('small'); sizeWater(d); nudge(.03);
-  if (!term) makeTerm(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); fit.fit(); begin(); term.focus();
-  if (state === 'done') setState('idle'); paintTag();
+  if (!term) makeTerm(); await nextFrame(); await nextFrame(); try { fit.fit(); } catch { /* the screen is not laid out yet */ }
+  if (P.startsOnOpen({ started, ended })) begin();
+  if (state === 'done') setState('idle');
+  layoutSats(); face(); paintTag(); loadKeys();
+  if (shownView === 'terminal') term.focus(); else box.focus();
+}
+// The shell opened the orb by itself, to its terminal when that is what it set (a start that waits, or words waiting).
+async function openedByShell() {
+  await openOrb();
+  const st = await call('views.state');
+  if (st && st.view === 'terminal' && shownView !== 'terminal') setChoice({ set: 'terminal' });
 }
 async function foldOrb() {
   if (!isOpen) return; isOpen = false; document.body.classList.add('small'); sizeWater(SMALL);
-  if (shell) await shell.mode('small'); nudge(.05); paintTag();
+  if (shell) await shell.mode('small'); nudge(.05); layoutSats(); paintTag();
 }
-new ResizeObserver(() => { if (isOpen && fit) { try { fit.fit(); } catch { } } }).observe($('#screen'));
-window.addEventListener('resize', () => { if (isOpen && shell) shell.mode('open').then(sizeWater); });
+new ResizeObserver(() => { if (isOpen && fit) { try { fit.fit(); } catch { /* hidden for a moment */ } } }).observe($('#screen'));
+window.addEventListener('resize', () => { if (isOpen && shell) shell.mode('open').then(d => { sizeWater(d); layoutSats(); face(); }); else layoutSats(); });
 if (shell && shell.onState) shell.onState(s => setState(s === 'working' || s === 'done' || s === 'waiting' ? s : 'idle'));
-// If you stop it with Escape, no "done" arrives. Ten quiet seconds while "working" means it is no longer working.
-setInterval(() => { if (state === 'working' && performance.now() - lastData > 10000) setState('idle'); }, 2000);
+if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); }
+
+/* ---------- copy and paste: text goes in as a paste; a picture is handed to Claude Code as a picture ---------- */
+function selectedText() {
+  if (shownView === 'terminal') return term && term.hasSelection() ? term.getSelection() : '';
+  if (document.activeElement === box && box.selectionEnd > box.selectionStart) return box.value.slice(box.selectionStart, box.selectionEnd);
+  return String(getSelection() || '');
+}
+function copyOut() { const t = selectedText(); if (t && shell) shell.copy(t); if (term && shownView === 'terminal') term.clearSelection(); }
+// Text pasted into the terminal goes in without the controls that would act as keys inside the paste (pasteText).
+async function pasteIn() {
+  if (!shell) return; const c = (await shell.clip()) || {};
+  if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(P.pasteText(c.text)); pasteWords(c.text); }
+  else if (c.image && started) shell.termWrite('\x1bv');   // Alt+V: Claude Code picks the picture up from the clipboard itself
+}
+// Ctrl+V in the terminal: the same paste as pasteIn's, in place of xterm's own, which keeps every control.
+function pasteIntoTerm(e, text) {
+  if (!term || !(e.target instanceof Element) || !e.target.closest('#screen')) return;
+  e.preventDefault(); e.stopPropagation(); term.paste(P.pasteText(text));
+}
+window.addEventListener('paste', e => {
+  const d = e.clipboardData; if (!d) return;
+  const text = d.getData('text/plain');
+  if (text) { pasteWords(text); pasteIntoTerm(e, text); return; }
+  if (![...d.items].some(i => i.kind === 'file' && /^image\//.test(i.type))) return;
+  e.preventDefault(); e.stopPropagation();
+  if (shell && started) { shell.termWrite('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
+}, true);
+// Two quick slashes clear the box; in the terminal, as Brady's script does: a space, then Escape three times.
+function clearBox() {
+  if (shownView === 'plain') { box.value = ''; fitBox(); return; }
+  if (!shell || !started) return;
+  shell.termWrite(' '); [1, 2, 3].forEach(i => setTimeout(() => shell.termWrite('\x1b'), 30 * i));
+}
+
+/* ---------- keys: lib/orb-keys.js decides every key; the talk key and its masking key never reach Claude Code ---------- */
+const OWN_KEYS = { shortcuts: [['orb.send', 'press', 'Enter'], ['orb.copy', 'press', 'Ctrl+C'], ['orb.paste', 'press', 'Ctrl+V'], ['orb.copyOrPaste', 'press', 'Ctrl+Insert'],
+  ['orb.clearBox', 'double', '/'], ['orb.toggleView', 'press', 'Ctrl+Shift+T']].map(([action, type, key]) => ({ owner: 'app', action, gesture: { type, key } })) };
+let keyFile = OWN_KEYS, keyState = null, settleTimer = 0;
+// The keys held down, each by where it is on the keyboard: its name can change between going down and coming up (Shift
+// let go before T, or an input method's Process), and a key left here would keep the double / from ever settling.
+const down = new Set();
+const heldKey = e => e.code || e.key;
+async function loadKeys() {
+  const a = await call('shortcuts.get');
+  if (a && Array.isArray(a.shortcuts)) keyFile = { timings: a.timings, shortcuts: a.shortcuts };
+  const e = a && a.engine ? a.engine : engine || {};
+  talkKeys = [e.talkKey, e.askKey].filter(k => typeof k === 'string' && k);
+  hint = hintText(); paintTag();
+}
+function decideKey(ev) { const a = window.AidinalOrbKeys.decide(ev, shownView, keyState, keyFile, talkKeys); keyState = a.state; return a; }
+function onKey(e) {
+  if (e.type === 'keydown') down.add(heldKey(e)); else down.delete(heldKey(e));
+  const a = decideKey({ type: e.type, key: e.key, code: e.code, keyCode: e.keyCode, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+    repeat: e.repeat, t: e.timeStamp, selected: Boolean(selectedText()) });
+  if (!a.pass) e.stopPropagation();
+  if (a.prevent) e.preventDefault();
+  if (a.wait) { clearTimeout(settleTimer); settleTimer = setTimeout(() => act(decideKey({ type: 'settle', t: performance.now(), held: down.size > 0 }).action, null), a.wait); }
+  act(a.action, e);
+}
+function act(action, e) {
+  if (action === 'toggle-view') setChoice({ toggle: true }, true);
+  if (!isOpen) return;
+  if (action === 'send') { const b = e && e.target && e.target.closest ? e.target.closest('button') : null; if (b) b.click(); else sendBox(); }
+  else if (action === 'copy') copyOut();
+  else if (action === 'paste') pasteIn();
+  else if (action === 'clear-box') clearBox();
+}
+window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKey, true);
 
 /* ---------- talking: press and hold anywhere on the orb, small or large. The words are typed in, not sent ---------- */
 async function transcribe(b) {
@@ -198,6 +535,12 @@ async function transcribe(b) {
   for (let i = 0; i < n; i++) pcm.setInt16(i * 2, Math.round(clamp(samples[i], -1, 1) * 32767), true);
   const bytes = new Uint8Array(pcm.buffer); let str = ''; for (let i = 0; i < bytes.length; i += 16384) str += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return (await api('orb-transcribe', { pcm: btoa(str) })).text.trim();
+}
+// Words for this orb go into the box in Plain, and into Claude Code's own prompt in the terminal.
+function typeIn(text) {
+  if (shownView === 'plain') { intoBox(text + ' '); say('Your words are in the box. Press Enter to send.', 'on'); }
+  else { if (shell) shell.termWrite(text + ' '); term.focus(); say('Your words are typed in. Press Enter to send.', 'on'); }
+  setTimeout(paintTag, 5000);
 }
 async function dictate(p) {
   p.kind = 'voice'; if (!isOpen) await openOrb(); if (press !== p) return; say('Asking for the microphone…', 'on');
@@ -210,14 +553,13 @@ async function dictate(p) {
         if (!text) { say('No speech heard. Hold again to retry.', 'bad'); return; }
         const to = routeOf(text);
         if (to && to.model.id !== ID && shell) { const name = await shell.route(to.model.id, to.rest); say('Sent to ' + name + '. Press Enter there.', 'on'); setTimeout(paintTag, 5000); return; }
-        shell && shell.termWrite((to ? to.rest : text) + ' '); term.focus(); say('Your words are typed in. Press Enter to send.', 'on'); setTimeout(paintTag, 5000); } catch (err) { say(err.message, 'bad'); } };
+        typeIn(to ? to.rest : text); } catch (err) { say(err.message, 'bad'); } };
     rec.start(); hear(true); nudge(.04); say('Listening. Let go when you are done.', 'on'); p.limit = setTimeout(() => { if (press === p) finish(); }, 44500);
   } catch { p.stream?.getTracks().forEach(x => x.stop()); if (press === p) { p.failed = true; say('The microphone is not available. Type instead.', 'bad'); } }
 }
 // "Opus, ..." or "ask Qwen Coder to ..." at the start of what you say names the model it is for.
-let ALL = [];
 function routeOf(text) {
-  const names = []; for (const m of ALL) for (const n of [m.full, m.name, ...(m.name.includes(' ') ? [] : []), m.id]) names.push([n.toLowerCase(), m]);
+  const names = []; for (const m of models) for (const n of [m.full, m.name, m.id]) names.push([n.toLowerCase(), m]);
   names.sort((a, b) => b[0].length - a[0].length);
   const t = text.replace(/^\s*(hey|ok|okay|ask|tell)\s+/i, ''), low = t.toLowerCase();
   for (const [n, m] of names) { if (!low.startsWith(n)) continue; const after = t.slice(n.length); if (!/^[\s,.:;!-]/.test(after)) continue; const rest = after.replace(/^[\s,.:;!-]+(to\s+)?/i, '').trim(); if (rest) return { model: m, rest: rest[0].toUpperCase() + rest.slice(1) }; }
@@ -226,7 +568,7 @@ function routeOf(text) {
 function finish(cancel = false) {
   if (!press) return; const p = press; press = null; clearTimeout(p.timer); clearTimeout(p.limit); p.cancel = cancel; blob.classList.remove('dragging');
   held = false; if (p.kind === 'voice') hear(false);
-  if (!p.inside) { drop = WATER.release(drop, { jiggle: look.jiggle, paused: calm.matches }); run(); }   // letting go flicks the drop
+  if (!p.inside) { drop = WATER.release(drop, { jiggle: look.jiggle, paused: still() }); run(); }   // letting go flicks the drop
   if (p.kind === 'voice') { if (p.rec?.state === 'recording') p.rec.stop(); else if (!p.failed) say('Keep holding until it says Listening.', 'on'); }
   else if (p.kind === 'drag') { shell && shell.settle(); }
   else if (p.kind === 'tap' && !cancel && !p.inside) tapped();
@@ -239,14 +581,14 @@ function tapped() {
   lastTap = now; if (!isOpen) tapTimer = setTimeout(openOrb, 300);
 }
 async function showMock() { if (!shell) return; const f = await shell.mock(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
-// Pressing the glass can become a drag. Pressing the terminal can become a text selection. Holding either one still, talks.
+// Pressing the glass can become a drag. Pressing the terminal or Plain can become a text selection. Holding still talks.
 blob.addEventListener('pointerdown', e => {
   if (e.button !== 0 || press || e.target.closest('button')) return;
-  const inside = !!e.target.closest('#screen'), p = press = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
+  const inside = !!e.target.closest('#screen, #plainwrap'), p = press = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
   if (!inside) {
     e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go before it could be held */ }
     const r = blob.getBoundingClientRect();   // pressing dents the drop where it is touched
-    drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: calm.matches }); run();
+    drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
   }
   if (shell && shell.seen) shell.seen(); if (state === 'done') setState('idle');
   p.timer = setTimeout(() => dictate(p), 450);
@@ -254,14 +596,21 @@ blob.addEventListener('pointerdown', e => {
 window.addEventListener('pointermove', e => { const p = press; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
   if (p.kind === 'tap' && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 6) return;
   clearTimeout(p.timer);
-  if (p.inside) { press = null; return; }                 // moving inside the terminal is selecting text, so leave it alone
+  if (p.inside) { press = null; return; }                 // moving inside the terminal or Plain is selecting text, so leave it alone
   p.kind = 'drag'; blob.classList.add('dragging'); const dx = e.screenX - p.lx, dy = e.screenY - p.ly; if (shell) shell.move(dx, dy); trail(dx, dy); p.lx = e.screenX; p.ly = e.screenY; }, true);
 window.addEventListener('pointerup', e => { if (press?.id === e.pointerId) finish(); }, true);
 window.addEventListener('pointercancel', e => { if (press?.id === e.pointerId) finish(true); }, true);
 document.addEventListener('contextmenu', e => { e.preventDefault(); if (shell) shell.menu(); });
-window.addEventListener('blur', () => { if (press && press.kind === 'voice') finish(); });
-// Outside the glass the window is empty: clicks there go to whatever is behind the orb.
-if (shell) { let out = false; window.addEventListener('mousemove', e => { const r = blob.getBoundingClientRect(), o = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > r.width / 2 + 10; if (o !== out && !press) { out = o; shell.through(o); } }); }
+window.addEventListener('blur', () => { down.clear(); if (press && press.kind === 'voice') finish(); });
+// Outside the glass and its drops the window is empty: clicks there go to whatever is behind the orb.
+if (shell) {
+  let out = false;
+  window.addEventListener('mousemove', e => {
+    const r = blob.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const o = Math.hypot(e.clientX - cx, e.clientY - cy) > r.width / 2 + 10 && !SAT.hit(sats.drops, e.clientX - cx, e.clientY - cy);
+    if (o !== out && !press) { out = o; shell.through(o); }
+  });
+}
 function paintPin(on) { document.body.classList.toggle('pinned', !!on); const b = $('#pin'); b.textContent = on ? '★' : '☆'; b.classList.toggle('lit', !!on); b.title = on ? 'On top of other windows. Press to let other windows cover it.' : 'Keep this orb on top of other windows'; }
 $('#pin').onclick = async () => { if (shell) paintPin(await shell.pin(!document.body.classList.contains('pinned'))); };
 $('#mini').onclick = () => shell && shell.minimize();
@@ -270,14 +619,21 @@ if (shell && shell.on) { shell.on('word', words); shell.on('listening', on => he
 $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker(); $('#close').onclick = () => { if (shell) shell.close(); else window.close(); };
 
 (async function boot() {
-  const s = await api('state'); index = s.models.findIndex(m => m.id === ID); M = s.models[index]; if (!M) return;
-  ALL = s.models; if (shell && shell.onOpen) shell.onOpen(() => openOrb());
+  const own = await call('views.state'), vs = own && typeof own === 'object' && !own.error ? own : {};
+  room = { small: vs.small || room.small, open: vs.open || room.open };
+  started = vs.running === true; startedAt = Number(vs.startedAt) || 0; ended = !started && startedAt > 0; links = String(vs.links || '');
+  const s = await api('state' + (vs.key ? '?orb=' + encodeURIComponent(vs.key) : ''));
+  index = s.models.findIndex(m => m.id === ID); M = s.models[index]; if (!M) return;
+  models = s.models; engine = s.engine || null; voiceOn = !!(s.voice && s.voice.installed);
+  if (shell && shell.onOpen) shell.onOpen(openedByShell);
   M.rgb = [1, 3, 5].map(n => parseInt(M.color.slice(n, n + 2), 16));
-  document.body.style.setProperty('--c', M.color); look = WATER.readLook(s); sizeWater(SMALL);
-  hint = s.voice && s.voice.installed ? 'Hold anywhere to talk' : '';
-  const week = async () => { try { const u = await api('usage'); if (u.week) { const d = new Date(u.week.resets); hint = 'Week: ' + Math.round(u.week.used * 100) + '% used · resets ' + d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: 'numeric' }); paintTag(); } else setTimeout(week, 15000); } catch { } };
-  week(); setInterval(week, 10 * 60 * 1000);
-  $('#full').textContent = M.full; blob.setAttribute('aria-label', M.full + '. Tap to open its terminal, hold to talk, drag to move.'); paintTag();
+  document.body.style.setProperty('--c', M.color); applyLook(s.look, true);
+  if (vs.view === 'plain' || vs.view === 'terminal') choice = { chosen: vs.view, dismissed: '' };
+  sizeWater(SMALL); meter = s.meter || null;
+  $('#full').textContent = M.name; $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do';
+  blob.setAttribute('aria-label', M.full + '. Tap to open it, hold to talk, drag to move.');
+  const newest = [s.status, orbStatus].filter(x => x && typeof x === 'object').sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
+  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys();
   if (shell && shell.pin) paintPin(await shell.pin());
   if (Q.has('open')) openOrb();
 })();
