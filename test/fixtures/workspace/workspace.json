@@ -1,0 +1,46 @@
+{
+  "v": 1,
+  "id": "restomo",
+  "name": "Restomo",
+  "members": [
+    {
+      "id": "sam",
+      "name": "Sam",
+      "color": "#8ccbff"
+    },
+    {
+      "id": "brady",
+      "name": "Brady",
+      "color": "#e3a6ff"
+    }
+  ],
+  "shipping": {
+    "gate": "checks"
+  },
+  "ownerRules": {
+    "sam": "checks",
+    "brady": "ask"
+  },
+  "projects": [
+    {
+      "id": "restomo",
+      "remotes": [
+        "github.com/Restomo/restomo"
+      ],
+      "checks": [
+        "npm test"
+      ],
+      "selfChecking": [
+        "npm run land"
+      ]
+    }
+  ],
+  "sync": {
+    "branch": "mailbox"
+  },
+  "inject": {
+    "maxChars": 1500
+  },
+  "updatedBy": "",
+  "updatedAt": 0
+}
