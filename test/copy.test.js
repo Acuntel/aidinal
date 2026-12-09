@@ -1,7 +1,7 @@
 'use strict';
 // Every UI string keeps the copy rule: no em dash, no exclamation mark ending a word, no emoji.
 // Scanned: string literals of three or more words and HTML text nodes in *.html, web/, parts/ and lib/ scripts;
-// every string literal in guard.ps1 and accounts.ps1; say lines in shortcuts.json; goodAt and note in
+// every string literal in guard.ps1, its parts guard/*.ps1 and accounts.ps1; say lines in shortcuts.json; goodAt and note in
 // models.json; name and description in *.webmanifest.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -353,7 +353,7 @@ function copyOf(file, src) {
   if (/^(web|parts|lib)\/.+\.js$/.test(file)) {
     return jsStrings(src).filter(s => wordCount(s.text) >= MIN_WORDS).map(s => ({ ...s, kind: 'string' }));
   }
-  if (file === 'guard.ps1' || file === 'accounts.ps1') return psStrings(src).map(s => ({ ...s, kind: 'string' }));
+  if (file === 'guard.ps1' || file === 'accounts.ps1' || /^guard\/[^/]+\.ps1$/.test(file)) return psStrings(src).map(s => ({ ...s, kind: 'string' }));
   if (JSON_COPY.some(r => r.match(file))) return jsonTexts(file, src);
   return null;
 }
@@ -441,6 +441,14 @@ test('PowerShell: single, double and here-strings are read; comments are not', (
   ].join('\n');
   const texts = psStrings(src).map(s => s.text);
   assert.deepEqual(texts, ["It's fine", 'Signed in - X (X)', 'Quote "inside" here', 'Here text line', 'Not a #comment here']);
+});
+
+test('the guard\'s parts under guard/ are read like guard.ps1, and nothing deeper or beside them', () => {
+  const src = "$s = 'Another Approve window is open, so this step waits.'";
+  for (const file of ['guard.ps1', 'guard/say.ps1', 'guard/drive.ps1']) {
+    assert.deepEqual((copyOf(file, src) || []).map(i => i.text), ['Another Approve window is open, so this step waits.'], file);
+  }
+  for (const file of ['guard/old/say.ps1', 'tools/guard/say.ps1', 'guard/notes.txt']) assert.equal(copyOf(file, src), null, file);
 });
 
 test('JSON copy: say, goodAt, note, name and description', () => {
