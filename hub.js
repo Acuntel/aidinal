@@ -8,6 +8,9 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 const launch = require('./lib/launch');
+const windows = require('./lib/windows');
+
+const TERM_COLS = 53, TERM_ROWS = 18;                                // the grid an orb's Claude Code starts with before its page opens
 
 // The main orb file moved from the app folder to userData; the old one is copied over once.
 function keepFile(S) {
@@ -149,18 +152,34 @@ module.exports = function startHub(S) {
   const find = name => { const want = String(name || '').trim().toLowerCase(); if (!want) return null; const list = look();
     const hit = list.find(o => o.key.toLowerCase() === want || o.name.toLowerCase() === want || o.label.toLowerCase() === want) || list.find(o => o.name.toLowerCase().startsWith(want) || o.label.toLowerCase().includes(want));
     return hit ? orbs.get(hit.key) : null; };
-  const type = (r, words) => { r.term.write(String(words)); setTimeout(() => { if (r.term) r.term.write('\r'); }, 700); };
+  // Words for an orb are typed, with Enter, once its Claude Code has started its session (ctx.typeWhenReady), never
+  // after a guessed wait. An orb whose Claude Code could not start is given nothing, and the answer says why:
+  // ensureStarted gives '' once Claude Code runs, else the sentence its start was refused with.
+  const ensureStarted = r => {
+    if (r.term) return '';
+    const refused = S.startTerm(r, TERM_COLS, TERM_ROWS);
+    return r.term ? '' : (typeof refused === 'string' ? refused : '');
+  };
+  const notStarted = (r, refused, words) => ({ error: `${r.boardName} could not start Claude Code${words ? ', so nothing was sent' : ''}.${refused ? ' ' + refused : ''}` });
   function act(cmd, b) {
     const a = String(b.a || ''), words = String(b.b || '').trim();
     if (cmd === 'list') return { say: brief() };
     if (cmd === 'open') {
       if (!cfg.models.some(m => m.id === a)) return { error: 'There is no model called ' + a + '. Ids: ' + cfg.models.map(m => m.id).join(', ') };
       const r = S.openOrb(a, { quiet: true });
-      setTimeout(() => { if (r.win.isDestroyed()) return; S.startTerm(r, 53, 18); if (words) setTimeout(() => { if (r.term) type(r, words); }, 9000); }, 2500);
+      const refused = ensureStarted(r);
+      if (!r.term) return notStarted(r, refused, words);
+      if (words) S.typeWhenReady(r, words, { enter: true });
       return { say: 'Started ' + r.boardName + (words ? ' and gave it the job.' : '.') };
     }
     const r = find(a); if (!r) return { error: 'No orb is called ' + a + '. Run list to see the names.' };
-    if (cmd === 'tell') { if (!words) return { error: 'Say what to tell it.' }; if (r.term) type(r, words); else { S.startTerm(r, 53, 18); setTimeout(() => { if (r.term) type(r, words); }, 9000); } return { say: 'Sent to ' + r.boardName + '.' }; }
+    if (cmd === 'tell') {
+      if (!words) return { error: 'Say what to tell it.' };
+      const refused = ensureStarted(r);
+      if (!r.term) return notStarted(r, refused, words);
+      S.typeWhenReady(r, words, { enter: true });
+      return { say: 'Sent to ' + r.boardName + '.' };
+    }
     if (cmd === 'stop') { if (r.term) r.term.write('\x1b'); return { say: 'Stopped ' + r.boardName + '.' }; }
     if (cmd === 'close') { const name = r.boardName; r.win.close(); return { say: 'Closed ' + name + '.' }; }
     if (cmd === 'mock') { const f = S.openMock(r); return f ? { say: 'Opened ' + f } : { error: r.boardName + ' has not made a mock yet.' }; }
@@ -168,22 +187,29 @@ module.exports = function startHub(S) {
   }
 
   // ---------- the window: as large as the screen and see-through. Only the orb in its middle takes clicks ----------
+  // The window comes from the factory (lib/windows.js), made with the Electron this file was loaded with.
   function show() {
     if (win && !win.isDestroyed()) { if (!SMOKE) { win.show(); win.focus(); } return win; }
     const wa = screen.getPrimaryDisplay().workArea;
-    win = new BrowserWindow({ x: wa.x, y: wa.y, width: wa.width, height: wa.height, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false,
-      maximizable: false, fullscreenable: false, title: 'Updates · Aidinal', icon: S.icon(), show: false, webPreferences: S.prefs });
+    win = windows.makeWindow({ kind: 'hub', smoke: SMOKE, electron: { BrowserWindow }, opts: { x: wa.x, y: wa.y, width: wa.width, height: wa.height, frame: false, transparent: true,
+      backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, fullscreenable: false, title: 'Updates · Aidinal', icon: S.icon(), webPreferences: S.prefs } });
     win.setIgnoreMouseEvents(true, { forward: true });
-    win.loadURL(S.url('/hub'));
+    Promise.resolve(win.loadURL(S.url('/hub'))).catch(e => { if (!/ERR_ABORTED/.test(String(e && e.message))) S.notice(`The Updates orb could not load its page (${whyNot(e)}).`); });
     win.once('ready-to-show', () => { if (!SMOKE) win.showInactive(); });
     win.on('closed', () => { win = null; });
     return win;
   }
   const mine = e => win && !win.isDestroyed() && BrowserWindow.fromWebContents(e.sender) === win;
+  // What the hub page shows, for the hub window only: every orb in words, the messages, and whether it is busy.
+  if (S.doors && typeof S.doors.handle === 'function') S.doors.handle('hub.state', ['hub'], () => ({ orbs: look(), feed, busy }));
   ipcMain.on('hub-through', (e, on) => { if (mine(e)) win.setIgnoreMouseEvents(!!on, { forward: true }); });
   ipcMain.on('hub-ask', (e, text) => { if (mine(e)) ask(text); });
   ipcMain.on('hub-hide', e => { if (mine(e)) win.hide(); });
-  ipcMain.on('hub-go', (e, key) => { const r = orbs.get(String(key)); if (!mine(e) || !r) return; if (r.win.isMinimized()) r.win.restore(); r.win.show(); r.win.webContents.send('orb-open'); r.win.focus(); r.ack = r.stateSeen; });
+  ipcMain.on('hub-go', (e, key) => {
+    const r = orbs.get(String(key)); if (!mine(e) || !r) return;
+    if (!SMOKE) { if (r.win.isMinimized()) r.win.restore(); r.win.show(); r.win.focus(); }
+    r.win.webContents.send('orb-open'); r.ack = r.stateSeen;
+  });
   ipcMain.on('hub-mock', (e, key) => { const r = orbs.get(String(key)); if (mine(e) && r) { S.openMock(r); r.ack = r.stateSeen; } });
   ipcMain.on('hub-link', (e, link) => { if (!mine(e)) return; link = String(link); if (!feed.some(m => (m.links || []).includes(link))) return; if (/^https?:\/\//.test(link)) shell.openExternal(link); else shell.openPath(link); });
 
