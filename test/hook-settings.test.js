@@ -42,13 +42,14 @@ test('the guard comes first: Bash|PowerShell|Monitor|mcp__.*, timeout 900, onFai
 
 // Every step hook, as formats.md lists them: event, matcher, step word, async or not, timeout.
 const STEPS = [
-  ['PreToolUse', '*', 'pre', true, 10], ['PostToolUse', '*', 'post', true, 60], ['PostToolUseFailure', undefined, 'fail', true, 10],
+  ['PreToolUse', '*', 'pre', true, 10], ['PreToolUse', 'Bash|PowerShell', 'precheck', false, 60],
+  ['PostToolUse', '*', 'post', true, 60], ['PostToolUseFailure', undefined, 'fail', true, 10],
   ['StopFailure', undefined, 'stopfail', true, 10], ['Notification', undefined, 'notify', true, 10], ['SessionStart', undefined, 'session', false, 10],
   ['SubagentStart', undefined, 'substart', true, 10], ['SubagentStop', undefined, 'substop', true, 10], ['TaskCreated', undefined, 'task', true, 10],
   ['TaskCompleted', undefined, 'task', true, 10], ['UserPromptSubmit', undefined, 'prompt', false, 10], ['Stop', undefined, 'stop', false, 10],
 ];
 
-test('hook.js runs with Node on every step: the step hooks async, prompt, stop and session sync', () => {
+test('hook.js runs with Node on every step: the step hooks async, prompt, stop, session and precheck sync', () => {
   const settings = built();
   for (const [event, matcher, word, async, timeout] of STEPS) {
     const group = settings.hooks[event].find(g => g.hooks.some(h => h.args[1] === word));
@@ -70,7 +71,12 @@ test('prewrite is sync, gets the guard\'s PowerShell, timeout 900 and onFailure 
   assert.ok(group);
   assert.equal(group.onFailure, undefined);
   assert.deepEqual(group.hooks, [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'prewrite', TOOLS.powershell], timeout: 900, onFailure: 'block' }]);
-  assert.deepEqual(pre.map(g => g.matcher), ['Bash|PowerShell|Monitor|mcp__.*', '*', 'Write|Edit|MultiEdit|NotebookEdit']);
+  assert.deepEqual(pre.map(g => g.matcher), ['Bash|PowerShell|Monitor|mcp__.*', '*', 'Write|Edit|MultiEdit|NotebookEdit', 'Bash|PowerShell']);
+});
+
+test("the precheck takes a check's snapshot before it runs: sync, timeout 60, and it never blocks (no onFailure)", () => {
+  const group = built().hooks.PreToolUse.find(g => g.matcher === 'Bash|PowerShell');
+  assert.deepEqual(group, { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'precheck'], timeout: 60 }] });
 });
 
 test('P01\'s Notification and PostToolUse entries are replaced, never doubled, and no hook runs twice', () => {
@@ -91,13 +97,22 @@ test('P01\'s Notification and PostToolUse entries are replaced, never doubled, a
     'SubagentStart', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'UserPromptSubmit']);
 });
 
-test('statusLine runs lib/statusline.js through node in shell form, the only shell-form command', () => {
+test("statusLine runs lib/statusline.js through the hooks' own absolute Node, quoted, the only shell-form command", () => {
   const settings = built(ROOT_B);
-  assert.deepEqual(settings.statusLine, { type: 'command', command: `node "${path.join(ROOT_B, 'lib', 'statusline.js').split(path.sep).join('/')}"` });
+  const script = path.join(ROOT_B, 'lib', 'statusline.js').split(path.sep).join('/');
+  assert.deepEqual(settings.statusLine, { type: 'command', command: `"${TOOLS.node}" "${script}"` }, 'formats.md: "<tools.node>" "<root>/lib/statusline.js"');
+  const portable = path.join('D:', 'portable apps', 'node', 'node.exe');
+  const away = hookSettings.build({ root: ROOT_B, tools: { ...TOOLS, node: portable }, config });
+  assert.equal(away.statusLine.command, `"${portable}" "${script}"`, 'a Node that is not on PATH still runs the status line');
+  assert.ok(everyHook(away).filter(h => h.command !== TOOLS.powershell).every(h => h.command === portable), 'the same Node the hooks run');
   assert.ok(everyHook(settings).every(h => Array.isArray(h.args)));
   const off = configLib.set(config, 'orb.statusLine', false);
   assert.equal(built(ROOT_A, off).statusLine, undefined);
-  for (const odd of ['say "hi"', 'cost$', 'tick`', '100%']) assert.equal(built(path.join('D:', odd)).statusLine, undefined, odd);
+  for (const odd of ['say "hi"', 'cost$', 'tick`', '100%']) {
+    assert.equal(built(path.join('D:', odd)).statusLine, undefined, odd);
+    const node = path.join('D:', odd, 'node.exe');
+    assert.equal(hookSettings.build({ root: ROOT_A, tools: { ...TOOLS, node }, config }).statusLine, undefined, `a Node in ${odd}`);
+  }
 });
 
 test('the top level skips the bypass warning', () => {
