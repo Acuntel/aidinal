@@ -36,6 +36,7 @@
     composer: 'Message the main orb', you: 'You', queued: 'Waits for its turn.', busy: 'The main orb is working on a turn.',
     offline: 'Offline', cold: 'Aidinal cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
     unreachable: 'Aidinal cannot be reached right now.', notSent: 'Aidinal cannot be reached right now, so the message was not sent.',
+    fault: 'Something went wrong in Aidinal.',
     sixDigits: 'Type the six digits of the code.',
     loading: 'Looking for Aidinal.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.',
     error: 'Something went wrong in Aidinal. Try again.', pairTitle: 'Pair this phone',
@@ -73,35 +74,56 @@
       + `<p class="seen">${esc(lastSeen)}</p><p class="muted">${WORDS.cold}</p><button type="button" class="btn" data-act="retry">${WORDS.tryAgain}</button></div>`;
   }
 
+  // A line across the page: a still dot, what happened and what follows, and Try again.
+  function bannerHtml(kind, head, said) {
+    return `<div class="net ${kind}" role="status"><i class="dot" aria-hidden="true"></i><span class="net-words"><b>${head}</b>`
+      + (said ? `<span>${esc(said)}</span>` : '') + `</span><button type="button" class="link" data-act="retry">${WORDS.tryAgain}</button></div>`;
+  }
+
   function netHtml(mode, u, s) {
     if (mode === 'loading') return `<p class="net quiet" role="status">${WORDS.loading}</p>`;
     if (mode === 'wait') return `<p class="net bad" role="status">${WORDS.wait}</p>`;
-    if (mode === 'error') return `<div class="net bad" role="status"><span>${WORDS.error}</span><button type="button" class="link" data-act="retry">${WORDS.tryAgain}</button></div>`;
-    if (mode !== 'offline') return str(u.note) ? `<p class="net quiet" role="status">${esc(u.note)}</p>` : '';
-    if (!s) return coldHtml(u.lastSeen);
-    return `<div class="net offline" role="status"><i class="dot" aria-hidden="true"></i><b>${WORDS.offline}</b><span>${esc(u.lastSeen)}</span>`
-      + `<button type="button" class="link" data-act="retry">${WORDS.tryAgain}</button></div>`;
+    if (mode === 'error') return bannerHtml('bad', WORDS.fault, '');
+    if (mode !== 'offline') return '';
+    return s ? bannerHtml('offline', WORDS.offline, u.lastSeen) : coldHtml(u.lastSeen);
   }
 
   function pairHtml(p) {
     const x = isObj(p) ? p : {};
     return `<form class="pair" data-act="pair" novalidate><h2>${WORDS.pairTitle}</h2><p class="muted">${WORDS.pairSay}</p>`
-      + `<label class="vh" for="pair-code">${WORDS.pairCode}</label><input id="pair-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" `
-      + `pattern="[0-9 ]*" maxlength="7" placeholder="123 456" aria-describedby="pair-say"${disabled(x.busy)}>`
+      + `<label class="field-label" for="pair-code">${WORDS.pairCode}</label><input id="pair-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" `
+      + `pattern="[0-9 ]*" maxlength="7" aria-describedby="pair-say"${disabled(x.busy)}>`
       + `<p id="pair-say" class="bad" role="alert">${esc(x.error)}</p><button type="submit" class="btn primary"${disabled(x.busy)}>${WORDS.pair}</button></form>`;
+  }
+
+  // The count under an orb, short enough for a quarter of a phone's width: how many of its agents and shells run, or,
+  // when none runs, how many are done. The whole sentence ('1 agent and 1 shell running, 1 done') is in its label.
+  function countOf(sats) {
+    const n = (g, k) => (isObj(sats) && isObj(sats[g]) && Number.isFinite(sats[g][k]) && sats[g][k] > 0 ? Math.floor(sats[g][k]) : 0);
+    const running = n('agents', 'running') + n('shells', 'running'), done = n('agents', 'done') + n('shells', 'done');
+    if (running) return `${running} running`;
+    return done ? `${done} done` : '';
   }
 
   function orbLabel(o) {
     const whose = o.own ? '' : ` ${plain(o.ownerName)}'s ${WORDS.theirs}.`;
-    return `${plain(o.name)}.${whose} ${Object.hasOwn(STATE_WORDS, o.state) ? STATE_WORDS[o.state] : STATE_WORDS.idle}`;
+    const counts = plainModel ? plainModel.countsLine(o.sats) : countOf(o.sats);
+    const said = `${plain(o.name)}.${whose} ${Object.hasOwn(STATE_WORDS, o.state) ? STATE_WORDS[o.state] : STATE_WORDS.idle}`;
+    return counts ? `${said} ${counts[0].toUpperCase()}${counts.slice(1)}.` : said;
+  }
+
+  function orbHtml(o, i) {
+    const count = countOf(o.sats);
+    return `<li class="orb is-${esc(o.state)}${o.own ? '' : ' theirs'}">`
+      + `<button type="button" class="drop" data-act="orb" data-orb="${i}" aria-label="${esc(orbLabel(o))}"><canvas data-drop="${i}" aria-hidden="true"></canvas></button>`
+      + `<span class="name">${o.own ? '' : `<i class="who" style="--c:${colorOf(o.color)}" aria-hidden="true"></i>`}${esc(shortName(o.name))}</span>`
+      + (count ? `<span class="count" aria-hidden="true">${esc(count)}</span>` : '') + '</li>';
   }
 
   function orbsHtml(s) {
     const orbs = list(s.orbs).filter(isObj);
     if (!orbs.length) return `<p class="empty">${WORDS.noOrbs}</p>`;
-    return '<ul class="orbs">' + orbs.map((o, i) => `<li class="orb is-${esc(o.state)}${o.own ? '' : ' theirs'}">`
-      + `<button type="button" class="drop" data-act="orb" data-orb="${i}" aria-label="${esc(orbLabel(o))}"><canvas data-drop="${i}" aria-hidden="true"></canvas></button>`
-      + `<span class="name">${o.own ? '' : `<i class="who" style="--c:${colorOf(o.color)}" aria-hidden="true"></i>`}${esc(shortName(o.name))}</span></li>`).join('') + '</ul>';
+    return `<ul class="orbs">${orbs.map(orbHtml).join('')}</ul>`;
   }
 
   function button(act, line, which, words, primary, icon = '') {
@@ -172,7 +194,7 @@
     const main = isObj(s.main) ? s.main : { running: false, say: '' };
     const messages = list(s.chat).filter(m => isObj(m) && str(m.text)).slice(-CHAT_SHOWN);
     const quiet = main.running === true ? '' : `<p class="muted">${esc(str(main.say) || 'The main orb is not running.')}</p>`;
-    const busy = main.running === true && s.busy === true ? `<p class="muted working"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>${WORDS.busy}</p>` : '';
+    const busy = main.running === true && s.busy === true ? `<p class="muted working"><i class="dot" aria-hidden="true"></i>${WORDS.busy}</p>` : '';
     if (!messages.length && !quiet && !busy) return '';
     return `<section class="chat" aria-label="The main orb" aria-live="polite">${messages.map(messageHtml).join('')}${busy}${quiet}</section>`;
   }
@@ -208,7 +230,7 @@
    * The page as HTML strings, one per part, from the state and what is open. Pure: the same ui gives the same strings.
    * @param {{mode: string, state: object|null, lastSeen?: string, open?: {id: string, button: string}|null,
    *   drafts?: object, busy?: object, errors?: object, pair?: {error: string, busy: boolean},
-   *   say?: {error: string, busy: boolean}, note?: string, sheet?: object|null}} ui
+   *   say?: {error: string, busy: boolean}, sheet?: object|null}} ui
    * @returns {{head: string, net: string, pair: string, orbs: string, needs: string, chat: string, composer: string, sheet: string}}
    */
   function render(ui) {
@@ -219,7 +241,7 @@
     return {
       head: headHtml(s), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
       orbs: s ? orbsHtml(s) : '', needs: s ? needsHtml(s, u, live) : '', chat: s ? chatHtml(s) : '',
-      composer: mode === 'pair' ? '' : composerHtml(s, u, live), sheet: s ? sheetHtml(s, u) : '',
+      composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetHtml(s, u) : '',
     };
   }
 
@@ -237,7 +259,9 @@
   const POLL_MS = 60000;          // a fresh state now and then, besides the event stream
   const SEEN_TICK_MS = 30000;     // how often 'Last seen' is said again while offline
   const STREAM_RETRY_MS = 1000;   // after the event stream breaks, the page looks again this soon
-  const DIAMETER = 56;
+  const DIAMETER = 64;            // drawn at 64 for a drop 56 px across on screen, a little sharper than the screen
+  const EXTENT = 2;               // the canvas reaches a whole drop's width past the skin, so the glow fades out inside it
+  const HALO = Object.freeze({ gap: 5, blur: 18 });   // the state's ring and light, close to the drop as on the board
   const FRAME_MS = 32;            // the water moves at about 30 frames a second, which is enough on a phone
 
   function seenStore(win, mode, fn) {
@@ -277,7 +301,7 @@
     const reduced = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
     const p = {
       win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, events: null, broke: 0, timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(),
-      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, note: '', sheet: null },
+      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, sheet: null },
       space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
     };
     wire(p);
@@ -484,9 +508,9 @@
     const key = orb ? `${orb.owner}:${orb.id}` : 'cold';
     if (!p.bodies.has(key)) p.bodies.set(key, W.waterBody());
     const color = orb && isObj(orb.model) ? colorOf(orb.model.color, '#64748B') : '#64748B';
-    const o = { diameter: DIAMETER, dpr: Math.min(p.win.devicePixelRatio || 1, 2), phase: p.phase, index: i, color, paused: p.reduced || !orb, angles: W.ANGLES };
+    const o = { diameter: DIAMETER, extent: EXTENT, dpr: Math.min(p.win.devicePixelRatio || 1, 2), phase: p.phase, index: i, color, paused: p.reduced || !orb, angles: W.ANGLES };
     const points = W.drawWater(g, p.bodies.get(key), o);
-    if (orb) W.drawGlow(g, p.bodies.get(key), orb.state, { ...o, points });
+    if (orb) W.drawGlow(g, p.bodies.get(key), orb.state, { ...o, ...HALO, points });
   }
 
   function drawAll(p, onlyWorking = false) {

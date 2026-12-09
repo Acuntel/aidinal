@@ -539,6 +539,25 @@ test('web/phone.js exports a pure render(state) that runs under Node with no win
   assert.match(open, /value="The &lt;second&gt; one"/, 'a draft comes back escaped');
 });
 
+test('each orb shows its count under its name, and its label says the whole sentence', () => {
+  const out = page.render(deepFreeze(onlineUi(madeUpState())));
+  assert.match(out.orbs, /<span class="count" aria-hidden="true">3 running<\/span>/, '2 agents and 1 shell running');
+  assert.equal((out.orbs.match(/class="count"/g) || []).length, 1, 'an orb with no agents or shells shows no count');
+  assert.match(out.orbs, /aria-label="Estimates\. Working\. 2 agents and 1 shell running\."/);
+  const doneOnly = madeUpState({ own: [{ id: 'o9', name: 'Notes', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'done', sats: sats(0, 2, 0, 1), at: 1 }], peers: [] });
+  const quiet = page.render(deepFreeze(onlineUi(doneOnly))).orbs;
+  assert.match(quiet, /<span class="count" aria-hidden="true">3 done<\/span>/, 'nothing runs: how many are done');
+  assert.match(quiet, /aria-label="Notes\. Done\. 2 agents and 1 shell done\."/);
+});
+
+test('the page has no pulsing dot: the main orb at work is a still dot beside its words', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
+  assert.doesNotMatch(html, /@keyframes|animation\s*:/, 'nothing on the page pulses');
+  const chat = page.render(deepFreeze(onlineUi(madeUpState({ hub: { busy: true, chat: [] } })))).chat;
+  assert.match(chat, /<p class="muted working"><i class="dot" aria-hidden="true"><\/i>The main orb is working on a turn\.<\/p>/);
+  assert.doesNotMatch(chat, /dots/);
+});
+
 // ---------- the part ----------
 
 function runnerStandIn(answers) {
