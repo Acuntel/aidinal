@@ -206,6 +206,26 @@ test('the state has orbs with their counts, the spaces, Needs you and the chat, 
   assert.deepEqual(mine.orbs.map(o => o.ownerName), ['Sam', 'Sam'], 'Only mine leaves teammates out');
 });
 
+test('the phone opens on the space and view the main orb shows, until the phone picks a space of its own', async t => {
+  const ctx = phoneCtx(t);
+  restomoOrbs(ctx);
+  addTeammates(ctx);
+  const hub = standInHub(ctx.bus);
+  const showing = (space, view) => { ctx.hub = { ...hub, state: () => ({ busy: false, space, view }) }; };
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const look = async q => (await ask(port, { path: `/api/phone/state${q || ''}`, cookie })).json;
+  showing('personal', 'everyone');
+  assert.deepEqual((await look()).orbs.map(o => o.name), ['Notes for the week'], 'the main orb shows Personal');
+  showing('restomo', 'mine');
+  const mine = await look();
+  assert.deepEqual([mine.space, mine.orbs.map(o => o.ownerName)], ['restomo', ['Sam', 'Sam']], 'and Only mine leaves teammates out');
+  assert.equal((await look('?space=personal')).space, 'personal', 'a space the phone picked wins');
+  showing('nowhere', 'mine');
+  const fallback = await look();
+  assert.deepEqual([fallback.space, fallback.orbs.length], ['restomo', 4], 'a space the computer does not have: the configured one, with its own view');
+});
+
 test('the state holds no terminal text, path, account or line data', async t => {
   const ctx = phoneCtx(t);
   const page = path.join(ctx.workdir, 'shop', 'index.html');
