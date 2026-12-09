@@ -22,6 +22,7 @@ $script:CdLostPrograms = @('popd', 'pop-location')
 $script:DestOptions = @('-destination', '-t', '--target-directory')
 # curl -o, -sSo, --output; wget -O, --output-document; Invoke-WebRequest -OutFile; the value after it or inside it.
 $script:OutOptionRx = New-Regex '^(?:-[a-z]*o|--output(?:-document)?|-outfile)(?:[=:](?<v>.+))?$'
+$script:WILD_MAX = 2000
 $script:OptValueRx = New-Regex '^(?:--?[\w-]+[=:]|of=)(?<v>.+)$'
 
 # Whether a word is an option rather than a path.
@@ -111,6 +112,31 @@ function Get-WriteBase($cds, $ctx) {
   return $base
 }
 
+# The full paths a write names. A wildcard in the last part (rm *.log) names the entries it matches in that folder,
+# as the shell expands it. Returns @{ fulls; unsure }: unsure when the guard cannot tell (a wildcard in a folder
+# part, a folder it cannot list, more than WILD_MAX entries, a path it cannot read).
+function Expand-WritePath([string]$base, [string]$p) {
+  if ($p.IndexOfAny([char[]]'*?') -lt 0) {
+    $f = Resolve-PathFrom $base $p
+    return @{ fulls = @($f | Where-Object { $_ }); unsure = (-not $f) }
+  }
+  $cut = [Math]::Max($p.LastIndexOf('/'), $p.LastIndexOf('\'))
+  $leaf = $p.Substring($cut + 1)
+  $dirPart = if ($cut -ge 0) { $p.Substring(0, $cut + 1) } else { '.' }
+  if ($dirPart.IndexOfAny([char[]]'*?') -ge 0) { return @{ fulls = @(); unsure = $true } }
+  $dir = Resolve-PathFrom $base $dirPart
+  if (-not $dir) { return @{ fulls = @(); unsure = $true } }
+  if (-not [IO.Directory]::Exists($dir)) { return @{ fulls = @(); unsure = $false } }
+  $list = New-Object System.Collections.ArrayList
+  try {
+    foreach ($e in [IO.Directory]::EnumerateFileSystemEntries($dir, $leaf)) {
+      if ($list.Count -ge $script:WILD_MAX) { return @{ fulls = @(); unsure = $true } }
+      [void]$list.Add($e.TrimEnd('\'))
+    }
+  } catch { return @{ fulls = @(); unsure = $true } }
+  return @{ fulls = @($list); unsure = $false }
+}
+
 # Whether a folder holds one of the folders the protected lists are read from (so removing it removes them).
 function Test-HoldsProtected([string]$full, $rules, $ctx) {
   foreach ($s in (Get-ProtectedSets $rules $ctx $false)) {
@@ -125,13 +151,15 @@ function Test-ShellWrites($writes, $rules, $ctx) {
   foreach ($w in $writes) {
     $p = (ConvertFrom-RuleText $w.path).Trim()
     if (-not $p -or $p -match '^(?:/dev/|nul$|NUL$|\$null$|con$)') { continue }
-    $rooted = [IO.Path]::IsPathRooted($p) -or $p.StartsWith('~') -or $p -match '^[A-Za-z]:'
+    $rooted = $p -match '^(?:[\\/]|[A-Za-z]:|~)'
     $base = if ($rooted) { $ctx.Cwd } else { Get-WriteBase $w.cds $ctx }
-    $full = if ($base) { Resolve-PathFrom $base $p } else { $null }
-    if (-not $full) { return (New-Verdict 'ask' 'protected' $rules.Protected.say) }
-    $say = Get-ProtectedSay $full $rules $ctx
-    if (-not $say -and $w.removes -and (Test-HoldsProtected $full $rules $ctx)) { $say = $rules.Protected.say }
-    if ($say) { return (New-Verdict 'ask' 'protected' $say) }
+    $found = if ($base) { Expand-WritePath $base $p } else { @{ fulls = @(); unsure = $true } }
+    if ($found.unsure) { return (New-Verdict 'ask' 'protected' $rules.Protected.say) }
+    foreach ($full in $found.fulls) {
+      $say = Get-ProtectedSay $full $rules $ctx
+      if (-not $say -and $w.removes -and (Test-HoldsProtected $full $rules $ctx)) { $say = $rules.Protected.say }
+      if ($say) { return (New-Verdict 'ask' 'protected' $say) }
+    }
     if ($w.lost -and -not $rooted -and (Test-TailProtected $p $rules)) { return (New-Verdict 'ask' 'protected' $rules.Protected.say) }
   }
   return (New-Verdict 'allow' '' '')

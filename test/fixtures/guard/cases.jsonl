@@ -558,3 +558,9 @@
 {"name":"quiet list: Read of the guard","tool_name":"Read","tool_input":{"file_path":"{root}/guard.ps1"},"env":{"AIDINAL_SHIP_GATE":"ask","AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":"","cwd":"{root}"}
 {"name":"quiet list: Grep of the guard folder","tool_name":"Grep","tool_input":{"pattern":"function","path":"{root}/guard"},"env":{"AIDINAL_SHIP_GATE":"ask","AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":"","cwd":"{root}"}
 {"name":"quiet list: Glob of the guard folder","tool_name":"Glob","tool_input":{"pattern":"guard/*.ps1"},"env":{"AIDINAL_SHIP_GATE":"ask","AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":"","cwd":"{root}"}
+{"name":"a wildcard that matches the guard asks","tool_name":"Bash","tool_input":{"command":"rm -f *.ps1"},"env":{},"files":{},"expect":"ask","why":"protected","cwd":"{root}"}
+{"name":"a wildcard that matches hook modules asks","tool_name":"Bash","tool_input":{"command":"rm {root}/lib/hook-*.js"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"a wildcard in a folder part asks","tool_name":"Bash","tool_input":{"command":"rm {root}/*/words.ps1"},"env":{},"files":{},"expect":"ask","why":"protected"}
+{"name":"quiet list: a wildcard over logs passes","tool_name":"Bash","tool_input":{"command":"rm -f *.log"},"env":{},"files":{},"expect":"allow","why":"","cwd":"{root}"}
+{"name":"quiet list: a wildcard over test files passes","tool_name":"PowerShell","tool_input":{"command":"Remove-Item {root}/test/fixtures/*.tmp"},"env":{},"files":{},"expect":"allow","why":""}
+{"name":"quiet list: a wildcard in a missing folder passes","tool_name":"Bash","tool_input":{"command":"rm -rf {tmp}/build/*"},"env":{},"files":{},"expect":"allow","why":""}
