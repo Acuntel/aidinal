@@ -6,8 +6,9 @@
 // the exit line when Claude Code ends. It is the one writer of board.json (it takes over ctx.board, so main.js's own
 // writes come through it), status.json, context.txt, touching-others.json and go-ahead.json. Waits, ends, failures,
 // prompts and writes the hooks held, ctx.problems and every ctx.notice become lines in the Needs you list (ctx.needs,
-// lib/needs.js), and the list's buttons act here: Go ahead anyway types a held prompt back once, as one paste, and never
-// one Claude Code would run as a command; Suggest types only into another of the person's own orbs that is open.
+// lib/needs.js), and the list's buttons act here: Go ahead anyway types a held prompt back once, as one paste, only when
+// its line shows it, and never one Claude Code would run as a command; Suggest types only into another of the person's
+// own orbs that is open.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -43,6 +44,7 @@ const DETAIL_MAX = 600;
 const WORDS_MAX = 4000;
 const NOTICE_TEXT = 'Aidinal has something to tell you.';
 const HELD_COMMAND = 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.';
+const HELD_UNSHOWN = 'This line does not show the held prompt it would type, so nothing was typed.';
 // The word main.js sends the orb's page and the hub reads: a question, keys or a failure all need the person.
 const WORDS = Object.freeze({ working: 'working', question: 'waiting', keys: 'waiting', failed: 'waiting', done: 'done', idle: 'idle' });
 const FROM_START = new Set(['startup', 'clear']);
@@ -361,10 +363,16 @@ function takeHeld(state, t) {
   }
 }
 
+// A held prompt as its overlap line shows it: the start, with an ellipsis whenever more words follow, or '' for none.
+function heldShown(words) {
+  const start = clip(plain(words, Infinity), HELD_SHOWN);
+  return start ? `The held prompt: "${start}"` : '';
+}
+
 // The hook's sentence, then the start of the prompt Go ahead anyway would type, so the person sees the words first.
 function heldDetail(say, words) {
-  const start = clip(plain(words, HELD_SHOWN + 1), HELD_SHOWN);
-  const tail = start ? ` The held prompt: "${start}"` : '';
+  const shown = heldShown(words);
+  const tail = shown ? ` ${shown}` : '';
   return `${plain(say, DETAIL_MAX - tail.length)}${tail}`;
 }
 
@@ -526,6 +534,8 @@ function sweep(state) {
 const typedText = prompt => str(prompt).replace(/\r\n?/g, '\n').replace(TYPED_CONTROLS, '');
 // Claude Code runs a prompt that starts with an exclamation mark as a shell command.
 const runsAsCommand = prompt => typedText(prompt).trimStart().startsWith('!');
+// A line read back from needs.json, which nothing protects, may hold a prompt its detail leaves out or changes.
+const showsHeld = line => str(line.detail).endsWith(heldShown(line.data.prompt));
 
 // A held prompt goes back as one paste, so no word in it acts as a key or opens a menu.
 function typeBack(state, t, prompt) {
@@ -583,6 +593,7 @@ function refusal(state, id, button) {
   const line = state.store.list().find(l => l.id === id);
   if (!line || !line.buttons.includes(button)) return '';
   if (button === 'go-ahead' && runsAsCommand(line.data.prompt)) return HELD_COMMAND;
+  if (button === 'go-ahead' && !showsHeld(line)) return HELD_UNSHOWN;
   if (button !== 'suggest') return '';
   if (line.data.own !== true) return 'Suggest types only into your own orbs, so nothing was typed.';
   if (trackerByOrb(state, str(line.data.other))) return '';
