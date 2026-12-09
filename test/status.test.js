@@ -393,6 +393,35 @@ test('secret detection catches keys that end a sentence or follow a name, and ke
   for (const k of keys) assert.ok(looksSecret('Used ' + k + ' today.') && looksSecret('Used ' + k + '.'), k);
 });
 
+test('the reducer blanks a text before it clips it, so no field holds a piece of a key', () => {
+  const awsKey = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/');
+  const dotted = ['MTIzNDU2Nzg5MDEyMzQ1Njc4', 'GhIjKl', 'MnOpQrStUvWxYz0123AbCdEfGhI'].join('.');
+  const long = 'Checked the staging deploy settings and the release notes for the team, then stored the new key ' + awsKey + ' in the vault.';
+  const pieces = [awsKey.slice(0, 8), dotted.slice(0, 12)];
+  const s = fold([
+    ev('prompt', { task: long }), ev('pre', { id: 't1', tool: 'Bash', say: long }), ev('pre', { id: 'sh1', tool: 'Bash', say: long, bg: true }),
+    ev('pre', { id: 'q1', tool: 'AskUserQuestion', ask: long, options: ['The bot runs on ' + dotted + ' for now', 'Keep it'] }),
+    ev('substart', { agent: 'a1', atype: 'Explore', model: long }), ev('stop', { did: [long, 'Moved tax to the summary row.'], questions: [long] }),
+  ]);
+  const json = JSON.stringify(s);
+  for (const piece of pieces) assert.ok(!json.includes(piece), `a piece of a key is kept: ${piece}`);
+  assert.deepEqual(s.done, ['Moved tax to the summary row.']);
+  assert.equal(s.local.task, '');
+  assert.equal(s.satellites.find(x => x.id === 'sh1').say, '');
+  assert.ok(!JSON.stringify(S.publicView(s)).includes(pieces[0]));
+});
+
+test('fused and quoted secret names and keys that look like paths never reach the public view', () => {
+  const label = (...p) => p.join('');
+  const slashKey = ['', 'wJalrXUtnFEMI', 'K7MDENGbPxRfiCYEXAMPLEKEY'].join('/');
+  const texts = [label('Set PGPASS', 'WORD=Winter2026 for the run.'), label('Wrote {"pass', 'word": "Winter2026"} to the file.'), 'Used ' + slashKey + ' for the deploy.'];
+  for (const text of texts) {
+    const v = S.publicView({ ...S.empty(ORB), doing: text, done: [text] });
+    assert.equal(v.doing, '', text);
+    assert.deepEqual(v.done, [], text);
+  }
+});
+
 test('stripPaths keeps spaced, OneDrive and bare home folders on the computer', () => {
   const { stripPaths, safeText } = S.text;
   const spaced = ['C:', 'Users', 'Pat Lee', 'code', 'restomo', 'apps', 'x.ts'].join('\\');
