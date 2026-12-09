@@ -5,6 +5,8 @@
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Aidinal was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
+//   phone-orb.png      an orb tapped: its Plain face in a sheet, which takes the focus and gives it back on Escape
+//   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
 // The state is lib/phone-server.js phoneState from made-up orbs, lines and chat. The page gets it from the harness's
 // own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
@@ -64,6 +66,11 @@ function routes(kit, how) {
   kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
   kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
   kit.route('GET /api/phone/events', () => ({ sse: true }));
+  // The finished line's mock, as an orb would have made it: a page of its own, light, in the sandbox.
+  kit.route('GET /api/phone/mock/l2', () => '<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>'
+    + 'body{margin:0;padding:28px 22px;font:16px/1.5 Georgia,serif;background:#f7f5f0;color:#1f2a24}h1{margin:0 0 6px;font-weight:normal;font-size:26px}'
+    + 'p{margin:0 0 18px;color:#4b5a52}button{font:15px "Segoe UI",sans-serif;padding:10px 18px;border-radius:9px;border:0;background:#1f6f54;color:#fff}'
+    + '</style></head><body><h1>Calendar</h1><p>Your calendar syncs with Google every five minutes, or now.</p><button>Sync now</button></body></html>');
   kit.route('GET /api/phone/state', () => {
     if (how.mode === 'offline') return { status: 503, body: { error: 'Aidinal cannot be reached right now.' } };
     if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Aidinal on the computer and type it here.' } };
@@ -75,15 +82,19 @@ const modeIs = mode => `document.getElementById('app').dataset.mode === ${JSON.s
 const seedSeen = at => `new Promise(resolve => { const o = indexedDB.open('aidinal-phone', 1); o.onupgradeneeded = () => o.result.createObjectStore('seen');
   o.onsuccess = () => { const tx = o.result.transaction('seen', 'readwrite'); tx.objectStore('seen').put(${at}, 'lastOkAt'); tx.oncomplete = () => { o.result.close(); resolve(true); }; }; })`;
 
+// Words that must show whole: everything but an orb's name and count, a line's title and a sheet's title, which may end
+// in an ellipsis when they are long.
+const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .count, .plain .head, .plain .said, .plain li, .btn';
+
 // Runs in the page: overflow, words cut off, what the page says, the fonts in use, and whether every drop drew.
 function measureScript() {
   return `(() => {
     const doc = document.documentElement, text = document.body.innerText, font = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : ''; };
-    const clipped = [...document.querySelectorAll('.line-head b, .name, .count, .line-text, .msg, .net span, .net b')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => e.textContent);
+    const clipped = [...document.querySelectorAll(${JSON.stringify(WHOLE)})].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
     const inked = c => { try { const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; } catch { return false; } return false; };
     const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
     return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length,
-      fonts: { title: font('.title'), body: getComputedStyle(document.body).fontFamily, count: font('.count'), badge: font('.badge') } };
+      fonts: { title: font('.title'), body: getComputedStyle(document.body).fontFamily, count: font('.orbs .count'), badge: font('.badge') } };
   })()`;
 }
 
@@ -119,6 +130,8 @@ async function online(kit, how) {
   const answer = await shoot(kit, page, 'phone-answer.png');
   judge(kit, answer, ['Send', 'Cancel', 'Which price column is the list price?']);
   await page.js(`document.querySelector('[data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
+  const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Reading the room sizes', '1 agent and 1 shell running, 1 done', 'Close']);
+  const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
   // The computer goes away: the event stream breaks or the next look fails, and what the page last saw stays, dimmed.
   how.mode = 'offline';
   await page.js(`window.dispatchEvent(new Event('online')); true`);
@@ -127,7 +140,18 @@ async function online(kit, how) {
   judge(kit, lost, ['Offline', 'Last seen less than a minute ago.', 'Try again', 'Estimates']);
   await page.js(seedSeen(`Date.now() - ${SEEN_AGO_MS}`));
   page.close();
-  return [r, answer, lost];
+  return [r, answer, orb, mock, lost];
+}
+
+// A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from.
+async function sheet(kit, page, opener, file, words) {
+  await page.js(`document.querySelector('${opener}').click(); true`);
+  await page.until(`document.activeElement !== null && document.activeElement.matches('.sheet [data-act="close"]')`);
+  const r = await shoot(kit, page, file);
+  judge(kit, r, words);
+  await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+  await page.until(`!document.querySelector('.sheet') && document.activeElement !== null && document.activeElement.matches('${opener}')`);
+  return r;
 }
 
 async function offline(kit, how) {

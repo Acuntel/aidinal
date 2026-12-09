@@ -300,7 +300,7 @@
     const el = Object.fromEntries(PARTS.map(k => [k, app.querySelector(`[data-part="${k}"]`)]));
     const reduced = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
     const p = {
-      win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, events: null, broke: 0, timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(),
+      win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, events: null, broke: 0, timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '',
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, sheet: null },
       space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
     };
@@ -439,6 +439,23 @@
     if (ok) load(p);
   }
 
+  const safeId = id => String(id || '').replace(/[^A-Za-z0-9_-]/g, '');
+
+  // A sheet takes the focus to its Close button, and gives it back to what opened it when it closes.
+  function openSheet(p, sheet, opener) {
+    p.opener = opener;
+    setUi(p, { sheet });
+    const close = p.el.sheet.querySelector('[data-act="close"]');
+    if (close) close.focus();
+  }
+
+  function closeSheet(p) {
+    const back = p.opener ? p.app.querySelector(p.opener) : null;
+    p.opener = '';
+    setUi(p, { sheet: null });
+    if (back) back.focus();
+  }
+
   function onClick(p, e) {
     const t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t || t.tagName === 'FORM' || t.tagName === 'SELECT' || t.disabled) return;
@@ -447,16 +464,20 @@
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
     if (what === 'send') { act(p, id, button); return; }
-    if (what === 'close') { setUi(p, { sheet: null }); return; }
-    if (what === 'mock') { const line = list(p.ui.state && p.ui.state.needs).find(l => l.id === id); setUi(p, { sheet: { kind: 'mock', id, title: line ? line.title : '' } }); return; }
+    if (what === 'close') { closeSheet(p); return; }
+    if (what === 'mock') {
+      const line = list(p.ui.state && p.ui.state.needs).find(l => l.id === id);
+      openSheet(p, { kind: 'mock', id, title: line ? line.title : '' }, `[data-act="mock"][data-id="${safeId(id)}"]`);
+      return;
+    }
     if (what === 'orb') {
-      const orb = list(p.ui.state && p.ui.state.orbs)[Number(t.dataset.orb)];
-      if (orb) setUi(p, { sheet: { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name } });
+      const at = Number(t.dataset.orb), orb = list(p.ui.state && p.ui.state.orbs)[at];
+      if (orb) openSheet(p, { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name }, `[data-act="orb"][data-orb="${at}"]`);
     }
   }
 
   function focusReply(p, id) {
-    const input = p.el.needs.querySelector(`form.reply[data-id="${id.replace(/[^A-Za-z0-9_-]/g, '')}"] input`);
+    const input = p.el.needs.querySelector(`form.reply[data-id="${safeId(id)}"] input`);
     if (!input) return;
     input.focus();
     const end = input.value.length;
@@ -493,7 +514,7 @@
     p.app.addEventListener('input', e => onInput(p, e));
     p.app.addEventListener('change', e => onChange(p, e));
     p.app.addEventListener('focusout', () => p.win.setTimeout(() => { if (p.deferred) paint(p); }, 0));
-    p.doc.addEventListener('keydown', e => { if (e.key === 'Escape' && p.ui.sheet) setUi(p, { sheet: null }); });
+    p.doc.addEventListener('keydown', e => { if (e.key === 'Escape' && p.ui.sheet) closeSheet(p); });
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else loop(p); });
     p.win.addEventListener('online', () => load(p));
   }
