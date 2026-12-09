@@ -84,7 +84,13 @@ function Read-ShipRules($json) {
   $cmds = @(foreach ($s in (Get-Need $ship 'commands')) { Read-ShipCommand $s $parts })
   $branches = Get-NeedList $ship 'branches'
   if ($branches.Count -eq 0) { throw 'The rules file names no branch that ships.' }
-  return @{ branches = $branches; pushSay = [string](Get-Need $ship 'pushSay'); commands = $cmds; placeOptions = (Get-NeedList $ship 'placeOptions') }
+  $packages = @{}
+  foreach ($p in (Get-Need $ship 'packages').PSObject.Properties) {
+    if ($p.Value -isnot [string] -or $p.Value -notmatch '^[\w.-]+$') { throw 'The rules file has a bad entry in ship packages.' }
+    $packages[$p.Name.ToLowerInvariant()] = $p.Value.ToLowerInvariant()
+  }
+  return @{ branches = $branches; pushSay = [string](Get-Need $ship 'pushSay'); commands = $cmds; placeOptions = (Get-NeedList $ship 'placeOptions')
+    packages = $packages }
 }
 
 function Read-ConnectorRules($json) {

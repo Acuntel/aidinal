@@ -100,6 +100,3 @@ function Read-ShellText([string]$text, [string]$shell) {
   return @{ parts = $parts; nested = $nested }
 }
 
-# A simple command's words as its program will see them. (Global options, package runners and nested shells are
-# read in commands.ps1.)
-function Convert-SimpleCommand($words, [string]$shell) { return , @($words) }

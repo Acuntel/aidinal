@@ -146,3 +146,47 @@ function Test-ShipGate($ships, [string]$cmd, $ctx, [bool]$remote = $false) {
   }
   return (New-Verdict 'allow' '' '')
 }
+
+# ---------- the working folder's fingerprint (formats.md, checks.json tree) ----------
+
+# Each part is computed by git itself, run through cmd /d /c in the repo root, so lib/hook-run.js gets the same text.
+$script:TreeParts = @(
+  'git diff HEAD --binary | git hash-object --stdin',
+  'git ls-files -o --exclude-standard | git hash-object --stdin',
+  'git ls-files -o --exclude-standard | git hash-object --stdin-paths | git hash-object --stdin'
+)
+$script:TREE_TIMEOUT_MS = 10000
+$script:ShaRx = New-Regex '^[0-9a-f]{40,64}$'
+
+# One part's output, trimmed, or '' when it fails, runs past its limit or is not a hash.
+function Invoke-TreePart([string]$top, [string]$part, $ctx) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $comspec = Get-EnvValue $ctx 'ComSpec'
+  $psi.FileName = $(if ($comspec) { $comspec } else { 'cmd.exe' }); $psi.Arguments = '/d /c "' + $part + '"'
+  $psi.WorkingDirectory = $top; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  $psi.EnvironmentVariables['GIT_OPTIONAL_LOCKS'] = '0'
+  try { $p = [System.Diagnostics.Process]::Start($psi) } catch { return '' }
+  $out = $p.StandardOutput.ReadToEndAsync(); $null = $p.StandardError.ReadToEndAsync()
+  if (-not $p.WaitForExit($script:TREE_TIMEOUT_MS)) { try { $p.Kill() } catch { $null = $_ }; return '' }
+  if ($p.ExitCode -ne 0) { return '' }
+  $text = ([string]$out.Result).Trim()
+  if (-not $script:ShaRx.IsMatch($text)) { return '' }
+  return $text
+}
+
+# The working folder's fingerprint A:B:C, or '' when any part fails. Kept per repo for one decision.
+function Get-GitTree([string]$top, $ctx) {
+  if (-not $top) { return '' }
+  $key = 'tree:' + $top
+  if ($ctx.Git.ContainsKey($key)) { return $ctx.Git[$key] }
+  $parts = New-Object System.Collections.ArrayList
+  foreach ($part in $script:TreeParts) {
+    $h = Invoke-TreePart $top $part $ctx
+    if (-not $h) { $parts = $null; break }
+    [void]$parts.Add($h)
+  }
+  $tree = if ($parts) { $parts -join ':' } else { '' }
+  $ctx.Git[$key] = $tree
+  return $tree
+}

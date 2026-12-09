@@ -3,9 +3,9 @@
 # ---------- git, for the ship gate ----------
 
 # git's own options before the subcommand. -C, -c (the same pattern, as every pattern ignores case), --git-dir,
-# --work-tree and --namespace may take a value after a space. Each option is read one way only (an atomic
+# --work-tree, --namespace, --config-env, --super-prefix and --attr-source may take a value after a space. Each option is read one way only (an atomic
 # group), so a long run of options cannot make matching slow.
-$script:GitOpts = '(?<pre>(?:\s+(?>-C\s+(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
+$script:GitOpts = '(?<pre>(?:\s+(?>-C\s+(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
 # A tool's name may end in .cmd, .exe or .ps1 (git.cmd, npm.cmd) and in the quote that closes a full path, as in guard-rules.json's {exe}.
 $script:ExeRx = '(?:\.(?:cmd|exe|ps1))?["'']?'
 # A package manager's options before its subcommand, each with or without a value, as in guard-rules.json's {opts}.
@@ -118,14 +118,23 @@ function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote) {
   return (Test-ShipGate $ships $text $ctx $remote)
 }
 
-# A command with continued lines is read twice: with each continuation as spaces (PowerShell reads a ` line
-# break as a space), and with it removed (Bash joins a word split by \ and a line break). Either can ask.
-function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false) {
+# A command is read three ways, and any one can ask: with each continued line as spaces (PowerShell reads a `
+# line break as a space), with it removed (Bash joins a word split by \ and a line break), and as its shell reads
+# its words (see Get-RuleText). The texts its words run inside ($( ), bash -c and the like) are judged too, as
+# nested commands whose ships no local check covers.
+function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0) {
   $flat = Get-FlatCommand $cmd
   $texts = @($flat)
-  if ($flat -cne $cmd) { $texts += ($cmd -replace '[\\`]\r?\n', '') }
+  if ($flat -cne $cmd) { $texts += ($cmd -replace '[\`]\r?\n', '') }
+  $read = Get-RuleText $cmd $shell $rules
+  if ($read.text -cne $flat) { $texts += $read.text }
   foreach ($text in $texts) {
     $v = Test-CommandText $text $rules $ctx $remote
+    if ($v.verdict -ne 'allow') { return $v }
+  }
+  if ($depth -ge $script:NEST_MAX) { return (New-Verdict 'allow' '' '') }
+  foreach ($n in $read.nested) {
+    $v = Test-Command $n.text $rules $ctx $true $n.shell ($depth + 1)
     if ($v.verdict -ne 'allow') { return $v }
   }
   return (New-Verdict 'allow' '' '')
@@ -135,5 +144,6 @@ function Test-ShellCall([string]$tool, $toolInput, $rules, $ctx) {
   $cmd = Get-Str $toolInput 'command'
   if ([string]::IsNullOrWhiteSpace($cmd) -and $tool -eq 'Monitor') { $cmd = Get-Str (Get-Prop $toolInput 'ws') 'url' }
   if ([string]::IsNullOrWhiteSpace($cmd)) { return (New-Verdict 'block' 'unreadable' '') }
-  return (Test-Command $cmd $rules $ctx)
+  $shell = if ($tool -eq 'PowerShell') { 'powershell' } else { 'bash' }
+  return (Test-Command $cmd $rules $ctx $false $shell)
 }

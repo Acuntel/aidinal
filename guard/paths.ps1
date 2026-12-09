@@ -4,7 +4,7 @@
 
 function Resolve-PathFrom([string]$base, [string]$p) {
   try {
-    $q = $p.Trim().Trim('"', "'")
+    $q = (ConvertFrom-RuleText $p).Trim().Trim('"', "'")
     if (-not $q) { return $null }
     if ($q.StartsWith('\\?\')) { $q = $q.Substring(4) }
     if ($q -eq '~' -or $q.StartsWith('~/') -or $q.StartsWith('~\')) { $q = $env:USERPROFILE + $q.Substring(1) }

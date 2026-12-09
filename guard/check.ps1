@@ -4,7 +4,8 @@
 
 function ConvertTo-JsonInner([string]$s) { $j = ConvertTo-Json -InputObject $s -Compress; return $j.Substring(1, $j.Length - 2) }
 
-# {root}, {tmp}, {orb}, {repo} and {head} in a case line become real paths and the current commit.
+# {root}, {tmp}, {orb}, {repo}, {head} and {tree} in a case line become real paths, the current commit and the
+# working folder's fingerprint ({tree} needs {repo} or {head} on the same line).
 function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
   $map = @{ '{root}' = $places['root']; '{tmp}' = ($tmp -replace '\\', '/'); '{orb}' = ($orb -replace '\\', '/') }
   if ($line.Contains('{repo}') -or $line.Contains('{head}')) {
@@ -13,6 +14,10 @@ function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
       $places['repo'] = $(if ($g) { $g.top } else { '' }); $places['head'] = $(if ($g) { $g.head } else { '' })
     }
     $map['{repo}'] = $places['repo']; $map['{head}'] = $places['head']
+  }
+  if ($line.Contains('{tree}')) {
+    if (-not $places.ContainsKey('tree')) { $places['tree'] = Get-GitTree $places['repo'] @{ Git = @{}; Env = (Get-ProcessEnv) } }
+    $map['{tree}'] = $places['tree']
   }
   $text = $line
   foreach ($k in $map.Keys) { $text = $text.Replace($k, (ConvertTo-JsonInner $map[$k])) }
@@ -83,22 +88,22 @@ function Invoke-CheckFile([string]$file) {
 # ---------- -Words (test only) ----------
 
 # The simple commands of a text as lists of words, for the tokenizer table. Assign it; never wrap it in @().
-function Get-ShellWords([string]$text, [string]$shell) {
+function Get-ShellWords([string]$text, [string]$shell, $rules) {
   $read = Read-ShellText $text $shell
-  return , @(foreach ($p in $read.parts) { if ($p -isnot [string]) { , (Convert-SimpleCommand $p $shell) } })
+  return , @(foreach ($p in $read.parts) { if ($p -isnot [string]) { , (Convert-SimpleCommand $p $shell $rules).words } })
 }
 
 # Prints, for each {"shell","command"} line, one JSON array: each simple command's words. Opens nothing.
 function Invoke-WordsFile([string]$file) {
   $script:Mode = 'check'
-  $null = Read-Rules
+  $rules = Read-Rules
   $out = New-Object System.Collections.ArrayList
   foreach ($line in [IO.File]::ReadAllLines((Resolve-PathFrom (Get-Location).ProviderPath $file), $script:Utf8)) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $o = ConvertFrom-JsonSafe $line
     $shell = [string](Get-Str $o 'shell'); $cmd = Get-Str $o 'command'
     if ($null -eq $cmd -or -not $script:TokenRx.ContainsKey($shell)) { throw 'A words line needs a shell (bash, powershell or cmd) and a command.' }
-    $cmds = Get-ShellWords $cmd $shell
+    $cmds = Get-ShellWords $cmd $shell $rules
     $json = '[' + (@(foreach ($c in $cmds) { '[' + (@(foreach ($w in $c) { ConvertTo-Json -InputObject ([string]$w) -Compress }) -join ',') + ']' }) -join ',') + ']'
     [void]$out.Add($json)
   }

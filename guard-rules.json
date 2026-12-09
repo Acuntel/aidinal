@@ -52,10 +52,14 @@
     }
   ],
   "ship": {
-    "about": "{exe} and {opts} in a pattern stand for the parts below: an optional .cmd, .exe or .ps1 after the tool's name, and any options, with or without a value. A command marked checkable false never ships the local HEAD, so a local check cannot cover it. placeOptions name another folder or config, which a local check does not cover either.",
+    "about": "{exe} and {opts} in a pattern stand for the parts below: an optional .cmd, .exe or .ps1 after the tool's name, and any options, with or without a value. A command marked checkable false never ships the local HEAD, so a local check cannot cover it. placeOptions name another folder or config, which a local check does not cover either. packages names the tool a package runs as when npx, pnpm dlx, bunx, yarn dlx or npm exec runs it; any other package runs as its own name without a version, a scope or a -cli ending.",
     "branches": ["main", "master"],
     "pushSay": "push to {branch}",
     "placeOptions": ["--cwd", "--prefix", "--config", "--dir", "-C", "-c"],
+    "packages": {
+      "netlify-cli": "netlify", "firebase-tools": "firebase", "@railway/cli": "railway", "aws-cdk": "cdk", "@aws-amplify/cli": "amplify",
+      "vercel": "vercel", "wrangler": "wrangler", "serverless": "serverless", "flyctl": "flyctl", "@vercel/cli": "vercel"
+    },
     "parts": {
       "exe": "(?:\\.(?:cmd|exe|ps1))?(?![\\w.-])[\"']?",
       "opts": "(?:\\s+--?\\w[\\w-]*(?:=\\S+|\\s+(?!-)[^\\s;&|]+)?)*"
@@ -65,6 +69,7 @@
       { "say": "deploy", "pattern": "\\b(?:npm|pnpm){exe}{opts}\\s+run(?:-script)?{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bbun{exe}{opts}(?:\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bpnpm{exe}{opts}\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])(?<=\\s(?:--filter|-F)(?:=|\\s)[^\\n;&|]*)" },
+      { "say": "deploy", "pattern": "\\bpnpm{exe}{opts}\\s+deploy:prod(?:uction)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\byarn{exe}{opts}(?:\\s+workspace\\s+[^\\s;&|]+(?:\\s+run)?{opts}|\\s+workspaces(?:\\s+foreach)?{opts}(?:\\s+run{opts})?|\\s+run{opts})?\\s+deploy(?::prod(?:uction)?)?(?![\\w:.-])" },
       { "say": "deploy", "pattern": "\\bvercel{exe}[^\\n;&|]*\\s--prod(?![\\w-])" },
       { "say": "deploy", "pattern": "\\bvercel{exe}[^\\n;&|]*\\s--target[=\\s]+production\\b" },
