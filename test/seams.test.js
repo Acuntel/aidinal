@@ -381,20 +381,25 @@ test('ctx has notice, board, context, shownState, http and rulesVars with today\
     assert.equal(ctx.rulesVars.all().X_WORD, 'x');
     assert.deepEqual(ctx.menus, { tray: [], orb: [] });
     assert.deepEqual(Object.keys(ctx.layouts), []);
-    // The state an orb shows comes from its hooks' state file, as today, until a part gives its own.
+    // Orbs write no state file now: an orb shows no state until a part gives its own, and fromFile gives ''.
     const rec = ctx.openOrb('sonnet', { quiet: true });
     const status = [];
     ctx.bus.on('status', (r, word) => status.push(word));
-    fs.writeFileSync(rec.stateFile, 'working 1700000000000');
+    assert.equal('stateFile' in rec, false);
     app.tick(300);
-    await app.until(() => rec.win.sentOn('orb-state').length === 1, 'the state from the file');
-    assert.deepEqual(rec.win.sentOn('orb-state'), [['working']]);
-    assert.equal(rec.stateSeen, 'working 1700000000000');
-    ctx.shownState((r, fromFile) => (typeof fromFile === 'function' && r === rec ? 'waiting' : ''));
+    for (let i = 0; i < 5; i++) await app.turn();
+    assert.deepEqual(rec.win.sentOn('orb-state'), []);
+    let fromFileGave = null;
+    ctx.shownState(async (r, fromFile) => {
+      if (r !== rec) return '';
+      fromFileGave = await fromFile(r);
+      return 'waiting';
+    });
     app.tick(300);
-    await app.until(() => rec.win.sentOn('orb-state').length === 2, 'the state from the part');
-    assert.deepEqual(rec.win.sentOn('orb-state')[1], ['waiting']);
-    assert.deepEqual(status, ['working', 'waiting']);
+    await app.until(() => rec.win.sentOn('orb-state').length === 1, 'the state from the part');
+    assert.deepEqual(rec.win.sentOn('orb-state'), [['waiting']]);
+    assert.equal(fromFileGave, '');
+    assert.deepEqual(status, ['waiting']);
     assert.throws(() => ctx.shownState('nope'), /must be a function\./);
     // A part that takes over the board's writes gets main.js's own writes too.
     const writes = [];
@@ -417,7 +422,7 @@ test('ctx.setConfig saves new settings, and the next start, the gate and the gen
     const work = tempDir('newwork');
     const builds = state.rulesBuilds.length;
     const before = ctx.config;
-    const next = { ...before, workdir: work, person: { ...before.person, name: 'Pat' }, orb: { ...before.orb, env: { PART_SETTING: 'on' } },
+    const next = { ...before, workdir: work, person: { ...before.person, id: 'pat', name: 'Pat' }, orb: { ...before.orb, env: { PART_SETTING: 'on' } },
       guard: { ...before.guard, mcpMatcher: 'mcp__pat__.*' } };
     const now = ctx.setConfig(next);
     assert.equal(ctx.config, now);
@@ -434,7 +439,7 @@ test('ctx.setConfig saves new settings, and the next start, the gate and the gen
     const rec = ctx.openOrb('sonnet', { quiet: true });
     ctx.startTerm(rec, 80, 24);
     const { opts } = pty.spawned[0];
-    assert.deepEqual([opts.cwd, opts.env.PART_SETTING, opts.env.AIDINAL_OWNER], [work, 'on', 'Pat']);
+    assert.deepEqual([opts.cwd, opts.env.PART_SETTING, opts.env.AIDINAL_OWNER], [work, 'on', 'pat']);
     // Settings that are not valid are refused, and nothing changes; ctx.config itself cannot be set.
     assert.throws(() => ctx.setConfig({ ...now, workdir: 'not a full path' }), /^Error: The setting workdir was not valid, so the settings were not saved\.$/);
     assert.throws(() => ctx.setConfig(null), /^Error: The settings were not a group of settings, so the settings were not saved\.$/);

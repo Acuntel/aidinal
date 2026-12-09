@@ -20,8 +20,8 @@ const SMOKE_CONFIG = path.join(os.tmpdir(), 'aidinal-p01-smoke-claude');
 const base = configLib.validate({}).config;
 const CONFIG = { ...base, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, computer: 'sampc7f3a' };
 const ORB_ID = 'sampc7f3a_mb2k1x9z_4c1a';
-const REC = { key: 'sonnet#1', orbId: ORB_ID, dir: path.join(DATA, 'orbs', ORB_ID), boardName: 'Sonnet', stateFile: path.join(DATA, 'state.txt'), session: '', triedResume: false };
-const FILES = { settings: path.join(DATA, 'generated', 'claude-settings.json'), rules: path.join(DATA, 'generated', 'style.md'), board: path.join(DATA, 'board.json'), data: DATA };
+const REC = { key: 'sonnet#1', orbId: ORB_ID, dir: path.join(DATA, 'orbs', ORB_ID), boardName: 'Sonnet', session: '', triedResume: false };
+const FILES = { settings: path.join(DATA, 'generated', 'claude-settings.json'), rules: path.join(DATA, 'generated', 'style.md'), data: DATA };
 const INHERITED = {
   Path: 'old', SystemRoot: 'C:\\Windows', KEEP_ME: 'yes',
   CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SSE_PORT: '1', CLAUDE_AGENT_SDK_VERSION: '1', CLAUDE_CONFIG_DIR: 'other',
@@ -68,15 +68,13 @@ test('an orb gets its own variables, FORCE_HYPERLINK, config.orb.env and the ctx
   const config = { ...CONFIG, orb: { ...CONFIG.orb, env: { CLAUDE_NOTIFY_DRY: '1' } } };
   const s = spec({ config, extraEnv: { AIDINAL_SHIP_GATE: 'checks', AIDINAL_ORB_DIR: 'a part cannot move this' } });
   const e = s.env;
-  assert.equal(e.AIDINAL_ORB_STATE, REC.stateFile);
-  assert.equal(e.AIDINAL_ORB_KEY, 'sonnet#1');
-  assert.equal(e.AIDINAL_ORB_NAME, 'Sonnet');
+  // hook.js reads none of these any more, so launch no longer passes them; the owner is the person's id.
+  for (const k of ['AIDINAL_ORB_STATE', 'AIDINAL_ORB_KEY', 'AIDINAL_ORB_NAME', 'AIDINAL_BOARD']) assert.equal(e[k], undefined, k);
   assert.equal(e.AIDINAL_ORB_MODEL, 'Claude Sonnet 5.5');
   assert.equal(e.AIDINAL_ORB_ID, ORB_ID);
   assert.equal(e.AIDINAL_ORB_DIR, REC.dir);
-  assert.equal(e.AIDINAL_BOARD, FILES.board);
   assert.equal(e.AIDINAL_DATA, DATA);
-  assert.equal(e.AIDINAL_OWNER, 'Sam');
+  assert.equal(e.AIDINAL_OWNER, 'sam');
   assert.equal(e.AIDINAL_DRIVE_LEASE, 'turn');
   assert.equal(e.FORCE_HYPERLINK, '1');
   assert.equal(e.TERM, 'xterm-256color');
@@ -201,7 +199,7 @@ test('the main orb runs claude -p with the generated settings and hub rules, in 
   assert.equal(after(s.args, '--resume'), 'abc-123');
   assert.equal(s.env.AIDINAL_HUB, '1');
   assert.equal(s.env.AIDINAL_PORT, '4317');
-  assert.equal(s.env.AIDINAL_OWNER, 'Sam');
+  assert.equal(s.env.AIDINAL_OWNER, 'sam');
   assert.equal(s.env.AIDINAL_TOKEN, undefined);
   assert.equal(s.env.CLAUDECODE, undefined);
   assert.match(launch.mainOrbSpec({ model: 'm', config: CONFIG, tools: { ...TOOLS, claude: '' }, workdir: WORK, files: FILES }).error, /Claude Code was not found/);
