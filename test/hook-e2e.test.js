@@ -1,8 +1,9 @@
 'use strict';
 // End to end: the generated hook settings, played through the fake Claude Code (tools/fake-claude.js), write an orb's
-// events.jsonl, shell files, checks, state and meter the way formats.md says, in the current hook input shapes and
-// the older ones (--old-shapes, before backgroundOutputPath). The guard runs headless, so no window can open, and
-// every folder is a temp folder.
+// events.jsonl, shell files, checks and meter the way formats.md says, in the current hook input shapes and the older
+// ones (--old-shapes, before backgroundOutputPath), and nothing outside the orb's folder: the board and the state word
+// belong to the main process, whatever the launch passes. The guard runs headless, so no window can open, and every
+// folder is a temp folder.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -154,20 +155,20 @@ test('an Edit of the settings the orb runs under goes to the guard, which blocks
   }
 });
 
-test('the run leaves checks, the lease, the state, the status line meter and the team board as formats.md says', { timeout: RUN_TIMEOUT_MS }, async () => {
+test('the run leaves checks, the lease and the status line meter as formats.md says, and no board or state word', { timeout: RUN_TIMEOUT_MS }, async () => {
   for (const { name, sb, lines } of await both()) {
     const checks = JSON.parse(fs.readFileSync(path.join(sb.orb, 'checks.json'), 'utf8'));
     const hash = 'sha256:' + crypto.createHash('sha256').update(CHECK).digest('hex').slice(0, 12);
     assert.deepEqual([checks.v, checks.cmd, checks.ok], [1, hash, false], `${name}: the check failed last, whichever hook finished last`);
     assert.equal(fs.realpathSync.native(checks.repo).toLowerCase(), fs.realpathSync.native(sb.work).toLowerCase());
     assert.match(checks.head, /^[0-9a-f]{40}$/);
+    const starts = path.join(sb.orb, 'check-starts');
+    assert.deepEqual(fs.existsSync(starts) ? fs.readdirSync(starts) : [], [], `${name}: every check's start file was used`);
     assert.equal(fs.existsSync(path.join(sb.orb, 'drive-lease.json')), false);
-    assert.match(fs.readFileSync(sb.state, 'utf8'), /^done \d+$/, `${name}: the orb ends done`);
     const meter = JSON.parse(fs.readFileSync(path.join(sb.orb, 'meter.json'), 'utf8'));
     assert.equal(meter.v, 1);
     assert.equal(meter.modelId, lines.find(l => l.e === 'substart').model, `${name}: the meter names the session's model`);
     assert.ok(meter.tokens.in > 0);
-    const board = JSON.parse(fs.readFileSync(path.join(sb.data, 'board.json'), 'utf8'));
-    assert.deepEqual([board.orbs.pc1_orb1.name, board.orbs.pc1_orb1.status], ['Orb one', 'idle']);
+    assert.deepEqual([fs.existsSync(sb.state), fs.existsSync(path.join(sb.data, 'board.json'))], [false, false], `${name}: the main process owns the state word and the board`);
   }
 });

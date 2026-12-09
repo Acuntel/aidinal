@@ -1,85 +1,26 @@
 'use strict';
-// lib/hook-run.js (with lib/bg-output.js and tools/capture-hooks.js): one hook input to one event line, the per-shell
-// files, session.json, the context print, checks.json, the drive lease, the prewrite gate and today's board.
+// lib/hook-run.js (with lib/bg-output.js, lib/hook-checks.js, lib/hook-prewrite.js and tools/capture-hooks.js): one hook
+// input to one event line, the per-shell files, session.json, the context print, the drive lease and the prewrite gate.
+// The checks and the overlap gates are in test/fixtures/hooks/check-cases.js and overlap-cases.js, run from here.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn, spawnSync } = require('node:child_process');
-const { PassThrough } = require('node:stream');
+const { spawnSync } = require('node:child_process');
 
 const hookRun = require('../lib/hook-run.js');
 const bgOutput = require('../lib/bg-output.js');
 const { findProblems } = require('../tools/scrub-fixture.js');
+const h = require('./fixtures/hooks/helpers.js');
 
-const ROOT = path.resolve(__dirname, '..');
-const HOOK = path.join(ROOT, 'hook.js');
+const { ROOT, HOOK, SESSION, LONG, GUARD_TIMEOUT, MADE_UP_KEY, label, tempDir, cleanEnv, orbSetup, run, runProcess, base, lines, readJson, writeCall, driveSpellings, spell } = h;
 const CAPTURE = path.join(ROOT, 'tools', 'capture-hooks.js');
 const FIXTURES = path.join(__dirname, 'fixtures', 'hooks', 'inputs.json');
-const SESSION = '00000000-0000-4000-8000-000000000009';
-const LONG = { timeout: 120000 };
-// Made-up keys and commands are built from parts so the repo scanners never see a literal one.
-const label = (...p) => p.join('');
-const MADE_UP_KEY = label('s', 'k-ant-api03-', 'Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe');
 
-const temps = [];
-test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
-function tempDir(name = 'run') {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `aidinal-p09-${name}-`));
-  temps.push(dir);
-  return dir;
-}
-
-// A clean environment: nothing from the Claude Code session running these tests leaks in.
-function cleanEnv(extra = {}) {
-  const env = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^(CLAUDE|ANTHROPIC|AIDINAL|FAKE_)/i.test(k)) env[k] = v;
-  return { ...env, ...extra };
-}
-
-function orbSetup(extra = {}) {
-  const root = tempDir('orb');
-  const dirs = { root, orb: path.join(root, 'data', 'orbs', 'pc1_orb1'), data: path.join(root, 'data'), work: path.join(root, 'work'), tmp: path.join(root, 'tmp') };
-  for (const d of [dirs.orb, dirs.work, dirs.tmp]) fs.mkdirSync(d, { recursive: true });
-  dirs.env = cleanEnv({ AIDINAL_ORB_DIR: dirs.orb, AIDINAL_DATA: dirs.data, CLAUDE_CODE_TMPDIR: dirs.tmp, AIDINAL_GUARD_HEADLESS: '1', ...extra });
-  return dirs;
-}
-
-function sink() {
-  let text = '';
-  return { write(s) { text += String(s); return true; }, text: () => text };
-}
-
-function stdinOf(value) {
-  const s = new PassThrough();
-  s.end(typeof value === 'string' ? value : JSON.stringify(value));
-  return s;
-}
-
-async function run(word, input, env, args = [], begunAt) {
-  const stdout = sink(), stderr = sink();
-  const code = await hookRun.main(word, env, stdinOf(input), stdout, stderr, args, begunAt);
-  return { code, out: stdout.text(), err: stderr.text() };
-}
-
-// Runs hook.js with a step word; `node` replaces the script and word (['-e', ''] times a bare node start).
-function runProcess(word, input, env, args = [], node = [HOOK, word]) {
-  return new Promise(resolve => {
-    const child = spawn(process.execPath, [...node, ...args], { env, windowsHide: true });
-    let out = '', err = '';
-    child.stdout.on('data', d => { out += d; });
-    child.stderr.on('data', d => { err += d; });
-    child.on('close', code => resolve({ code, out, err }));
-    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input));
-  });
-}
-
-const base = (event, dirs, extra = {}) => ({ session_id: SESSION, transcript_path: path.join(dirs.root, 'config', 'projects', 'p', SESSION + '.jsonl'), cwd: dirs.work, permission_mode: 'default', hook_event_name: event, ...extra });
-const lines = dirs => { try { return fs.readFileSync(path.join(dirs.orb, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
-const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-const listAll = dir => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }) : []);
+require('./fixtures/hooks/check-cases.js');
+require('./fixtures/hooks/overlap-cases.js');
 
 // ---------- toEvent ----------
 
@@ -122,6 +63,22 @@ test('toEvent reads only what it knows and returns null for an unknown word or i
   assert.equal(odd.say, 'Running a command');
   assert.equal(hookRun.toEvent('session', { source: 'something-new' }, 1).source, 'something-new');
   assert.deepEqual(hookRun.toEvent('stop', { last_assistant_message: 42 }, 1), { t: 1, e: 'stop' });
+});
+
+test('a Stop\'s background task list is never halved: it stays whole, or as a last resort it is gone', () => {
+  const tasks = n => Array.from({ length: n }, (_, i) => ({ id: 'b' + String(i).padStart(127, '0'), type: 'local_bash', status: 'running' }));
+  const stop = (n, extra = {}) => hookRun.toEvent('stop', { session_id: SESSION, background_tasks: tasks(n), ...extra }, 1);
+  const fits = stop(40);
+  assert.equal(fits.bgTasks.length, 40, 'a list that fits stays whole');
+  const asked = '**Questions**\n' + Array.from({ length: 4 }, (_, i) => `- Question ${i} ${'is it this or that '.repeat(14)}?`).join('\n');
+  const crowded = stop(40, { last_assistant_message: asked });
+  assert.ok(Buffer.byteLength(JSON.stringify(crowded)) < 8 * 1024);
+  assert.equal(crowded.bgTasks.length, 40, 'the other lists give way first');
+  const huge = stop(50, { last_assistant_message: asked });
+  assert.ok(Buffer.byteLength(JSON.stringify(huge)) < 8 * 1024);
+  assert.ok(!('bgTasks' in huge) || huge.bgTasks.length === 50, `a cut list would end running tasks: ${huge.bgTasks && huge.bgTasks.length}`);
+  assert.deepEqual(hookRun.toEvent('stop', { session_id: SESSION, background_tasks: [] }, 1).bgTasks, [], 'an empty list says every task ended');
+  assert.equal('bgTasks' in hookRun.toEvent('stop', { session_id: SESSION }, 1), false, 'no list: the version sent none');
 });
 
 // ---------- bg-output ----------
@@ -278,359 +235,7 @@ test('context.txt is printed only as one <aidinal> block within the cap; anythin
   assert.deepEqual(await run('prompt', base('UserPromptSubmit', dirs, { prompt: 'x' }), dirs.env), { code: 0, out: block(CAP) + '\n', err: '' }, 'a block at the cap is printed whole');
 });
 
-// ---------- main: checks and the drive lease ----------
-
-function gitRepo() {
-  const dir = tempDir('repo');
-  const git = (...args) => spawnSync('git', ['-c', 'user.name=Pat', '-c', 'user.email=pat@example.com', ...args], { cwd: dir, encoding: 'utf8', windowsHide: true });
-  git('init', '-q');
-  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
-  git('add', 'a.txt');
-  git('commit', '-q', '-m', 'first');
-  return { dir, git };
-}
-
-function treeOf(dir) {
-  const shell = process.platform === 'win32' ? ['cmd.exe', ['/d', '/c']] : ['sh', ['-c']];
-  const partOf = c => spawnSync(shell[0], [...shell[1], c], { cwd: dir, encoding: 'utf8', windowsHide: true }).stdout.trim();
-  return ['git diff HEAD --binary | git hash-object --stdin', 'git ls-files -o --exclude-standard | git hash-object --stdin',
-    'git ls-files -o --exclude-standard | git hash-object --stdin-paths | git hash-object --stdin'].map(partOf).join(':');
-}
-
-// A few milliseconds, so the next step's clock reads later than the last one's.
-const tick = () => new Promise(resolve => setTimeout(resolve, 5));
-
-// A check the way Claude Code runs it: its PreToolUse (which dates the shell's start), then its PostToolUse.
-async function runCheck(dirs, call, response = { stdout: 'ok' }, env = dirs.env) {
-  await run('pre', base('PreToolUse', dirs, call), env);
-  return run('post', base('PostToolUse', dirs, { ...call, tool_response: response }), env);
-}
-
-test('a successful check command records head, tree and ok; its failure or a later write in the repo sets ok false', LONG, async () => {
-  const repo = gitRepo();
-  fs.writeFileSync(path.join(repo.dir, 'a.txt'), 'two\n');
-  fs.writeFileSync(path.join(repo.dir, 'new.txt'), 'new\n');
-  const dirs = orbSetup({ AIDINAL_CHECKS: JSON.stringify(['npm test', 'npm run lint']) });
-  const check = { tool_name: 'Bash', tool_use_id: 'toolu_c1', cwd: repo.dir, tool_input: { command: 'npm  test', description: 'Run the tests' } };
-  const started = Date.now();
-  await runCheck(dirs, check);
-  const checks = readJson(path.join(dirs.orb, 'checks.json'));
-  const head = repo.git('rev-parse', 'HEAD').stdout.trim();
-  assert.equal(checks.v, 1);
-  assert.equal(fs.realpathSync.native(checks.repo).toLowerCase(), fs.realpathSync.native(repo.dir).toLowerCase());
-  assert.equal(checks.head, head);
-  assert.equal(checks.tree, treeOf(repo.dir));
-  assert.match(checks.tree, /^[0-9a-f]{40}:[0-9a-f]{40}:[0-9a-f]{40}$/);
-  assert.equal(checks.cmd, 'sha256:' + crypto.createHash('sha256').update('npm test').digest('hex').slice(0, 12));
-  assert.equal(checks.ok, true);
-  const shell = readJson(path.join(dirs.orb, 'shells', 'toolu_c1.json'));
-  assert.equal(checks.at, shell.startedAt, 'a pass is dated from its check\'s own start');
-  assert.ok(checks.at >= started && checks.at <= Date.now());
-  await run('fail', base('PostToolUseFailure', dirs, { ...check, cwd: repo.dir, error: 'Exit code 1', is_interrupt: false }), dirs.env);
-  assert.equal(readJson(path.join(dirs.orb, 'checks.json')).ok, false);
-  await tick();
-  await runCheck(dirs, { ...check, tool_use_id: 'toolu_c2' });
-  assert.equal(readJson(path.join(dirs.orb, 'checks.json')).ok, true);
-  const outside = await run('prewrite', base('PreToolUse', dirs, { tool_name: 'Write', tool_use_id: 'toolu_w0', cwd: dirs.work, tool_input: { file_path: path.join(dirs.work, 'x.md'), content: 'x' } }), dirs.env);
-  assert.equal(outside.code, 0);
-  assert.equal(readJson(path.join(dirs.orb, 'checks.json')).ok, true, 'a write outside the repo keeps the check');
-  const inside = await run('prewrite', base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_w1', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'sub', 'b.txt') } }), dirs.env);
-  assert.equal(inside.code, 0);
-  assert.equal(readJson(path.join(dirs.orb, 'checks.json')).ok, false);
-});
-
-test('only a listed check command counts, exactly as listed', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: 'npm test\nnpm run lint' });
-  for (const [i, command] of ['npm test || true', 'npm test -- --grep x', 'echo npm test', 'npm tests'].entries()) {
-    await runCheck(dirs, { tool_name: 'Bash', tool_use_id: 'toolu_n1' + i, cwd: repo.dir, tool_input: { command } }, { stdout: '' });
-    assert.equal(fs.existsSync(path.join(dirs.orb, 'checks.json')), false, command);
-  }
-  await runCheck(dirs, { tool_name: 'PowerShell', tool_use_id: 'toolu_n2', cwd: repo.dir, tool_input: { command: 'NPM RUN LINT' } }, { stdout: '' });
-  assert.equal(readJson(path.join(dirs.orb, 'checks.json')).ok, true);
-  const none = orbSetup({ AIDINAL_CHECKS: '[not json' });
-  await runCheck(none, { tool_name: 'Bash', tool_use_id: 'toolu_n3', cwd: repo.dir, tool_input: { command: '[not json' } }, {});
-  assert.equal(fs.existsSync(path.join(none.orb, 'checks.json')), false);
-});
-
-test('a check outside a git repo records nothing, and one whose tree cannot be read records an empty tree', LONG, async () => {
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  await runCheck(dirs, { tool_name: 'Bash', tool_use_id: 'toolu_g1', cwd: dirs.work, tool_input: { command: 'npm test' } }, {});
-  assert.equal(fs.existsSync(path.join(dirs.orb, 'checks.json')), false, 'no repo, nothing to record');
-  const repo = gitRepo();
-  const noShell = { ...dirs.env, ComSpec: path.join(dirs.root, 'no-cmd.exe') };
-  await runCheck(dirs, { tool_name: 'Bash', tool_use_id: 'toolu_g2', cwd: repo.dir, tool_input: { command: 'npm test' } }, {}, noShell);
-  const checks = readJson(path.join(dirs.orb, 'checks.json'));
-  assert.deepEqual([checks.ok, checks.tree, checks.head], [true, '', repo.git('rev-parse', 'HEAD').stdout.trim()]);
-});
-
-test('a check that went to the background or was interrupted is not a pass', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_b1', cwd: repo.dir, tool_input: { command: 'npm test' } };
-  for (const [i, [extra, response]] of [[{ run_in_background: true }, { backgroundTaskId: 'b1' }], [{}, { backgroundTaskId: 'b2' }], [{}, { interrupted: true }]].entries()) {
-    await runCheck(dirs, { ...call, tool_use_id: 'toolu_b1' + i, tool_input: { ...call.tool_input, ...extra } }, { stdout: '', ...response });
-    assert.equal(fs.existsSync(path.join(dirs.orb, 'checks.json')), false, JSON.stringify(response));
-  }
-});
-
-test('a pass whose check has no PreToolUse record cannot be dated, so it does not count', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_d1', cwd: repo.dir, tool_input: { command: 'npm test' } };
-  assert.equal((await run('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), dirs.env)).code, 0);
-  assert.equal(fs.existsSync(path.join(dirs.orb, 'checks.json')), false);
-});
-
-test('a pass is dated no later than when its post hook began; a start that is not a time, or not this process\'s, is ignored', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const file = path.join(dirs.orb, 'checks.json');
-  const before = Date.now() - 1000;
-  const write = base('PreToolUse', dirs, { tool_name: 'Write', tool_use_id: 'toolu_t0', tool_input: { file_path: path.join(dirs.work, 'notes.md'), content: 'x' } });
-  assert.equal((await run('prewrite', write, dirs.env)).code, 0);
-  await tick();
-  const dayAgo = Date.now() - 24 * 3600 * 1000;
-  const cases = [[undefined, true], [Number.NaN, true], [String(before), true], [Date.now() + 60 * 1000, true], [dayAgo, true], [before, false]];
-  for (const [i, [begunAt, counts]] of cases.entries()) {
-    fs.rmSync(file, { force: true });
-    const call = { tool_name: 'Bash', tool_use_id: 'toolu_t1' + i, cwd: repo.dir, tool_input: { command: 'npm test' } };
-    await run('pre', base('PreToolUse', dirs, call), dirs.env);
-    await run('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), dirs.env, [], begunAt);
-    assert.equal(fs.existsSync(file) && readJson(file).ok === true, counts, `the post hook began at ${String(begunAt)}, and the write came at ${before + 1000} or later`);
-  }
-});
-
-// Post hooks run async, so a slow pass can finish after a later step's failure or write: the later result stays.
-test('a pass that finishes after a later failure or write never brings the check back; a failure always lands', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const file = path.join(dirs.orb, 'checks.json');
-  const check = { tool_name: 'Bash', tool_use_id: 'toolu_o1', cwd: repo.dir, tool_input: { command: 'npm test' } };
-  const later = Date.now() + 60 * 1000;
-  const failed = { v: 1, repo: repo.dir, head: '', tree: '', cmd: 'sha256:000000000000', ok: false, at: later };
-  fs.writeFileSync(file, JSON.stringify(failed));
-  await runCheck(dirs, check);
-  assert.deepEqual(readJson(file), failed, 'a pass from an earlier step does not replace a later failure');
-
-  fs.rmSync(file);
-  const started = Date.now();
-  await run('fail', base('PostToolUseFailure', dirs, { ...check, error: 'Exit code 1', is_interrupt: false }), dirs.env);
-  const first = readJson(file);
-  assert.deepEqual({ ...first, at: 0 }, { v: 1, repo: '', head: '', tree: '', cmd: 'sha256:' + crypto.createHash('sha256').update('npm test').digest('hex').slice(0, 12), ok: false, at: 0 });
-  assert.ok(first.at >= started, 'a failure with no record before it still leaves one, so a slower pass cannot land over it');
-
-  const passed = { ...failed, ok: true, at: later };
-  fs.writeFileSync(file, JSON.stringify(passed));
-  await run('fail', base('PostToolUseFailure', dirs, { ...check, error: 'Exit code 1', is_interrupt: false }), dirs.env);
-  assert.deepEqual(readJson(file), { ...passed, cmd: first.cmd, ok: false }, 'a failure always lands, and never moves the time back');
-
-  const earlier = Date.now() - 60 * 1000;
-  for (const ok of [true, false]) {
-    fs.writeFileSync(file, JSON.stringify({ ...passed, ok, at: earlier }));
-    const before = Date.now();
-    await run('prewrite', base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_o2', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'a.txt') } }), dirs.env);
-    const stale = readJson(file);
-    assert.equal(stale.ok, false);
-    assert.ok(stale.at >= before, `a write in the repo dates the check it makes stale (ok was ${ok}), so a pass from before the write cannot land over it`);
-  }
-  await tick();
-  await runCheck(dirs, { ...check, tool_use_id: 'toolu_o3' });
-  assert.equal(readJson(file).ok, true, 'a pass whose check started after the write counts');
-});
-
-// ---------- a write while a check is recorded (real hook processes) ----------
-
-function withPath(env, dir) {
-  const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') || 'PATH';
-  return { ...env, [key]: dir + path.delimiter + (env[key] || '') };
-}
-
-async function waitFor(done, what, ms = 60000) {
-  const until = Date.now() + ms;
-  while (!done()) {
-    if (Date.now() > until) throw new Error(`Waited ${ms} ms for ${what}.`);
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-}
-
-// A git for cmd that waits at a gate: each git the post hook starts for the tree fingerprint first says it reached the
-// gate, then waits until the test opens it, so a write can land while the post hook takes the fingerprint. The hook
-// finds its own git (rev-parse) without cmd, so that one never waits.
-function gatedGit(root) {
-  const found = spawnSync('where', ['git'], { encoding: 'utf8', windowsHide: true });
-  const real = String(found.stdout).split(/\r?\n/).map(s => s.trim()).find(p => /\.exe$/i.test(p));
-  assert.ok(real, 'git.exe is on the PATH');
-  const dir = path.join(root, 'gated-git');
-  const gate = path.join(root, 'gate');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.mkdirSync(gate, { recursive: true });
-  const script = path.join(dir, 'gated-git.js');
-  fs.writeFileSync(script, [
-    "'use strict';",
-    "const fs = require('fs');",
-    "const path = require('path');",
-    "const { spawnSync } = require('child_process');",
-    'const gate = process.env.P09_GATE;',
-    "fs.writeFileSync(path.join(gate, 'reached'), '');",
-    'const until = Date.now() + 60000;',
-    "while (!fs.existsSync(path.join(gate, 'open')) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);",
-    "const r = spawnSync(process.env.P09_REAL_GIT, process.argv.slice(2), { stdio: 'inherit', windowsHide: true });",
-    'process.exit(r.status === null ? 1 : r.status);',
-    '',
-  ].join('\n'));
-  fs.writeFileSync(path.join(dir, 'git.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
-  return { gate, env: env => ({ ...withPath(env, dir), P09_REAL_GIT: real, P09_GATE: gate }) };
-}
-
-// pre, then an Edit of a.txt (its prewrite, then the change itself), with the check's post hook started before the
-// Edit and held inside its fingerprint ('during'), or started after it ('before'). Gives checks.json or null.
-async function checkAndWrite(state, order) {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const file = path.join(dirs.orb, 'checks.json');
-  const head = repo.git('rev-parse', 'HEAD').stdout.trim();
-  if (state !== 'missing') fs.writeFileSync(file, JSON.stringify({ v: 1, repo: repo.dir, head, tree: treeOf(repo.dir), cmd: 'sha256:000000000000', ok: state === 'passed', at: Date.now() - 60 * 1000 }));
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_k1', cwd: repo.dir, tool_input: { command: 'npm test', description: 'Run the tests' } };
-  const post = env => runProcess('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), env);
-  const edit = async () => {
-    const r = await runProcess('prewrite', base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_k2', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'a.txt'), old_string: 'one', new_string: 'two' } }), dirs.env);
-    assert.equal(r.code, 0, r.err);
-    fs.writeFileSync(path.join(repo.dir, 'a.txt'), 'two\n');
-  };
-  assert.equal((await runProcess('pre', base('PreToolUse', dirs, call), dirs.env)).code, 0);
-  if (order === 'before') {
-    await edit();
-    assert.equal((await post(dirs.env)).code, 0);
-  } else {
-    const gated = gatedGit(dirs.root);
-    const running = post(gated.env(dirs.env));
-    await Promise.race([running, waitFor(() => fs.existsSync(path.join(gated.gate, 'reached')), 'the post hook to take the fingerprint')]);
-    assert.ok(fs.existsSync(path.join(gated.gate, 'reached')), 'the post hook took the fingerprint');
-    await edit();
-    fs.writeFileSync(path.join(gated.gate, 'open'), '');
-    const r = await running;
-    assert.equal(r.code, 0, r.err);
-  }
-  return fs.existsSync(file) ? readJson(file) : null;
-}
-
-const RACE = { timeout: 300000, skip: process.platform !== 'win32' && 'the gated git is a cmd script' };
-
-test('an Edit that lands while a check\'s post hook runs leaves no pass, whatever checks.json said before', RACE, async () => {
-  for (const order of ['during', 'before']) {
-    for (const state of ['missing', 'failed', 'passed']) {
-      const checks = await checkAndWrite(state, order);
-      assert.ok(!checks || checks.ok !== true, `an Edit ${order} the post hook, with the record ${state}: ${JSON.stringify(checks)}`);
-    }
-  }
-});
-
-// Starts hook.js with a step word, as a hook that has begun but has not yet read its input: send gives it the input
-// later, and stop ends it unsent. The file `began` is created once the process has begun.
-function startHook(word, env, began) {
-  const preload = began + '.js';
-  fs.writeFileSync(preload, `require('fs').writeFileSync(${JSON.stringify(began)}, '');\n`);
-  const child = spawn(process.execPath, ['-r', preload, HOOK, word], { env, windowsHide: true });
-  let out = '', err = '';
-  child.stdout.on('data', d => { out += d; });
-  child.stderr.on('data', d => { err += d; });
-  const closed = new Promise(resolve => child.on('close', code => resolve({ code, out, err })));
-  return { send: input => { child.stdin.end(JSON.stringify(input)); return closed; }, stop: () => child.kill() };
-}
-
-// Async hooks can start late. Claude Code starts a check's post hook as the check ends, before any later step, but the
-// hook reads its clock only after its modules load and its input arrives, and the check's own PreToolUse may run only
-// after the next Edit. Here the post hook begins, then the Edit (when `edit`) lands, then the PreToolUse runs, and only
-// then does the post hook get its input. Gives checks.json or null, and the shell's record.
-async function lateCheck(state, edit = true) {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const file = path.join(dirs.orb, 'checks.json');
-  const head = repo.git('rev-parse', 'HEAD').stdout.trim();
-  if (state !== 'missing') fs.writeFileSync(file, JSON.stringify({ v: 1, repo: repo.dir, head, tree: treeOf(repo.dir), cmd: 'sha256:000000000000', ok: state === 'passed', at: Date.now() - 60 * 1000 }));
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_l1', cwd: repo.dir, tool_input: { command: 'npm test', description: 'Run the tests' } };
-  const began = path.join(dirs.root, 'post-began');
-  const post = startHook('post', dirs.env, began);
-  let done = null;
-  try {
-    await waitFor(() => fs.existsSync(began), 'the post hook to begin');
-    if (edit) {
-      const r = await runProcess('prewrite', base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_l2', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'a.txt'), old_string: 'one', new_string: 'two' } }), dirs.env);
-      assert.equal(r.code, 0, r.err);
-      fs.writeFileSync(path.join(repo.dir, 'a.txt'), 'two\n');
-    }
-    await tick();
-    assert.equal((await runProcess('pre', base('PreToolUse', dirs, call), dirs.env)).code, 0);
-    done = await post.send(base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }));
-  } finally {
-    if (!done) post.stop();
-  }
-  assert.equal(done.code, 0, done.err);
-  return { checks: fs.existsSync(file) ? readJson(file) : null, shell: readJson(path.join(dirs.orb, 'shells', 'toolu_l1.json')), tree: treeOf(repo.dir) };
-}
-
-test('an Edit that lands after a check\'s post hook began leaves no pass, even when the check\'s PreToolUse runs late', LONG, async () => {
-  for (const state of ['missing', 'failed', 'passed']) {
-    const { checks } = await lateCheck(state);
-    assert.ok(!checks || checks.ok !== true, `with the record ${state}: ${JSON.stringify(checks)}`);
-  }
-  const { checks, shell, tree } = await lateCheck('missing', false);
-  assert.ok(checks, 'with no write, a pass is recorded');
-  assert.deepEqual([checks.ok, checks.tree], [true, tree], 'with no write, the pass counts');
-  assert.ok(checks.at < shell.startedAt, 'it is dated from when its post hook began, which was before the late PreToolUse');
-});
-
-test('a check with no write after its start passes with the fingerprint of the tree it ran on (real hook processes)', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_p1', cwd: repo.dir, tool_input: { command: 'npm test', description: 'Run the tests' } };
-  const edit = base('PreToolUse', dirs, { tool_name: 'Edit', tool_use_id: 'toolu_p0', cwd: repo.dir, tool_input: { file_path: path.join(repo.dir, 'a.txt') } });
-  assert.equal((await runProcess('prewrite', edit, dirs.env)).code, 0);
-  fs.writeFileSync(path.join(repo.dir, 'a.txt'), 'two\n');
-  await tick();
-  assert.equal((await runProcess('pre', base('PreToolUse', dirs, call), dirs.env)).code, 0);
-  assert.equal((await runProcess('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), dirs.env)).code, 0);
-  const checks = readJson(path.join(dirs.orb, 'checks.json'));
-  assert.deepEqual([checks.ok, checks.tree], [true, treeOf(repo.dir)], 'a write before the check started does not touch its pass');
-});
-
-test('a write that goes ahead while the pass is being written turns it back to not passed', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const file = path.join(dirs.orb, 'checks.json');
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_w1', cwd: repo.dir, tool_input: { command: 'npm test' } };
-  // A write outside the repo, so only its mark can tell: nothing makes a check of the repo stale by its path.
-  const edit = JSON.stringify(base('PreToolUse', dirs, { tool_name: 'Write', tool_use_id: 'toolu_w2', tool_input: { file_path: path.join(dirs.work, 'notes.md'), content: 'x' } }));
-  await run('pre', base('PreToolUse', dirs, call), dirs.env);
-  const atomic = require('../lib/atomic.js');
-  const write = atomic.writeJsonAtomic;
-  let landed = null;
-  atomic.writeJsonAtomic = (target, value) => {
-    const out = write(target, value);
-    if (!landed && target === file && value.ok === true) landed = spawnSync(process.execPath, [HOOK, 'prewrite'], { input: edit, env: dirs.env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
-    return out;
-  };
-  try {
-    await run('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), dirs.env);
-  } finally {
-    atomic.writeJsonAtomic = write;
-  }
-  assert.ok(landed, 'the pass was written');
-  assert.equal(landed.status, 0, landed.stderr);
-  assert.equal(readJson(file).ok, false);
-});
-
-test('a write the guard blocks leaves no mark, so a check running at the same time still counts', LONG, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const call = { tool_name: 'Bash', tool_use_id: 'toolu_m1', cwd: repo.dir, tool_input: { command: 'npm test' } };
-  await run('pre', base('PreToolUse', dirs, call), dirs.env);
-  const blocked = await run('prewrite', base('PreToolUse', dirs, { tool_name: 'Write', tool_use_id: 'toolu_m2', tool_input: { file_path: path.join(ROOT, 'hook.js'), content: 'x' } }), dirs.env);
-  assert.equal(blocked.code, 2, blocked.err);
-  await run('post', base('PostToolUse', dirs, { ...call, tool_response: { stdout: 'ok' } }), dirs.env);
-  assert.equal(readJson(path.join(dirs.orb, 'checks.json')).ok, true);
-});
+// ---------- the drive lease ----------
 
 // An Approve lasts for the rest of its turn. A turn the person interrupts runs no Stop, so the next prompt ends it too.
 test('Stop, StopFailure, SessionStart and the next prompt delete drive-lease.json', async () => {
@@ -648,14 +253,12 @@ test('Stop, StopFailure, SessionStart and the next prompt delete drive-lease.jso
 
 // ---------- prewrite ----------
 
-const GUARD_TIMEOUT = { timeout: 180000 };
 const PREWRITE_RUNS = 6;
 const PREWRITE_OWN_MS = 75;
 // The reason guard.ps1 gives for a protected file when no Approve window can open. A call the guard cannot read gets
 // another sentence, so a test that sees this one knows the guard read the call and judged the file.
 const GUARD_PROTECTED = /a file that keeps Aidinal's guard and hooks working/;
 const NO_POWERSHELL = dirs => [path.join(dirs.root, 'no-powershell.exe')];
-const writeCall = (dirs, file, tool = 'Write') => base('PreToolUse', dirs, { tool_name: tool, tool_use_id: 'toolu_pw', tool_input: tool === 'NotebookEdit' ? { notebook_path: file, new_source: 'x' } : { file_path: file, content: 'x' } });
 
 test('prewrite sends a protected write to guard.ps1 and passes its exit code and reason', GUARD_TIMEOUT, async () => {
   const dirs = orbSetup();
@@ -681,24 +284,6 @@ test('prewrite sends an unusual but unprotected path to the guard, and passes on
   assert.equal((await run('prewrite', writeCall(dirs, path.join(dirs.work, 'notes.md')), dirs.env, NO_POWERSHELL(dirs))).code, 0, 'a plain path never waits for the guard');
 });
 
-// The drive's other names for one folder: its volume name, its device, its DOS device link, and (where this computer
-// serves its admin share) the share in long and plain form. Only spellings that name the same folder here are kept.
-function driveSpellings(folder) {
-  const { root } = path.parse(folder);
-  const rest = folder.slice(root.length);
-  const identity = p => { try { const s = fs.statSync(p, { bigint: true }); return `${s.dev}:${s.ino}`; } catch { return ''; } };
-  const want = identity(folder);
-  const volume = String(spawnSync('mountvol', [root, '/L'], { encoding: 'utf8', windowsHide: true }).stdout || '').trim();
-  const devices = Array.from({ length: 64 }, (_, i) => `\\\\?\\GLOBALROOT\\Device\\HarddiskVolume${i + 1}\\`);
-  const prefixes = {
-    volume, device: devices.find(d => identity(d + rest) === want) || '', dosDevice: `\\\\?\\GLOBALROOT\\GLOBAL??\\${root[0]}:\\`,
-    longShare: `\\\\?\\UNC\\localhost\\${root[0]}$\\`, share: `\\\\localhost\\${root[0]}$\\`,
-  };
-  return Object.fromEntries(Object.entries(prefixes).filter(([, p]) => p && want && identity(p + rest) === want));
-}
-
-const spell = (prefix, file) => prefix + file.slice(path.parse(file).root.length);
-
 test('prewrite judges a protected file spelled through its volume, device or share by the file it names', { ...GUARD_TIMEOUT, skip: process.platform !== 'win32' && 'Windows paths' }, async t => {
   const dirs = orbSetup();
   const prefixes = driveSpellings(ROOT);
@@ -721,7 +306,7 @@ test('prewrite judges a protected file spelled through its volume, device or sha
 
 // The prewrite gate trusts every file the hook loads: an edit to any of them could turn the gate off. These are all of
 // them: a new dependency fails the first test below, and the second checks that guard-rules.json protects each one.
-const HOOK_FILES = ['hook.js', 'lib/atomic.js', 'lib/bg-output.js', 'lib/hook-run.js', 'lib/paths.js', 'lib/redact.js', 'lib/step-words.js'];
+const HOOK_FILES = ['hook.js', 'lib/atomic.js', 'lib/bg-output.js', 'lib/hook-checks.js', 'lib/hook-prewrite.js', 'lib/hook-run.js', 'lib/paths.js', 'lib/redact.js', 'lib/step-words.js'];
 
 function hookFilesLoaded() {
   const show = 'process.stdout.write(JSON.stringify(Object.keys(require.cache)))';
@@ -738,20 +323,6 @@ test('guard-rules.json protects every file hook.js loads', { todo: 'guard-rules.
   const rules = JSON.parse(fs.readFileSync(path.join(ROOT, 'guard-rules.json'), 'utf8'));
   const like = glob => new RegExp(`^${glob.split('*').map(part => part.replace(/[.+^${}()|[\]\\?]/g, '\\$&')).join('[\\s\\S]*')}$`, 'i');
   assert.deepEqual(HOOK_FILES.filter(f => !rules.protected.root.some(g => like(g).test(f))), []);
-});
-
-test('a write in the checked repo spelled through its volume, device or share still makes the check stale', { ...GUARD_TIMEOUT, skip: process.platform !== 'win32' && 'Windows paths' }, async () => {
-  const repo = gitRepo();
-  const dirs = orbSetup({ AIDINAL_CHECKS: '["npm test"]' });
-  const file = path.join(dirs.orb, 'checks.json');
-  for (const [name, prefix] of Object.entries(driveSpellings(repo.dir))) {
-    await tick();
-    await runCheck(dirs, { tool_name: 'Bash', tool_use_id: `toolu_s_${name}`, cwd: repo.dir, tool_input: { command: 'npm test' } });
-    assert.equal(readJson(file).ok, true, `${name}: the check passed`);
-    const target = spell(prefix, path.join(repo.dir, 'a.txt'));
-    const r = await run('prewrite', writeCall(dirs, target, 'Edit'), dirs.env);
-    assert.deepEqual([r.code, readJson(file).ok], [0, false], `${name}: ${target}: ${r.err}`);
-  }
 });
 
 test('prewrite sends a protected file to the guard by the path the hook found, however it was spelled', GUARD_TIMEOUT, async () => {
@@ -850,7 +421,7 @@ test('prewrite sees through a folder link into Aidinal\'s data, and the guard is
   }
 });
 
-// ---------- many hooks at once, no orb folder, and today's board ----------
+// ---------- many hooks at once, and no orb folder ----------
 
 test('twenty hook processes at once leave twenty whole lines', LONG, async () => {
   const dirs = orbSetup();
@@ -870,40 +441,30 @@ test('without AIDINAL_ORB_DIR nothing is written and nothing is printed', async 
   const dirs = { root, work: root };
   for (const [word, event, extra] of [['session', 'SessionStart', { source: 'clear' }], ['prompt', 'UserPromptSubmit', { prompt: 'x' }], ['pre', 'PreToolUse', { tool_name: 'Bash', tool_use_id: 't1', tool_input: { command: 'npm test' } }],
     ['post', 'PostToolUse', { tool_name: 'Bash', tool_use_id: 't1', tool_input: { command: 'npm test' }, tool_response: {} }], ['stop', 'Stop', { last_assistant_message: '**Did**\n- x\n' }], ['notify', 'Notification', { notification_type: 'permission_prompt' }],
-    ['prewrite', 'PreToolUse', { tool_name: 'Write', tool_input: { file_path: path.join(root, 'a.md') } }]]) {
+    ['prewrite', 'PreToolUse', { tool_name: 'Write', tool_input: { file_path: path.join(root, 'a.md') } }], ['precheck', 'PreToolUse', { tool_name: 'Bash', tool_use_id: 't2', tool_input: { command: 'npm test' } }]]) {
     const r = await run(word, base(event, dirs, extra), env);
     assert.deepEqual(r, { code: 0, out: '', err: '' }, word);
   }
   assert.deepEqual(fs.readdirSync(root), []);
 });
 
-test('hook.js still writes the state word, board.json and today\'s team-board text', LONG, async () => {
+test('the hook writes no board.json, no state word and no team-board text: the main process owns them', LONG, async () => {
   const dirs = orbSetup();
   const board = path.join(dirs.root, 'board.json');
-  const orbEnv = (key, name) => ({ ...dirs.env, AIDINAL_ORB_KEY: key, AIDINAL_ORB_NAME: name, AIDINAL_BOARD: board, AIDINAL_ORB_STATE: path.join(dirs.root, key + '.state') });
-  const shop = orbEnv('k1', 'Shop'), prices = orbEnv('k2', 'Prices');
-  const state = key => fs.readFileSync(path.join(dirs.root, key + '.state'), 'utf8').split(' ')[0];
-  assert.equal((await runProcess('prompt', base('UserPromptSubmit', dirs, { prompt: 'Wire the totals' }), shop)).code, 0);
-  assert.equal(state('k1'), 'working');
-  assert.equal(readJson(board).orbs.k1.task, 'Wire the totals');
+  const state = path.join(dirs.root, 'k1.state');
+  const env = { ...dirs.env, AIDINAL_ORB_KEY: 'k1', AIDINAL_ORB_NAME: 'Shop', AIDINAL_BOARD: board, AIDINAL_ORB_STATE: state, AIDINAL_OWNER: 'Pat' };
   const reply = '**Did**\n- Wired the totals.\n\n**For the team**\n- @Prices: the tax row moved.\n- Totals are live.\n';
-  await runProcess('stop', base('Stop', dirs, { last_assistant_message: reply }), shop);
-  assert.equal(state('k1'), 'done');
-  await runProcess('prompt', base('UserPromptSubmit', dirs, { prompt: 'Update the price book' }), prices);
-  const seen = await runProcess('prompt', base('UserPromptSubmit', dirs, { prompt: 'And the storm items' }), prices);
-  const b = readJson(board);
-  assert.equal(b.orbs.k1.last, 'Wired the totals.');
-  assert.ok(b.notes.some(n => n.text === 'Totals are live.'));
-  assert.match(seen.out, /<team-board>/);
-  assert.match(seen.out, /Shop/);
-  assert.match(seen.out, /Totals are live\./);
-  await runProcess('prompt', base('UserPromptSubmit', dirs, { prompt: 'x' }), shop);
-  await runProcess('post', base('PostToolUse', dirs, { tool_name: 'Write', tool_use_id: 'toolu_h', tool_input: { file_path: path.join(dirs.work, 'mock.html') }, tool_response: {} }), shop);
-  assert.equal(readJson(board).orbs.k1.mock, path.join(dirs.work, 'mock.html'));
-  await runProcess('notify', base('Notification', dirs, { notification_type: 'idle_prompt', message: 'Claude is waiting for your input' }), shop);
-  assert.equal(state('k1'), 'working');
-  await runProcess('notify', base('Notification', dirs, { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }), shop);
-  assert.equal(state('k1'), 'waiting');
+  const steps = [['prompt', 'UserPromptSubmit', { prompt: 'Wire the totals' }], ['stop', 'Stop', { last_assistant_message: reply }],
+    ['post', 'PostToolUse', { tool_name: 'Write', tool_use_id: 'toolu_h', tool_input: { file_path: path.join(dirs.work, 'mock.html') }, tool_response: {} }],
+    ['notify', 'Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }], ['prompt', 'UserPromptSubmit', { prompt: 'Next' }]];
+  for (const [word, event, extra] of steps) {
+    const r = await runProcess(word, base(event, dirs, extra), env);
+    assert.deepEqual([r.code, r.out, r.err], [0, '', ''], word);
+  }
+  assert.deepEqual([fs.existsSync(board), fs.existsSync(state)], [false, false]);
+  assert.deepEqual(lines(dirs).map(l => l.e), ['prompt', 'stop', 'post', 'notify', 'prompt'], 'the lines the main process reads instead');
+  assert.deepEqual(lines(dirs)[1].did, ['Wired the totals.']);
+  assert.deepEqual(fs.readdirSync(dirs.orb).sort(), ['events.jsonl']);
 });
 
 test('a reply read from the transcript gives the stop line when the input has no last message', async () => {
