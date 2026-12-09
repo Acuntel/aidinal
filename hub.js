@@ -72,7 +72,7 @@ module.exports = function startHub(S) {
   const own = models().find(m => m.model === modelFull) || { id: 'fable', name: 'Fable' };
   const chat = hubChat.createChat({ file: keepFile(S), onProblem: line => tellOnce(S, line) });
   if (chat.problem) tellOnce(S, chat.problem);
-  const hub = { win: null, busy: false, child: null, ready: false, paused: false, held: '', fresh: false, doing: '', usage: { at: 0, windows: [] },
+  const hub = { win: null, busy: false, child: null, ready: false, paused: false, held: '', doing: '', usage: { at: 0, windows: [] },
     briefs: [], commands: {}, told: false, needsHeard: false };
 
   // ---------- what the shell knows now ----------
@@ -108,7 +108,7 @@ module.exports = function startHub(S) {
     const want = str(name).trim().toLowerCase();
     if (!want) return null;
     const list = look(), named = o => [o.key, o.name, o.boardName].map(x => x.toLowerCase());
-    const hit = list.find(o => named(o).includes(want)) || list.find(o => named(o).some(x => x.startsWith(want) || x.includes(want)));
+    const hit = list.find(o => named(o).includes(want)) || list.find(o => named(o).some(x => x.startsWith(want))) || list.find(o => named(o).some(x => x.includes(want)));
     return hit ? orbs.get(hit.key) : null;
   }
 
@@ -327,6 +327,14 @@ module.exports = function startHub(S) {
     return r.term ? '' : (typeof refused === 'string' ? refused : '');
   };
   const notStarted = (r, refused, words) => ({ error: `${r.boardName} could not start Claude Code${words ? ', so nothing was sent' : ''}.${refused ? ' ' + refused : ''}` });
+  // Words typed into an orb go as one message: line breaks become spaces, and a character that would act as a key, or a
+  // first exclamation mark, which Claude Code runs as a shell command outside the model and its hooks, is refused.
+  function typable(words) {
+    const text = str(words).replace(/\s*\r?\n\s*/g, ' ').trim();
+    if (needsLib.HIDDEN.test(text)) return { error: 'The words hold a control or hidden character, so nothing was sent.' };
+    if (text.startsWith('!')) return { error: 'Words that start with an exclamation mark run as a command in Claude Code, so nothing was sent.' };
+    return { text };
+  }
   const noOrb = name => ({ error: str(name).trim() ? `No orb is called ${hubChat.clip(name, 80)}. Run list to see the names.` : 'Say which orb, by its name. Run list to see the names.' });
   function notConnected(m) {
     const part = S.models;
@@ -336,25 +344,25 @@ module.exports = function startHub(S) {
     const names = ids.map(id => modelOf(id).name).join(', ');
     return `${m.name} is not connected on this computer, so it cannot start. ${names ? `Connected now: ${names}.` : 'No model is connected now.'}`;
   }
-  function openModel(a, words) {
+  function openModel(a, job) {
     const m = models().find(x => x.id === a);
     if (!m) return { error: `There is no model called ${hubChat.clip(a, 40) || 'that'}. Ids: ${models().map(x => x.id).join(', ')}.` };
-    const refused = notConnected(m);
-    if (refused) return { error: refused };
+    const refused = notConnected(m), words = typable(job);
+    if (refused || words.error) return { error: refused || words.error };
     const r = S.openOrb(a, { quiet: true });
     if (!isObj(r)) return { error: `${m.name} could not open.` };
     const no = ensureStarted(r);
-    if (!r.term) return notStarted(r, no, words);
-    if (words) S.typeWhenReady(r, words, { enter: true });
-    return { say: `Started ${r.boardName}${words ? ' and gave it the job.' : '.'}` };
+    if (!r.term) return notStarted(r, no, words.text);
+    if (words.text) S.typeWhenReady(r, words.text, { enter: true });
+    return { say: `Started ${r.boardName}${words.text ? ' and gave it the job.' : '.'}` };
   }
   function tell(name, text) {
-    const r = find(name), words = str(text).trim();
+    const r = find(name), words = typable(text);
     if (!r) return noOrb(name);
-    if (!words) return { error: 'Say what to tell it.' };
+    if (words.error || !words.text) return { error: words.error || 'Say what to tell it.' };
     const refused = ensureStarted(r);
-    if (!r.term) return notStarted(r, refused, words);
-    S.typeWhenReady(r, words, { enter: true });
+    if (!r.term) return notStarted(r, refused, words.text);
+    S.typeWhenReady(r, words.text, { enter: true });
     return { say: `Sent to ${r.boardName}.` };
   }
   function need(name, text) {
@@ -374,8 +382,8 @@ module.exports = function startHub(S) {
     const pickLine = re => (lines.find(l => re.test(l)) || '').replace(re, '').trim();
     const rest = lines.filter(l => !/^\s*(why|how to apply)\s*:/i.test(l)).join('\n').trim();
     const slug = str(description).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
-    const why = pickLine(/^\s*why\s*:\s*/i), how = pickLine(/^\s*how to apply\s*:\s*/i);
-    return { type, slug, description: str(description).trim(), body: rest, ...(why ? { why } : {}), ...(how ? { howToApply: how } : {}) };
+    const reason = pickLine(/^\s*why\s*:\s*/i), how = pickLine(/^\s*how to apply\s*:\s*/i);
+    return { type, slug, description: str(description).trim(), body: rest, ...(reason ? { why: reason } : {}), ...(how ? { howToApply: how } : {}) };
   }
   function note(type, description, body) {
     if (!NOTE_TYPES.includes(type)) return { error: `A note type is ${NOTE_TYPES.join(', ')}.` };
