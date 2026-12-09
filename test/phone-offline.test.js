@@ -137,6 +137,9 @@ test('in Electron the installed shell opens Offline with when Aidinal was last s
   assert.equal(r.devices.length, 1, 'the page paired one phone');
   assert.equal(r.answered, true, 'the answer left the Needs you list');
   assert.deepEqual(r.said, ['Is the import done?'], 'the message went to the main orb through ctx.hub.say');
+  // Until the person picks a space the page asks for none, so it shows the one the main orb shows; then the one picked.
+  assert.ok(r.spaceBefore.length > 0 && r.spaceBefore.every(q => q === ''), `the page asked for a space nobody picked: ${JSON.stringify(r.spaceBefore)}`);
+  assert.ok(r.spacePicked.includes('?space=personal'), `the space picked was not asked for: ${JSON.stringify(r.spacePicked)}`);
   assert.ok(r.seenAfterLoad > 0, 'a state that came back fine noted the time in IndexedDB');
   // Navigation is cache first: a reload fetches no shell file from the network.
   const fetched = r.networkOnReload.filter(p => SHELL.includes(p));

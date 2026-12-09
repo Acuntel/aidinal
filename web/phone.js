@@ -360,8 +360,8 @@
     settle(p, d, ok ? got.json : null);
   }
 
+  // p.space is only ever the space the person picked here, so until then the phone follows the main orb's.
   function settle(p, d, state) {
-    if (state) p.space = str(state.space);
     const keep = d.state === 'pair' ? null : state || p.ui.state;
     setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
     follow(p, d);

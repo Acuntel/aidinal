@@ -37,11 +37,16 @@ async function until(win, code, what, ms = STEP_MS) {
   }
 }
 
-// Nothing leaves this computer, no window shows, no permission is granted; every request the network sees is noted.
-function lockDown(base, seen) {
+// Nothing leaves this computer, no window shows, no permission is granted; every request the network sees is noted,
+// and for the state, the space it asked for.
+function lockDown(base, seen, asked) {
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     const ok = details.url === base || details.url.startsWith(base + '/');
-    if (ok) seen.push(new URL(details.url).pathname);
+    if (ok) {
+      const url = new URL(details.url);
+      seen.push(url.pathname);
+      if (url.pathname === '/api/phone/state') asked.push(url.search);
+    }
     cb({ cancel: !ok });
   });
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(false));
@@ -93,6 +98,18 @@ async function pairAndUse(win, made, ctx, asked) {
   return { answered: !ctx.needs.list().some(l => l.id === asked), said: ctx.hub.calls.map(c => c[0]) };
 }
 
+// Until the person picks a space, the page asks for none, so it shows the main orb's; a space picked is then asked for.
+const pickSpace = id => `(() => { const s = document.querySelector('select[data-act="space"]'); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
+async function spaceSwitch(win, asked) {
+  const before = [...asked];
+  await js(win, pickSpace('personal'));
+  await until(win, "document.querySelector('select[data-act=\"space\"]').value === 'personal' && document.querySelectorAll('canvas[data-drop]').length === 0", 'the Personal space');
+  const picked = asked.slice(before.length);
+  await js(win, pickSpace('restomo'));
+  await until(win, "document.querySelectorAll('canvas[data-drop]').length === 2", 'the Restomo space again');
+  return { spaceBefore: before, spacePicked: picked };
+}
+
 async function offlineChecks(win, base, port, seen, server) {
   const out = {};
   await until(win, 'navigator.serviceWorker.controller !== null', 'the worker controlling the page');
@@ -125,24 +142,25 @@ async function offlineChecks(win, base, port, seen, server) {
 }
 
 async function run() {
-  const { ctx, asked } = madeUpCtx();
+  const { ctx, asked: line } = madeUpCtx();
   const file = path.join(ctx.dataDir, 'phone.json');
   const server = createPhoneServer({ ctx, file, dnsName: () => '', httpsPort: 8443 });
   const { port } = await server.listen({ port: 0 });
   const base = `http://127.0.0.1:${port}`;
-  const seen = [];
-  lockDown(base, seen);
+  const seen = [], asked = [];
+  lockDown(base, seen, asked);
   const made = phoneAuth.newCode(Date.now());
   writePhone(file, { ...readPhone(file), code: made.state });
   const win = new BrowserWindow({ width: 390, height: 844, show: false, frame: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const logs = [];
   win.webContents.on('console-message', e => logs.push({ level: e.level, message: String(e.message) }));
   await win.loadURL(base + '/phone');
-  const used = await pairAndUse(win, made, ctx, asked);
+  const used = await pairAndUse(win, made, ctx, line);
+  const spaces = await spaceSwitch(win, asked);
   const devices = readPhone(file).devices.map(d => d.name);
   const checks = await offlineChecks(win, base, port, seen, server);
   win.destroy();
-  return { ...used, devices, ...checks, logs };
+  return { ...used, ...spaces, devices, ...checks, logs };
 }
 
 app.whenReady().then(run).then(async result => {
