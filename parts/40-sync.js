@@ -292,23 +292,29 @@ async function syncMain(state, sp) {
   put(state, sp.id, { mainAt: state.d.now(), mainDirty: r.ok ? false : sp.mainDirty, ws: readOwn(sp.main, sp.id) || sp.ws, wsRead: true });
 }
 
-// The copies of main and of the mailbox branch, main first. When main has no workspace.json for this workspace, the
-// copies made now are taken away (a copy set aside is put back) and nothing is ever pushed to that repo. Gives the
-// workspace read from main.
+// The copies of main and of the mailbox branch, main first. A copy of main made before whose files are not this
+// workspace's is made again from the remote, keeping this computer's own folder, as the private repo may have fixed its
+// workspace.json since. When main still has no workspace.json for this workspace, the copies made now are taken away
+// (a copy set aside is put back) and nothing is ever pushed to that repo. Gives the workspace read from main.
 async function makeCopies(state, sp, w, url, git) {
   const name = titleOf(state, sp.id);
   const made = [];
+  const copy = async (dir, branch, area, renew = false) => {
+    const r = await gitSync.clone({ remote: url, dir, git, branch, name, me: me(state), area, renew });
+    if (!r.ok) throw new Error(r.why);
+    if (r.fresh) made.push({ dir, aside: r.aside });
+    return r;
+  };
   try {
-    for (const [dir, branch, area] of [[sp.main, 'main', 'people'], [sp.repo, branchOf(w), 'mailbox']]) {
-      const r = await gitSync.clone({ remote: url, dir, git, branch, name, me: me(state), area });
-      if (!r.ok) throw new Error(r.why);
-      if (r.fresh) made.push({ dir, aside: r.aside });
-      if (area === 'people' && !readOwn(dir, sp.id)) throw new Error(SAY.notThisRepo(name));
-    }
-    return readOwn(sp.main, sp.id);
+    const main = await copy(sp.main, 'main', 'people');
+    if (!main.fresh && !readOwn(sp.main, sp.id)) await copy(sp.main, 'main', 'people', true);
+    const ws = readOwn(sp.main, sp.id);
+    if (!ws) throw new Error(SAY.notThisRepo(name));
+    await copy(sp.repo, branchOf(w), 'mailbox');
+    return ws;
   } catch (e) {
-    for (const copy of [...made].reverse()) {
-      try { gitSync.undoCopy(copy); } catch { /* a copy set aside stays beside it, as <folder>.old */ }
+    for (const madeCopy of [...made].reverse()) {
+      try { gitSync.undoCopy(madeCopy); } catch { /* a copy set aside stays beside it, as <folder>.old */ }
     }
     throw e;
   }

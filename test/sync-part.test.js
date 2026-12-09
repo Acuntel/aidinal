@@ -52,10 +52,10 @@ function refusing(base, refuse) {
 
 /**
  * Both parts on a fake ctx for one person, with git recorded and able to fail as if signed out or offline. box.skew
- * moves the part's clock, and box.onGit runs before each git command.
+ * moves the part's clock, and box.onGit runs before each git command. Given an earlier setup's data folder, it is the
+ * app started again on it.
  */
-function setup({ me = 'sam', remote = '', space = 'restomo', smoke = false, refuse = null, tmpdir = os.tmpdir() } = {}) {
-  const data = R.tempDir(`data-${me}`);
+function setup({ me = 'sam', remote = '', space = 'restomo', smoke = false, refuse = null, tmpdir = os.tmpdir(), data = R.tempDir(`data-${me}`) } = {}) {
   const typed = [];
   const calls = [];
   const box = { env: { ...R.ENV }, fail: '', skew: 0, onGit: null };
@@ -114,6 +114,7 @@ const statusNow = now => ({ v: 1, person: 'brady', computer: 'bradypc9f2e', seq:
 const suggestions = t => t.ctx.needs.list().filter(l => l.kind === 'suggestion');
 const noticeTexts = t => t.ctx.needs.list().filter(l => l.kind === 'notice').map(l => l.text);
 const ws = (t, ...rel) => path.join(t.data, 'workspaces', 'restomo', ...rel);
+const syncRow = t => t.ctx.settings.sections().find(s => s.id === 'workspace').rows.find(r => r.key === 'workspace.restomo.state').value;
 /** An orb opened, given its first beat so its status.json is saved, and closed, as main.js closes one. */
 function openedAndClosed(t, orbId) {
   const rec = openOrb(t, { orbId });
@@ -627,6 +628,33 @@ test('Connect again to an empty second repo pushes nothing from the first, and t
   await t.handle.tick();
   assert.ok(t.calls.length > made, 'back on the first address it syncs again with no Connect');
   assert.equal(t.ctx.mail.stuck(), '');
+});
+
+test('a copy of main holding a workspace.json this app cannot read syncs nothing after a restart, and Connect again works once the private repo has a good one again', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await connect(t);
+  await t.handle.tick();
+  R.seed(origin, 'main', { 'workspace.json': { ...WS, v: 2 } });
+  t.box.skew = 2 * 60 * 1000;
+  await t.handle.tick();
+  assert.equal(JSON.parse(fs.readFileSync(ws(t, 'main', 'workspace.json'), 'utf8')).v, 2, 'the copy of main took in a newer app\'s file');
+  t.ctx.bus.emit('quit');
+  const again = setup({ remote: origin, data: t.data });
+  await again.handle.tick();
+  assert.equal(syncRow(again), 'The private repo has no workspace.json for this workspace, so nothing syncs. Press Connect again once it has one.');
+  assert.equal(again.calls.length, 0, 'no git runs for it');
+  assert.deepEqual(await again.ctx.mail.note(NOTE), { ok: true, file: 'people/sam/notes/project-estimate-tab.md' });
+  await assert.rejects(connect(again), NOT_THIS_REPO);
+  assert.equal(JSON.parse(fs.readFileSync(ws(again, 'main', 'workspace.json'), 'utf8')).v, 2, 'pressed before the private repo is fixed, the copy stays as it was');
+  assert.ok(fs.existsSync(ws(again, 'main', 'people', 'sam', 'notes', 'project-estimate-tab.md')), 'with the note in it');
+  R.seed(origin, 'main', { 'workspace.json': WS });
+  await connect(again);
+  await again.handle.tick();
+  assert.equal(again.ctx.mail.stuck(), '');
+  assert.match(syncRow(again), /^Synced at \d{1,2}:\d{2}\.$/);
+  assert.equal(JSON.parse(fs.readFileSync(ws(again, 'main', 'workspace.json'), 'utf8')).v, 1, 'the copy of main is the private repo\'s as it is now');
+  assert.match(R.showFile(origin, 'main', 'people/sam/notes/project-estimate-tab.md'), /^---\nname: project-estimate-tab\n/, 'the note written while nothing synced was kept and went out');
 });
 
 test('a stuck copy of main stops only main: the mailbox keeps syncing, so teammates still see this computer', SLOW, async () => {
