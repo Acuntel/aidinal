@@ -12,6 +12,7 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const server = require('../server');
+const auth = require('../lib/auth');
 const { fakeCtx } = require('../test-support/fake-ctx');
 const { request, tempDir, startServer } = require('./fixtures/server/http');
 const { bootMain, SERVED_PORT } = require('./fixtures/server/boot-main');
@@ -19,14 +20,53 @@ const { until, TIMEOUT } = require('./fixtures/seams/boot');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_WAIT_MS = 30000;
+const ANSWER_WAIT_MS = 10000;
 const GB = 2 ** 30;
 const RUNNERS = Object.freeze(['spawn', 'execFile', 'exec', 'execSync', 'execFileSync', 'spawnSync', 'fork']);
+const FAILED = 'Something went wrong in Aidinal. Try again.';
 
 // Every way to run a program, replaced by one that records the call and runs nothing.
 function recordRuns(t) {
   const ran = [];
   RUNNERS.forEach(name => t.mock.method(childProcess, name, (...args) => { ran.push(`${name} ${String(args[0])}`); throw new Error('Nothing is run in this test.'); }));
   return ran;
+}
+
+// The app's own modules: everything in the app folder but node_modules and the tests.
+const NOT_APP = new Set(['node_modules', 'test', 'test-support']);
+const isAppModule = file => {
+  const rel = path.relative(ROOT, file);
+  const top = rel.split(path.sep)[0];
+  return rel !== '' && top !== '..' && !path.isAbsolute(rel) && !NOT_APP.has(top);
+};
+
+// file loaded again for one test, with new copies of every app module it needs, so a runner a module takes from
+// child_process as it loads (lib/paths.js and lib/transcribe.js do) is whatever the test put there. The copies the rest
+// of this file uses come back after the test.
+function loadFresh(t, file) {
+  const kept = Object.keys(require.cache).filter(isAppModule).map(key => [key, require.cache[key]]);
+  kept.forEach(([key]) => { delete require.cache[key]; });
+  t.after(() => {
+    Object.keys(require.cache).filter(isAppModule).forEach(key => { delete require.cache[key]; });
+    kept.forEach(([key, mod]) => { require.cache[key] = mod; });
+  });
+  return require(file);
+}
+
+// Every run recorded, and a server.js loaded after that, so a program run through any app module is seen too.
+function serverRecordingRuns(t) {
+  const ran = recordRuns(t);
+  return { ran, fresh: loadFresh(t, path.join(ROOT, 'server.js')) };
+}
+
+// A server from the given copy of server.js on a fake ctx, offline and not polling, closed after the test. Its runners
+// are its own defaults, so recordRuns sees any program it runs.
+async function startFrom(t, mod, members) {
+  const dir = tempDir(t);
+  const offline = () => Promise.reject(new Error('Ollama is not reached in tests.'));
+  const s = await mod.start(fakeCtx(members), { port: 0, voiceFile: path.join(dir, 'voice.json'), poll: false, fetch: offline, env: {}, home: dir });
+  t.after(() => s.close());
+  return { s, get: route => request(s.port, { route, headers: { 'x-aidinal': s.token } }) };
 }
 
 // Ollama as a test sets it: the models loaded now and those on disk.
@@ -51,6 +91,23 @@ function openEvents(port, token) {
   });
 }
 
+// How a GET with the token ends: answered (status and text), cut (the connection closed before the answer ended), or
+// no answer within ANSWER_WAIT_MS.
+function outcome(port, route, token) {
+  return new Promise(resolve => {
+    const req = http.get({ host: '127.0.0.1', port, path: route, headers: { host: `127.0.0.1:${port}`, 'x-aidinal': token } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', d => { text += d; });
+      res.on('end', () => resolve({ how: 'answered', status: res.statusCode, text }));
+      res.on('error', () => resolve({ how: 'cut', text }));
+      res.on('close', () => { if (!res.complete) resolve({ how: 'cut', text }); });
+    });
+    req.setTimeout(ANSWER_WAIT_MS, () => { resolve({ how: 'no answer' }); req.destroy(); });
+    req.on('error', () => resolve({ how: 'cut', text: '' }));
+  });
+}
+
 // ---------- start ----------
 
 test('requiring server.js starts nothing: no server, timer, signal listener or program, in plain Node', async () => {
@@ -63,10 +120,23 @@ setImmediate(() => process.stdout.write(JSON.stringify({ sigint: process.listene
   assert.deepEqual(JSON.parse(out), { sigint: 0, sigterm: 0, held: [] }, 'and the process ends by itself');
 });
 
+test('the run recorder sees a program run through an app module that took its runner as it loaded', async t => {
+  const { ran } = serverRecordingRuns(t);
+  const paths = require(path.join(ROOT, 'lib', 'paths.js'));
+  const transcribe = require(path.join(ROOT, 'lib', 'transcribe.js'));
+  assert.equal(paths.which('node', ''), null);
+  assert.equal(paths.registryPath(), null);
+  await assert.rejects(transcribe.run({ name: 'A test engine', file: 'engine.exe', args: [], cwd: '' }, 'hold.wav'));
+  assert.equal(ran.length, 3, ran.join('\n'));
+  assert.match(ran[0], /^execFileSync .*where\.exe$/i);
+  assert.match(ran[1], /^execFileSync .*powershell\.exe$/i);
+  assert.equal(ran[2], 'execFile engine.exe');
+});
+
 test('start listens on a free port of 127.0.0.1 and runs no program to do it: no PowerShell, no where.exe', async t => {
-  const ran = recordRuns(t);
+  const { ran, fresh } = serverRecordingRuns(t);
   const dir = tempDir(t);
-  const s = await server.start(fakeCtx(), { voiceFile: path.join(dir, 'voice.json'), env: { LOCALAPPDATA: path.join(dir, 'local') }, home: dir, fetch: ollamaWith({}) });
+  const s = await fresh.start(fakeCtx(), { voiceFile: path.join(dir, 'voice.json'), env: { LOCALAPPDATA: path.join(dir, 'local') }, home: dir, fetch: ollamaWith({}) });
   t.after(() => s.close());
   await s.poll();
   assert.ok(Number.isSafeInteger(s.port) && s.port > 0);
@@ -169,16 +239,16 @@ test('/api/state?orb= adds the fields parts give for that orb, by key or orb id;
 // ---------- /api/usage ----------
 
 test('/api/usage answers from ctx.usage, a function or an object with read, and runs nothing', async t => {
-  const ran = recordRuns(t);
+  const { ran, fresh } = serverRecordingRuns(t);
   const asked = [];
-  const fn = await startServer(t, { ctx: { usage: async q => { asked.push(q); return { at: 5, week: { used: 0.4 } }; } } });
+  const fn = await startFrom(t, fresh, { usage: async q => { asked.push(q); return { at: 5, week: { used: 0.4 } }; } });
   assert.deepEqual((await fn.get('/api/usage?orb=opus-2')).json, { at: 5, week: { used: 0.4 } });
   assert.deepEqual(asked, [{ orb: 'opus-2' }]);
-  const reader = await startServer(t, { ctx: { usage: { read: () => ({ at: 9, week: null }) } } });
+  const reader = await startFrom(t, fresh, { usage: { read: () => ({ at: 9, week: null }) } });
   assert.deepEqual((await reader.get('/api/usage')).json, { at: 9, week: null });
-  const none = await startServer(t, { ctx: { usage: undefined } });
+  const none = await startFrom(t, fresh, { usage: undefined });
   assert.deepEqual((await none.get('/api/usage')).json, { at: 0, week: null });
-  const odd = await startServer(t, { ctx: { usage: () => 'lots' } });
+  const odd = await startFrom(t, fresh, { usage: () => 'lots' });
   assert.deepEqual((await odd.get('/api/usage')).json, { at: 0, week: null }, 'an answer that is not an object is not passed on');
   assert.deepEqual(ran, [], 'no claude -p, nor anything else');
 });
@@ -288,6 +358,64 @@ test('a route that fails answers with a sentence and is named in the problems, o
     assert.deepEqual([r.status, r.json], [500, { error: 'Something went wrong in Aidinal. Try again.' }]);
   }
   assert.deepEqual(ctx.problems, ['A request to the server failed (the part broke).']);
+});
+
+test('a route whose error carries a program\'s exit code, or any status the server did not set, answers 500 and is named', async t => {
+  const { s, ctx } = await startServer(t);
+  const exited = code => Object.assign(new Error(`Command failed: git status (exit ${code})`), { status: code });
+  ctx.http.add('GET', '/api/part/exit-1', () => { throw exited(1); });
+  ctx.http.add('GET', '/api/part/exit-128', () => { throw exited(128); });
+  ctx.http.add('GET', '/api/part/real-exit', () => childProcess.execFileSync(process.execPath, ['-e', 'process.exit(128)'], { stdio: 'ignore', windowsHide: true }));
+  ctx.http.add('GET', '/api/part/own-404', () => { throw Object.assign(new Error('That orb is not here'), { status: 404 }); });
+  for (const route of ['/api/part/exit-1', '/api/part/exit-128', '/api/part/real-exit', '/api/part/own-404']) {
+    const r = await outcome(s.port, route, s.token);
+    assert.deepEqual([r.how, r.status, r.text && JSON.parse(r.text)], ['answered', 500, { error: FAILED }], route);
+  }
+  assert.deepEqual(ctx.problems.slice(0, 2), ['A request to the server failed (Command failed: git status (exit 1)).', 'A request to the server failed (Command failed: git status (exit 128)).']);
+  assert.match(ctx.problems[2], /^A request to the server failed \(Command failed: .+\)\.$/);
+  assert.equal(ctx.problems[3], 'A request to the server failed (That orb is not here).');
+  assert.equal(ctx.problems.length, 4);
+});
+
+test('a request check\'s own refusal keeps its status and words; nothing else picks the status', async t => {
+  const { s, ctx } = await startServer(t);
+  ctx.http.add('GET', '/api/part/refused', () => { throw auth.httpError(409, 'That orb is already busy.'); });
+  ctx.http.add('GET', '/api/part/odd', () => { throw auth.httpError(302, 'Look elsewhere.'); });
+  const refused = await outcome(s.port, '/api/part/refused', s.token);
+  assert.deepEqual([refused.status, JSON.parse(refused.text)], [409, { error: 'That orb is already busy.' }]);
+  const odd = await outcome(s.port, '/api/part/odd', s.token);
+  assert.deepEqual([odd.status, JSON.parse(odd.text)], [500, { error: FAILED }], 'only 400 to 499 is a refusal');
+  assert.deepEqual(ctx.problems, ['A request to the server failed (Look elsewhere).']);
+});
+
+test('a route that fails after its answer began has its connection cut, so the page does not wait for the rest', async t => {
+  const { s, ctx } = await startServer(t);
+  ctx.http.add('GET', '/api/part/head-only', (req, res) => { res.writeHead(200); throw new Error('the part broke after the head'); });
+  ctx.http.add('GET', '/api/part/half', (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    res.write('{"rows":');
+    throw new Error('the part broke half way');
+  });
+  assert.equal((await outcome(s.port, '/api/part/head-only', s.token)).how, 'cut');
+  assert.equal((await outcome(s.port, '/api/part/half', s.token)).how, 'cut');
+  assert.deepEqual(ctx.problems, ['A request to the server failed (the part broke after the head).', 'A request to the server failed (the part broke half way).']);
+  assert.equal((await outcome(s.port, '/api/state', s.token)).status, 200, 'and the server keeps answering');
+});
+
+test('a route that throws a value with no words is cut rather than left waiting, and nothing goes unhandled', async t => {
+  const unhandled = [];
+  const heard = e => unhandled.push(e);
+  process.on('unhandledRejection', heard);
+  t.after(() => process.removeListener('unhandledRejection', heard));
+  const { s, ctx } = await startServer(t);
+  ctx.http.add('GET', '/api/part/words', () => { throw 'the part broke'; });
+  ctx.http.add('GET', '/api/part/bare', () => { throw Object.create(null); });
+  const words = await outcome(s.port, '/api/part/words', s.token);
+  assert.deepEqual([words.how, words.status, JSON.parse(words.text)], ['answered', 500, { error: FAILED }]);
+  assert.equal((await outcome(s.port, '/api/part/bare', s.token)).how, 'cut');
+  assert.equal((await outcome(s.port, '/api/state', s.token)).status, 200, 'and the server keeps answering');
+  assert.deepEqual(ctx.problems, ['A request to the server failed (the part broke).']);
+  assert.deepEqual(unhandled, []);
 });
 
 // ---------- main.js ----------

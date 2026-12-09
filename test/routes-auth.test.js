@@ -14,6 +14,15 @@ const routes = require('../lib/routes');
 const { request, tempDir, startServer } = require('./fixtures/server/http');
 
 const ROOT = path.join(__dirname, '..');
+const ANSWER_WAIT_MS = 10000;
+const FAILED = 'Something went wrong in Aidinal. Try again.';
+
+// A request's answer, or a failure when none comes in time, so an answer that never comes fails a test, not hangs it.
+function answered(pending, what) {
+  let timer = null;
+  const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(`No answer came for ${what} within ${ANSWER_WAIT_MS} ms.`)), ANSWER_WAIT_MS); });
+  return Promise.race([pending, late]).finally(() => clearTimeout(timer));
+}
 
 // ---------- lib/auth.js ----------
 
@@ -73,8 +82,8 @@ test('readBody gives the JSON, {} for nothing, and always settles', async () => 
   assert.deepEqual(await play(['﻿{"a":2}']), { a: 2 }, 'a byte order mark is not part of the JSON');
   assert.deepEqual(await play([]), {});
   assert.deepEqual(await play(['  ']), {});
-  await assert.rejects(play(['{"a":']), e => e.status === 400 && /not valid JSON/.test(e.message));
-  await assert.rejects(play(['x'.repeat(65)]), e => e.status === 413 && /larger than 1 KB/.test(e.message));
+  await assert.rejects(play(['{"a":']), e => e.status === 400 && e.expose === true && /not valid JSON/.test(e.message));
+  await assert.rejects(play(['x'.repeat(65)]), e => e.status === 413 && e.expose === true && /larger than 1 KB/.test(e.message));
   await assert.rejects(play(['{}'], { 'content-length': '65' }), e => e.status === 413, 'a declared length past the cap');
   const cut = fakeReq();
   const p = auth.readBody(cut, 64);
@@ -247,6 +256,23 @@ test('a body past its cap answers 413 and the server keeps answering', async t =
   assert.equal((await request(s.port, { route: '/api/state', headers: { 'x-aidinal': s.token } })).status, 200);
 });
 
+test('a part route whose answer JSON cannot hold answers 500 with a sentence and one problem line', async t => {
+  const { ctx, get } = await startServer(t);
+  const circular = { rows: 2 };
+  circular.self = circular;
+  ctx.http.add('GET', '/api/part/circular', () => circular);
+  ctx.http.add('GET', '/api/part/size', () => ({ bytes: 10n }));
+  for (const route of ['/api/part/circular', '/api/part/size']) {
+    const r = await answered(get(route), route);
+    assert.deepEqual([r.status, r.json], [500, { error: FAILED }], route);
+  }
+  assert.equal(ctx.problems.length, 2, ctx.problems.join('\n'));
+  ctx.problems.forEach(line => assert.match(line, /^A request to the server failed \([^\r\n]+\)\.$/));
+  assert.match(ctx.problems[0], /circular/i);
+  assert.match(ctx.problems[1], /BigInt/);
+  assert.equal((await answered(get('/api/state'), '/api/state')).status, 200, 'and the server keeps answering');
+});
+
 test('every __TOKEN__ in a page is replaced, in the app\'s pages and in pages parts add', async t => {
   const page = path.join(tempDir(t), 'demo.html');
   fs.writeFileSync(page, '<script>const a = "__TOKEN__", b = "__TOKEN__";</script>');
@@ -283,7 +309,7 @@ test('the generic routes answer through the server: /x, /vendor, /web and the te
   assert.equal((await got('/x/..%2fserver.js')).status, 404);
   assert.equal((await got('/vendor/@xterm/addon-web-links')).text, 'links();');
   assert.equal((await got('/vendor/left-pad')).status, 404);
-  assert.equal((await got('/web/plain.js')).status, 404, 'no web folder yet');
+  assert.equal((await got('/web/no-such-page.js')).status, 404, 'a /web name with no file behind it');
   for (const [route, type] of [['/x/xterm.js', 'text/javascript'], ['/x/xterm.css', 'text/css'], ['/x/fit.js', 'text/javascript'], ['/vendor/@xterm/xterm', 'text/javascript'], ['/vendor/@xterm/addon-fit', 'text/javascript']]) {
     const r = await got(route);
     assert.equal(r.status, 200, route);

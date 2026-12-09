@@ -32,6 +32,8 @@ const GB = 2 ** 30;
 const TARGET_KINDS = new Set(['orb', 'hub', 'viewer']);
 const VOICE_RATE = Object.freeze({ max: 40, windowMs: 1000 });
 const SHORT = 'Record up to 45 seconds at a time.';
+const FAILED = 'Something went wrong in Aidinal. Try again.';
+const REFUSAL = Object.freeze({ min: 400, max: 499 });   // the statuses a request check's own refusal may carry
 const XTERM = path.join(ROOT, 'node_modules', '@xterm');
 // The terminal's files: allowed at /vendor/<name>, and at the /x paths orb.html loads them from today.
 const TERMINAL_FILES = Object.freeze([
@@ -44,13 +46,14 @@ const TIDY_PROMPT = 'This is a spoken instruction to a coding assistant, written
 
 const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
+const why = e => String((e && e.message) || e).split(/\r?\n/)[0].replace(/[.\s]+$/, '');
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function json(res, code, obj) {
   if (res.headersSent || res.writableEnded) return;
+  const text = JSON.stringify(obj);   // before the head, so a value JSON cannot hold fails while a 500 can still be sent
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(JSON.stringify(obj));
+  res.end(text);
 }
 const REFUSALS = Object.freeze({ 403: 'This request is not allowed.', 404: 'There is nothing here.', 405: 'This address does not take that kind of request.' });
 const refuse = (res, code) => json(res, code, { error: REFUSALS[code] });
@@ -62,6 +65,25 @@ const readOrNull = (file, encoding) => fs.promises.readFile(file, encoding).catc
 // One line in ctx.problems, once, and never more than MAX_PROBLEMS from the server.
 function addProblem(ctx, line) {
   if (Array.isArray(ctx.problems) && ctx.problems.length < MAX_PROBLEMS && !ctx.problems.includes(line)) ctx.problems.push(line);
+}
+
+// A request check's own refusal, such as a body past its cap: lib/auth.js marks those (expose) and gives them a 4xx.
+// No other error is one, whatever status it carries: a program that failed puts its exit code there.
+function refusalOf(e) {
+  const own = e && e.expose === true && Number.isInteger(e.status) && e.status >= REFUSAL.min && e.status <= REFUSAL.max;
+  return own ? { status: e.status, error: String(e.message) } : null;
+}
+
+// Answers a request whose handling threw: a refusal as it is, anything else 500 with a plain sentence and one line in
+// the problems. When that answer cannot be given whole (its head already went out, or it cannot be sent), the
+// connection is cut instead, so the page never waits for an answer that is not coming. It never throws.
+function failed(ctx, res, e) {
+  try {
+    const refusal = refusalOf(e);
+    if (!refusal) addProblem(ctx, `A request to the server failed (${why(e)}).`);
+    json(res, refusal ? refusal.status : 500, { error: refusal ? refusal.error : FAILED });
+  } catch { /* the connection is cut below */ }
+  if (!res.writableEnded) res.destroy();
 }
 
 // What start takes; anything not given has the app's own value.
@@ -346,11 +368,7 @@ function createHandler(ctx, o, { table, voiceRate, getPort }) {
     return route(req, res, url, hit);
   }
   return (req, res) => {
-    handle(req, res).catch(e => {
-      const code = e && Number.isInteger(e.status) ? e.status : 500;
-      if (code === 500) addProblem(ctx, `A request to the server failed (${why(e)}).`);
-      json(res, code, { error: code === 500 ? 'Something went wrong in Aidinal. Try again.' : e.message });
-    });
+    handle(req, res).catch(e => failed(ctx, res, e));
   };
 }
 
