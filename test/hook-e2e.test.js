@@ -111,6 +111,9 @@ function checkSteps({ name, code, err, lines }) {
   assert.ok(parts.every(l => l.wf.runId === wf.wf.runId), `${name}: every workflow agent names its run`);
   const ask = lines.find(l => l.e === 'pre' && l.tool === 'AskUserQuestion');
   assert.deepEqual([ask.ask, ask.options], ['Which way should I go?', ['Keep it', 'Change it']]);
+  const stops = lines.filter(l => l.e === 'stop');
+  assert.ok(stops.slice(0, -1).some(l => l.bgTasks && l.bgTasks.length), `${name}: a Stop lists the tasks still running`);
+  assert.deepEqual(stops[stops.length - 1].bgTasks, [], `${name}: the last Stop says every background task ended`);
 }
 
 test('every step of the fake run lands in events.jsonl through the generated settings, in both hook input shapes', { timeout: RUN_TIMEOUT_MS }, async () => {

@@ -612,6 +612,29 @@
       }
     },
     {
+      "name": "stop: an empty background_tasks list says every background task ended",
+      "source": "made up here, with the 2.1.339 binary's field names: a Stop whose background task list is empty",
+      "word": "stop",
+      "input": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "cwd": "C:\\Users\\example\\work\\shop",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "The build finished.",
+        "background_tasks": [],
+        "session_crons": []
+      },
+      "line": {
+        "t": 1765000000000,
+        "e": "stop",
+        "session": "00000000-0000-4000-8000-000000000001",
+        "tp": "C:\\Users\\example\\.claude\\projects\\C--Users-example-work-shop\\00000000-0000-4000-8000-000000000001.jsonl",
+        "bgTasks": []
+      }
+    },
+    {
       "name": "pre: AskUserQuestion with options",
       "source": "transcript toolUseResult records on this PC (tool_input and tool_response shapes)",
       "word": "pre",
@@ -1034,7 +1057,8 @@
         },
         "did": [
           "Part 1 of 3 is done."
-        ]
+        ],
+        "bgTasks": []
       }
     },
     {
