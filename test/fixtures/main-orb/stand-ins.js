@@ -13,7 +13,7 @@ const needsLib = require('../../../lib/needs');
 const configLib = require('../../../lib/config');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
-const SESSION = '0b6f1c2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b';
+const SESSION = '00000000-0000-4000-8000-000000000001';
 const WAIT = 3000;
 
 /** A claude -p child: what it is given on stdin, and the stream-json lines a test makes it write. */

@@ -16,7 +16,7 @@ const {
   ROOT, SESSION, CONFIG, FAKE_ELECTRON, opened, loadHub, tempDir, orbRec, hubCtx, startMain, until, settled, chatEvents, answering, hubDoor, disk,
 } = require('./fixtures/main-orb/stand-ins');
 
-const SESSION2 = '1c7a2d3f-4b5e-4f60-9b0c-1d2e3f4a5b6c';
+const SESSION2 = '00000000-0000-4000-8000-000000000002';
 
 // ---------- formats.md "Main orb chat" ----------
 

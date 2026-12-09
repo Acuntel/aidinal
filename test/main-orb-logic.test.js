@@ -14,7 +14,7 @@ const { isFullSentence } = require('../lib/copy');
 
 const ROOT = path.join(__dirname, '..');
 const MODELS = require('../models.json').models;
-const SESSION = '0b6f1c2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b';
+const SESSION = '00000000-0000-4000-8000-000000000001';
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p16-logic-'));
