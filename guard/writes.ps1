@@ -210,9 +210,20 @@ function Get-CommandWrites($words, [string]$shell) {
   $i = Find-ProgramIndex $words
   if ($i -lt 0) { return , @() }
   $name = Get-ProgramName ([string]$words[$i])
+  Add-KnownWrites $out $words $i $name $shell
+  # A program the guard does not know, and git, curl and the downloaders beyond what they are read for, are judged on
+  # every argument (see guard/anywrite.ps1). A known file tool is read exactly: cp's sources and sed without -i
+  # only read.
   $kind = $script:WritePrograms[$name]
-  if (-not $kind) { return , @() }
-  if ($kind -eq 'git') { Add-GitWrites $out $words ($i + 1); return , @($out) }
+  if ((-not $kind -or $kind -in 'git', 'curl', 'out') -and -not (Test-ReaderCall $words $i $name)) { Add-AnyArgWrites $out $words $i $name $shell }
+  return , @($out)
+}
+
+# The paths a program the guard knows writes, read as that program reads its words.
+function Add-KnownWrites($out, $words, [int]$i, [string]$name, [string]$shell) {
+  $kind = $script:WritePrograms[$name]
+  if (-not $kind) { return }
+  if ($kind -eq 'git') { Add-GitWrites $out $words ($i + 1); return }
   $args2 = Get-WordsFrom $words ($i + 1)
   $paths = Get-PathWords $args2 $shell ($script:WinSwitchPrograms -contains $name)
   $lits = if ($shell -eq 'powershell') { Get-LiteralPaths $args2 } else { @() }
@@ -233,7 +244,6 @@ function Get-CommandWrites($words, [string]$shell) {
     'out' { foreach ($p in (Get-OutWords $args2)) { Add-Write $out $p $false $false } }
     'fsutil' { if ($paths.Count -ge 4 -and $paths[0] -eq 'hardlink' -and $paths[1] -eq 'create') { Add-Write $out $paths[2] $false $false; Add-Write $out $paths[3] $false $false } }
   }
-  return , @($out)
 }
 
 # git rm, mv, checkout and restore change the files they name (and all a folder holds), from the folder each git -C
@@ -407,10 +417,12 @@ function Test-OneWrite($w, [string]$p, $rules, $ctx) {
   if ($w.lost -and -not $rooted) { if (Test-UnplacedProtected $w $p $rules $ctx) { return $ask }; return $null }
   # After a command that ran elsewhere (env -C dir cmd), a relative write asks when its name could be protected.
   if ($w['after'] -and -not $rooted -and (Test-TailProtected $p $rules)) { return $ask }
+  if ($w['any'] -and -not (Test-AnyArgNear $w $p $rules $ctx)) { return $null }
   $base = if ($rooted) { $ctx.Cwd } else { Get-WriteBase $w.cds $ctx }
   if (-not $base) { return $ask }
   $found = Expand-WritePath $base $p ([bool]$w['literal']) $rules $ctx
-  if ($found.unsure) { return $ask }
+  # An argument that is no path the guard can read (see Add-AnyArgWrites) asks only when its name could be protected.
+  if ($found.unsure) { if ($w['any'] -and -not (Test-UnplacedProtected $w $p $rules $ctx)) { return $null }; return $ask }
   foreach ($full in $found.fulls) {
     $say = Get-ProtectedSay $full $rules $ctx
     if (-not $say -and (Test-WriteReach $w $full) -and (Test-ReachesProtected $full $rules $ctx)) { $say = $rules.Protected.say }

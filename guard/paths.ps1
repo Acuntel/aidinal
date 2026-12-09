@@ -291,13 +291,54 @@ function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
     $dir = Get-EnvValue $ctx $k[0]
     if ($dir) { $bases += , @((Resolve-PathFrom $ctx.Cwd $dir), $rules.Protected[$k[1]]) }
   }
+  if ($rules.Protected.config.Count -gt 0) { foreach ($d in (Get-ConfigFolders $ctx)) { $bases += , @($d, $rules.Protected.config, $rules.Protected.anywhereSay) } }
   foreach ($b in $bases) {
     if (-not $b[0]) { continue }
+    $say = if ($b.Count -gt 2) { $b[2] } else { '' }
     # Each set keeps its folder as Resolve-PathFrom spells it too, so a path is compared without resolving it again.
-    [void]$sets.Add(@{ base = $b[0]; full = (Resolve-PathFrom $b[0] $b[0]); globs = $b[1] })
-    if ($withReal -and (Test-NeedsReal $b[0])) { $r = Get-RealPath $b[0] $ctx; if ($r -and $r -ne $b[0]) { [void]$sets.Add(@{ base = $r; full = (Resolve-PathFrom $r $r); globs = $b[1] }) } }
+    [void]$sets.Add(@{ base = $b[0]; full = (Resolve-PathFrom $b[0] $b[0]); globs = $b[1]; say = $say })
+    if ($withReal -and (Test-NeedsReal $b[0])) { $r = Get-RealPath $b[0] $ctx; if ($r -and $r -ne $b[0]) { [void]$sets.Add(@{ base = $r; full = (Resolve-PathFrom $r $r); globs = $b[1]; say = $say }) } }
   }
   return , @($sets)
+}
+
+# The Claude Code config folders (formats.md, "Claude Code config folders"): <home>/.claude, the folder
+# CLAUDE_CONFIG_DIR names, and every folder directly under the account slots root (accounts.slotsDir in
+# <AIDINAL_DATA>/config.json, or <home>/.claude-accounts). A folder holding a .credentials.json counts too; see
+# Test-CredentialsFolder.
+function Get-ConfigFolders($ctx) {
+  $home0 = Get-EnvValue $ctx 'USERPROFILE'; if (-not $home0) { $home0 = Get-EnvValue $ctx 'HOME' }
+  $out = New-Object System.Collections.ArrayList
+  if ($home0) { [void]$out.Add((Resolve-PathFrom $ctx.Cwd (Join-Path $home0 '.claude'))) }
+  $cfg = Get-EnvValue $ctx 'CLAUDE_CONFIG_DIR'
+  if ($cfg) { [void]$out.Add((Resolve-PathFrom $ctx.Cwd $cfg)) }
+  $slots = Get-SlotsRoot $ctx $home0
+  if ($slots -and [IO.Directory]::Exists($slots)) {
+    try { foreach ($d in [IO.Directory]::EnumerateDirectories($slots)) { [void]$out.Add($d); if ($out.Count -ge $script:WILD_MAX) { break } } } catch { $null = $_ }
+  }
+  return , @($out | Where-Object { $_ })
+}
+
+# The account slots root: accounts.slotsDir in <AIDINAL_DATA>/config.json, or <home>/.claude-accounts when that is
+# empty or cannot be read.
+function Get-SlotsRoot($ctx, [string]$home0) {
+  $data = Get-EnvValue $ctx 'AIDINAL_DATA'
+  if ($data) {
+    $json = Read-JsonFile (Join-Path $data 'config.json')
+    $dir = Get-Str (Get-Prop $json 'accounts') 'slotsDir'
+    if ($dir) { return (Resolve-PathFrom $ctx.Cwd $dir) }
+  }
+  if ($home0) { return (Resolve-PathFrom $ctx.Cwd (Join-Path $home0 '.claude-accounts')) }
+  return $null
+}
+
+# Whether a path names a protected.config file in a folder that holds a .credentials.json (a moved account slot).
+function Test-CredentialsFolder([string]$full, $rules) {
+  if ($rules.Protected.config.Count -eq 0) { return $false }
+  $leaf = [IO.Path]::GetFileName($full)
+  if (-not ($rules.Protected.config | Where-Object { $leaf -like $_ })) { return $false }
+  $dir = [IO.Path]::GetDirectoryName($full)
+  return ($dir -and [IO.File]::Exists((Join-Path $dir '.credentials.json')))
 }
 
 # The say for one spelling of a path, or $null.
@@ -308,7 +349,7 @@ function Find-ProtectedSay([string]$full, $sets, $rules) {
     if (-not $b -or -not $full.StartsWith($b + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
     $rel = $full.Substring($b.Length + 1).Replace('\', '/')
     if (-not $rel) { continue }
-    foreach ($g in $s.globs) { if ($rel -like $g) { return $rules.Protected.say } }
+    foreach ($g in $s.globs) { if ($rel -like $g) { if ($s['say']) { return $s.say }; return $rules.Protected.say } }
   }
   $slashed = $full.Replace('\', '/')
   foreach ($end in $rules.Protected.anywhere) { if ($slashed.EndsWith('/' + $end, [StringComparison]::OrdinalIgnoreCase)) { return $rules.Protected.anywhereSay } }
@@ -334,6 +375,7 @@ function Test-TailProtected([string]$full, $rules) {
 function Get-ProtectedSay([string]$full, $rules, $ctx) {
   $say = Find-ProtectedSay $full (Get-ProtectedSets $rules $ctx $false) $rules
   if ($say) { return $say }
+  if (Test-CredentialsFolder $full $rules) { return $rules.Protected.anywhereSay }
   $plain = Get-PlainSpelling $full $ctx
   if ($plain -ne $full) { $say = Find-ProtectedSay $plain (Get-ProtectedSets $rules $ctx $false) $rules; if ($say) { return $say } }
   if (Test-LinkedProtected $plain $rules $ctx) { return $rules.Protected.say }
@@ -344,7 +386,7 @@ function Get-ProtectedSay([string]$full, $rules, $ctx) {
   if ($drive -ne 'other' -and -not (Test-NeedsReal $plain)) { return $null }
   $sets = Get-ProtectedSets $rules $ctx $true
   $real = Get-RealPath $plain $ctx
-  if ($real) { $say = Find-ProtectedSay $real $sets $rules; if ($say) { return $say } }
+  if ($real) { $say = Find-ProtectedSay $real $sets $rules; if ($say) { return $say }; if (Test-CredentialsFolder $real $rules) { return $rules.Protected.anywhereSay } }
   if (-not $plain.StartsWith('\\')) { return $null }
   $loc = Get-LocalSpelling $plain $rules $ctx
   if ($loc.local) { return (Find-ProtectedSay $loc.local $sets $rules) }

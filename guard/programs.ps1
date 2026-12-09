@@ -580,8 +580,8 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     if ($c.nested.Count -eq 0 -and -not $c.stdin -and $script:LooseRx.IsMatch($joined)) { $loose = Add-LooseWords $c.words $nested $st $loose $cmd }
     if ($loose -gt $script:LOOSE_MAX) { $unsure = $true }
     $ix = $sb.Length
-    # Of git's commands only rm, mv, checkout and restore write files the guard reads (see Add-GitWrites).
-    if ($script:WritePrograms.ContainsKey($name) -and ($name -ne 'git' -or $script:GitWriteRx.IsMatch($joined))) {
+    # What the command writes: the paths a known file tool writes, and every argument of any other writer.
+    if ($name) {
       foreach ($w in (Get-CommandWrites $c.words $shell)) { [void]$writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $drives; after = $after }) }
     }
     $wasLost = $st.lost

@@ -240,7 +240,7 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   if (-not $ship.checkable) { return $false }
   $before = $cmd.Substring(0, $ship.index)
   if ($script:MovesHeadRx.IsMatch($before) -or $script:NestedShellRx.IsMatch($before) -or (Test-UnplacedCd $cmd $ship.index)) { return $false }
-  if ($ship.kind -ne 'push' -and $script:DirtiesTreeRx.IsMatch($before)) { return $false }
+  if ($ship.kind -ne 'push' -and ($script:DirtiesTreeRx.IsMatch($before) -or -not (Test-OnlyChecksBefore $before $ctx))) { return $false }
   $checks = Read-OrbJson $ctx 'checks.json'
   if ($null -eq $checks -or -not (Test-IsOne (Get-Prop $checks 'v'))) { return $false }
   $ok = Get-Prop $checks 'ok'
@@ -268,7 +268,7 @@ $script:DirtiesTreeRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '
 function Test-WritesBefore($ship, $writes, [string]$top, $ctx) {
   if ($null -eq $writes) { return $false }
   foreach ($w in $writes) {
-    if ($w.ix -ge $ship.index) { continue }
+    if ($w.ix -ge $ship.index -or $w['any']) { continue }
     $p = (ConvertFrom-RuleText ([string]$w.path)).Trim()
     if (-not $p) { continue }
     if ($p.Contains($script:ANY) -or $w.lost) { return $true }
