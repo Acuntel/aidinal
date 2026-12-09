@@ -6,9 +6,10 @@
 // the exit line when Claude Code ends. It is the one writer of board.json (it takes over ctx.board, so main.js's own
 // writes come through it), status.json, context.txt, touching-others.json and go-ahead.json. Waits, ends, failures,
 // prompts and writes the hooks held, ctx.problems and every ctx.notice become lines in the Needs you list (ctx.needs,
-// lib/needs.js), and the list's buttons act here: Go ahead anyway types a held prompt back once, as one paste, only when
-// its line shows it, and never one Claude Code would run as a command; Suggest types only into another of the person's
-// own orbs that is open.
+// lib/needs.js), and the list's buttons act here: Go ahead anyway types back exactly the held prompt its line shows,
+// once, as one paste. A prompt too long to show beside its sentence, or one holding a character no one can see, is never
+// typed (its line offers Open orb), and neither is one Claude Code would run as a command. Suggest types only into
+// another of the person's own orbs that is open.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -24,7 +25,6 @@ const needsLib = require('../lib/needs.js');
 const gates = require('../lib/hook-prewrite.js');
 const doors = require('../lib/doors.js');
 const orbName = require('../lib/orb-name.js');
-const { clip } = require('../lib/redact.js');
 
 const FILES = Object.freeze({ events: 'events.jsonl', status: 'status.json', context: 'context.txt', needs: 'needs.json', shells: 'shells' });
 const SWEEP_MS = 1000;                  // problems and notices are looked at this often, even with no orb open
@@ -36,7 +36,6 @@ const EVENT_MAX = 56 * 1024;            // evt:status stays under the 64 KB a pa
 const SATS_IN_EVENT = 40;
 const SLIM = Object.freeze(['touching', 'done', 'atp']);   // what a satellite in a cut-down evt:status leaves out
 const NAME_MAX = orbName.MAX;           // lib/orb-name.js never names an orb longer, so such a name shows whole
-const HELD_SHOWN = 200;                 // the start of a held prompt its overlap line shows
 const INBOX_HEAD = 'Messages to you:';  // lib/context-block.js heads the messages it shows with this line
 const INBOX_SHOWN = 10;                 // and shows at most this many
 const TEXT_MAX = 140;
@@ -45,6 +44,14 @@ const WORDS_MAX = 4000;
 const NOTICE_TEXT = 'Aidinal has something to tell you.';
 const HELD_COMMAND = 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.';
 const HELD_UNSHOWN = 'This line does not show the held prompt it would type, so nothing was typed.';
+const HELD_HIDDEN = 'This prompt holds characters that cannot be shown, so nothing was typed.';
+const HELD_LONG = 'This prompt is too long to show here, so nothing was typed.';
+const HELD_LABEL = 'The held prompt: "';
+// What an overlap line says in place of a held prompt it cannot show whole, and why Go ahead anyway is not offered.
+const UNSHOWN = Object.freeze({
+  long: Object.freeze({ say: 'The held prompt is too long to show here, so it will not be typed back.', why: HELD_LONG }),
+  hidden: Object.freeze({ say: 'The held prompt holds characters that cannot be shown, so it will not be typed back.', why: HELD_HIDDEN }),
+});
 // The word main.js sends the orb's page and the hub reads: a question, keys or a failure all need the person.
 const WORDS = Object.freeze({ working: 'working', question: 'waiting', keys: 'waiting', failed: 'waiting', done: 'done', idle: 'idle' });
 const FROM_START = new Set(['startup', 'clear']);
@@ -53,16 +60,16 @@ const ORB_LINES = Object.freeze(['question', 'keys', 'failed', 'finished']);
 const GONE_WITH_WAIT = new Set(['question', 'keys']);
 const PASTE_START = '\x1b[200~';
 const PASTE_END = '\x1b[201~';
+// Words a line only shows lose the characters no one can see (lib/needs.js refuses a line that holds them).
+const SHOWN_HIDDEN = new RegExp(needsLib.HIDDEN.source, 'gu');
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-// Typed words keep tabs and line breaks (sent as a paste); any other control would act as a key press.
-const TYPED_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 const REDUCE_OPTS = Object.freeze({ repoOf: file => touching.repoOf(file) });
 
 const str = v => (typeof v === 'string' ? v : '');
 const list = v => (Array.isArray(v) ? v : []);
 const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const why = e => String(e && e.message ? e.message : e).replace(/[.\s]+$/, '');
-const plain = (s, n) => str(s).replace(CONTROLS, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const plain = (s, n) => needsLib.cutText(str(s).replace(CONTROLS, ' ').replace(SHOWN_HIDDEN, '').replace(/\s+/g, ' ').trim(), n);
 const upperFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const hashOf = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
 const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
@@ -77,7 +84,7 @@ function shortName(s, n = NAME_MAX) {
   if (whole.length <= n) return whole;
   const cut = whole.slice(0, n + 1);
   const end = cut.lastIndexOf(' ');
-  return (end > 0 ? cut.slice(0, end) : whole.slice(0, n)).replace(/[\s.,:;]+$/, '');
+  return (end > 0 ? cut.slice(0, end) : needsLib.cutText(whole, n)).replace(/[\s.,:;]+$/, '');
 }
 const configOf = state => (isObj(state.ctx.config) ? state.ctx.config : {});
 const personOf = state => (isObj(configOf(state).person) ? configOf(state).person : {});
@@ -325,7 +332,7 @@ function wanted(state, t) {
   const mock = str((state.board.now().orbs[t.rec.key] || {}).mock);
   return {
     question: s.waiting === 'question' && s.question ? { sig: `${L.turnAt}|${askId}|${s.question}`, text: sentence(name, 'has a question for you.'),
-      detail: plain(s.question, DETAIL_MAX), options: s.options, data: askId ? { toolId: askId } : {} } : null,
+      detail: plain(s.question, DETAIL_MAX), options: list(s.options).map(o => plain(o, Infinity)), data: askId ? { toolId: askId } : {} } : null,
     keys: s.waiting === 'keys' ? { sig: String(L.keysAt), text: sentence(name, 'is waiting for you to press a key.') } : null,
     failed: failed ? { sig: `${L.turnAt}|${L.exitAt}|${failed}`, text: needsLib.isFullSentence(failed) ? failed : sentence(name, 'stopped with a problem.') } : null,
     finished: s.state === 'done' ? { sig: String(L.turnAt), text: sentence(name, 'is done.'), detail: plain(s.done.join(' '), DETAIL_MAX), data: mock ? { mock } : {} } : null,
@@ -363,30 +370,51 @@ function takeHeld(state, t) {
   }
 }
 
-// A held prompt as its overlap line shows it: the start, with an ellipsis whenever more words follow, or '' for none.
-function heldShown(words) {
-  const start = clip(plain(words, Infinity), HELD_SHOWN);
-  return start ? `The held prompt: "${start}"` : '';
+// A held prompt as Go ahead anyway would type it, and as its line shows it: CRLF as LF, nothing else changed.
+const typedText = prompt => str(prompt).replace(/\r\n/g, '\n');
+const heldPart = words => `${HELD_LABEL}${words}"`;
+
+// The first sentences of say that fit in room, whole, or '' when not even the first one does.
+function sentencesIn(say, room) {
+  if (say.length <= room) return say;
+  const ends = [...say.slice(0, room + 1).matchAll(/[.?](?= )/g)];
+  return ends.length ? say.slice(0, ends[ends.length - 1].index + 1) : '';
 }
 
-// The hook's sentence, then the start of the prompt Go ahead anyway would type, so the person sees the words first.
-function heldDetail(say, words) {
-  const shown = heldShown(words);
-  const tail = shown ? ` ${shown}` : '';
-  return `${plain(say, DETAIL_MAX - tail.length)}${tail}`;
+// The hook's sentences, as many whole ones as fit, then part, or '' when part does not fit beside the first one.
+function besideSay(say, part) {
+  const shown = plain(say, Infinity);
+  if (!shown) return part.length <= DETAIL_MAX ? part : '';
+  const room = DETAIL_MAX - part.length - 1;
+  const kept = room > 0 ? sentencesIn(shown, room) : '';
+  return kept ? `${kept} ${part}` : '';
 }
 
-// Suggest types into another of the person's own orbs, so a line about a teammate's orb has no Suggest.
+// What an overlap line shows of a held prompt: all of it exactly as Go ahead anyway would type it, beside the hook's
+// sentence, or a sentence saying why it cannot be shown. A prompt the hook did not keep was too long for it.
+function heldView(say, prompt) {
+  const words = typedText(prompt);
+  const hidden = needsLib.HIDDEN.test(words);
+  const detail = words && !hidden ? besideSay(say, heldPart(words)) : '';
+  if (detail) return { detail, data: { prompt: words }, unshown: '' };
+  const unshown = hidden ? 'hidden' : 'long';
+  return { detail: besideSay(say, UNSHOWN[unshown].say) || UNSHOWN[unshown].say, data: { prompt: '', unshown }, unshown };
+}
+
+// Suggest types into another of the person's own orbs, so a line about a teammate's orb has no Suggest. A held
+// prompt the line cannot show whole is never typed back, so that line offers Open orb in place of Go ahead anyway.
+const overlapButtons = (own, unshown) => [...(own ? ['see-orb', 'suggest'] : ['see-orb']), unshown ? 'open-orb' : 'go-ahead'];
+
 function addOverlap(state, t, held, kind) {
   const m = held.match;
+  const own = m.own === true;
   const name = upperFirst(shortName(nameOf(t))) || 'an orb';
-  const words = kind === 'prompt' ? str(held.prompt) : '';
-  const kept = JSON.stringify(words).length <= gates.PROMPT_KEEP_MAX ? words : '';
+  const view = kind === 'prompt' ? heldView(held.say, held.prompt) : { detail: plain(held.say, DETAIL_MAX), data: { prompt: '' }, unshown: '' };
   const r = state.store.add({
-    kind: 'overlap', orb: str(t.rec.orbId), orbName: plain(nameOf(t), 80), detail: heldDetail(held.say, kept),
+    kind: 'overlap', orb: str(t.rec.orbId), orbName: plain(nameOf(t), 80), detail: view.detail,
     text: kind === 'prompt' ? `A prompt for ${name} was held so two orbs do not change the same files.` : `A write by ${name} was held so two orbs do not change the same file.`,
-    data: { prompt: kept, other: str(m.orb), otherName: str(m.name), own: m.own === true, owner: str(m.owner), file: str(held.file) },
-    dedupe: `overlap|${t.rec.orbId}|${m.orb}`, ...(m.own === true ? {} : { buttons: ['see-orb', 'go-ahead'] }),
+    data: { ...view.data, other: str(m.orb), otherName: str(m.name), own, owner: str(m.owner), file: str(held.file) },
+    dedupe: `overlap|${t.rec.orbId}|${m.orb}`, buttons: overlapButtons(own, view.unshown),
   });
   if (!r.ok) report(state, `Aidinal could not add a line to the Needs you list (${why(r.why)}).`);
 }
@@ -516,7 +544,7 @@ function closeTracker(state, rec) {
 function noticeLine(sentenceText) {
   const one = plain(sentenceText, WORDS_MAX);
   const fits = one.length <= TEXT_MAX && needsLib.isFullSentence(one);
-  return { kind: 'notice', text: fits ? one : NOTICE_TEXT, detail: fits ? '' : one.slice(0, DETAIL_MAX), dedupe: `notice|${hashOf(one)}` };
+  return { kind: 'notice', text: fits ? one : NOTICE_TEXT, detail: fits ? '' : needsLib.cutText(one, DETAIL_MAX), dedupe: `notice|${hashOf(one)}` };
 }
 
 function noticeOnce(state, line) {
@@ -531,16 +559,24 @@ function sweep(state) {
 }
 
 // ---------- the Needs you list's buttons ----------
-const typedText = prompt => str(prompt).replace(/\r\n?/g, '\n').replace(TYPED_CONTROLS, '');
 // Claude Code runs a prompt that starts with an exclamation mark as a shell command.
-const runsAsCommand = prompt => typedText(prompt).trimStart().startsWith('!');
-// A line read back from needs.json, which nothing protects, may hold a prompt its detail leaves out or changes.
-const showsHeld = line => str(line.detail).endsWith(heldShown(line.data.prompt));
+const runsAsCommand = words => words.trimStart().startsWith('!');
+
+// Why Go ahead anyway types nothing for this line, or '' when it types exactly the prompt the line shows, compared
+// character for character as it is pressed. A line read back from needs.json, which nothing protects, may hold a
+// prompt its detail leaves out or changes, or one with characters no one can see.
+function heldRefusal(line) {
+  const words = typedText(line.data.prompt);
+  if (Object.hasOwn(UNSHOWN, str(line.data.unshown))) return UNSHOWN[line.data.unshown].why;
+  if (needsLib.HIDDEN.test(words)) return HELD_HIDDEN;
+  if (runsAsCommand(words)) return HELD_COMMAND;
+  return words && !str(line.detail).endsWith(heldPart(words)) ? HELD_UNSHOWN : '';
+}
 
 // A held prompt goes back as one paste, so no word in it acts as a key or opens a menu.
 function typeBack(state, t, prompt) {
   const text = typedText(prompt);
-  if (!text.trim() || runsAsCommand(prompt)) return '';
+  if (!text.trim() || runsAsCommand(text) || needsLib.HIDDEN.test(text)) return '';
   return state.ctx.typeWhenReady(t.rec, `${PASTE_START}${text}${PASTE_END}`, { enter: true });
 }
 
@@ -588,12 +624,13 @@ const EFFECTS = Object.freeze({
   'open-mock': (state, line) => { const t = trackerByOrb(state, line.orb); return t ? str(state.ctx.openMock(t.rec)) || 'asked' : ''; },
 });
 
-// Why a button cannot do what it says, or '' when it can. Its line then stays where it is.
+// Why a button cannot do what it says, or '' when it can. Its line then stays where it is. Go ahead anyway is asked
+// first, so a line that offers Open orb in its place still says why it types nothing.
 function refusal(state, id, button) {
   const line = state.store.list().find(l => l.id === id);
-  if (!line || !line.buttons.includes(button)) return '';
-  if (button === 'go-ahead' && runsAsCommand(line.data.prompt)) return HELD_COMMAND;
-  if (button === 'go-ahead' && !showsHeld(line)) return HELD_UNSHOWN;
+  if (!line) return '';
+  const held = button === 'go-ahead' ? heldRefusal(line) : '';
+  if (held || !line.buttons.includes(button)) return held;
   if (button !== 'suggest') return '';
   if (line.data.own !== true) return 'Suggest types only into your own orbs, so nothing was typed.';
   if (trackerByOrb(state, str(line.data.other))) return '';
