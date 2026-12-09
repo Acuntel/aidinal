@@ -109,7 +109,7 @@
       `<header class="cap"><b class="name">${esc(kind)}</b><button type="button" class="rnd" data-act="close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></header>`,
       tabs(s.tab),
       terminal ? `<p class="ro">${esc(WORDS.readOnly)}</p>` : `<div class="plain" id="plain">${satPlain(v, s.doneShown)}${touchLine(touching)}</div>`,
-      `<p class="meta${v.running ? ' run' : ''}">${esc(satMeta(v))}</p>`,
+      `<p class="meta num${v.running ? ' run' : ''}">${esc(satMeta(v))}</p>`,
       `<p class="from">${esc([str(orb.name), str(orb.model)].filter(Boolean).join(' · '))}</p>`,
       stopHtml(v, s.stop),
     ].join('');
