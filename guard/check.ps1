@@ -1,0 +1,81 @@
+# -Check (test only): one verdict per case line, nothing opened, nothing approved, nothing logged.
+
+# ---------- -Check (test only) ----------
+
+function ConvertTo-JsonInner([string]$s) { $j = ConvertTo-Json -InputObject $s -Compress; return $j.Substring(1, $j.Length - 2) }
+
+# {root}, {tmp}, {orb}, {repo} and {head} in a case line become real paths and the current commit.
+function Expand-Places([string]$line, [string]$tmp, [string]$orb, $places) {
+  $map = @{ '{root}' = $places['root']; '{tmp}' = ($tmp -replace '\\', '/'); '{orb}' = ($orb -replace '\\', '/') }
+  if ($line.Contains('{repo}') -or $line.Contains('{head}')) {
+    if (-not $places.ContainsKey('repo')) {
+      $g = Get-GitInfo (Get-Location).ProviderPath @{ Git = @{} }
+      $places['repo'] = $(if ($g) { $g.top } else { '' }); $places['head'] = $(if ($g) { $g.head } else { '' })
+    }
+    $map['{repo}'] = $places['repo']; $map['{head}'] = $places['head']
+  }
+  $text = $line
+  foreach ($k in $map.Keys) { $text = $text.Replace($k, (ConvertTo-JsonInner $map[$k])) }
+  return $text
+}
+
+# The case runs with no AIDINAL_ setting from outside: only its own env, and its own temp orb folder.
+function Get-CaseEnv($case, [string]$orb) {
+  $e = @{}
+  foreach ($kv in (Get-ProcessEnv).GetEnumerator()) { if ($kv.Key -notlike 'AIDINAL_*') { $e[$kv.Key] = $kv.Value } }
+  $e['AIDINAL_ORB_DIR'] = $orb
+  $caseEnv = Get-Prop $case 'env'
+  if ($caseEnv -is [System.Management.Automation.PSCustomObject]) {
+    foreach ($p in $caseEnv.PSObject.Properties) { if ($null -eq $p.Value) { $e.Remove($p.Name) } else { $e[$p.Name] = [string]$p.Value } }
+  }
+  return $e
+}
+
+# A file's "at" of 0 or less means that many milliseconds before now.
+function Resolve-CaseTimes($obj) {
+  $copy = [ordered]@{}
+  foreach ($p in $obj.PSObject.Properties) { $copy[$p.Name] = $p.Value }
+  if ($copy.Contains('at') -and (Test-IsNumber $copy['at']) -and $copy['at'] -le 0) { $copy['at'] = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + [long]$copy['at'] }
+  return $copy
+}
+
+function Write-CaseFiles($case, $envTable) {
+  $files = Get-Prop $case 'files'
+  $orb = [string]$envTable['AIDINAL_ORB_DIR']
+  if (-not $orb -or $files -isnot [System.Management.Automation.PSCustomObject]) { return }
+  [void][IO.Directory]::CreateDirectory($orb)
+  foreach ($p in $files.PSObject.Properties) {
+    if ($p.Name -notmatch '^[\w.-]+$') { throw 'A case file name must be a plain file name.' }
+    $text = if ($p.Value -is [string]) { $p.Value } else { ConvertTo-Json -InputObject (Resolve-CaseTimes $p.Value) -Depth 10 -Compress }
+    [IO.File]::WriteAllText((Join-Path $orb $p.Name), $text, $script:Utf8)
+  }
+}
+
+function Invoke-CheckCase([string]$line, $rules, $places) {
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('aidinal-guard-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+  $orb = Join-Path $tmp 'orb'
+  [void][IO.Directory]::CreateDirectory($orb)
+  try {
+    $case = ConvertFrom-JsonSafe (Expand-Places $line $tmp $orb $places)
+    if ($null -eq $case) { return (New-Verdict 'block' 'unreadable' '') }
+    $envTable = Get-CaseEnv $case $orb
+    Write-CaseFiles $case $envTable
+    return (Get-Decision $case $rules (New-Context $envTable ([string](Get-Str $case 'cwd'))))
+  } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Prints {"verdict","why"} for each case line. Never shows a window, never approves, never logs.
+function Invoke-CheckFile([string]$file) {
+  $script:Mode = 'check'
+  $rules = Read-Rules
+  $lines = [IO.File]::ReadAllLines((Resolve-PathFrom (Get-Location).ProviderPath $file), $script:Utf8)
+  $places = @{ root = ($script:Root -replace '\\', '/') }
+  $out = New-Object System.Collections.ArrayList
+  foreach ($line in $lines) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    $d = Invoke-CheckCase $line $rules $places
+    [void]$out.Add((ConvertTo-Json ([ordered]@{ verdict = $d.verdict; why = $d.why }) -Compress))
+  }
+  Write-Stream ($out -join [Environment]::NewLine) $false
+  return 0
+}

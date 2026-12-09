@@ -225,6 +225,7 @@ function readLog(data) {
 
 function guardCopy(dir, rulesText) {
   fs.copyFileSync(GUARD, path.join(dir, 'guard.ps1'));
+  fs.cpSync(path.join(ROOT, 'guard'), path.join(dir, 'guard'), { recursive: true });
   if (rulesText !== undefined) fs.writeFileSync(path.join(dir, 'guard-rules.json'), rulesText);
   return path.join(dir, 'guard.ps1');
 }
@@ -390,6 +391,27 @@ test('a missing, broken or wrongly shaped rules file blocks even a harmless call
       assert.equal(r.code, 2, `rules ${String(rules).slice(0, 40)}`);
       assert.ok(isSentence(r.err), r.err);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('a missing part of the guard blocks even a harmless call with a sentence', () => {
+  const harmless = JSON.stringify({ ...SEND_CALL, tool_input: { command: 'git status' } });
+  const dir = tempDir('parts');
+  try {
+    const script = guardCopy(dir);
+    fs.rmSync(path.join(dir, 'guard', 'ships.ps1'));
+    const r = runGuard({ input: harmless, script });
+    assert.equal(r.code, 2);
+    assert.ok(isSentence(r.err), r.err);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('guard.ps1 and every part under guard/ stay under 800 lines', () => {
+  const files = ['guard.ps1', ...fs.readdirSync(path.join(ROOT, 'guard')).map(f => `guard/${f}`)];
+  assert.ok(files.length > 5, files.join(', '));
+  for (const f of files) {
+    const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).length;
+    assert.ok(lines < 800, `${f} has ${lines} lines`);
   }
 });
 
