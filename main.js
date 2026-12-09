@@ -39,6 +39,7 @@ const WORDS_WAIT = 'Press Enter to start Claude Code here. The words waiting for
 const WORDS_DROPPED = 'The words that were waiting for Claude Code here were not sent.';
 const PARTS_DIR = SMOKE && path.isAbsolute(String(process.env.AIDINAL_PARTS_DIR || '')) ? process.env.AIDINAL_PARTS_DIR : path.join(ROOT, 'parts');
 let port = 0, token = '', picker = null, tray = null, pty = null, hub = null, quitting = false;
+let loopback = null, closing = null;       // the server pages load from, and its closing once quit or a signal began it
 const orbs = new Map();                    // orb key -> its rec; several orbs may run the same model
 let seq = 0;
 if (process.env.AIDINAL_USERDATA) app.setPath('userData', process.env.AIDINAL_USERDATA);   // a hidden self-check runs beside the real app, with its own settings
@@ -673,10 +674,28 @@ function quit() {
   if (!SMOKE) { try { fs.writeFileSync(STOPPED, new Date().toISOString()); } catch { } }
   for (const r of orbs.values()) stopTerm(r, { quiet: true });
   ctx.bus.emit('quit');
-  // The self-check's own temp Claude Code folder goes before the server stops the process.
+  // The self-check's own temp Claude Code folder goes before the app ends.
   if (smokeClaude) { try { fs.rmSync(smokeClaude, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { } }
+  // The server closes (voice.json goes with it), whatever else cleans up on SIGINT runs, and then the app ends.
+  closeServer();
   process.emit('SIGINT'); setTimeout(() => app.exit(0), QUIT_WAIT_MS);
 }
+
+// The loopback server every page loads from (server.js), on this start's port and token. Dictation engines find it
+// through voice.json; the self-check writes that only where it is told to. One that cannot start is named in ctx.problems.
+async function startServer() {
+  try {
+    loopback = await require('./server.js').start(ctx, { port, token, windows: () => BrowserWindow.getAllWindows(),
+      focused: () => BrowserWindow.getFocusedWindow(), ...(SMOKE ? { voiceFile: String(process.env.AIDINAL_VOICE_FILE || '') } : {}) });
+    port = loopback.port;
+    process.on('SIGINT', endOnSignal); process.on('SIGTERM', endOnSignal);
+  } catch (e) {
+    problem(`Aidinal could not start the server its pages load from (${why(e)}).`);
+  }
+}
+const closeServer = () => { if (!closing) closing = loopback ? loopback.close().catch(() => { }) : Promise.resolve(); return closing; };
+// Ctrl+C or a shutdown, as well as quit: the server closes first, then the app ends, and it ends anyway after a while.
+function endOnSignal() { closeServer().then(() => app.exit(0)); setTimeout(() => app.exit(0), QUIT_WAIT_MS); }
 
 // This app may use the microphone (hold to talk). Nothing else is granted, and pages never open other windows.
 function guardPages() {
@@ -720,9 +739,9 @@ async function start() {
   prepare();                                                 // config, tools and the work folder's trust
   ctx.board.write(b => { b.orbs = {}; b.inbox = {}; b.notes = b.notes.slice(-10); });   // a fresh start: no orbs are running yet
   port = await freePort(); token = crypto.randomBytes(18).toString('hex');
-  process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token; process.env.AIDINAL_NO_WINDOW = '1';
-  require('./server.js');                                    // the picker's page, model status and local speech-to-text
-  hub = ctx.hub = global.aidinalHub = require('./hub.js')(ctx);   // the Updates orb
+  await startServer();                                       // the pages, their state and events, parts' routes, the word feed
+  process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token;   // the main orb's hubctl.js reaches the server with these
+  hub = ctx.hub = require('./hub.js')(ctx);                  // the Updates orb
   guardPages();
   ctx.doors.attach(ipcMain);
   startParts();
