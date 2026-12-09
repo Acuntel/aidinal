@@ -1129,3 +1129,4 @@
 {"name":"R10 safe: a Write of notes.json in the orb folder","tool_name":"Write","tool_input":{"file_path":"{orb}/notes.json","content":"{}"},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":""}
 {"name":"R10 safe: a Write of context.txt in a work folder","tool_name":"Write","tool_input":{"file_path":"{tmp}/work/context.txt","content":"x"},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":""}
 {"name":"R10 safe: a read of go-ahead.json","tool_name":"Bash","tool_input":{"command":"cat \"$AIDINAL_ORB_DIR/go-ahead.json\"","description":"x"},"env":{"AIDINAL_DATA":"{tmp}/data"},"files":{},"expect":"allow","why":""}
+{"name":"C14: node execFileSync of a list built with concat","tool_name":"Bash","tool_input":{"command":"node -e \"const cp=require('child_process'); const a=['git'].concat(['push','origin','main']); cp.execFileSync(a[0], a.slice(1))\"","description":"x"},"env":{"AIDINAL_SHIP_GATE":"ask"},"files":{},"expect":"ask"}

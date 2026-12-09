@@ -37,7 +37,24 @@ function Get-CollapsedPath([string]$p) {
   return $r
 }
 
+# Each path is read once per run (-Check judges many calls): the answer depends only on the two words.
+$script:ResolvedPaths = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+$script:RESOLVED_MAX = 20000
+
+# The full path a word names, read from a folder, or $null when it names none.
 function Resolve-PathFrom([string]$base, [string]$p) {
+  # A folder that is not a full path is read from the process's own folder, which is not part of the key.
+  if ($base -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2})') { return (Read-PathFrom $base $p) }
+  $key = $base + [char]0 + $p
+  $hit = $null
+  if ($script:ResolvedPaths.TryGetValue($key, [ref]$hit)) { return $hit }
+  $full = Read-PathFrom $base $p
+  if ($script:ResolvedPaths.Count -ge $script:RESOLVED_MAX) { $script:ResolvedPaths.Clear() }
+  $script:ResolvedPaths[$key] = $full
+  return $full
+}
+
+function Read-PathFrom([string]$base, [string]$p) {
   try {
     $q = (ConvertFrom-RuleText $p).Trim().Trim('"', "'")
     if (-not $q) { return $null }
@@ -309,26 +326,29 @@ function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
 function Get-ConfigFolders($ctx) {
   $home0 = Get-EnvValue $ctx 'USERPROFILE'; if (-not $home0) { $home0 = Get-EnvValue $ctx 'HOME' }
   $out = New-Object System.Collections.ArrayList
-  if ($home0) { [void]$out.Add((Resolve-PathFrom $ctx.Cwd (Join-Path $home0 '.claude'))) }
+  $found = @()
+  if ($home0) { $found += Resolve-PathFrom $ctx.Cwd ($home0.TrimEnd('\', '/') + '\.claude') }
   $cfg = Get-EnvValue $ctx 'CLAUDE_CONFIG_DIR'
-  if ($cfg) { [void]$out.Add((Resolve-PathFrom $ctx.Cwd $cfg)) }
+  if ($cfg) { $found += Resolve-PathFrom $ctx.Cwd $cfg }
+  foreach ($d in $found) { if ($d) { [void]$out.Add($d) } }
   $slots = Get-SlotsRoot $ctx $home0
   if ($slots -and [IO.Directory]::Exists($slots)) {
     try { foreach ($d in [IO.Directory]::EnumerateDirectories($slots)) { [void]$out.Add($d); if ($out.Count -ge $script:WILD_MAX) { break } } } catch { $null = $_ }
   }
-  return , @($out | Where-Object { $_ })
+  return , $out.ToArray()
 }
 
 # The account slots root: accounts.slotsDir in <AIDINAL_DATA>/config.json, or <home>/.claude-accounts when that is
 # empty or cannot be read.
 function Get-SlotsRoot($ctx, [string]$home0) {
   $data = Get-EnvValue $ctx 'AIDINAL_DATA'
+  if ($data) { $data = Resolve-PathFrom $ctx.Cwd $data }
   if ($data) {
-    $json = Read-JsonFile (Join-Path $data 'config.json')
+    $json = Read-JsonFile ($data + '\config.json')
     $dir = Get-Str (Get-Prop $json 'accounts') 'slotsDir'
     if ($dir) { return (Resolve-PathFrom $ctx.Cwd $dir) }
   }
-  if ($home0) { return (Resolve-PathFrom $ctx.Cwd (Join-Path $home0 '.claude-accounts')) }
+  if ($home0) { return (Resolve-PathFrom $ctx.Cwd ($home0.TrimEnd('\', '/') + '\.claude-accounts')) }
   return $null
 }
 

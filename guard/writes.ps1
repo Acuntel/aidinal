@@ -469,7 +469,7 @@ function Test-UnplacedProtected($w, [string]$p, $rules, $ctx) {
 function Get-ProtectedNames($rules, $ctx) {
   if ($ctx.Real.ContainsKey('|names')) { return $ctx.Real['|names'] }
   # One run of the guard reads the same folders for each decision (-Check runs many): read them once per run.
-  $key = (@(Get-ProtectedSets $rules $ctx $false) | ForEach-Object { $_.base }) -join '|'
+  $key = (@(foreach ($s in (Get-ProtectedSets $rules $ctx $false)) { $s.base }) -join '|')
   if ($script:NamesCache.ContainsKey($key)) { $ctx.Real['|names'] = $script:NamesCache[$key]; return $ctx.Real['|names'] }
   $names = @{}; $patterns = New-Object System.Collections.ArrayList
   $sets = New-Object System.Collections.ArrayList

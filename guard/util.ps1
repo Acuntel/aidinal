@@ -28,7 +28,7 @@ function ConvertFrom-JsonSafe([string]$text) {
 
 function Read-JsonFile([string]$file) {
   try {
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+    if (-not [IO.File]::Exists($file)) { return $null }
     return (ConvertFrom-JsonSafe ([IO.File]::ReadAllText($file, $script:Utf8)))
   } catch { return $null }
 }
