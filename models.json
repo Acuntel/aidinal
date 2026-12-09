@@ -8,7 +8,10 @@
                        "kind":  "claude",
                        "model":  "claude-fable-5-2",
                        "color":  "#E2620E",
-                       "note":  "Plans the work and writes the tickets"
+                       "note":  "Plans the work and writes the tickets",
+                       "goodAt":  "Planning a large change, writing the tickets and careful work across many files.",
+                       "cost":  "Uses the Claude plan's weekly limit.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "opus",
@@ -17,7 +20,10 @@
                        "kind":  "claude",
                        "model":  "claude-opus-5-5",
                        "color":  "#7C3AED",
-                       "note":  "Takes over when Fable runs low"
+                       "note":  "Takes over when Fable runs low",
+                       "goodAt":  "Hard reasoning and long coding jobs, and taking over when Fable runs low.",
+                       "cost":  "Uses the Claude plan's weekly limit and the weekly Opus limit.",
+                       "limitKeys":  ["seven_day_opus"]
                    },
                    {
                        "id":  "sonnet",
@@ -26,7 +32,10 @@
                        "kind":  "claude",
                        "model":  "claude-sonnet-5-5",
                        "color":  "#2563EB",
-                       "note":  "Routine work at lower cost"
+                       "note":  "Routine work at lower cost",
+                       "goodAt":  "Routine coding, quick fixes and reviews at a lower cost.",
+                       "cost":  "Uses the Claude plan's weekly limit and the weekly Sonnet limit.",
+                       "limitKeys":  ["seven_day_sonnet"]
                    },
                    {
                        "id":  "qwen27",
@@ -36,7 +45,10 @@
                        "model":  "qwen3.8:27b-q8_0",
                        "color":  "#0E9E90",
                        "size":  29,
-                       "note":  "Local and free"
+                       "note":  "Local and free",
+                       "goodAt":  "Drafts, summaries and general questions, free and private on this computer.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "coder",
@@ -46,7 +58,10 @@
                        "model":  "qwen3-coder-next:latest",
                        "color":  "#15803D",
                        "size":  51,
-                       "note":  "Local and free"
+                       "note":  "Local and free",
+                       "goodAt":  "Small, fully specified coding jobs, free and private on this computer.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "oss120",
@@ -56,7 +71,10 @@
                        "model":  "gpt-oss:120b",
                        "color":  "#BE185D",
                        "size":  65,
-                       "note":  "Local and free"
+                       "note":  "Local and free",
+                       "goodAt":  "Longer reasoning on this computer for free, but it is large and slow to load.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "glm",
@@ -66,7 +84,10 @@
                        "model":  "glm-4.7-flash:q8_0",
                        "color":  "#0891B2",
                        "size":  32,
-                       "note":  "Local and free"
+                       "note":  "Local and free",
+                       "goodAt":  "Fast drafts and simple code on this computer, free.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "qwen36",
@@ -76,7 +97,10 @@
                        "model":  "qwen3.6:35b-a3b",
                        "color":  "#4D7C0F",
                        "size":  23,
-                       "note":  "Local and free"
+                       "note":  "Local and free",
+                       "goodAt":  "Quick general work on this computer, free and light on memory.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "gemma26",
@@ -86,7 +110,10 @@
                        "model":  "gemma4:26b-a4b-it-qat",
                        "color":  "#B45309",
                        "size":  16,
-                       "note":  "Local and free"
+                       "note":  "Local and free",
+                       "goodAt":  "Writing and summaries on this computer, free.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    },
                    {
                        "id":  "gemma4",
@@ -96,7 +123,10 @@
                        "model":  "gemma4:e4b-it-qat",
                        "color":  "#64748B",
                        "size":  6,
-                       "note":  "Small and fast"
+                       "note":  "Small and fast",
+                       "goodAt":  "Cleaning up speech and tiny tasks, small and fast.",
+                       "cost":  "Free on this computer.",
+                       "limitKeys":  []
                    }
                ],
     "cleaner":  "gemma4:e4b-it-qat"
