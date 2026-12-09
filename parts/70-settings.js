@@ -4,7 +4,9 @@
 // answers the page's doors, tells orbs, the main orb, viewers and the picker when the look changes, gives orb pages
 // their keys from shortcuts.json, and writes the key helper for AutoHotkey v2 into <userData>/generated/aidinal.ahk.
 // The helper starts only when AutoHotkey v2 is installed, it is turned on in settings, and Brady's own key scripts are
-// not running; otherwise one notice says why. In the self-check it never starts and no process is listed.
+// not running; otherwise one notice says why. Whenever the settings page reads its sections or the Commands list, the
+// helper looks again (AutoHotkey installed, his scripts stopped or started), and every change of its status reaches an
+// open page as settings.changed. In the self-check it never starts and no process is listed.
 // Every change goes through ctx.setConfig, which checks it, writes config.json atomically and tells the bus.
 const os = require('os');
 const path = require('path');
@@ -30,11 +32,14 @@ const SHOWN_MAX = 300;
 const LIST_TIMEOUT_MS = 10000;
 const LIST_BYTES = 1024 * 1024;
 const NEEDS_KEY = 'The settings door needs the name of a setting and its new value.';
-const UNCHECKED = 'Aidinal could not see which AutoHotkey scripts are running, so the key helper stays off until you turn it on again.';
+const UNCHECKED = 'Aidinal could not see which AutoHotkey scripts are running, so the key helper stays off and Aidinal looks again when you open settings.';
 const IN_SMOKE = 'The key helper never runs in the self-check.';
 const RUNNING = 'The key helper is running.';
 const STOPPED = 'The key helper stopped, so turn it off and on again to start it.';
 const PS_LIST = "Get-CimInstance Win32_Process -Filter \"Name like 'AutoHotkey%'\" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress";
+// When the settings page asks, the helper looks at the running AutoHotkey scripts again in these states: Brady's own
+// may have stopped, the list may read now, or his own may have started beside the helper and catch the same keys.
+const LOOK_AGAIN = Object.freeze(['own', 'unchecked', 'running']);
 
 const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
 const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -146,67 +151,129 @@ const DEFAULT_DEPS = Object.freeze({
   spawn: (cmd, args, opts) => childProcess.spawn(cmd, args, opts),
 });
 
+const helperFile = ctx => (ctx.dataDir ? path.join(ctx.dataDir, HELPER_FILE) : '');
+
+function foundAhk(deps) {
+  try { return String(deps.findAhk() || ''); } catch { return ''; }
+}
+
+/** Whether Brady's own key scripts run now: true, false, or null when the list could not be read. */
+async function ownRunning(deps) {
+  try { return shortcuts.ownScriptsRunning(await deps.listProcesses()); } catch { return null; }
+}
+
+// The helper's state is one record h: the AutoHotkey process, the status the page shows, which decision is the latest
+// (generation), and whether a look at the running scripts is under way. A status is replaced whole, never edited, and
+// every change tells an open settings page, so the key helper row and the Anywhere note never stay stale.
+function setStatus(h, next) {
+  const now = h.status;
+  if (now.ahk === next.ahk && now.state === next.state && now.why === next.why) return false;
+  h.status = Object.freeze({ ahk: next.ahk, state: next.state, why: next.why });
+  h.ctx.send(KIND, 'settings.changed', {});
+  return true;
+}
+
+function stopChild(h) {
+  const proc = h.child;
+  h.child = null;
+  if (proc) { try { proc.kill(); } catch { /* it has already gone */ } }
+}
+
+function writeScript(h, keys) {
+  const file = helperFile(h.ctx);
+  if (!file) return;
+  try { atomic.writeTextAtomic(file, shortcuts.toAhk(keys)); } catch (e) { h.tell(`Aidinal could not write the key helper (${why(e)}).`); }
+}
+
+function failed(h, ahk, e) {
+  setStatus(h, { ahk, state: 'failed', why: `The key helper could not start (${why(e)}).` });
+  h.ctx.notice(h.status.why);
+}
+
+function startChild(h, ahk) {
+  if (h.child || h.done) return;             // one helper at a time, and none after quit
+  try {
+    const proc = h.deps.spawn(ahk, [helperFile(h.ctx), process.execPath, String(process.pid)], { windowsHide: true, stdio: 'ignore' });
+    h.child = proc;
+    setStatus(h, { ahk, state: 'running', why: '' });
+    if (!proc || typeof proc.on !== 'function') return;
+    proc.on('error', e => { if (h.child !== proc) return; h.child = null; failed(h, ahk, e); });
+    proc.on('exit', () => { if (h.child !== proc) return; h.child = null; setStatus(h, { ahk, state: 'stopped', why: STOPPED }); });
+  } catch (e) {
+    failed(h, ahk, e);
+  }
+}
+
+// What the process list said: start the helper, or say why it waits. The sentence becomes a notice only when the status
+// changed, so looking again while nothing changed says nothing new.
+function settle(h, ahk, own) {
+  if (own === false) { startChild(h, ahk); return; }
+  const said = own === null ? UNCHECKED : shortcuts.helperPlan({ ahk, runAhk: true, ownRunning: true }).why;
+  if (setStatus(h, { ahk, state: own === null ? 'unchecked' : 'own', why: said })) h.ctx.notice(said);
+}
+
+// Decides from the config as it is now: off, AutoHotkey missing, the self-check, Brady's own scripts running, or start.
+async function decide(h, gen) {
+  const ahk = foundAhk(h.deps);
+  const runAhk = h.ctx.config.shortcuts.runAhk === true;
+  const first = shortcuts.helperPlan({ ahk, runAhk, ownRunning: false });
+  if (!first.start || h.ctx.SMOKE) {
+    setStatus(h, { ahk, state: first.start ? 'smoke' : ahk ? 'off' : 'missing', why: first.start ? IN_SMOKE : first.why });
+    if (runAhk && !h.ctx.SMOKE) h.ctx.notice(first.why);
+    return;
+  }
+  const own = await ownRunning(h.deps);
+  if (gen === h.generation) settle(h, ahk, own);
+}
+
+// A change to the keys: the old helper stops, the file is written again, and the helper is decided again.
+function refresh(h, keys) {
+  h.generation += 1;
+  stopChild(h);
+  writeScript(h, keys);
+  return decide(h, h.generation);
+}
+
+// What a look started by the page found: start once Brady's own scripts are gone, and stop the helper when they run
+// beside it, since both would catch the same keys.
+function looked(h, gen, own) {
+  h.checking = false;
+  if (gen !== h.generation) return;
+  if (h.status.state !== 'running') { settle(h, h.status.ahk, own); return; }
+  if (own === true) { stopChild(h); settle(h, h.status.ahk, own); }
+}
+
+// When the settings page asks (its sections or the Commands list, which it reads again whenever its window gets focus):
+// AutoHotkey may be installed by now, and Brady's own scripts may have stopped or started. One look at a time, and
+// never in the self-check.
+function lookAgain(h) {
+  if (h.ctx.SMOKE || h.done || h.checking) return;
+  const tellFailure = e => { h.checking = false; h.tell(`Aidinal could not look at the key helper again (${why(e)}).`); };
+  if (h.status.state === 'missing') {
+    if (!foundAhk(h.deps)) return;
+    h.checking = true;
+    h.generation += 1;
+    decide(h, h.generation).then(() => { h.checking = false; }, tellFailure);
+    return;
+  }
+  if (!LOOK_AGAIN.includes(h.status.state)) return;
+  h.checking = true;
+  const gen = h.generation;
+  ownRunning(h.deps).then(own => looked(h, gen, own)).catch(tellFailure);
+}
+
 /** The key helper's life: its file, whether it may start, the AutoHotkey process, and the sentence that says why. */
 function createHelper(ctx, deps, tell) {
-  let child = null, generation = 0;
-  let status = { ahk: '', state: 'off', why: '' };
-  const file = () => (ctx.dataDir ? path.join(ctx.dataDir, HELPER_FILE) : '');
-
-  function stop() {
-    const proc = child;
-    child = null;
-    if (proc) { try { proc.kill(); } catch { /* it has already gone */ } }
-  }
-
-  function write(keys) {
-    if (!file()) return;
-    try { atomic.writeTextAtomic(file(), shortcuts.toAhk(keys)); } catch (e) { tell(`Aidinal could not write the key helper (${why(e)}).`); }
-  }
-
-  function findAhk() {
-    try { return String(deps.findAhk() || ''); } catch { return ''; }
-  }
-
-  function startChild(ahk) {
-    try {
-      const proc = deps.spawn(ahk, [file(), process.execPath, String(process.pid)], { windowsHide: true, stdio: 'ignore' });
-      child = proc;
-      status = { ahk, state: 'running', why: '' };
-      if (proc && typeof proc.on === 'function') {
-        proc.on('error', e => { if (child !== proc) return; child = null; status = { ahk, state: 'failed', why: `The key helper could not start (${why(e)}).` }; ctx.notice(status.why); });
-        proc.on('exit', () => { if (child !== proc) return; child = null; status = { ahk, state: 'stopped', why: STOPPED }; });
-      }
-    } catch (e) {
-      status = { ahk, state: 'failed', why: `The key helper could not start (${why(e)}).` };
-      ctx.notice(status.why);
-    }
-  }
-
-  // Decides again from the config as it is now; a change starts the helper again with the new file.
-  async function refresh(keys) {
-    const gen = ++generation;
-    stop();
-    write(keys);
-    const ahk = findAhk();
-    const runAhk = ctx.config.shortcuts.runAhk === true;
-    const first = shortcuts.helperPlan({ ahk, runAhk, ownRunning: false });
-    if (!first.start || ctx.SMOKE) {
-      status = { ahk, state: first.start ? 'smoke' : ahk ? 'off' : 'missing', why: first.start ? IN_SMOKE : first.why };
-      if (runAhk && !ctx.SMOKE) ctx.notice(first.why);
-      return;
-    }
-    let own;
-    try { own = shortcuts.ownScriptsRunning(await deps.listProcesses()); } catch { own = null; }
-    if (gen !== generation) return;
-    const plan = own === null ? { start: false, why: UNCHECKED } : shortcuts.helperPlan({ ahk, runAhk, ownRunning: own });
-    if (!plan.start) { status = { ahk, state: own === null ? 'unchecked' : 'own', why: plan.why }; ctx.notice(plan.why); return; }
-    startChild(ahk);
-  }
-
-  // The line under the key helper's switch, and the line under the Anywhere chords.
-  const note = () => (status.state === 'running' ? RUNNING : status.state === 'off' ? '' : status.why);
-  const line = () => (status.state === 'running' || status.state === 'smoke' ? '' : status.why);
-  return { refresh, stop, note, line, ahk: () => status.ahk };
+  const h = { ctx, deps, tell, child: null, generation: 0, checking: false, done: false, status: Object.freeze({ ahk: '', state: 'off', why: '' }) };
+  return {
+    refresh: keys => refresh(h, keys),
+    lookAgain: () => lookAgain(h),
+    stop: () => { h.done = true; h.generation += 1; stopChild(h); },
+    // The line under the key helper's switch, and the line under the Anywhere chords.
+    note: () => (h.status.state === 'running' ? RUNNING : h.status.state === 'off' ? '' : h.status.why),
+    line: () => (h.status.state === 'running' || h.status.state === 'smoke' ? '' : h.status.why),
+    ahk: () => h.status.ahk,
+  };
 }
 
 // ---------- the page ----------
@@ -257,9 +324,11 @@ function engineOf(ctx) {
   return isPlain(e) ? e : null;
 }
 
+// The page reads its sections or the Commands list when it opens and whenever its window gets focus, so each read also
+// has the key helper look again; what that finds reaches the page as settings.changed.
 function openDoors(ctx, model, page, getKeys, helper) {
   ctx.doors.handle('settings.start', [KIND], () => ({ view: page.view() }));
-  ctx.doors.handle('settings.sections', [KIND], () => model.sections());
+  ctx.doors.handle('settings.sections', [KIND], () => { helper.lookAgain(); return model.sections(); });
   ctx.doors.handle('settings.set', [KIND], async payload => {
     if (!validPayload(payload)) return { error: NEEDS_KEY };
     try {
@@ -269,7 +338,10 @@ function openDoors(ctx, model, page, getKeys, helper) {
       return { error: sentence(e) };
     }
   });
-  ctx.doors.handle('settings.commands', [KIND], () => shortcuts.commandsList(getKeys(), ctx.menus, engineOf(ctx), { helper: helper.line() }));
+  ctx.doors.handle('settings.commands', [KIND], () => {
+    helper.lookAgain();
+    return shortcuts.commandsList(getKeys(), ctx.menus, engineOf(ctx), { helper: helper.line() });
+  });
   ctx.doors.handle('shortcuts.get', [...KEY_PAGES], () => {
     const keys = getKeys(), talk = shortcuts.talkKey(engineOf(ctx));
     return { timings: { ...keys.timings }, shortcuts: keys.shortcuts.filter(s => s.owner === 'app'), engine: { talkKey: talk.key, askKey: talk.askKey } };

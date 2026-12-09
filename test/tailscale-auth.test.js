@@ -133,6 +133,47 @@ test('publish runs serve once on the phone port, never funnel, and never over an
   [fresh, taken, ours, denied, notOn].forEach(r => neverFunnel(r.calls));
 });
 
+test('a Funnel that puts the phone listener on the open internet is never ok and never published over, on any port', async () => {
+  const listener = `http://127.0.0.1:${PHONE}`;
+  const running = { running: true, dnsName: DNS, certsOn: true };
+  const funneled = (port, target) => served(port, target, { AllowFunnel: { [`${DNS}:${port}`]: true } });
+  const funnelSteps = (steps, port) => {
+    assert.match(steps, /open internet/, steps);
+    assert.ok(steps.includes(`Funnel on port ${port}`), steps);
+    assert.ok(steps.includes(`tailscale funnel --https=${port} off`), steps);
+    assert.doesNotMatch(steps, /Something else/, 'the phone page is not someone else\'s site');
+    assert.match(steps, SENTENCE);
+  };
+  // Another port: 443 forwards to the phone listener with Funnel on, and nothing is on 8443 yet.
+  const other = recorded({ 'serve status --json': ok(funneled(443, listener)) });
+  const entries = (await T.serveStatus(other.exec)).entries;
+  const planned = T.plan({ status: running, entries, httpsPort: HTTPS, phonePort: PHONE });
+  assert.deepEqual([planned.state, planned.args], ['other-serve', null], 'not publish');
+  funnelSteps(planned.steps, 443);
+  const published = await T.publish(other.exec, HTTPS, PHONE);
+  assert.equal(published.state, 'other-serve', 'not ok');
+  funnelSteps(published.steps, 443);
+  assert.deepEqual(other.calls, [['serve', 'status', '--json'], ['serve', 'status', '--json']], 'serve never runs while the listener is on the open internet');
+  // The same port: Funnel is on the phone's own entry on 8443.
+  const same = recorded({ 'serve status --json': ok(funneled(HTTPS, listener)) });
+  const samePlan = T.plan({ status: running, entries: (await T.serveStatus(same.exec)).entries, httpsPort: HTTPS, phonePort: PHONE });
+  assert.equal(samePlan.state, 'other-serve');
+  funnelSteps(samePlan.steps, HTTPS);
+  funnelSteps((await T.publish(same.exec, HTTPS, PHONE)).steps, HTTPS);
+  // Other ways to name the listener, a TCP forward included.
+  for (const target of [`http://localhost:${PHONE}`, `http://127.0.0.1:${PHONE}/`, `127.0.0.1:${PHONE}`]) {
+    const p = T.plan({ status: running, entries: [{ port: 443, target, funnel: true }], httpsPort: HTTPS, phonePort: PHONE });
+    assert.equal(p.state, 'other-serve', target);
+  }
+  const tcp = recorded({ 'serve status --json': ok({ TCP: { 443: { TCPForward: `127.0.0.1:${PHONE}` } }, AllowFunnel: { [`${DNS}:443`]: true } }) });
+  assert.equal((await T.publish(tcp.exec, HTTPS, PHONE)).state, 'other-serve');
+  // A Funnel to some other site, or the listener inside the tailnet only, is no reason to wait.
+  assert.equal(T.plan({ status: running, entries: [{ port: 443, target: 'http://127.0.0.1:3000', funnel: true }], httpsPort: HTTPS, phonePort: PHONE }).state, 'publish');
+  assert.equal(T.plan({ status: running, entries: [{ port: 443, target: listener, funnel: false }], httpsPort: HTTPS, phonePort: PHONE }).state, 'publish');
+  assert.equal(T.plan({ status: running, entries: [{ port: 443, target: `http://127.0.0.1:${PHONE + 1}`, funnel: true }], httpsPort: HTTPS, phonePort: PHONE }).state, 'publish');
+  [other, same, tcp].forEach(r => neverFunnel(r.calls));
+});
+
 test('the runner refuses funnel and anything but status and serve, before any program starts', async () => {
   const run = T.runner(process.execPath);
   await assert.rejects(run(['funnel', '--bg', '8443']), /never uses funnel/);

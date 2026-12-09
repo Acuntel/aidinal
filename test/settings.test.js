@@ -26,6 +26,24 @@ const BROKEN_COPY = /[\u{2014}\u{FE0F}\p{Emoji_Presentation}]|[\p{L}\p{N}]!+/u;
 const door = (ctx, name, payload, sender = SETTINGS) => ctx.doors.run(name, payload, sender);
 const rowsOf = sections => sections.flatMap(s => s.rows);
 const noHelper = Object.freeze({ findAhk: () => '', listProcesses: async () => [], spawn: () => { throw new Error('The key helper must not start here.'); } });
+const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+const AHK = path.join('X:', 'AutoHotkey', 'v2', 'AutoHotkey64.exe');
+const OWN_SCRIPTS = Object.freeze([Object.freeze({ name: 'AutoHotkey64.exe', cmd: 'AutoHotkey64.exe D:\\code\\aidinal\\setup\\pc\\shortcuts.ahk' })]);
+const HELPER_ON = Object.freeze({ shortcuts: { overrides: {}, runAhk: true } });
+const changedSent = ctx => ctx.called('send').filter(args => args[0] === 'settings' && args[1] === 'settings.changed').length;
+const helperRow = sections => rowsOf(sections).find(r => r.key === 'shortcuts.runAhk');
+const anywhereNote = list => list.groups.find(g => g.id === 'anywhere').note;
+
+/** A stand-in for spawn that keeps every AutoHotkey process it was asked for. */
+function fakeProcs() {
+  const procs = [];
+  const spawn = (...args) => {
+    const p = { args, handlers: {}, killed: 0, on(name, f) { this.handlers[name] = f; }, kill() { this.killed += 1; } };
+    procs.push(p);
+    return p;
+  };
+  return { procs, spawn };
+}
 
 function tempDirs(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p12-settings-'));
@@ -413,10 +431,87 @@ test('the key helper waits while Brady\'s own scripts run, says so once, and nev
   let listed = 0;
   const smoke = await app(t, { config: { shortcuts: { overrides: {}, runAhk: true } }, overrides: { SMOKE: true },
     deps: { findAhk: () => ahk, listProcesses: async () => { listed += 1; return []; }, spawn } });
-  assert.deepEqual([spawned.length, listed, smoke.ctx.notices.length], [0, 0, 0]);
+  await door(smoke.ctx, 'settings.sections');
+  await door(smoke.ctx, 'settings.commands');
+  await flush();
+  assert.deepEqual([spawned.length, listed, smoke.ctx.notices.length], [0, 0, 0], 'the page asking in the self-check lists nothing either');
   const missing = await app(t, { config: { shortcuts: { overrides: {}, runAhk: true } }, deps: { findAhk: () => '', spawn } });
   assert.match(missing.ctx.notices[0], /AutoHotkey v2 is not installed/);
   assert.equal(spawned.length, 0);
+});
+
+test('the page hears when the key helper decides after a late process list, and then shows why it waits', async t => {
+  let answer = () => {};
+  const listProcesses = () => new Promise(resolve => { answer = resolve; });
+  const { procs, spawn } = fakeProcs();
+  const { ctx } = await app(t, { deps: { findAhk: () => AHK, listProcesses, spawn } });
+  const on = await door(ctx, 'settings.set', { key: 'shortcuts.runAhk', value: true });
+  assert.equal(on.ok, true);
+  assert.deepEqual([helperRow(on.sections).value, helperRow(on.sections).note], [true, ''], 'the answer comes before the list does');
+  const before = changedSent(ctx);
+  answer(OWN_SCRIPTS);
+  await flush();
+  assert.ok(changedSent(ctx) > before, 'the page is told the helper decided');
+  assert.match(helperRow(await door(ctx, 'settings.sections')).note, /own AutoHotkey scripts are running/);
+  assert.match(anywhereNote(await door(ctx, 'settings.commands')), /own AutoHotkey scripts are running/);
+  assert.deepEqual([procs.length, ctx.notices.length], [0, 1]);
+});
+
+test('once Brady\'s own scripts stop, the key helper starts the next time the page asks, and it stops when they run again', async t => {
+  let running = OWN_SCRIPTS;
+  const { procs, spawn } = fakeProcs();
+  const { ctx, dirs } = await app(t, { config: HELPER_ON, deps: { findAhk: () => AHK, listProcesses: async () => running, spawn } });
+  assert.deepEqual([procs.length, ctx.notices.length], [0, 1]);
+  await door(ctx, 'settings.sections');
+  await flush();
+  assert.deepEqual([procs.length, ctx.notices.length], [0, 1], 'while they run, asking again starts nothing and says nothing new');
+  running = [];
+  const before = changedSent(ctx);
+  await door(ctx, 'settings.sections');
+  await flush();
+  assert.equal(procs.length, 1, 'the key helper starts');
+  assert.deepEqual(procs[0].args.slice(0, 2), [AHK, [path.join(dirs.userData, 'generated', 'aidinal.ahk'), process.execPath, String(process.pid)]]);
+  assert.ok(changedSent(ctx) > before, 'and the page is told');
+  assert.equal(helperRow(await door(ctx, 'settings.sections')).note, 'The key helper is running.');
+  await flush();
+  running = OWN_SCRIPTS;
+  await door(ctx, 'settings.commands');
+  await flush();
+  assert.equal(procs[0].killed, 1, 'both would catch the same keys, so Aidinal\'s helper stops');
+  assert.match(helperRow(await door(ctx, 'settings.sections')).note, /own AutoHotkey scripts are running/);
+  assert.match(anywhereNote(await door(ctx, 'settings.commands')), /own AutoHotkey scripts are running/);
+  await flush();
+  assert.equal(procs.length, 1);
+});
+
+test('when the process list cannot be read the key helper waits, and starts the next time the page asks and the list is clear', async t => {
+  let broken = true;
+  const { procs, spawn } = fakeProcs();
+  const listProcesses = async () => { if (broken) throw new Error('PowerShell did not answer'); return []; };
+  const { ctx } = await app(t, { config: HELPER_ON, deps: { findAhk: () => AHK, listProcesses, spawn } });
+  assert.equal(procs.length, 0);
+  assert.match(ctx.notices[0], /could not see which AutoHotkey scripts are running/);
+  assert.match(ctx.notices[0], /open settings/, 'it says when it looks again');
+  broken = false;
+  await door(ctx, 'settings.sections');
+  await flush();
+  assert.equal(procs.length, 1);
+  assert.equal(helperRow(await door(ctx, 'settings.sections')).note, 'The key helper is running.');
+});
+
+test('AutoHotkey installed while Aidinal runs: the key helper switch opens up the next time the page asks', async t => {
+  let installed = '';
+  const { ctx } = await app(t, { deps: { findAhk: () => installed } });
+  const missing = helperRow(await door(ctx, 'settings.sections'));
+  assert.equal(missing.disabled, true);
+  assert.match(missing.note, /AutoHotkey v2 is not installed/);
+  installed = AHK;
+  const before = changedSent(ctx);
+  const found = helperRow(await door(ctx, 'settings.sections'));
+  assert.deepEqual([found.disabled, found.note], [false, ''], 'the answer itself is current');
+  assert.ok(changedSent(ctx) > before, 'and any other open page is told');
+  assert.match(anywhereNote(await door(ctx, 'settings.commands')), /off in settings/);
+  assert.deepEqual(ctx.notices, []);
 });
 
 // ---------- the page ----------
@@ -454,12 +549,27 @@ test('web/settings.js draws every row kind from data and escapes what it shows',
   assert.match(page.commandsHtml(null), /class="empty"/);
 });
 
+test('web/settings.js draws a refused setting in its own row: the reason by the control and tied to it, and a refused path kept in its box', () => {
+  const refused = { workdir: { value: 'D:\\New <b>', error: 'Refused & why.' }, 'live.enabled': { error: 'Not saved.' }, 'look.jiggle': { error: 'No.' }, person: { error: 'No.' } };
+  const html = page.sectionsHtml(SAMPLE, refused);
+  const box = /<input type="text" class="field"[^>]*>/.exec(html)[0];
+  assert.ok(box.includes('value="D:\\New &lt;b&gt;"'), box);
+  assert.ok(box.includes('aria-invalid="true"') && box.includes('aria-describedby="x-workdir"'), box);
+  assert.match(html, /<span class="refused" id="x-workdir">Refused &amp; why\.<\/span><\/li>/, 'under the box, at the end of its row');
+  assert.match(html, /role="switch"[^>]*aria-describedby="x-live-enabled"/);
+  assert.match(html, /<span class="refused" id="x-live-enabled">Not saved\.<\/span><\/div>/, 'beside the switch, under its words');
+  assert.match(html, /type="range"[^>]*aria-describedby="x-look-jiggle"/);
+  assert.match(html, /class="choice" role="group"[^>]*aria-describedby="x-person"/);
+  assert.equal(page.sectionsHtml(SAMPLE, null), page.sectionsHtml(SAMPLE), 'nothing refused draws as before');
+  assert.ok(!page.sectionsHtml(SAMPLE, { nope: { error: 'No.' } }).includes('refused'), 'a key no row shows draws nothing');
+});
+
 // Just enough of a page for web/settings.js: elements with ids, data attributes, classes and listeners. innerHTML is
 // kept as text, so a test reads what the page drew.
 function fakeElement({ classes = [], dataset = {}, attrs = {}, value = '', disabled = false } = {}) {
   const listeners = {}, attributes = { ...attrs }, found = {};
   const el = {
-    textContent: '', innerHTML: '', hidden: false, disabled, value, dataset: { ...dataset }, found, focused: 0, blurred: 0,
+    textContent: '', innerHTML: '', hidden: false, disabled, value, dataset: { ...dataset }, found, focused: 0, blurred: 0, removed: 0, selection: null,
     style: { props: {}, setProperty(name, v) { this.props[name] = v; } },
     classList: { contains: c => classes.includes(c) },
     setAttribute(name, v) { attributes[name] = String(v); }, getAttribute: name => (name in attributes ? attributes[name] : null),
@@ -467,7 +577,8 @@ function fakeElement({ classes = [], dataset = {}, attrs = {}, value = '', disab
     addEventListener(name, f) { (listeners[name] = listeners[name] || []).push(f); },
     fire(name, e) { (listeners[name] || []).forEach(f => f(e)); },
     closest: () => el, querySelector: sel => found[sel] || null, contains: () => true,
-    focus() { el.focused += 1; }, blur() { el.blurred += 1; },
+    focus() { el.focused += 1; }, blur() { el.blurred += 1; }, remove() { el.removed += 1; },
+    setSelectionRange(start, end) { el.selection = [start, end]; },
   };
   return el;
 }
@@ -475,8 +586,9 @@ function fakeElement({ classes = [], dataset = {}, attrs = {}, value = '', disab
 function fakePage(answers) {
   const els = { settings: fakeElement(), commands: fakeElement(), status: fakeElement(), title: fakeElement() };
   els.commands.hidden = true;
+  const extra = {};
   const tabs = ['settings', 'commands'].map(view => fakeElement({ dataset: { view } }));
-  const doc = { title: '', readyState: 'complete', activeElement: null, getElementById: id => els[id] || null, querySelectorAll: sel => (sel === '[data-view]' ? tabs : []) };
+  const doc = { title: '', readyState: 'complete', activeElement: null, getElementById: id => els[id] || extra[id] || null, querySelectorAll: sel => (sel === '[data-view]' ? tabs : []) };
   const calls = [], events = {}, rootListeners = {};
   const shell = {
     async call(name, payload) {
@@ -488,7 +600,7 @@ function fakePage(answers) {
     on(name, cb) { events[name] = cb; return () => {}; },
   };
   const root = { aidinal: shell, addEventListener(name, f) { rootListeners[name] = f; } };
-  return { els, tabs, doc, calls, events, rootListeners, root, named: name => calls.filter(c => c[0] === name) };
+  return { els, extra, tabs, doc, calls, events, rootListeners, root, named: name => calls.filter(c => c[0] === name) };
 }
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -535,7 +647,8 @@ test('the live page keeps a refused folder in its box, puts a refused switch bac
   const field = fakeElement({ classes: ['field'], dataset: { key: 'workdir' }, value: 'some folder', attrs: { 'aria-invalid': 'true' } });
   p.els.settings.fire('change', { target: field });
   await settle();
-  assert.deepEqual([field.getAttribute('aria-invalid'), p.els.status.textContent, p.els.status.dataset.tone], ['true', 'The work folder is not a full path, so choose a full path.', 'error']);
+  assert.deepEqual([p.els.status.textContent, p.els.status.dataset.tone], ['The work folder is not a full path, so choose a full path.', 'error']);
+  assert.match(p.els.settings.innerHTML, /<input type="text" class="field" value="some folder"[^>]*aria-invalid="true"/, 'the refused path stays in its box, marked');
   p.els.settings.fire('keydown', { target: field, key: 'Enter' });
   assert.equal(field.blurred, 1, 'Enter leaves the box, which saves it');
   p.els.settings.fire('click', { target: null });
@@ -559,6 +672,78 @@ test('the live page keeps a refused folder in its box, puts a refused switch bac
   p.tabs[1].fire('click');
   await settle();
   assert.equal(p.els.title.textContent, 'Commands', 'the tabs switch the view');
+});
+
+test('a refused folder keeps the typed path and its reason through a focus reload and other saves, until it is saved or edited', async () => {
+  const typed = 'D:\\Work\\New';
+  const refusal = `The work folder ${typed} does not exist, so make it or choose another folder.`;
+  let refuse = true;
+  const p = fakePage({ 'settings.start': { view: 'settings' }, 'settings.sections': SAMPLE, 'settings.commands': COMMANDS,
+    'settings.set': ({ key }) => (key === 'workdir' && refuse ? { error: refusal } : { ok: true, row: {}, sections: SAMPLE }) });
+  page.boot(p.root, p.doc);
+  await settle();
+  const box = () => (/<input type="text" class="field"[^>]*>/.exec(p.els.settings.innerHTML) || [''])[0];
+  const kept = when => {
+    assert.ok(box().includes(`value="${typed}"`), `${when}: the box holds the typed path, not ${box()}`);
+    assert.ok(box().includes('aria-invalid="true"') && box().includes('aria-describedby="x-workdir"'), `${when}: the box is marked`);
+    assert.ok(p.els.settings.innerHTML.includes(`<span class="refused" id="x-workdir">${refusal}</span>`), `${when}: the reason is in its row`);
+  };
+  const typeIn = value => p.els.settings.fire('change', { target: fakeElement({ classes: ['field'], dataset: { key: 'workdir' }, value }) });
+  typeIn(typed);
+  await settle();
+  kept('refused');
+  p.rootListeners.focus();
+  await settle();
+  kept('the window got focus again');
+  p.els.settings.fire('click', { target: fakeElement({ classes: ['switch'], dataset: { key: 'live.enabled' }, attrs: { 'aria-checked': 'true' } }) });
+  await settle();
+  kept('another setting saved');
+  p.events['settings.changed']();
+  await settle();
+  kept('something else changed');
+  const note = fakeElement();
+  p.extra['x-workdir'] = note;
+  const editing = fakeElement({ classes: ['field'], dataset: { key: 'workdir' }, value: 'D:\\Work\\Ne', attrs: { 'aria-invalid': 'true', 'aria-describedby': 'x-workdir' } });
+  p.els.settings.fire('input', { target: editing });
+  assert.deepEqual([editing.getAttribute('aria-invalid'), editing.getAttribute('aria-describedby'), note.removed], [null, null, 1], 'an edit makes the box the person\'s again');
+  p.rootListeners.focus();
+  await settle();
+  assert.ok(!box().includes('aria-invalid') && !p.els.settings.innerHTML.includes('class="refused"'), 'nothing refused is drawn after an edit');
+  typeIn(typed);
+  await settle();
+  kept('refused again');
+  refuse = false;
+  typeIn(typed);
+  await settle();
+  assert.ok(!p.els.settings.innerHTML.includes('class="refused"'), 'saved, the reason goes');
+  assert.deepEqual([p.els.status.textContent, p.els.status.dataset.shown], ['Saved.', '']);
+});
+
+test('a refused switch goes back and says why in its own row, and the status line says it to screen readers only', async () => {
+  const refusal = 'Aidinal could not read your settings file when it started, so it saves no settings until it starts again.';
+  const p = fakePage({ 'settings.start': { view: 'settings' }, 'settings.sections': SAMPLE, 'settings.commands': COMMANDS, 'settings.set': { error: refusal } });
+  page.boot(p.root, p.doc);
+  await settle();
+  p.els.settings.fire('click', { target: fakeElement({ classes: ['switch'], dataset: { key: 'live.enabled' }, attrs: { 'aria-checked': 'true' } }) });
+  await settle();
+  assert.match(p.els.settings.innerHTML, /role="switch" aria-checked="true"[^>]*aria-describedby="x-live-enabled"/, 'back as it is saved, and tied to its reason');
+  assert.ok(p.els.settings.innerHTML.includes(`<span class="refused" id="x-live-enabled">${refusal}</span>`));
+  assert.deepEqual([p.els.status.textContent, p.els.status.dataset.tone, p.els.status.dataset.shown], [refusal, 'error', 'row'], 'said once on screen, in the row');
+  p.rootListeners.focus();
+  await settle();
+  assert.ok(p.els.settings.innerHTML.includes('id="x-live-enabled"'), 'a reload keeps it');
+});
+
+test('a redraw while the person types keeps what is in the box and where the caret is', async () => {
+  const p = fakePage({ 'settings.start': { view: 'settings' }, 'settings.sections': SAMPLE, 'settings.commands': COMMANDS });
+  page.boot(p.root, p.doc);
+  await settle();
+  const again = fakeElement();
+  p.els.settings.found['[data-key="workdir"]'] = again;
+  p.doc.activeElement = Object.assign(fakeElement({ classes: ['field'], dataset: { key: 'workdir' }, value: 'D:\\Half typ' }), { selectionStart: 4, selectionEnd: 6 });
+  p.events['settings.changed']();
+  await settle();
+  assert.deepEqual([again.value, again.focused, again.selection], ['D:\\Half typ', 1, [4, 6]]);
 });
 
 test('the live page says so when Aidinal does not answer, and reads an odd answer as no answer', async () => {

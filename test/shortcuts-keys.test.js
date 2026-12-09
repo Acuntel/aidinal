@@ -51,6 +51,34 @@ test('shortcuts.json validates and keeps the entries and timings the format name
   assert.ok(file.shortcuts.some(s => s.owner === 'ahk' && s.gesture.type === 'chord'), 'the key helper has chords');
 });
 
+// formats.md's own example of the shortcuts file, word for word: no group and no label, and an ahk entry with no action.
+const FORMAT_EXAMPLE = Object.freeze({ v: 1, timings: { ...FORMAT_TIMINGS }, shortcuts: [
+  { id: 'talk', say: TALK_SAY, gesture: { type: 'hold', key: '{engine.talkKey}' }, owner: 'engine' },
+  { id: 'send', gesture: { type: 'press', key: 'Enter' }, where: 'orb', action: 'orb.send', owner: 'app' },
+  { id: 'view', gesture: { type: 'press', key: 'Ctrl+Shift+T' }, where: 'orb', action: 'orb.toggleView', owner: 'app' },
+  { id: 'copy-or-paste', gesture: { type: 'chord', keys: ['Z', 'X'] }, owner: 'ahk' },
+] });
+const soOnce = p => assert.ok((p.match(/\bso\b/g) || []).length <= 1, `"so" once: ${p}`);
+
+test('the shape formats.md writes validates: the group comes from the owner, the label from the say or the id, and an ahk entry named for its action does it', () => {
+  const before = JSON.stringify(FORMAT_EXAMPLE);
+  const { file, problems } = S.validate(FORMAT_EXAMPLE);
+  assert.deepEqual(problems, []);
+  assert.equal(JSON.stringify(FORMAT_EXAMPLE), before, 'the input is not changed');
+  assert.deepEqual(file.shortcuts.map(s => s.id), ['talk', 'send', 'view', 'copy-or-paste'], 'all four entries are kept');
+  assert.deepEqual(file.shortcuts.map(s => s.group), ['talking', 'orbs', 'orbs', 'anywhere']);
+  assert.deepEqual(file.shortcuts.map(s => s.label), ['Hold the talk key and talk', 'Send', 'View', 'Copy or paste']);
+  assert.equal(file.shortcuts[3].action, 'copy-or-paste');
+  const rows = S.commandsList(FORMAT_EXAMPLE, {}, LOCALFLOW).groups.flatMap(g => g.rows);
+  assert.deepEqual(rows.map(r => r.id), ['talk', 'send', 'view', 'copy-or-paste'], 'the Commands list shows the same shape as it is written');
+  assert.ok(S.toAhk(file).includes('"zx", "copy-or-paste"'), 'and the key helper gets its chord');
+  const lost = S.validate({ shortcuts: [{ id: 'mystery', gesture: { type: 'chord', keys: ['Q', 'W'] }, owner: 'ahk' }] });
+  assert.deepEqual(lost.file.shortcuts, [], 'an ahk entry whose id names no action still needs one');
+  assert.equal(lost.problems.length, 1);
+  assert.match(lost.problems[0], /^The shortcut mystery needs an action the key helper knows/);
+  lost.problems.forEach(soOnce);
+});
+
 test('validate leaves out each broken entry with one sentence, and keeps the rest', () => {
   const view = entry('view', 'app', { type: 'press', key: 'Ctrl+Shift+Y' }, { where: 'orb', action: 'orb.toggleView' });
   const bad = { v: 1, timings: { ...FORMAT_TIMINGS, fastMs: -5 }, shortcuts: [
@@ -61,13 +89,15 @@ test('validate leaves out each broken entry with one sentence, and keeps the res
     entry('one', 'ahk', { type: 'chord', keys: ['Z'] }, { action: 'terminal' }),
     entry('eng', 'engine', { type: 'hold', key: 'F13' }),
     entry('same', 'app', { type: 'press', key: 'Ctrl+Shift+Y' }, { where: 'orb', action: 'orb.send' }),
+    entry('helper', 'ahk', { type: 'chord', keys: ['Q', 'W'] }, { action: 'nothing-known' }),
     'not an entry',
   ] };
   const { file, problems } = S.validate(bad);
   assert.deepEqual(file.shortcuts.map(s => s.id), ['view']);
   assert.equal(file.timings.fastMs, 70, 'a bad timing goes back to its default');
-  assert.equal(problems.length, 8, problems.join('\n'));
+  assert.equal(problems.length, 9, problems.join('\n'));
   problems.forEach(p => assert.match(p, SENTENCE));
+  problems.forEach(soOnce);
   assert.ok(problems.some(p => p.includes('Plain Ctrl+T always reaches Claude Code')), 'Ctrl+T is never taken');
   assert.ok(problems.some(p => p.includes('same keys')), 'two app keys on one combination');
   const none = S.validate(null);
@@ -99,6 +129,39 @@ test('load applies the person\'s changes by id, keeps a default when a change is
   assert.deepEqual(missing.shortcuts, []);
   assert.equal(missing.problems.length, 1);
   assert.match(missing.problems[0], SENTENCE);
+});
+
+test('a change onto keys another shortcut has is refused and keeps its default, and a second tap never pairs with another chord', () => {
+  const taken = loaded({ send: { gesture: { type: 'press', key: 'Ctrl+Shift+T' } } });
+  assert.deepEqual([byId(taken, 'send').gesture.key, byId(taken, 'view').gesture.key], ['Enter', 'Ctrl+Shift+T'], 'the shortcut that has the keys keeps them');
+  assert.deepEqual(taken.problems, ['The change to send uses the same keys as view, so its default is kept.']);
+  const onto = loaded({ view: { gesture: { type: 'press', key: 'Enter' } } });
+  assert.deepEqual([byId(onto, 'view').gesture.key, byId(onto, 'send').gesture.key], ['Ctrl+Shift+T', 'Enter'], 'refused, it keeps its default like any other change');
+  assert.deepEqual(onto.problems, ['The change to view uses the same keys as send, so its default is kept.']);
+  const shot = loaded({ screenshot: { gesture: { type: 'chord', keys: ['Z', 'X'] } } });
+  assert.deepEqual(byId(shot, 'screenshot').gesture.keys, ['Z', 'C']);
+  assert.deepEqual(byId(shot, 'last-shot').gesture, { type: 'chord', keys: ['Z', 'C'], twice: true }, 'the second tap stays with its own chord');
+  assert.deepEqual(shot.problems, ['The change to screenshot uses the same keys as copy-or-paste, so its default is kept.']);
+  const text = S.toAhk(shot);
+  assert.ok(text.includes('twice := Map("screenshot", "last-shot")'), 'two taps of the screenshot chord still paste the last one');
+  assert.ok(!text.includes('"copy-or-paste", "last-shot"'), 'and Z with X never waits for a second tap');
+  assert.deepEqual(play([['z', 0], ['x', 30]], shot).outs, [{ do: 'fire', action: 'copy-or-paste', t: 30 }]);
+  const freed = loaded({ send: { gesture: { type: 'press', key: 'Ctrl+Shift+T' } }, view: { off: true } });
+  assert.deepEqual([byId(freed, 'send').gesture.key, byId(freed, 'view')], ['Ctrl+Shift+T', undefined], 'keys a shortcut turned off gave back can be taken, in any order');
+  assert.deepEqual(freed.problems, []);
+});
+
+test('two changes may trade keys, and a second tap still follows its own chord', () => {
+  const traded = loaded({ send: { gesture: { type: 'press', key: 'Ctrl+Shift+T' } }, view: { gesture: { type: 'press', key: 'Enter' } } });
+  assert.deepEqual([byId(traded, 'send').gesture.key, byId(traded, 'view').gesture.key, traded.problems], ['Ctrl+Shift+T', 'Enter', []]);
+  const chords = loaded({ screenshot: { gesture: { type: 'chord', keys: ['Z', 'X'] } }, 'copy-or-paste': { gesture: { type: 'chord', keys: ['Z', 'C'] } } });
+  assert.deepEqual(chords.problems, []);
+  assert.deepEqual([byId(chords, 'screenshot').gesture.keys, byId(chords, 'copy-or-paste').gesture.keys], [['Z', 'X'], ['Z', 'C']]);
+  assert.deepEqual(byId(chords, 'last-shot').gesture, { type: 'chord', keys: ['Z', 'X'], twice: true });
+  assert.ok(S.toAhk(chords).includes('twice := Map("screenshot", "last-shot")'));
+  const both = loaded({ send: { gesture: { type: 'press', key: 'F5' } }, view: { gesture: { type: 'press', key: 'F5' } } });
+  assert.deepEqual([byId(both, 'send').gesture.key, byId(both, 'view').gesture.key], ['F5', 'Ctrl+Shift+T'], 'two changes onto the same new keys: the first keeps them');
+  assert.deepEqual(both.problems, ['The change to view uses the same keys as send, so its default is kept.']);
 });
 
 // ---------- the Commands list ----------
