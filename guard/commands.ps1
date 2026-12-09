@@ -168,12 +168,16 @@ function Test-AnyAssign([string]$cmd) {
 # or bash's cdable_vars (cd X goes to $X): bash's cd may then go where the guard cannot follow (see Set-FolderTo).
 $script:CdPathRx = New-Regex '(?<![\w$])(?<!\$\{)CDPATH\b|\$\{CDPATH:?=|\bcdable_vars\b'
 
+# What a text needs for any pattern of AssignedRx to match in it, besides an =.
+$script:AssignHintRx = New-Regex '\b(?:for|select|read|printf|mapfile|readarray|getopts)\b|env:|SetEnvironmentVariable'
+
 # The names a command sets, read in the command as written and in $plain, the same with its quotes and escapes gone
 # (read "X", export "X=1" and printf -v 'X' set X too). * stands for every name (see AnyAssignRx).
 function Get-AssignedNames([string]$cmd, [string]$plain = '') {
   $names = @{}
   $texts = if ($plain -and $plain -cne $cmd) { @($cmd, $plain) } else { @($cmd) }
   foreach ($text in $texts) {
+    if ($text.IndexOf('=') -lt 0 -and -not $script:AssignHintRx.IsMatch($text)) { continue }
     foreach ($shell in 'bash', 'powershell', 'cmd') {
       foreach ($m in $script:AssignedRx[$shell].Matches($text)) {
         foreach ($c in $m.Groups['n'].Captures) { $names[$c.Value] = $true }
