@@ -30,6 +30,8 @@ test('load gives the board with orbs, inbox and notes, whatever the file holds',
   fs.writeFileSync(file, JSON.stringify({ orbs: { k1: { name: 'Shop' }, k2: 'odd', k3: [] }, inbox: { k1: [{ from: 'Prices', text: 'Hi', at: T }, 'odd'], k2: 'odd' }, notes: [{ from: 'Shop', text: 'x', at: T }, 7], extra: 1 }));
   assert.deepEqual(board.load(file), { orbs: { k1: { name: 'Shop' } }, inbox: { k1: [{ from: 'Prices', text: 'Hi', at: T }] }, notes: [{ from: 'Shop', text: 'x', at: T }], extra: 1 });
   assert.deepEqual(board.load(''), { orbs: {}, inbox: {}, notes: [] });
+  assert.deepEqual(board.whole(JSON.parse(fs.readFileSync(file, 'utf8'))), board.load(file), 'a board read elsewhere takes the same shape');
+  for (const odd of [null, 'text', [1], 7]) assert.deepEqual(board.whole(odd), { orbs: {}, inbox: {}, notes: [] });
 });
 
 test('a prompt says what the orb was asked, that it is working, and its session', () => {

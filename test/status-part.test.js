@@ -1,0 +1,341 @@
+'use strict';
+// parts/20-status.js: on each orb's 300 ms beat the status part folds the lines its hooks wrote, the task notes in its
+// transcript and its workflows' files into its status, and is the one writer of board.json, status.json, context.txt,
+// touching-others.json and go-ahead.json. Waits, ends, failures, held prompts, problems and notices become lines in the
+// Needs you list, and the list's buttons act through it. All on a fake ctx with temp folders
+// (test/fixtures/status-part/helpers.js): no window, no Claude Code, no real user folder.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const H = require('./fixtures/status-part/helpers.js');
+const gates = require('../lib/hook-prewrite.js');
+const contextBlock = require('../lib/context-block.js');
+
+const ago = ms => Date.now() - ms;
+const session = (tp, t, source = 'startup') => ({ t, e: 'session', session: 's1', tp, source });
+const prompt = (tp, t, task) => ({ t, e: 'prompt', session: 's1', tp, task });
+const stop = (tp, t, extra = {}) => ({ t, e: 'stop', session: 's1', tp, ...extra });
+const readContext = rec => fs.readFileSync(path.join(rec.dir, 'context.txt'), 'utf8');
+
+// ---------- the beat, satellites and the four signals ----------
+
+test('the beat folds an orb\'s lines into status.json, glows working while a satellite runs, and its task note ends it', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  assert.equal(t.beat(rec), '', 'nothing is shown before the first line');
+  const tr = H.transcript(t);
+  const t0 = ago(10000);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Build the shop'),
+    { t: t0 + 20, e: 'pre', id: 'toolu_b1', tool: 'Bash', say: 'Run the build in the background', bg: true },
+    { t: t0 + 30, e: 'post', id: 'toolu_b1', tool: 'Bash', ok: true, bg: true, bgId: 'bshell1' },
+    stop(tr.tp, t0 + 40, { did: ['Started the build.'], bgTasks: [{ id: 'bshell1', type: 'shell', status: 'running' }] }));
+  assert.match(t.beat(rec), /^working \d+$/, 'the main turn ended, and its background shell keeps the orb working');
+  const s = H.statusOf(rec);
+  assert.deepEqual([s.state, s.sats.shells, s.workspace, s.owner, s.computer, s.model], ['working', { running: 1, done: 0 }, 'shop', 'pat', 'patpc0a1b', { id: 'sonnet', name: 'Sonnet' }]);
+  tr.note({ taskId: 'bshell1', toolUseId: 'toolu_b1', at: t0 + 50 });
+  assert.match(t.beat(rec), /^done \d+$/, 'done follows the task note');
+  assert.deepEqual(H.statusOf(rec).sats.shells, { running: 0, done: 1 });
+  const ends = () => H.readLines(rec).filter(l => l.e === 'bgend');
+  assert.deepEqual(ends().map(l => [l.bgId, l.status, l.t]), [['bshell1', 'completed', t0 + 50]], 'the note\'s end is written as a bgend line');
+  t.beat(rec);
+  assert.equal(ends().length, 1, 'a line the part wrote is read back and never folded or written twice');
+  const sent = t.ctx.called('send').filter(a => a[1] === 'status');
+  assert.ok(sent.length >= 2, 'evt:status follows each change');
+  assert.ok(sent.every(a => Array.isArray(a[0]) && a[0].includes(rec) && !('local' in a[2])), 'evt:status goes to the orb and the hub, without local');
+});
+
+test('a later Stop list that leaves a running task out ends it, bgTasks [] ends them all, and a Stop with no list ends none', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const t0 = ago(10000);
+  const bg = (n, at) => [{ t: at, e: 'pre', id: `toolu_${n}`, tool: 'Bash', say: `Build part ${n}`, bg: true }, { t: at + 1, e: 'post', id: `toolu_${n}`, tool: 'Bash', ok: true, bg: true, bgId: `bshell${n}` }];
+  const running = (...ids) => ids.map(id => ({ id, type: 'shell', status: 'running' }));
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Build both parts'), ...bg(1, t0 + 20), ...bg(2, t0 + 30), stop(tr.tp, t0 + 40, { bgTasks: running('bshell1', 'bshell2') }));
+  t.beat(rec);
+  H.hookLines(rec, stop(tr.tp, t0 + 50));
+  t.beat(rec);
+  assert.deepEqual(H.statusOf(rec).sats.shells, { running: 2, done: 0 }, 'a Stop without a list says nothing about the tasks');
+  H.hookLines(rec, stop(tr.tp, t0 + 60, { bgTasks: running('bshell2') }));
+  assert.match(t.beat(rec), /^working /);
+  assert.deepEqual(H.statusOf(rec).sats.shells, { running: 1, done: 1 });
+  H.hookLines(rec, stop(tr.tp, t0 + 70, { bgTasks: [] }));
+  assert.match(t.beat(rec), /^done /);
+  assert.deepEqual(H.readLines(rec).filter(l => l.e === 'bgend').map(l => [l.bgId, l.t]), [['bshell1', t0 + 60], ['bshell2', t0 + 70]]);
+});
+
+test('a workflow whose agents run no hooks gets them from its files, and they end with its task note', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const t0 = ago(10000);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Review the shop'),
+    { t: t0 + 20, e: 'pre', id: 'toolu_w', tool: 'Workflow', say: 'Run the review workflow' },
+    { t: t0 + 30, e: 'post', id: 'toolu_w', tool: 'Workflow', ok: true, bg: true, bgId: 'wtask1', wf: { taskId: 'wtask1', runId: 'wf_run1' } },
+    stop(tr.tp, t0 + 40, { bgTasks: [{ id: 'wtask1', type: 'workflow', status: 'running' }] }));
+  t.beat(rec);
+  const run = path.join(tr.tp.replace(/\.jsonl$/, ''), 'subagents', 'workflows', 'wf_run1');
+  fs.mkdirSync(run, { recursive: true });
+  for (const id of ['a1', 'a2']) {
+    fs.writeFileSync(path.join(run, `agent-${id}.jsonl`), '');
+    fs.writeFileSync(path.join(run, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'workflow-subagent', model: 'claude-sonnet-5-5', inWorkflowRun: true }));
+  }
+  assert.match(t.beat(rec), /^working /);
+  const during = H.statusOf(rec);
+  assert.deepEqual(during.sats.agents, { running: 2, done: 0 }, 'the workflow counts its agents, not itself');
+  assert.deepEqual(during.satellites.filter(x => x.kind === 'agent').map(x => x.model), ['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+  tr.note({ taskId: 'wtask1', at: t0 + 60 });
+  assert.match(t.beat(rec), /^done /);
+  assert.deepEqual(H.statusOf(rec).sats.agents, { running: 0, done: 2 });
+});
+
+// ---------- the board, notes and @Name messages ----------
+
+test('the part is the one writer of board.json: main.js\'s own writes come through it, and a Stop\'s notes and @Name lines reach the right inbox', () => {
+  const file = path.join(H.tempDir('board'), 'board.json');
+  fs.writeFileSync(file, JSON.stringify({ orbs: {}, inbox: {}, notes: [{ from: 'Shop', text: 'An older note.', at: 1 }] }));
+  const t = H.setup({ board: { file, read: () => ({}), write: () => { throw new Error('main.js wrote the board itself.'); } } });
+  t.ctx.board.write(b => { b.notes.push({ from: 'Shell', text: 'A note from main.', at: 2 }); });
+  assert.deepEqual(H.readJson(file).notes.map(n => n.text), ['An older note.', 'A note from main.']);
+  const [a, b] = [H.openOrb(t), H.openOrb(t, { id: 'opus', boardName: 'Opus' })];
+  const [ta, tb] = [H.transcript(t, 'a'), H.transcript(t, 'b')];
+  const t0 = ago(10000);
+  H.hookLines(b, session(tb.tp, t0), prompt(tb.tp, t0 + 5, 'Totals'));
+  t.beat(b);
+  ta.reply('**Did**\n- Moved the tax row.\n\n**For the team**\n- @Totals: The tax row moved.\n- The build is green.', t0 + 30);
+  H.hookLines(a, session(ta.tp, t0 + 10), prompt(ta.tp, t0 + 20, 'Prices'), stop(ta.tp, t0 + 40, { did: ['Moved the tax row.'] }));
+  t.beat(a);
+  const saved = H.readJson(file);
+  assert.deepEqual([saved.orbs[a.key].task, saved.orbs[a.key].last, saved.orbs[a.key].status], ['Prices', 'Moved the tax row.', 'idle']);
+  assert.deepEqual(saved.inbox[b.key].map(m => [m.from, m.text]), [['Prices', 'The tax row moved.']]);
+  assert.deepEqual(saved.notes.slice(-2).map(n => [n.from, n.to || '', n.text]), [['Prices', 'Totals', 'The tax row moved.'], ['Prices', '', 'The build is green.']]);
+  t.beat(b);
+  const block = readContext(b);
+  assert.match(block, /Messages to you:\n- Prices: The tax row moved\./);
+  assert.match(block, /Team notes:\n- Shop: An older note\.\n- Shell: A note from main\.\n- Prices: The build is green\./);
+  assert.match(block, /Orbs right now:\n- Pat, "Prices", done\./);
+  H.hookLines(b, { ...prompt(tb.tp, t0 + 50, 'Totals again'), ctx: contextBlock.hashOf(block) });
+  t.beat(b);
+  assert.equal(H.readJson(file).inbox[b.key], undefined, 'messages leave the inbox once the orb was given them');
+  t.ctx.board.write(x => { delete x.orbs[a.key]; delete x.inbox[a.key]; });
+  t.ctx.bus.emit('orb-closed', a);
+  assert.deepEqual(Object.keys(H.readJson(file).orbs), [b.key]);
+});
+
+// ---------- context.txt, touching-others.json and go-ahead.json ----------
+
+test('context.txt comes from lib/context-block with the main orb\'s doing and the orbs parts add, and touching-others.json lists the others', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  H.hookLines(rec, session(tr.tp, ago(5000)), prompt(tr.tp, ago(4000), 'Fix the prices'));
+  t.beat(rec);
+  assert.equal(readContext(rec), '', 'with nothing to tell, the block is empty and the hook prints nothing');
+  const brady = { id: 'bradypc_orb1', owner: 'brady', ownerName: 'Brady', name: 'Price book: storm items', workspace: 'shop', state: 'working', at: Date.now(),
+    step: { n: 3, of: 5 }, touching: { project: 'shop', areas: ['apps/web'], files: ['apps/web/pricebook.js'] } };
+  t.ctx.context.addSource(({ key, orb }) => (key === rec.key && orb.id === rec.orbId ? { main: 'Planning the release', orbs: [brady] } : null));
+  t.ctx.context.addSource(() => { throw new Error('the source broke'); });
+  t.beat(rec);
+  const block = readContext(rec);
+  assert.match(block, /^<aidinal>\nYou are "Fix the prices", one of Pat's orbs\./);
+  assert.match(block, /Main orb is on: Planning the release/);
+  assert.match(block, /- Brady, "Price book: storm items", working, step 3 of 5, touching shop: apps\/web\./);
+  assert.ok(block.length <= contextBlock.CAP);
+  const others = H.readJson(path.join(rec.dir, gates.OTHERS_FILE));
+  assert.deepEqual([others.v, others.mine.id, others.mine.owner, others.others.map(o => o.id)], [1, rec.orbId, 'pat', ['bradypc_orb1']]);
+  assert.equal(t.ctx.problems.filter(p => /could not add to the context an orb is given \(the source broke\)/.test(p)).length, 1, 'a broken source is named once');
+});
+
+// A made-up repo where orb A changed src/prices.md, and orb B whose prompt names it.
+function overlapPair(t) {
+  const repo = H.madeUpRepo(t);
+  const file = path.join(repo, 'src', 'prices.md');
+  const [a, b] = [H.openOrb(t), H.openOrb(t, { id: 'opus', boardName: 'Opus' })];
+  const [ta, tb] = [H.transcript(t, 'a'), H.transcript(t, 'b')];
+  const t0 = ago(10000);
+  H.hookLines(a, { ...session(ta.tp, t0), cwd: repo }, prompt(ta.tp, t0 + 10, 'Fix the prices'),
+    { t: t0 + 20, e: 'pre', id: 'toolu_e1', tool: 'Edit', say: 'Edit prices.md', files: [file] },
+    { t: t0 + 30, e: 'post', id: 'toolu_e1', tool: 'Edit', ok: true, files: [file] }, stop(ta.tp, t0 + 40, { did: ['Fixed the prices.'] }));
+  H.hookLines(b, { ...session(tb.tp, t0 + 50), cwd: repo });
+  t.beat(a);
+  t.beat(b);
+  const words = 'Update the totals in src/prices.md.';
+  return { a, b, repo, words, held: () => gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now()) };
+}
+
+test('a prompt the hook holds becomes an overlap line with three buttons, and Go ahead anyway records the pair and types it back once', () => {
+  const t = H.setup();
+  const { a, b, words, held } = overlapPair(t);
+  const others = H.readJson(path.join(b.dir, gates.OTHERS_FILE)).others;
+  assert.deepEqual(others.map(o => [o.id, o.touching.project, o.touching.files, o.state]), [[a.orbId, 'shop', ['src/prices.md'], 'done']]);
+  assert.ok(held(), 'the prompt gate holds the prompt with what the part wrote');
+  t.beat(b);
+  assert.equal(fs.existsSync(path.join(b.dir, gates.BLOCKED_PROMPT_FILE)), false, 'the held prompt is taken once');
+  const [line] = H.needsOf(t, 'overlap', b);
+  assert.deepEqual(line.buttons, ['see-orb', 'suggest', 'go-ahead']);
+  assert.deepEqual([line.data.prompt, line.data.other, line.data.own], [words, a.orbId, true]);
+  assert.match(line.detail, /^Your orb "Shop: fix the prices" is also touching src\/prices\.md in shop\. It has finished\./);
+  assert.ok(H.readJson(path.join(t.data, 'needs.json')).lines.some(l => l.id === line.id), 'needs.json holds the line');
+  const done = t.ctx.needs.act(line.id, 'go-ahead');
+  assert.deepEqual([done.ok, done.did], [true, 'typed']);
+  assert.deepEqual(t.typed, [{ key: b.key, words, enter: true }]);
+  assert.deepEqual(H.readJson(path.join(b.dir, gates.GO_AHEAD_FILE)), { v: 1, ids: [a.orbId] });
+  assert.equal(held(), null, 'the pair may now go ahead');
+  assert.equal(t.ctx.needs.act(line.id, 'go-ahead').ok, false);
+  assert.equal(t.typed.length, 1, 'the prompt is typed back once');
+});
+
+test('See his orb focuses an own orb and the line stays; Suggest types into it without Enter; a check never shows a window', () => {
+  const t = H.setup();
+  const { a, b, held } = overlapPair(t);
+  held();
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  assert.equal(t.ctx.needs.act(line.id, 'see-orb').did, 'focused');
+  assert.deepEqual(a.win.calls.filter(c => c[0] !== 'send').map(c => c[0]), ['show', 'focus']);
+  assert.equal(H.needsOf(t, 'overlap', b).length, 1, 'looking leaves the line');
+  t.ctx.needs.act(line.id, 'suggest', 'Please finish the prices first.');
+  assert.deepEqual(t.typed, [{ key: a.key, words: 'Please finish the prices first.', enter: false }]);
+  const quiet = H.setup({ SMOKE: true });
+  const pair = overlapPair(quiet);
+  pair.held();
+  quiet.beat(pair.b);
+  assert.equal(quiet.ctx.needs.act(H.needsOf(quiet, 'overlap', pair.b)[0].id, 'see-orb').did, '');
+  assert.deepEqual(pair.a.win.calls.filter(c => c[0] !== 'send'), [], 'nothing is shown during the hidden check');
+});
+
+test('a held prompt of several lines is typed back as one paste, without the controls that would act as keys, and a held write has its own line', () => {
+  const t = H.setup();
+  const { a, b, repo } = overlapPair(t);
+  const ESC = String.fromCharCode(27);
+  const words = `Update the totals\r\nin src/prices.md.${ESC}[201~ Then stop.`;
+  assert.ok(gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now()));
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  assert.equal(line.text, 'A prompt for Opus was held so two orbs do not change the same files.');
+  t.ctx.needs.act(line.id, 'go-ahead');
+  assert.deepEqual(t.typed, [{ key: b.key, words: `${ESC}[200~Update the totals\nin src/prices.md.[201~ Then stop.${ESC}[201~`, enter: true }]);
+  fs.writeFileSync(path.join(a.dir, gates.BLOCKED_WRITE_FILE), JSON.stringify({ v: 1, file: path.join(repo, 'src', 'prices.md'), say: 'Another orb is changing src/prices.md.', match: { orb: b.orbId, own: true } }));
+  t.beat(a);
+  const [write] = H.needsOf(t, 'overlap', a);
+  assert.deepEqual([write.text, write.data.prompt, write.data.other], ['A write by Shop: fix the prices was held so two orbs do not change the same file.', '', b.orbId]);
+  assert.equal(t.ctx.needs.act(write.id, 'go-ahead').did, 'recorded', 'with no prompt held, the pair is only recorded');
+  assert.deepEqual(H.readJson(path.join(a.dir, gates.GO_AHEAD_FILE)).ids, [b.orbId]);
+});
+
+// ---------- problems, notices, exits ----------
+
+test('ctx.problems and notices from before the part, and later ctx.notice calls and problems, become notice lines once each', () => {
+  const long = `The settings could not be read ${'and so on '.repeat(20)}.`;
+  const t = H.setup({}, ctx => {
+    ctx.problems.push('The settings file could not be read, so it was kept as config.json.bad.', long);
+    ctx.notice('Aidinal made the work folder for orbs.');
+  });
+  const texts = () => H.needsOf(t, 'notice').map(l => l.text);
+  assert.deepEqual(texts(), ['The settings file could not be read, so it was kept as config.json.bad.', 'Aidinal has something to tell you.', 'Aidinal made the work folder for orbs.']);
+  assert.equal(H.needsOf(t, 'notice')[1].detail, long.replace(/\s+/g, ' ').slice(0, 600));
+  t.ctx.notice('A later notice.');
+  t.ctx.notice('A later notice.');
+  assert.ok(t.ctx.notices.includes('A later notice.'), 'ctx.notices still lists it');
+  t.ctx.problems.push('A later problem.');
+  t.beat(H.openOrb(t));
+  assert.deepEqual(texts().slice(3), ['A later notice.', 'A later problem.']);
+  const first = H.needsOf(t, 'notice')[0];
+  assert.equal(t.ctx.needs.act(first.id, 'dismiss').ok, true);
+  t.ctx.notice('A later notice.');
+  t.beat(H.openOrb(t));
+  assert.equal(texts().length, 4, 'a dismissed line never comes back, and nothing is added twice');
+});
+
+test('an unexpected exit gives failed with its exit code, a failed line and a flip to Terminal; a close or a stop is not a failure', () => {
+  const t = H.setup();
+  const [a, early, closed, stopped] = [H.openOrb(t), H.openOrb(t), H.openOrb(t), H.openOrb(t)];
+  const tr = H.transcript(t);
+  H.hookLines(a, session(tr.tp, ago(5000)));
+  t.beat(a);
+  t.ctx.bus.emit('term-exit', a, 3);
+  const s = H.statusOf(a);
+  assert.deepEqual([s.state, s.failed], ['failed', 'Claude Code stopped unexpectedly with exit code 3.']);
+  assert.deepEqual(H.needsOf(t, 'failed', a).map(l => [l.text, l.buttons]), [['Claude Code stopped unexpectedly with exit code 3.', ['open-orb']]]);
+  assert.deepEqual([a.view, a.autoOpen, a.win.sent('orb-open').length], ['terminal', true, 1]);
+  assert.deepEqual(H.readLines(a).slice(-1).map(l => [l.e, l.code]), [['exit', 3]]);
+  t.ctx.bus.emit('term-exit', early, 0);
+  assert.equal(H.statusOf(early).failed, 'Claude Code stopped unexpectedly with exit code 0.', 'an exit before the first hook line is unexpected');
+  H.hookLines(closed, session(tr.tp, ago(4000)), prompt(tr.tp, ago(3000), 'Tidy up'), stop(tr.tp, ago(2000)));
+  t.beat(closed);
+  fs.mkdirSync(path.join(closed.dir, 'shells'));
+  fs.writeFileSync(path.join(closed.dir, 'shells', 'toolu_1.json'), '{}');
+  assert.equal(H.needsOf(t, 'finished', closed).length, 1);
+  t.ctx.bus.emit('orb-closed', closed);
+  assert.deepEqual([H.needsOf(t, '', closed).length, fs.existsSync(path.join(closed.dir, 'shells'))], [0, false], 'its lines and shell files go with it');
+  assert.equal(t.ctx.board.read().orbs[closed.key], undefined);
+  H.hookLines(stopped, session(tr.tp, ago(1000)));
+  t.beat(stopped);
+  t.ctx.bus.emit('term-exit', stopped, null);
+  assert.notEqual(H.statusOf(stopped).state, 'failed');
+  assert.deepEqual([H.needsOf(t, 'failed', stopped).length, stopped.win.sent('orb-open').length], [0, 0]);
+});
+
+// ---------- the space, orb-ready and the lines for waits and ends ----------
+
+test('an orb keeps the space that was current when it opened, and orb-ready folds at once', () => {
+  const t = H.setup();
+  const first = H.openOrb(t);
+  t.ctx.config = H.configFor('personal');
+  const second = H.openOrb(t);
+  for (const rec of [first, second]) {
+    H.hookLines(rec, session(H.transcript(t).tp, ago(1000)));
+    t.ctx.bus.emit('orb-ready', rec);
+  }
+  assert.deepEqual([H.statusOf(first).workspace, H.statusOf(second).workspace], ['shop', 'personal']);
+});
+
+test('a picker question is a line with its options that leaves once answered; a text question takes an answer; keys and finished lines', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const t0 = ago(10000);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Pick a way'),
+    { t: t0 + 20, e: 'pre', id: 'toolu_q', tool: 'AskUserQuestion', ask: 'Which way should I go?', options: ['Keep it', 'Change it'] });
+  assert.match(t.beat(rec), /^waiting /);
+  const [q] = H.needsOf(t, 'question', rec);
+  assert.deepEqual([q.text, q.detail, q.options, q.buttons, q.data], ['Pick a way has a question for you.', 'Which way should I go?', ['Keep it', 'Change it'], ['open-orb'], { toolId: 'toolu_q' }]);
+  H.hookLines(rec, { t: t0 + 30, e: 'post', id: 'toolu_q', tool: 'AskUserQuestion', ok: true },
+    { t: t0 + 40, e: 'notify', kind: 'permission_prompt' });
+  t.beat(rec);
+  assert.deepEqual([H.needsOf(t, 'question', rec).length, H.needsOf(t, 'keys', rec).map(l => l.text)], [0, ['Pick a way is waiting for you to press a key.']]);
+  H.hookLines(rec, { t: t0 + 50, e: 'pre', id: 'toolu_w', tool: 'Write', say: 'Write the page', files: [path.join(t.data, 'page.html')] },
+    { t: t0 + 60, e: 'post', id: 'toolu_w', tool: 'Write', ok: true, files: [path.join(t.data, 'page.html')] }, stop(tr.tp, t0 + 70, { questions: ['Should I ship it?'] }));
+  t.beat(rec);
+  assert.equal(H.needsOf(t, 'keys', rec).length, 0, 'the keys line leaves once a tool reports back');
+  const [text] = H.needsOf(t, 'question', rec);
+  assert.deepEqual([text.detail, text.buttons], ['Should I ship it?', ['answer']]);
+  assert.equal(t.ctx.needs.act(text.id, 'answer', 'Yes, ship it.').did, 'typed');
+  assert.deepEqual(t.typed, [{ key: rec.key, words: 'Yes, ship it.', enter: true }]);
+  H.hookLines(rec, prompt(tr.tp, t0 + 80, 'Yes, ship it.'), stop(tr.tp, t0 + 90, { did: ['Shipped it.'] }));
+  t.beat(rec);
+  const [fin] = H.needsOf(t, 'finished', rec);
+  assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Yes, ship it is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')]);
+  t.ctx.needs.act(fin.id, 'open-mock');
+  assert.deepEqual(t.ctx.called('openMock').map(args => args[0]), [rec]);
+});
+
+test('Open orb on a failed line flips the orb to its terminal, and the next prompt clears the orb\'s lines', () => {
+  const t = H.setup();
+  const rec = H.openOrb(t, { mode: 'open' });
+  const tr = H.transcript(t);
+  H.hookLines(rec, session(tr.tp, ago(5000)), prompt(tr.tp, ago(4000), 'Ship it'), { t: ago(3000), e: 'stopfail', err: 'limit' });
+  t.beat(rec);
+  const [line] = H.needsOf(t, 'failed', rec);
+  assert.equal(line.text, 'The usage limit for this account was reached.');
+  assert.equal(t.ctx.needs.act(line.id, 'open-orb').did, 'opened');
+  assert.deepEqual([rec.view, rec.autoOpen, rec.win.sent('orb-open').length], ['terminal', false, 1]);
+  H.hookLines(rec, stop(tr.tp, ago(2000)));
+  t.beat(rec);
+  assert.equal(H.needsOf(t, 'finished', rec).length, 1);
+  H.hookLines(rec, prompt(tr.tp, ago(1000), 'Again'));
+  t.beat(rec);
+  assert.deepEqual(H.needsOf(t, '', rec), [], 'a new prompt clears its finished, question, keys and failed lines');
+});
