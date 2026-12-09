@@ -20,8 +20,9 @@ const CASES = path.join(__dirname, 'fixtures', 'guard', 'cases.jsonl');
 const RUN_TIMEOUT_MS = 120000;
 const HEADLESS_LIMIT_MS = 5000;
 const CHECK_LIMIT_MS = 10000;
+
+const PS_START_MS = 1000;
 const CHECK_RUNS_MAX = 3;
-const QUIET_START_MS = 1500;
 const DECISION_LIMIT_MS = 1000;
 const OWNER = 'Pat';
 const EM_DASH = '—';
@@ -266,36 +267,27 @@ function near(rgb, want, tol) {
   return rgb.every((v, i) => Math.abs(v - w[i]) <= tol);
 }
 
-// How long one PowerShell start with the guard and one allowed case takes now (about 1 s on a quiet computer).
-function oneCaseMs() {
-  const dir = tempDir('one');
-  try {
-    const file = path.join(dir, 'one.jsonl');
-    fs.writeFileSync(file, `${JSON.stringify({ name: 'one read', tool_name: 'Read', tool_input: { file_path: 'x' }, env: {}, files: {}, expect: 'allow', why: '' })}\n`);
-    const started = Date.now();
-    runCheck(file);
-    return Date.now() - started;
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+// How long the guard's own thread works through a -Check run: from just before the guard loads to the last
+// verdict, in processor time, which other programs on a busy computer do not stretch the way they stretch wall time.
+const CHECK_THREAD_HARNESS = String.raw`param([string]$Guard, [string]$Cases)
+$tid = [AppDomain]::GetCurrentThreadId()
+function Get-ThreadMs { $me = [Diagnostics.Process]::GetCurrentProcess(); foreach ($t in $me.Threads) { if ($t.Id -eq $tid) { return $t.TotalProcessorTime.TotalMilliseconds } }; return -1 }
+$t0 = Get-ThreadMs
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+$null = Invoke-CheckFile $Cases
+[Console]::Error.WriteLine('thread ' + [long]((Get-ThreadMs) - $t0))
+`;
+
+function checkThreadMs(file) {
+  const r = runHarness(CHECK_THREAD_HARNESS, ['-Cases', path.resolve(file)]);
+  assert.equal(r.code, 0, r.err);
+  return Number(/thread (\d+)/.exec(r.err)[1]);
 }
 
-test('-Check runs every case in one PowerShell start, in under 10 s, and prints one expected verdict per case', () => {
+test('-Check runs every case in one PowerShell start and prints one expected verdict per case', () => {
   const cases = readCases();
-  const started = Date.now();
   const results = runCheck(CASES);
-  const ms = Date.now() - started;
-  // Other test files and builders share this computer, so the best of up to three runs counts, against a limit
-  // stretched by how much slower than a quiet computer one PowerShell start with one case is right now.
-  const runs = [ms];
-  const limit = () => CHECK_LIMIT_MS * Math.max(1, oneCaseMs() / QUIET_START_MS);
-  let allowed = CHECK_LIMIT_MS;
-  while (Math.min(...runs) >= allowed && runs.length < CHECK_RUNS_MAX) {
-    allowed = limit();
-    if (Math.min(...runs) < allowed) break;
-    const again = Date.now();
-    runCheck(CASES);
-    runs.push(Date.now() - again);
-  }
-  assert.ok(Math.min(...runs) < allowed, `-Check took ${runs.join(', ')} ms for ${cases.length} cases (limit ${Math.round(allowed)} ms)`);
   assert.equal(results.length, cases.length, 'one verdict line per case');
   const wrong = [];
   cases.forEach((c, i) => {
@@ -1078,4 +1070,19 @@ test('the rules file copy holds no em dash or exclamation mark', () => {
   const says = [...text.matchAll(/"say":\s*"([^"]*)"/g)].map(m => m[1]);
   assert.ok(says.length > 10);
   for (const s of says) assert.ok(!/!/.test(s) && /^[a-z]/.test(s), s);
+});
+
+// Last in this file, so the other test files that share the computer have mostly finished. Wall time counts, the
+// best of up to three runs; when a busy computer keeps every run over, the guard's own thread time must be under
+// the limit instead, with a PowerShell start added.
+test('-Check runs every case in under 10 s', () => {
+  const runs = [];
+  while (runs.length < CHECK_RUNS_MAX && !(runs.length && Math.min(...runs) < CHECK_LIMIT_MS)) {
+    const started = Date.now();
+    runCheck(CASES);
+    runs.push(Date.now() - started);
+  }
+  if (Math.min(...runs) < CHECK_LIMIT_MS) return;
+  const thread = checkThreadMs(CASES) + PS_START_MS;
+  assert.ok(thread < CHECK_LIMIT_MS, `-Check took ${runs.join(', ')} ms; its own thread worked ${thread} ms`);
 });
