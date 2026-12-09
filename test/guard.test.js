@@ -12,6 +12,7 @@ const path = require('node:path');
 const h = require('./fixtures/guard/harness');
 const S = require('./fixtures/guard/scripts');
 const { PUSH, WORD_TABLE, OLD_PATTERNS, CONNECTOR_WORDS } = require('./fixtures/guard/words');
+const { tableCases } = require('./fixtures/guard/pstable');
 
 const { ROOT, GUARD, RULES, CASES, OWNER, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
 const HEADLESS_LIMIT_MS = 5000;
@@ -56,6 +57,19 @@ test('-Check runs every case in one PowerShell start and prints one expected ver
     assert.deepEqual(Object.keys(got).sort(), ['verdict', 'why']);
   });
   assert.deepEqual(wrong, []);
+});
+
+test('PowerShell table: a push, a deploy and a protected write give one verdict in every form', () => {
+  const dir = tempDir('pstable');
+  try {
+    const cases = tableCases();
+    const file = path.join(dir, 'cases.jsonl');
+    fs.writeFileSync(file, cases.map(c => JSON.stringify(c.line)).join('\n'));
+    const results = runCheck(file);
+    const wrong = cases.filter((c, i) => results[i].verdict !== c.line.expect || results[i].why !== c.line.why)
+      .map(c => `${c.name}: got ${results[cases.indexOf(c)].verdict}/${results[cases.indexOf(c)].why}`);
+    assert.deepEqual(wrong, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('-Words: bash, PowerShell and cmd spellings of the same push and deploy give the same words', () => {

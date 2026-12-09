@@ -126,7 +126,8 @@ function Read-Rules([string]$dir = $script:Root) {
   if ((Get-Prop $json 'v') -ne 1 -or -not (Test-IsNumber (Get-Prop $json 'v'))) { throw 'The rules file guard-rules.json is not version 1.' }
   $prot = Get-Need $json 'protected'
   $rules = @{ ShellTools = (Get-NeedList $json 'shellTools'); WriteTools = (Get-NeedList $json 'writeTools'); Commands = (Read-CommandRules $json)
-    Ship = (Read-ShipRules $json); Connectors = (Read-ConnectorRules $json); Drive = (Read-DriveRules $json)
+    Ship = (Read-ShipRules $json); Code = @{ connectSay = [string](Get-Need (Get-Need $json 'code') 'connectSay'); unreadSay = [string](Get-Need (Get-Need $json 'code') 'unreadSay') }
+    Connectors = (Read-ConnectorRules $json); Drive = (Read-DriveRules $json)
     Protected = @{ root = (Get-NeedList $prot 'root'); data = (Get-NeedList $prot 'data'); orb = (Get-NeedList $prot 'orb')
       anywhere = (Get-NeedList $prot 'anywhere'); say = [string](Get-Need $prot 'say'); anywhereSay = [string](Get-Need $prot 'anywhereSay') } }
   # Every command pattern as one, and every ship pattern with git push as one, so a command that matches none is

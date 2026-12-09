@@ -237,6 +237,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
     $v = Test-CommandText $p.text $rules $ctx $remote $p.writes
     if ($v.verdict -ne 'allow') { return $v }
   }
+  if ($read.send) { return (New-Verdict 'ask' 'send' $rules.Code.connectSay) }
   if ($full -and $read.writes.Count -gt 0) {
     $v = Test-ShellWrites $read.writes $rules $ctx
     if ($v.verdict -ne 'allow') { return $v }

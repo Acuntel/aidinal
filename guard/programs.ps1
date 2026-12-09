@@ -67,6 +67,9 @@ $script:AliasCmdRx = New-Regex '(?:^|[;&|(){}\n]|\b(?:then|do|else|elif|if|while
 # PowerShell's own APIs that move its location (SessionState.Path.SetLocation and the like), in a command's words:
 # not followed.
 $script:PsLocationApiRx = New-Regex '\.(?:SetLocation|PushCurrentLocation|PopLocation)\b'
+# A folder change anywhere in a text (cd, Set-Location and the like, a .NET location change).
+$script:FolderWordRx = New-Regex ('(?:^|[\s;&|({])(?:cd|chdir|sl|pushd|popd|set-location|push-location|pop-location)(?=[\s;&|)}]|$)' +
+  '|SetLocation|PushCurrentLocation|PopLocation|SetCurrentDirectory|CurrentDirectory\s*=')
 # git config keys that can turn a word into another command: an alias, or another config file that may hold one.
 $script:GitAliasKeyRx = '^(?:alias|include|includeif)\.'
 # git's config given by environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT with GIT_CONFIG_KEY_0, GIT_CONFIG_GLOBAL)
@@ -214,7 +217,7 @@ function Read-Wrapper($words, [int]$i, [string]$name) {
 # eval runs its words joined as a bash command; when they hold what the guard cannot read, it cannot tell what runs.
 function Read-Eval($words, [int]$i) {
   $text = (Get-WordsFrom $words ($i + 1)) -join ' '
-  return @{ words = $null; nested = @(@{ text = $text; shell = 'bash'; mode = 'full' }); unsure = $text.Contains($script:ANY) }
+  return @{ words = $null; nested = @(@{ text = $text; shell = 'bash'; mode = 'full'; here = $true }); unsure = $text.Contains($script:ANY) }
 }
 
 # Invoke-Expression text (iex, -Command text): the text runs as PowerShell. With no text it runs what the pipeline gives it.
@@ -226,7 +229,7 @@ function Read-InvokeExpression($words, [int]$i) {
     if (-not $w.StartsWith('-')) { $text = $w; break }
   }
   if ($null -eq $text) { return @{ words = $null; nested = @(); stdin = @{ shell = 'powershell'; mode = 'full' } } }
-  return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full' }); unsure = $text.Contains($script:ANY) }
+  return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full'; here = $true }); unsure = $text.Contains($script:ANY) }
 }
 
 # find ... -exec cmd {} \; (and -execdir, -ok, -okdir): each command runs as a command of its own.
@@ -503,6 +506,9 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   # Add-NestedHint and Test-WritesBefore).
   $mayShip = $null -ne $ctx -and ([string]$ctx.Env['AIDINAL_SHIP_GATE']).Trim() -eq 'checks' -and $rules.Ship.anyRx.IsMatch($cmd)
   $st = @{ cds = @(); lost = ($null -ne $ctx -and [bool]$ctx['Lost']); prev = $null; stack = @() }
+  # PowerShell's reader marks the commands after which the folder is one the guard did not follow (-1: from the start).
+  $psLost = $read['lost']
+  if ($psLost -and $psLost.ContainsKey(-1)) { $st.lost = $true }
   $cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
   # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias), or
   # bash's BASH_CMDS or BASH_ALIASES, which can make any name run another program.
@@ -565,7 +571,9 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
       if ($fc -and $fc['dir'] -eq '~' -and $null -ne $ctx -and (Test-Assigned $ctx 'HOME')) { $fc = @{ kind = 'lost' } }
       if ($fc) { Update-FolderState $st $fc $cdpath }
     }
-    if ($shell -eq 'powershell' -and $joined.IndexOf('Location', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:PsLocationApiRx.IsMatch($joined)) { $st.lost = $true }
+    if ($psLost -and $psLost.ContainsKey($k)) { $st.lost = $true }
+    # Text run in this shell (eval, iex, source) that changes the folder leaves it where the guard did not follow.
+    foreach ($n in $c.nested) { if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $st.lost = $true } }
     if ($c.moved -or ($st.lost -and -not $wasLost)) { [void]$sb.Append($script:UNFOLLOWED) }
     if ($c.moved) { $after = $true }
     if ($script:DrivePrograms -contains $name) { $drives = $true }
@@ -583,13 +591,13 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   }
   foreach ($n in $read.nested) {
     $b = if ($before.ContainsKey($n.at)) { $before[$n.at] } else { @{ cds = $st.cds; lost = $st.lost; ix = $sb.Length } }
-    [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = $b.lost })
+    [void]$nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = ($b.lost -or [bool]$n['moved']) })
     if ($mayShip) { Add-NestedHint $writes $n $b $rules }
   }
   $text = $sb.ToString()
   # A GIT_CONFIG_* name split by quotes (export GIT_CONFIG''_PARAMETERS=...) is whole once its quotes are gone.
   if ($text.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($text)) { $unsure = $true }
-  return @{ text = $text; nested = @($nested); writes = @($writes); unsure = $unsure }
+  return @{ text = $text; nested = @($nested); writes = @($writes); unsure = $unsure; send = [bool]$read['send'] }
 }
 
 # When text a command runs inside ($( ), eval, a heredoc fed to bash) writes a file, a hint goes with the command's

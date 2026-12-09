@@ -95,6 +95,11 @@
       { "say": "merge a pull request", "pattern": "\\bgh{exe}{opts}\\s+pr\\s+merge\\b", "checkable": false }
     ]
   },
+  "code": {
+    "about": "Code the guard reads by what it can do rather than by its words: PowerShell's .NET calls and the code an interpreter runs. connectSay is what the orb asks to do when that code opens a network connection (a send); unreadSay when it starts a program or runs code in a way the guard cannot follow.",
+    "connectSay": "open a network connection",
+    "unreadSay": "run code the guard cannot read"
+  },
   "connectors": {
     "readVerbs": ["list", "get", "read", "search", "find", "fetch", "describe", "view", "query", "count"],
     "verbs": {

@@ -181,7 +181,7 @@ function Invoke-WordsFile([string]$file) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $o = ConvertFrom-JsonSafe $line
     $shell = [string](Get-Str $o 'shell'); $cmd = Get-Str $o 'command'
-    if ($null -eq $cmd -or -not $script:TokenRx.ContainsKey($shell)) { throw 'A words line needs a shell (bash, powershell or cmd) and a command.' }
+    if ($null -eq $cmd -or $shell -notin 'bash', 'powershell', 'cmd') { throw 'A words line needs a shell (bash, powershell or cmd) and a command.' }
     $cmds = Get-ShellWords $cmd $shell $rules
     $json = '[' + (@(foreach ($c in $cmds) { '[' + (@(foreach ($w in $c) { ConvertTo-Json -InputObject ([string]$w) -Compress }) -join ',') + ']' }) -join ',') + ']'
     [void]$out.Add($json)

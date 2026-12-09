@@ -156,12 +156,14 @@ function Add-CopyWrites($out, [string]$name, $args2, $paths, [string]$shell, [bo
   foreach ($s in $sources) { Add-Write $out (Join-Leaf $dest $s) $(if ($isMove -or $recurse) { 'yes' } else { $false }) $false }
 }
 
-# New-Item -Path DIR -Name NAME writes DIR/NAME; a link (-ItemType HardLink, SymbolicLink or Junction) also makes its
+# New-Item -Path DIR -Name NAME writes DIR/NAME (for each DIR of an array); a link (-ItemType HardLink, SymbolicLink or Junction) also makes its
 # -Target (or -Value) another name for what it points at, and for a folder for all it holds.
 function Add-NewItemWrites($out, $args2, $paths) {
   $b = Read-PsParams $args2 @('path', 'name', 'itemtype', 'type', 'value', 'target') @('force')
   if (-not $b.ok) { foreach ($p in $paths) { Add-Write $out $p $false $false }; return }
-  $pathList = @(if ($b.named.ContainsKey('path')) { $b.named['path'] } elseif ($b.pos.Count -gt 0) { $b.pos[0] } else { '.' })
+  # Every path of an array (-Path a, b or a positional a, b) is one New-Item writes.
+  $pathList = @(@(if ($b.named.ContainsKey('path')) { $b.named['path'] }) + @($b.pos))
+  if ($pathList.Count -eq 0) { $pathList = @('.') }
   foreach ($p in $pathList) {
     if ($b.named.ContainsKey('name')) { Add-Write $out (([string]$p).TrimEnd('\', '/') + '/' + $b.named['name']) $false $false } else { Add-Write $out $p $false $false }
   }
