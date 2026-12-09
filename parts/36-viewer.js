@@ -34,6 +34,7 @@ const FIT = Object.freeze({ least: 160, most: 720 });
 const GAP = 8;                    // px between a viewer and the window it opened beside
 const EDGE = 16;                  // px between the teammates' column and the screen's edge
 const READ_MAX = 48 * 1024;       // bytes one Terminal read takes at most; the first read takes the newest
+const STATUS_READS = 3;           // tries at status.json, at once, while the status part replaces it
 const PEER_MS = 3000;             // how often the teammates' orbs on the screen are matched to the mailbox
 const PEER_WINDOWS = 24;
 const KILL_WAIT_MS = 10000;
@@ -84,8 +85,8 @@ const upperFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
 const asSentence = t => { const s = str(t).replace(/\s+/g, ' ').trim(); return s ? upperFirst(/[.?]$/.test(s) ? s : `${s}.`) : ''; };
 const possessive = name => `${name}'s`;
 
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+function readJson(file, read = fs.readFileSync) {
+  try { return JSON.parse(read(file, 'utf8')); } catch { return null; }
 }
 
 function isFile(file) {
@@ -147,19 +148,34 @@ function liveRec(state, key) {
   return isObj(rec) && isObj(rec.win) && !rec.win.isDestroyed() ? rec : null;
 }
 
-function statusOf(rec) {
-  const s = typeof rec.dir === 'string' && rec.dir ? readJson(path.join(rec.dir, 'status.json')) : null;
-  return isObj(s) && Array.isArray(s.satellites) ? s : null;
+// The orb's status.json. The status part replaces it whole, and Windows can refuse a read at that very moment, so a
+// read that fails is tried again at once, and a helper never reads as gone for a moment.
+function statusOf(state, rec) {
+  if (typeof rec.dir !== 'string' || !rec.dir) return null;
+  const file = path.join(rec.dir, 'status.json');
+  for (let i = 0; i < STATUS_READS; i++) {
+    const s = readJson(file, state.d.readFile);
+    if (isObj(s) && Array.isArray(s.satellites)) return s;
+  }
+  return null;
 }
 
-const satIn = (status, id) => (status ? status.satellites.find(x => isObj(x) && x.id === id) || null : null);
+// A helper the status part joined with another goes on under the id it kept, which status.local.alias names
+// (lib/status.js satId).
+function satIn(status, id) {
+  if (!status || !id) return null;
+  const find = want => status.satellites.find(x => isObj(x) && x.id === want) || null;
+  const aliases = isObj(status.local) && isObj(status.local.alias) ? status.local.alias : {};
+  const to = Object.prototype.hasOwnProperty.call(aliases, id) ? aliases[id] : '';
+  return find(id) || (typeof to === 'string' && to ? find(to) : null);
+}
 
 function satFor(state, caller) {
   const t = targetOf(state, caller);
   if (!t || t.type !== 'sat') return { error: SAY.noSat };
   const rec = liveRec(state, t.orbKey);
   if (!rec) return { error: SAY.orbClosed };
-  const status = statusOf(rec), sat = satIn(status, t.satId);
+  const status = statusOf(state, rec), sat = satIn(status, t.satId);
   return sat ? { rec, status, sat } : { error: SAY.gone };
 }
 
@@ -167,10 +183,11 @@ function openSat(state, payload, caller) {
   const rec = caller && isObj(caller.rec) ? caller.rec : null;
   if (!rec) return { error: SAY.noOrb };
   const id = isObj(payload) && typeof payload.id === 'string' && SAT_ID.test(payload.id) ? payload.id : '';
-  if (!id || !satIn(statusOf(rec), id)) return { error: SAY.gone };
-  const have = findWin(state, t => t.type === 'sat' && t.orbKey === rec.key && t.satId === id);
+  const status = statusOf(state, rec), found = id ? satIn(status, id) : null;
+  if (!found) return { error: SAY.gone };
+  const have = findWin(state, t => t.type === 'sat' && t.orbKey === rec.key && (satIn(status, t.satId) || {}).id === found.id);
   if (have) { bringUp(state, have); return { ok: true }; }
-  openViewer(state, 'sat', beside(state, rec.win.getBounds(), SIZES.sat), { type: 'sat', orbKey: rec.key, satId: id }, true);
+  openViewer(state, 'sat', beside(state, rec.win.getBounds(), SIZES.sat), { type: 'sat', orbKey: rec.key, satId: found.id }, true);
   return { ok: true };
 }
 
@@ -628,12 +645,12 @@ function openDoors(state) {
  * Starts the viewer part.
  * @param {object} ctx the shell context
  * @param {{workArea?: Function, killTree?: Function, env?: object, now?: Function, setInterval?: Function,
- *   clearInterval?: Function}} [deps]
+ *   clearInterval?: Function, readFile?: Function}} [deps]
  * @returns {{tick: Function, stop: Function}}
  */
 function start(ctx, deps) {
   const given = isObj(deps) ? deps : {};
-  const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval,
+  const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync,
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
   const state = { ctx, d, wins: new Map(), sent: new Map(), stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));

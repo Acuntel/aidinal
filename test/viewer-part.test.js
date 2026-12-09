@@ -83,7 +83,7 @@ function rig(t, over = {}) {
     mail: { peers: space => (space === 'restomo' ? peers.list : []), send: async m => { mails.push(m); return over.sendAnswer || { ok: true, id: 'pat-0001' }; } },
     ...over.ctx,
   });
-  const deps = { workArea: () => AREA, env: { CLAUDE_CODE_TMPDIR: path.join(root, 'tmp') }, setInterval: () => 0, clearInterval: () => {}, now: () => NOW };
+  const deps = { workArea: () => AREA, env: { CLAUDE_CODE_TMPDIR: path.join(root, 'tmp') }, setInterval: () => 0, clearInterval: () => {}, now: () => NOW, ...over.deps };
   const handle = part.start(ctx, over.realKill ? deps : { ...deps, killTree: over.killTree || (async () => ({ ok: true })) });
   t.after(() => handle.stop());
   return {
@@ -194,6 +194,32 @@ test('sat.view of an agent says what it was asked, the step it is on and what it
   assert.equal(v.model, 'claude-opus-5-5');
   assert.equal(v.color, '#7C3AED', 'its own model\'s glass');
   assert.equal(v.terminal, 'transcript');
+});
+
+test('a helper the status part joined with another goes on under the id it kept, through the status\'s alias', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat({ id: 'toolu_bg1' })]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  writeStatus(r, [sat({ id: 'bsmoke1' })], { alias: { toolu_bg1: 'bsmoke1' } });
+  const v = await r.viewerCall('sat.view', {}, win);
+  assert.equal(v.id, 'bsmoke1', 'the joined helper is still shown');
+  assert.deepEqual(await r.orbCall('sat.open', { id: 'bsmoke1' }), { ok: true });
+  assert.deepEqual(await r.orbCall('sat.open', { id: 'toolu_bg1' }), { ok: true });
+  assert.equal(r.windows.length, 1, 'either id brings up the one viewer');
+  assert.deepEqual((await r.viewerCall('sat.stop', {}, win)).how, 'ask-orb');
+});
+
+test('a status file caught while it is being replaced is read again, so a helper never reads as gone for a moment', async t => {
+  let busy = 0;
+  const flaky = (file, enc) => {
+    if (String(file).endsWith('status.json') && busy < 2) { busy += 1; throw Object.assign(new Error('The file is in use.'), { code: 'EPERM' }); }
+    return fs.readFileSync(file, enc);
+  };
+  const r = rig(t, { deps: { readFile: flaky } });
+  writeStatus(r, [sat()]);
+  assert.deepEqual(await r.orbCall('sat.open', { id: 'toolu_bg1' }), { ok: true });
+  busy = 0;
+  assert.equal((await r.viewerCall('sat.view', {}, r.windows[0])).id, 'toolu_bg1');
 });
 
 test('the viewer doors answer only a viewer window of a helper, and say so when its orb has closed', async t => {
