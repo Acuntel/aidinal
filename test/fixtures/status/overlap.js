@@ -1,8 +1,9 @@
 'use strict';
 // Shared by test/status-part.test.js and test/fixtures/status/held-cases.js: two orbs in a made-up repo, where the first
 // changed src/prices.md and the second's prompt names it; the held prompts and the words the tests look for; and the
-// real hook's prompt step run in this process, so a test sends a prompt the way Claude Code's UserPromptSubmit hook
-// would. Nothing here opens a window or starts a program, and every folder is a temp folder.
+// real hook's prompt and prewrite steps run in this process, so a test sends a prompt or an edit the way Claude Code's
+// UserPromptSubmit and PreToolUse hooks would. Nothing here opens a window or starts a program, and every folder is a
+// temp folder.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,16 +27,19 @@ const WHY = Object.freeze({
   unshown: 'This line does not show the held prompt it would type, so nothing was typed.',
   command: 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.',
 });
-// What a line says in place of a held prompt it cannot show: too long, with the pass Go ahead anyway gives once; too
-// long, from a held file with no fingerprint for a pass; or holding characters no one can see.
+// What a line says in place of a held prompt it does not type: too long, with the pass Go ahead anyway gives once; one
+// Claude Code would run as a command, with that pass too; too long, from a held file with no fingerprint for a pass; or
+// holding characters no one can see.
 const SAYS = Object.freeze({
   long: 'The held prompt is too long to show here. Go ahead anyway lets this orb send it once and types nothing for you, so send it again yourself in the orb.',
+  command: 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it is not typed for you. Go ahead anyway lets this orb send it once, so send it again yourself in the orb.',
   lost: 'The held prompt is too long to show here, so it will not be typed back.',
   hidden: 'The held prompt holds characters that cannot be shown, so it will not be typed back.',
 });
 const HINTS = Object.freeze({
   typable: 'The prompt was not sent. Go ahead anyway in the Needs you list sends it as it is.',
   long: 'The prompt was not sent. Press Go ahead anyway in the Needs you list, then send it again in this orb.',
+  command: 'The prompt was not sent. A prompt that starts with an exclamation mark is never typed for you, so press Go ahead anyway in the Needs you list, then send it again in this orb.',
   hidden: 'The prompt was not sent because it holds characters that cannot be shown. Remove them and send it again.',
 });
 
@@ -95,6 +99,21 @@ async function sendPrompt(rec, repo, tp, words) {
   return { code, err: err.text() };
 }
 
+/**
+ * Edits a file from an orb the way Claude Code asks to: lib/hook-run.js's prewrite step, in this process, lets the
+ * write go (exit 0) or holds it (exit 2, and blocked-write.json for the status part). No guard runs for a file in a
+ * temp repo.
+ * @returns {Promise<{code: number, err: string}>}
+ */
+async function sendWrite(rec, repo, tp, file) {
+  const stdin = new PassThrough();
+  stdin.end(JSON.stringify({ session_id: 's1', transcript_path: tp, cwd: repo, permission_mode: 'default', hook_event_name: 'PreToolUse', tool_name: 'Edit',
+    tool_use_id: 'toolu_w1', tool_input: { file_path: file, old_string: 'Prices.', new_string: 'Prices now.' } }));
+  const [out, err] = [sink(), sink()];
+  const code = await hookRun.main('prewrite', { AIDINAL_ORB_DIR: rec.dir }, stdin, out, err);
+  return { code, err: err.text() };
+}
+
 module.exports = {
-  ESC, pasted, ago, session, prompt, stop, HELD, WHY, SAYS, HINTS, heldOf, overlapPair, heldFile, goAheadFile, ownLine, putAway, sendPrompt,
+  ESC, pasted, ago, session, prompt, stop, HELD, WHY, SAYS, HINTS, heldOf, overlapPair, heldFile, goAheadFile, ownLine, putAway, sendPrompt, sendWrite,
 };

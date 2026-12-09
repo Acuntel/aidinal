@@ -312,17 +312,18 @@ test('a held prompt of several lines shows them as they are and is typed back as
   assert.deepEqual(H.readJson(path.join(a.dir, gates.GO_AHEAD_FILE)).ids, [b.orbId]);
 });
 
-test('Go ahead anyway never types back held words Claude Code would run as a command: the line shows them, stays and says why', () => {
+test('Go ahead anyway never types back held words Claude Code would run as a command: it gives the orb a pass to send them once, and types nothing', () => {
   const t = H.setup();
   const { a, b } = overlapPair(t);
   const words = '  !del /q src\\prices.md';
   heldFile(b, words, { orb: a.orbId, name: 'Shop: fix the prices', own: true, owner: 'pat' });
   t.beat(b);
   const [line] = H.needsOf(t, 'overlap', b);
-  assert.ok(line.detail.endsWith(` ${HELD}${words}"`), JSON.stringify(line.detail));
+  assert.deepEqual([line.buttons, line.data.prompt, line.data.unshown, line.data.hash], [['see-orb', 'suggest', 'go-ahead'], '', 'command', gates.promptHash(words)]);
+  assert.ok(line.detail.endsWith(` ${SAYS.command}`) && !line.detail.includes('del /q'), JSON.stringify(line.detail));
   const r = t.ctx.needs.act(line.id, 'go-ahead');
-  assert.deepEqual([r.ok, r.why], [false, WHY.command]);
-  assert.deepEqual([t.typed, H.needsOf(t, 'overlap', b).map(l => l.id), goAheadFile(b)], [[], [line.id], false]);
+  assert.deepEqual([r.ok, r.did, t.typed, H.needsOf(t, 'overlap', b)], [true, 'recorded', [], []]);
+  assert.deepEqual(H.readJson(O.goAheadFile(b)).once.map(o => [o.other, o.hash]), [[a.orbId, gates.promptHash(words)]], 'the pass is for these words alone');
 });
 
 test('Go ahead anyway types only words its line shows, compared as the person sees them: forged needs.json lines type nothing', () => {
@@ -344,6 +345,8 @@ test('Go ahead anyway types only words its line shows, compared as the person se
     [forged(4, {}, { prompt: `${words}\r` }), WHY.hidden, 'a carriage return left alone'],
     [forged(5, {}, { unshown: 'long' }), WHY.long, 'a line that says it cannot show its prompt'],
     [forged(6, { kind: 'notice', detail: says, buttons: ['go-ahead'] }), WHY.unshown, 'another kind of line with the button'],
+    [forged(8, { detail: `${says} ${HELD}\n!rm -r src"` }, { prompt: '\n!rm -r src' }), WHY.command, 'words Claude Code would run as a command, shown whole'],
+    [forged(9, {}, { unshown: 'command' }), WHY.command, 'a line that offers a pass for a command, with no fingerprint'],
   ];
   const typedBack = forged(7, { detail: `${says} ${HELD}Run the tests.\nThen stop."` }, { prompt: 'Run the tests.\r\nThen stop.' });
   fs.writeFileSync(path.join(first.data, 'needs.json'), JSON.stringify({ v: 1, lines: [...refused.map(r => r[0]), typedBack] }));
@@ -378,6 +381,7 @@ test('a held prompt the line can neither type nor pass offers Open orb, which op
   const match = { orb: a.orbId, name: 'Shop: fix the prices', own: true, owner: 'pat' };
   // A held file with no fingerprint for a pass, or an odd one, and a prompt with a hidden character too long to keep.
   const cases = [['no fingerprint', {}, 'long'], ['an odd fingerprint', { hash: 'abc', fate: 'long' }, 'long'],
+    ['a command too long to keep, with an odd fingerprint', { hash: 'abc', fate: 'command' }, 'long'],
     ['too long to keep, with a hidden character', { hash: gates.promptHash(heldOf(70000)), fate: 'hidden' }, 'hidden']];
   for (const [name, extra, unshown] of cases) {
     heldFile(b, '', match, undefined, extra);
@@ -442,14 +446,16 @@ test('a held prompt holding a character no one can see is refused with a sentenc
 });
 
 // What the hook prints when it holds a prompt sends the person to the Needs you list. When it names Go ahead anyway, the
-// line made from that prompt offers it, and the other way round; and the button does what the hook said it does. The
-// pass for a long prompt is followed through its sends in test/fixtures/status/held-cases.js.
+// line made from that prompt offers it, and the other way round; and the button does what the hook said it does: it
+// types a prompt that fits, and for one too long to show or one Claude Code would run as a command it gives the orb a
+// pass for that prompt and types nothing. The pass is followed through its sends in test/fixtures/status/held-cases.js.
 test('the hook names Go ahead anyway after it holds a prompt only when the line made from that prompt offers it', () => {
   const t = H.setup();
-  const { b, repo } = overlapPair(t);
+  const { a, b, repo } = overlapPair(t);
   const fits = 'Update the totals in src/prices.md.';
   const cases = [['700 characters', heldOf(700), 'long'], ['70,000 characters', heldOf(70000), 'long'],
-    ['a character no one can see', 'Update the totals in src/prices.md. \u{200B}Then stop.', 'hidden'], ['a prompt that fits', fits, 'typable']];
+    ['a character no one can see', 'Update the totals in src/prices.md. \u{200B}Then stop.', 'hidden'],
+    ['a command after spaces', '  !del /q src\\prices.md', 'command'], ['a command after a line break', '\n!rm src/prices.md', 'command'], ['a prompt that fits', fits, 'typable']];
   for (const [name, words, fate] of cases) {
     const held = gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now());
     t.beat(b);
@@ -457,10 +463,14 @@ test('the hook names Go ahead anyway after it holds a prompt only when the line 
     const hint = held.text.slice(held.say.length).trim();
     assert.deepEqual([held.fate, hint], [fate, O.HINTS[fate]], name);
     assert.equal(/Go ahead anyway/.test(hint), line.buttons.includes('go-ahead'), `${name}: the hook said '${hint}', and the line offers ${line.buttons.join(', ')}.`);
-    if (fate !== 'typable') { putAway(t, line, name); continue; }
-    assert.equal(t.ctx.needs.act(line.id, 'go-ahead').did, 'typed', name);
-    assert.deepEqual(t.typed.map(x => x.words), [pasted(fits)], 'a prompt that fits is typed exactly, and nothing else ever was');
+    if (fate === 'hidden') { putAway(t, line, name); continue; }
+    const pressed = t.ctx.needs.act(line.id, 'go-ahead');
+    if (fate === 'typable') { assert.equal(pressed.did, 'typed', name); continue; }
+    assert.deepEqual([pressed.did, line.data.unshown, line.data.hash], ['recorded', fate, gates.promptHash(words)], `${name}: the press gives a pass for that prompt`);
+    assert.ok(line.detail.endsWith(` ${SAYS[fate]}`), `${name}: ${line.detail}`);
+    assert.ok(H.readJson(O.goAheadFile(b)).once.some(o => o.other === a.orbId && o.hash === gates.promptHash(words)), `${name}: go-ahead.json holds the pass`);
   }
+  assert.deepEqual(t.typed.map(x => x.words), [pasted(fits)], 'a prompt that fits is typed exactly, and nothing else ever was');
 });
 
 test('words a line only shows lose the characters no one can see, so the line is still added: a name, a question, its options and a notice', () => {
