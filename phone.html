@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0f0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Aidinal">
+<title>Aidinal</title>
+<link rel="manifest" href="/phone.webmanifest">
+<link rel="apple-touch-icon" href="/phone-icon-180.png">
+<link rel="icon" href="/icon.svg">
+<style>
+  /* The phone: one screen of your orbs, Needs you and the main orb, in the board's finish. Built at phone width. */
+  :root { color-scheme:dark; --bg:#0a0f0e; --panel:#0d1413; --line:#24322c; --edge:#3b5346; --text:#eef2ed; --muted:#8fa59a; --soft:#b4c9bc;
+          --mint:#c2efd0; --mint-hi:#defde7; --ink:#13221a; --orange:#ff8a1f; --bad:#ffa9a0; --focus:#b9f4cf;
+          --sans:"Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,sans-serif; --serif:Georgia,"Times New Roman",serif; --mono:Consolas,ui-monospace,Menlo,monospace; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); }
+  body { font:15px/1.45 var(--sans); -webkit-text-size-adjust:100%; -webkit-font-smoothing:antialiased; -webkit-tap-highlight-color:transparent; }
+  body.has-sheet { overflow:hidden; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; touch-action:manipulation; }
+  :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+  [hidden] { display:none !important; }
+  .vh { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+  .num { font-family:var(--mono); }
+  .muted { color:var(--muted); }
+  .bad { color:var(--bad); }
+  .bad:empty { display:none; }
+
+  .app { min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; padding:max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
+
+  /* the head: Updates and the space switch */
+  .top { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
+  .title { margin:0; font:normal 27px/1.1 var(--serif); letter-spacing:-.02em; }
+  .space { position:relative; display:inline-flex; align-items:center; flex:none; }
+  .space select { appearance:none; -webkit-appearance:none; height:44px; max-width:52vw; padding:0 34px 0 16px; border-radius:22px; border:1px solid var(--edge);
+                  background:var(--panel); color:var(--soft); font:14px/1 var(--sans); text-overflow:ellipsis; }
+  .space select:disabled { opacity:1; }
+  .space .chev { position:absolute; right:14px; width:12px; height:12px; color:var(--soft); pointer-events:none; }
+
+  /* the orbs: Brady's water drops, four to a screen width, more by sliding sideways */
+  .orbs-wrap { margin:14px -12px 0; border-bottom:1px solid var(--line); }
+  .orbs-wrap:empty { display:none; }
+  .orbs { display:flex; list-style:none; margin:0; padding:0 0 14px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x proximity; scrollbar-width:none; }
+  .orbs::-webkit-scrollbar { display:none; }
+  .orb { flex:0 0 25%; min-width:0; display:flex; flex-direction:column; align-items:center; scroll-snap-align:start; }
+  .drop { position:relative; width:48px; height:48px; margin:10px 0 9px; padding:0; border:0; border-radius:50%; background:none; }
+  .drop canvas { position:absolute; left:-32.5%; top:-32.5%; width:165%; height:165%; pointer-events:none; filter:drop-shadow(0 7px 6px #040e1780); }
+  .drop:active canvas { filter:drop-shadow(0 7px 6px #040e1780) brightness(1.15); }
+  .name { max-width:88px; padding:0 4px; font:11px/1.3 var(--sans); color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; }
+  .orb.is-working .name { color:var(--mint); }
+  .who { display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%; background:var(--c); vertical-align:1px; }
+  .empty { margin:14px 0; color:var(--muted); font-size:14px; }
+
+  /* Needs you */
+  .needs { padding-top:14px; }
+  .label { display:flex; align-items:center; gap:9px; margin:0 0 2px 6px; font:normal 12.5px/1.3 var(--sans); color:var(--muted); }
+  .badge { display:inline-grid; place-items:center; min-width:17px; height:17px; padding:0 5px; border-radius:9px; background:var(--orange); color:#1d1206; font-weight:700; font-size:11px; line-height:1; }
+  .lines { list-style:none; margin:0; padding:0; }
+  .line { padding:14px 0 13px; border-bottom:1px solid var(--line); }
+  .line-head { display:flex; align-items:center; gap:10px; margin:0 0 8px; font:600 13.5px/1.3 var(--sans); min-width:0; }
+  .line-head b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .line-head.needs b { color:var(--orange); }
+  .line-head.person b { color:var(--c); }
+  .dot { flex:none; width:7px; height:7px; border-radius:50%; background:var(--c); }
+  .line-text { margin:0 0 12px; font-size:15px; line-height:1.45; white-space:pre-line; overflow-wrap:anywhere; }
+  .line-detail { margin:-6px 0 12px; color:var(--soft); font-size:14px; white-space:pre-line; overflow-wrap:anywhere; }
+  .line-note { margin:0 0 4px; color:var(--muted); font-size:13.5px; }
+  .opts { margin:-4px 0 10px; padding-left:1.4em; color:var(--soft); font-size:14px; }
+  .line .bad { margin:0 0 10px; font-size:13.5px; }
+  .acts { display:flex; flex-wrap:wrap; gap:9px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:0 16px; border-radius:10px; border:1px solid var(--edge);
+         background:transparent; color:var(--text); font:500 14px/1 var(--sans); }
+  .btn:active { border-color:var(--soft); }
+  .btn.primary { background:var(--mint); border-color:var(--mint); color:var(--ink); font-weight:600; }
+  .btn.primary:active { background:var(--mint-hi); }
+  .btn:disabled, .send:disabled { opacity:.45; cursor:default; }
+  .icon { width:16px; height:16px; flex:none; }
+  .reply { display:flex; flex-direction:column; gap:9px; }
+  .reply input { height:48px; padding:0 14px; border-radius:12px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
+  input::placeholder { color:var(--muted); opacity:1; }
+
+  /* the main orb's chat */
+  .chat { padding:18px 0 8px; }
+  .msg { margin:0 0 6px; overflow-wrap:anywhere; }
+  .msg.you { color:var(--muted); font-size:14.5px; }
+  .msg.main { margin-bottom:12px; }
+  .msg.main p { margin:0 0 8px; line-height:1.47; }
+  .msg.main p:last-child { margin-bottom:0; }
+  .queued { color:var(--muted); font-size:12px; }
+  .working { display:flex; align-items:center; gap:9px; font-size:13.5px; }
+  .dots { display:inline-flex; gap:4px; } .dots i { width:5px; height:5px; border-radius:50%; background:var(--mint); animation:drift 1.2s ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay:.15s; } .dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes drift { 0%,100% { transform:translateY(0); opacity:.5; } 50% { transform:translateY(-3px); opacity:1; } }
+
+  /* the box for the main orb, kept at the bottom */
+  .bottom { position:sticky; bottom:0; z-index:5; margin:auto -4px 0; padding:14px 0 max(16px, env(safe-area-inset-bottom)); background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
+  .bottom:empty { display:none; }
+  .composer { display:flex; align-items:center; gap:10px; }
+  .composer input { flex:1; min-width:0; height:48px; padding:0 20px; border-radius:24px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
+  .composer input:disabled { opacity:.6; }
+  .send { flex:none; display:grid; place-items:center; width:48px; height:48px; padding:0; border:0; border-radius:50%; background:var(--mint); color:var(--ink); }
+  .send .icon { width:20px; height:20px; }
+  .say-error { margin:8px 4px 0; font-size:13.5px; }
+
+  /* the connection: Offline, with when Aidinal was last seen */
+  .net { margin:12px 0 0; font-size:13.5px; }
+  .net.quiet { color:var(--muted); }
+  .net.offline, div.net.bad { display:flex; align-items:center; gap:9px; padding:0 4px 0 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+  .net.offline .dot { --c:var(--muted); }
+  .net.offline span { color:var(--soft); }
+  .link { margin-left:auto; min-height:44px; padding:0 10px; border:0; background:none; color:var(--mint); font-weight:600; }
+  .app[data-mode="offline"] .orbs-wrap, .app[data-mode="offline"] [data-part="needs"], .app[data-mode="offline"] [data-part="chat"] { opacity:.5; filter:saturate(.5); }
+  .cold { display:flex; flex-direction:column; align-items:center; gap:6px; padding:68px 8px 24px; text-align:center; }
+  .cold-drop { width:119px; height:119px; margin-bottom:10px; opacity:.6; }
+  .cold h2 { margin:0; font:normal 27px/1.2 var(--serif); letter-spacing:-.02em; }
+  .cold p { margin:0; max-width:300px; }
+  .cold .seen { color:var(--soft); font-size:15px; }
+  .cold .muted { font-size:14px; margin-bottom:14px; }
+
+  /* pairing */
+  .pair { display:flex; flex-direction:column; gap:12px; padding:44px 0 24px; }
+  .pair h2 { margin:0; font:normal 24px/1.2 var(--serif); letter-spacing:-.02em; }
+  .pair p { margin:0; }
+  .pair input { height:58px; border-radius:14px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font:600 26px/1 var(--mono); letter-spacing:.18em; text-align:center; }
+
+  /* a sheet over the page: an orb's Plain face, or a finished line's mock */
+  .sheet { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; padding:max(10px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); background:var(--bg); overflow-y:auto; }
+  .sheet-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:56px; }
+  .sheet-bar h2 { margin:0; min-width:0; font:normal 21px/1.2 var(--serif); letter-spacing:-.02em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sheet-meta { margin:0 0 14px; color:var(--muted); font-size:13px; }
+  .sheet .mock { flex:1; width:100%; min-height:0; border:1px solid var(--line); border-radius:12px; background:#fff; }
+  .plain { font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
+  .plain .plan { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .plain .plan .num { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .plain .bar { display:flex; gap:4px; flex:1; } .plain .bar i { flex:1; height:3px; border-radius:2px; background:#2b3933; } .plain .bar i.on { background:var(--mint); }
+  .plain .head { margin:0 0 8px; font:normal 22px/1.25 var(--serif); letter-spacing:-.01em; }
+  .plain .said { margin:0 0 8px; color:var(--soft); } .plain .said.needs { color:var(--orange); }
+  .plain .opts { margin:0 0 6px; } .plain .hint { margin:0 0 8px; color:var(--muted); }
+  .plain .count { margin:0 0 8px; font:12px/1.4 var(--mono); color:var(--muted); }
+  .plain .again { display:none; }
+  .plain .sofar { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .plain .sofar h3 { margin:0 0 6px; font-size:12.5px; font-weight:normal; color:var(--muted); }
+  .plain .sofar ul { margin:0; padding:0; list-style:none; } .plain .sofar li { position:relative; margin:5px 0; padding-left:1.5em; }
+  .plain .sofar li::before { content:'\2713'; position:absolute; left:0; color:var(--muted); }
+
+  @media (prefers-reduced-motion:reduce) { .dots i { animation:none; opacity:1; } }
+</style>
+</head>
+<body>
+<main id="app" class="app" data-mode="loading">
+  <header class="top" data-part="head"><h1 class="title">Updates</h1></header>
+  <div data-part="net"></div>
+  <div data-part="pair"></div>
+  <div class="orbs-wrap" data-part="orbs"></div>
+  <div data-part="needs"></div>
+  <div data-part="chat"></div>
+  <div class="bottom" data-part="composer"></div>
+  <div data-part="sheet"></div>
+</main>
+<script src="/x/copy.js"></script>
+<script src="/x/water.js"></script>
+<script src="/x/plain-model.js"></script>
+<script src="/x/phone-view.js"></script>
+<script src="/web/plain.js"></script>
+<script src="/phone.js"></script>
+</body>
+</html>
