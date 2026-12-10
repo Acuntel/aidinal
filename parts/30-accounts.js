@@ -86,7 +86,7 @@ const configDirOf = (state, acc) => (acc.slot ? (slotsDirOf(state) ? path.join(s
 // Nothing is saved over an account list that could not be read; the notice at the start said so.
 function saveAccounts(state) {
   if (state.accountsBlocked) return;
-  try { accountsLib.save(state.ctx.dataDir, state.doc); } catch (e) { state.ctx.notice(`Aidinal could not save the account list (${why(e)}).`); }
+  try { accountsLib.save(state.ctx.dataDir, state.doc); } catch (e) { state.ctx.notice(`Covort could not save the account list (${why(e)}).`); }
 }
 
 // A change to the account list. While the list cannot be read, the change is also kept, to be made again on the list
@@ -229,7 +229,7 @@ function saveUsage(state) {
   state.usage = { ...state.usage, orbs };
   state.dirty = false;
   try { atomic.writeJsonAtomic(usageFile(state), usageLib.normalize(state.usage)); } catch (e) {
-    state.ctx.notice(`Aidinal could not save the usage record (${why(e)}).`);
+    state.ctx.notice(`Covort could not save the usage record (${why(e)}).`);
   }
 }
 
@@ -360,7 +360,7 @@ function tick(state) {
   if (state.usageBlocked) retryUsage(state);
   if (state.ticks % REFRESH_EVERY === 0) refresh(state);
   for (const rec of [...state.ctx.orbs.values()]) {
-    try { readMeter(state, rec); readEvents(state, rec); } catch (e) { state.ctx.notice(`Aidinal could not read the usage of ${orbName(state, rec)} (${why(e)}).`); }
+    try { readMeter(state, rec); readEvents(state, rec); } catch (e) { state.ctx.notice(`Covort could not read the usage of ${orbName(state, rec)} (${why(e)}).`); }
   }
   if (state.dirty) saveUsage(state);
 }

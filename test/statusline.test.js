@@ -139,7 +139,7 @@ function gitBash() {
 }
 
 test('the statusLine command runs under cmd /c, powershell -Command and Git Bash -c with node and the app in spaced folders', { ...LONG, skip: process.platform !== 'win32' }, () => {
-  const app = path.join(tempDir('app'), 'Aidinal app folder');
+  const app = path.join(tempDir('app'), 'Covort app folder');
   fs.mkdirSync(path.join(app, 'lib'), { recursive: true });
   fs.copyFileSync(SOURCE, path.join(app, 'lib', 'statusline.js'));
   const config = configLib.validate({}).config;

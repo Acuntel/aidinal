@@ -2,7 +2,7 @@
 // Electron's main process for test/phone-offline.test.js. Nothing is shown: one offscreen window that never shows,
 // muted, with every request outside the phone listener on 127.0.0.1 cancelled. It runs the real phone listener on port
 // 0 with made-up orbs and a stand-in main orb, pairs through the page as a phone would, answers a question and sends a
-// message through the page, then takes the listener away and checks the installed shell: Offline with when Aidinal was
+// message through the page, then takes the listener away and checks the installed shell: Offline with when Covort was
 // last seen, navigation from the cache, a 4 second limit on a fetch that never answers, 502 and 503 shown as Offline,
 // and nothing from /api in any cache. Prints one line: RESULT <json>. Whatever goes wrong (a throw anywhere in this
 // process, a window that tries to show) ends the run at once with RESULT {error}, never with Electron's error dialog.

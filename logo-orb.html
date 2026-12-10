@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aidinal orb logo</title>
+<title>Covort orb logo</title>
 <style>
   * { box-sizing:border-box; }
   body { margin:0; background:#090C0D; color:#EEF2ED; font:15px/22px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
@@ -28,7 +28,7 @@
 </head>
 <body>
 <main>
-  <h1>Aidinal orb logo</h1>
+  <h1>Covort orb logo</h1>
   <p class="lead">Built from the glass orbs in your mock. The strands of light inside rise to a point and cross, so the orb quietly reads as an A. Three colors of the same mark.</p>
   <div class="grid" id="grid"></div>
 </main>
@@ -46,7 +46,7 @@ function orb(size, c) {
       <path d="${d}" stroke="${c.glow[i]}" stroke-width="11" opacity=".55" filter="url(#${id}b)"/>
       <path d="${d}" stroke="${c.glow[i]}" stroke-width="4.6" opacity=".95" filter="url(#${id}s)"/>
       <path d="${d}" stroke="${c.core}" stroke-width="1.7"/>`).join('');
-  return `<svg width="${size}" height="${size}" viewBox="0 0 96 96" role="img" aria-label="Aidinal">
+  return `<svg width="${size}" height="${size}" viewBox="0 0 96 96" role="img" aria-label="Covort">
     <defs>
       <radialGradient id="${id}g" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="${c.mid}"/><stop offset=".55" stop-color="${c.deep}"/><stop offset="1" stop-color="#050707"/></radialGradient>
       <radialGradient id="${id}v" cx="50%" cy="50%" r="50%"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></radialGradient>
@@ -65,7 +65,7 @@ function orb(size, c) {
   </svg>`;
 }
 const looks = [
-  { name: 'Ember', why: 'Restomo orange and copper. It ties Aidinal to your company.',
+  { name: 'Ember', why: 'Restomo orange and copper. It ties Covort to your company.',
     c: { deep:'#3B1D10', mid:'#8A4A26', glow:['#FF9A4D','#FFB877','#FF7A2E'], core:'#FFF3E4' } },
   { name: 'Mint', why: 'The green from your mock. Calm, and it stands apart from Restomo.',
     c: { deep:'#0F2F28', mid:'#2E6B5B', glow:['#7DF0C0','#A8F7D6','#4FE0B0'], core:'#F1FFF8' } },
@@ -76,8 +76,8 @@ document.getElementById('grid').innerHTML = looks.map((l, i) => `
   <section class="card">
     <div class="hero">${orb(168, l.c)}</div>
     <div class="strip">
-      <div><div class="lock">${orb(34, l.c)}<span>Aidinal</span></div></div>
-      <div class="light"><div class="lock">${orb(34, l.c)}<span>Aidinal</span></div></div>
+      <div><div class="lock">${orb(34, l.c)}<span>Covort</span></div></div>
+      <div class="light"><div class="lock">${orb(34, l.c)}<span>Covort</span></div></div>
     </div>
     <div class="strip">
       <div><div class="app">${orb(58, l.c)}</div></div>

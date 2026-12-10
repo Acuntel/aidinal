@@ -1,4 +1,4 @@
-// Aidinal's loopback server. main.js starts it with start(ctx) and closes it when Aidinal quits. It serves the pages
+// Covort's loopback server. main.js starts it with start(ctx) and closes it when Covort quits. It serves the pages
 // windows load (the picker, the orbs, the main orb and pages parts add), the page-safe modules and vendor files those
 // pages use, the state and events they read, the routes parts add, the word feed dictation engines post to
 // (docs/word-feed.md), and speech-to-text for holding an orb. It listens on 127.0.0.1 only: every request needs this
@@ -32,7 +32,7 @@ const GB = 2 ** 30;
 const TARGET_KINDS = new Set(['orb', 'hub', 'viewer']);
 const VOICE_RATE = Object.freeze({ max: 40, windowMs: 1000 });
 const SHORT = 'Record up to 45 seconds at a time.';
-const FAILED = 'Something went wrong in Aidinal. Try again.';
+const FAILED = 'Something went wrong in Covort. Try again.';
 const REFUSAL = Object.freeze({ min: 400, max: 499 });   // the statuses a request check's own refusal may carry
 const XTERM = path.join(ROOT, 'node_modules', '@xterm');
 // The terminal's files: allowed at /vendor/<name>, and at the /x paths orb.html loads them from today.
@@ -410,7 +410,7 @@ async function start(ctx, opts) {
   try {
     if (o.voiceFile) wordFeed.writeDiscovery(o.voiceFile, { port, token: o.voiceToken, pid: o.pid });
   } catch (e) {
-    addProblem(ctx, `Aidinal could not write voice.json, so dictation programs cannot move the orbs (${why(e)}).`);
+    addProblem(ctx, `Covort could not write voice.json, so dictation programs cannot move the orbs (${why(e)}).`);
   }
   const timer = o.poll ? setInterval(() => status.poll(), POLL_MS) : null;
   if (timer && typeof timer.unref === 'function') timer.unref();

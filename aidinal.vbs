@@ -1,4 +1,4 @@
-' Starts Aidinal from the folder this file is in. No folder is named here, so the repo can live anywhere.
+' Starts Covort from the folder this file is in. No folder is named here, so the repo can live anywhere.
 ' Double-click to open it. "cscript //nologo aidinal.vbs /plan" prints what it would run and starts nothing.
 Option Explicit
 Dim fso, sh, here, electron, command
@@ -15,7 +15,7 @@ If WScript.Arguments.Named.Exists("plan") Then
 End If
 
 If Not fso.FileExists(electron) Then
-  MsgBox "Aidinal could not start because Electron is not installed in " & here & ". Run npm install in that folder, then open Aidinal again.", vbExclamation, "Aidinal"
+  MsgBox "Covort could not start because Electron is not installed in " & here & ". Run npm install in that folder, then open Covort again.", vbExclamation, "Covort"
   WScript.Quit 1
 End If
 

@@ -209,7 +209,7 @@ function writeOwn(state, sp) {
     const pooled = pooledNow(state);
     if (pooled) mailbox.writePooled(sp.repo, me(state), pooled);
   } catch (e) {
-    report(state, `Aidinal could not write its status for ${titleOf(state, sp.id)} (${why(e)}).`);
+    report(state, `Covort could not write its status for ${titleOf(state, sp.id)} (${why(e)}).`);
   }
 }
 
@@ -252,7 +252,7 @@ function takeSuggestion(state, sp, m, ctxs) {
   const plain = state.needs.add({ ...line, text: suggest.PLAIN_LINE });
   if (plain && plain.ok) return;
   mailbox.ack(sp.repo, me(state), m.id, 'no', '', now);
-  reportOnce(state, `suggestion|${m.id}`, `Aidinal could not show a suggestion from ${suggest.nameOf(m.from, members)}, so it answered No.`);
+  reportOnce(state, `suggestion|${m.id}`, `Covort could not show a suggestion from ${suggest.nameOf(m.from, members)}, so it answered No.`);
 }
 
 // A message to me: a suggestion stays a Needs line until it is answered; anything else is told and then answered. One
@@ -267,7 +267,7 @@ function takeMessage(state, sp, m, ctxs) {
   const n = suggest.messageNotice(m, members);
   const told = !n || !isObj(state.needs) || addNotice(state, { ...n, plain: suggest.plainNotice(m), from: m.from, members, dedupe: `message|${m.id}` });
   if (told) { mailbox.ack(sp.repo, me(state), m.id, 'yes', '', now); return; }
-  reportOnce(state, `message|${m.id}`, `Aidinal could not show a message from ${suggest.nameOf(m.from, members)}.`);
+  reportOnce(state, `message|${m.id}`, `Covort could not show a message from ${suggest.nameOf(m.from, members)}.`);
 }
 
 function readBack(state, sp) {
@@ -283,7 +283,7 @@ function readBack(state, sp) {
     }
     put(state, sp.id, { peers });
   } catch (e) {
-    report(state, `Aidinal could not read the mailbox of ${titleOf(state, sp.id)} (${why(e)}).`);
+    report(state, `Covort could not read the mailbox of ${titleOf(state, sp.id)} (${why(e)}).`);
   }
 }
 
@@ -367,7 +367,7 @@ function writePeerAccounts(state) {
     atomic.writeJsonAtomic(file, { v: 1, at: state.d.now(), pooled });
     state.peerBody = body;
   } catch (e) {
-    report(state, `Aidinal could not save the accounts teammates pool (${why(e)}).`);
+    report(state, `Covort could not save the accounts teammates pool (${why(e)}).`);
   }
 }
 
@@ -400,7 +400,7 @@ function tick(state) {
       try {
         delays.push(await tickSpace(state, w));
       } catch (e) {
-        report(state, `Aidinal could not sync ${titleOf(state, w.id)} (${why(e)}).`);
+        report(state, `Covort could not sync ${titleOf(state, w.id)} (${why(e)}).`);
       }
       clearPeers(state, w);
     }
@@ -408,7 +408,7 @@ function tick(state) {
     return delays.filter(Number.isFinite);
   });
   return round.then(delays => schedule(state, delays && delays.length ? Math.min(...delays) : IDLE_MS), e => {
-    report(state, `Aidinal could not sync the workspaces (${why(e)}).`);
+    report(state, `Covort could not sync the workspaces (${why(e)}).`);
     schedule(state, IDLE_MS);
   });
 }
@@ -502,7 +502,7 @@ function sendAnswer(state, data, plan) {
   const sp = state.spaces.get(str(data.space));
   if (!sp) return;
   enqueue(state, () => mailbox.ack(sp.repo, me(state), str(data.msgId), plan.answer, plan.text, state.d.now()), true)
-    .then(() => schedule(state, 0), e => report(state, `Aidinal could not send your answer to the suggestion (${why(e)}).`));
+    .then(() => schedule(state, 0), e => report(state, `Covort could not send your answer to the suggestion (${why(e)}).`));
 }
 
 // Yes types the words into the orb as its owner's own instruction, Reword types the edited words and No types
@@ -605,7 +605,7 @@ function withWorkspace(config, id, changes) {
 }
 
 function withRemote(config, id, value) {
-  if (value && !gitSync.remoteUrl(value)) throw new Error('That private repo address is not one Aidinal can use. Type it as github.com/owner/repo.');
+  if (value && !gitSync.remoteUrl(value)) throw new Error('That private repo address is not one Covort can use. Type it as github.com/owner/repo.');
   return withWorkspace(config, id, { remote: value });
 }
 

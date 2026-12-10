@@ -11,4 +11,4 @@ if (!cmd) { console.log('Say what to do: list, tell, open, propose, need, note, 
 fetch(`http://127.0.0.1:${port}/api/hub/${encodeURIComponent(cmd)}`, { method: 'POST', headers: { 'x-aidinal': token, 'content-type': 'application/json' },
   body: JSON.stringify({ a: a || '', b: b || '', c: c || '' }), signal: AbortSignal.timeout(WAIT_MS) })
   .then(async r => { const j = await r.json().catch(() => ({})); console.log(j.say || j.error || 'No answer.'); process.exit(r.ok && !j.error ? 0 : 1); })
-  .catch(e => { console.log('Aidinal did not answer: ' + e.message); process.exit(1); });
+  .catch(e => { console.log('Covort did not answer: ' + e.message); process.exit(1); });

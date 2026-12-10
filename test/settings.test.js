@@ -218,10 +218,10 @@ test('the settings door writes config.json atomically through ctx.setConfig, and
 });
 
 test('a refused save says why in a sentence and changes nothing', async t => {
-  const { ctx, file } = await app(t, { overrides: { setConfig: () => { throw new Error('Aidinal could not read your settings file when it started, so it saves no settings until it starts again.'); } } });
+  const { ctx, file } = await app(t, { overrides: { setConfig: () => { throw new Error('Covort could not read your settings file when it started, so it saves no settings until it starts again.'); } } });
   const before = fs.readFileSync(file, 'utf8');
   assert.deepEqual(await door(ctx, 'settings.set', { key: 'look.jiggle', value: 0.6 }),
-    { error: 'Aidinal could not read your settings file when it started, so it saves no settings until it starts again.' });
+    { error: 'Covort could not read your settings file when it started, so it saves no settings until it starts again.' });
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
@@ -380,13 +380,13 @@ test('the key helper is written as text to generated/aidinal.ahk and is not star
   assert.deepEqual(ctx.notices, []);
 });
 
-test('turned on, the key helper starts with AutoHotkey v2 and the Aidinal program, and stops at quit', async t => {
+test('turned on, the key helper starts with AutoHotkey v2 and the Covort program, and stops at quit', async t => {
   const spawned = [], killed = [];
   const ahk = path.join('X:', 'AutoHotkey', 'v2', 'AutoHotkey64.exe');
   const { ctx, dirs } = await app(t, { config: { shortcuts: { overrides: {}, runAhk: true } },
     deps: { findAhk: () => ahk, listProcesses: async () => [], spawn: (...a) => { spawned.push(a); return { on() {}, kill: () => killed.push(1) }; } } });
   assert.equal(spawned.length, 1);
-  assert.deepEqual(spawned[0].slice(0, 2), [ahk, [path.join(dirs.userData, 'generated', 'aidinal.ahk'), process.execPath, String(process.pid)]], 'the script, then Aidinal\'s program and process id');
+  assert.deepEqual(spawned[0].slice(0, 2), [ahk, [path.join(dirs.userData, 'generated', 'aidinal.ahk'), process.execPath, String(process.pid)]], 'the script, then Covort\'s program and process id');
   assert.equal(spawned[0][2].windowsHide, true);
   assert.deepEqual(ctx.notices, []);
   ctx.bus.emit('quit');
@@ -477,7 +477,7 @@ test('once Brady\'s own scripts stop, the key helper starts the next time the pa
   running = OWN_SCRIPTS;
   await door(ctx, 'settings.commands');
   await flush();
-  assert.equal(procs[0].killed, 1, 'both would catch the same keys, so Aidinal\'s helper stops');
+  assert.equal(procs[0].killed, 1, 'both would catch the same keys, so Covort\'s helper stops');
   assert.match(helperRow(await door(ctx, 'settings.sections')).note, /own AutoHotkey scripts are running/);
   assert.match(anywhereNote(await door(ctx, 'settings.commands')), /own AutoHotkey scripts are running/);
   await flush();
@@ -499,7 +499,7 @@ test('when the process list cannot be read the key helper waits, and starts the 
   assert.equal(helperRow(await door(ctx, 'settings.sections')).note, 'The key helper is running.');
 });
 
-test('AutoHotkey installed while Aidinal runs: the key helper switch opens up the next time the page asks', async t => {
+test('AutoHotkey installed while Covort runs: the key helper switch opens up the next time the page asks', async t => {
   let installed = '';
   const { ctx } = await app(t, { deps: { findAhk: () => installed } });
   const missing = helperRow(await door(ctx, 'settings.sections'));
@@ -613,7 +613,7 @@ test('the live page draws the sections, saves a switch, a choice, a slider and a
   page.boot(p.root, p.doc);
   await settle();
   assert.match(p.els.settings.innerHTML, /data-key="live\.enabled"/);
-  assert.deepEqual([p.els.title.textContent, p.doc.title, p.tabs.map(t => t.getAttribute('aria-pressed')), p.els.commands.hidden], ['Settings', 'Aidinal settings', ['true', 'false'], true]);
+  assert.deepEqual([p.els.title.textContent, p.doc.title, p.tabs.map(t => t.getAttribute('aria-pressed')), p.els.commands.hidden], ['Settings', 'Covort settings', ['true', 'false'], true]);
   const fire = (name, target) => p.els.settings.fire(name, { target, key: 'Enter' });
   fire('click', fakeElement({ classes: ['switch'], dataset: { key: 'live.enabled' }, attrs: { 'aria-checked': 'true' } }));
   fire('click', fakeElement({ classes: ['opt'], dataset: { key: 'person', index: '1' } }));
@@ -632,7 +632,7 @@ test('the live page draws the sections, saves a switch, a choice, a slider and a
   assert.deepEqual([p.els.status.textContent, p.els.status.dataset.tone], ['Saved.', 'ok']);
   fire('click', fakeElement({ classes: ['btn'], dataset: { key: 'commands', press: 'commands' } }));
   await settle();
-  assert.deepEqual([p.els.title.textContent, p.doc.title, p.els.settings.hidden, p.els.commands.hidden], ['Commands', 'Aidinal commands', true, false]);
+  assert.deepEqual([p.els.title.textContent, p.doc.title, p.els.settings.hidden, p.els.commands.hidden], ['Commands', 'Covort commands', true, false]);
   assert.match(p.els.commands.innerHTML, /<kbd class="cap">Hold Left Alt<\/kbd>/);
 });
 
@@ -720,7 +720,7 @@ test('a refused folder keeps the typed path and its reason through a focus reloa
 });
 
 test('a refused switch goes back and says why in its own row, and the status line says it to screen readers only', async () => {
-  const refusal = 'Aidinal could not read your settings file when it started, so it saves no settings until it starts again.';
+  const refusal = 'Covort could not read your settings file when it started, so it saves no settings until it starts again.';
   const p = fakePage({ 'settings.start': { view: 'settings' }, 'settings.sections': SAMPLE, 'settings.commands': COMMANDS, 'settings.set': { error: refusal } });
   page.boot(p.root, p.doc);
   await settle();
@@ -746,19 +746,19 @@ test('a redraw while the person types keeps what is in the box and where the car
   assert.deepEqual([again.value, again.focused, again.selection], ['D:\\Half typ', 1, [4, 6]]);
 });
 
-test('the live page says so when Aidinal does not answer, and reads an odd answer as no answer', async () => {
+test('the live page says so when Covort does not answer, and reads an odd answer as no answer', async () => {
   const p = fakePage({ 'settings.start': new Error('gone'), 'settings.sections': { nothing: true }, 'settings.commands': 'not a list', 'settings.set': new Error('gone') });
   page.boot(p.root, { ...p.doc, readyState: 'loading', addEventListener: (name, f) => { p.ready = [name, f]; } });
   assert.equal(p.ready[0], 'DOMContentLoaded', 'a page still loading starts when it is ready');
   p.ready[1]();
   await settle();
-  assert.deepEqual([p.els.status.textContent, p.els.status.dataset.tone], ['Aidinal did not answer, so try again.', 'error']);
+  assert.deepEqual([p.els.status.textContent, p.els.status.dataset.tone], ['Covort did not answer, so try again.', 'error']);
   p.events['settings.view']({ view: 'commands' });
   await settle();
-  assert.equal(p.els.status.textContent, 'Aidinal did not answer, so try again.');
+  assert.equal(p.els.status.textContent, 'Covort did not answer, so try again.');
 });
 
-test('web/settings.js loads as a plain script, and outside Aidinal the page says where to open it', () => {
+test('web/settings.js loads as a plain script, and outside Covort the page says where to open it', () => {
   const src = fs.readFileSync(path.join(ROOT, 'web', 'settings.js'), 'utf8');
   const els = {};
   const el = id => (els[id] = els[id] || { id, textContent: '', innerHTML: '', hidden: false, dataset: {}, listeners: {}, setAttribute() {}, addEventListener(n, f) { this.listeners[n] = f; }, querySelectorAll: () => [] });
@@ -767,5 +767,5 @@ test('web/settings.js loads as a plain script, and outside Aidinal the page says
   win.window = win;
   vm.runInNewContext(src, win, { filename: 'settings.js' });
   assert.equal(typeof win.AidinalSettingsPage.sectionsHtml, 'function');
-  assert.match(els.status.textContent, /This page opens from Aidinal's tray menu\./);
+  assert.match(els.status.textContent, /This page opens from Covort's tray menu\./);
 });

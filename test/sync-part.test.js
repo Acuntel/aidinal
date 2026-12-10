@@ -521,7 +521,7 @@ test('a sender whose name cannot start a sentence still gets a line and an answe
   const started = await kim.ctx.mail.send({ kind: 'started-from', to: 'brady', orb: R.ORB.brady, orbName: 'Romo' });
   await ticks(kim, lee, lee, lee, kim);
   const told = lee.said.filter(n => /could not show/.test(n)).sort();
-  assert.deepEqual(told, ['Aidinal could not show a message from Sam.', 'Aidinal could not show a suggestion from Sam, so it answered No.'], 'each told once, over three syncs');
+  assert.deepEqual(told, ['Covort could not show a message from Sam.', 'Covort could not show a suggestion from Sam, so it answered No.'], 'each told once, over three syncs');
   const acked = JSON.parse(R.showFile(strictOrigin, 'mailbox', 'mailbox/brady/acks.json')).acks.map(a => [a.id, a.answer]);
   assert.deepEqual(acked, [[sent.id, 'no']], 'a notice that could not be shown is not answered, so it is tried again');
   assert.ok(R.showFile(strictOrigin, 'mailbox', `mailbox/sam/out/${started.id}.json`));

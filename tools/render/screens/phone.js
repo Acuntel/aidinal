@@ -2,7 +2,7 @@
 // The phone page, rendered hidden (see tools/render/harness.js) in a window the size of a phone, 390 by 844:
 //   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the chat with the main orb,
 //                      as the PhoneMain board lays them out, without Approve, Hold to answer or Hold to talk
-//   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Aidinal was last seen
+//   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
 //   phone-orb.png      an orb tapped: its Plain face in a sheet, which takes the focus and gives it back on Escape
@@ -75,8 +75,8 @@ function routes(kit, how) {
     + 'p{margin:0 0 18px;color:#4b5a52}button{font:15px "Segoe UI",sans-serif;padding:10px 18px;border-radius:9px;border:0;background:#1f6f54;color:#fff}'
     + '</style></head><body><h1>Calendar</h1><p>Your calendar syncs with Google every five minutes, or now.</p><button>Sync now</button></body></html>');
   kit.route('GET /api/phone/state', () => {
-    if (how.mode === 'offline') return { status: 503, body: { error: 'Aidinal cannot be reached right now.' } };
-    if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Aidinal on the computer and type it here.' } };
+    if (how.mode === 'offline') return { status: 503, body: { error: 'Covort cannot be reached right now.' } };
+    if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Covort on the computer and type it here.' } };
     return boardState(Date.now());
   });
 }

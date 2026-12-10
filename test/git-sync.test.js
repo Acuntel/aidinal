@@ -214,7 +214,7 @@ test('a failure on this computer (a held index.lock, a full disk) is told as its
   for (let i = 0; i < 6; i++) assert.equal((await sync.cycle()).ok, false);
   assert.equal(told.length, 1, 'one sentence after a run of failures');
   assert.doesNotMatch(told[0], /cannot reach/);
-  assert.match(told[0], /^Git on this computer could not finish for Restomo \(Unable to create 'C:\/x\/\.git\/index\.lock': File exists\), and Aidinal keeps trying every minute\.$/);
+  assert.match(told[0], /^Git on this computer could not finish for Restomo \(Unable to create 'C:\/x\/\.git\/index\.lock': File exists\), and Covort keeps trying every minute\.$/);
   world.localFail = '';
   assert.equal((await sync.cycle()).ok, true, 'it works again once the lock is gone');
 });
@@ -287,7 +287,7 @@ test('git is found by its full path on PATH, never as a bare name, and without i
   const sync = gitSync.createSync({ repoDir: path.join(R.tempDir('no-git'), 'repo'), me: 'sam', branch: 'mailbox', name: 'Restomo', git, log: line => told.push(line) });
   const r = await sync.cycle();
   assert.deepEqual([r.ok, r.delay], [false, null]);
-  assert.equal(r.stuck, 'Aidinal could not find Git on this computer, so syncing Restomo stopped. Install Git for Windows, then press Connect in Settings.');
+  assert.equal(r.stuck, 'Covort could not find Git on this computer, so syncing Restomo stopped. Install Git for Windows, then press Connect in Settings.');
   assert.deepEqual([seen.length, told], [0, [r.stuck]], 'nothing is started without a full path');
   const made = await gitSync.clone({ remote: 'github.com/example/private', dir: path.join(R.tempDir('no-git-clone'), 'repo'), git, name: 'Restomo' });
   assert.deepEqual([made.ok, made.why], [false, r.stuck]);

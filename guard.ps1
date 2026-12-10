@@ -1,6 +1,6 @@
-# Aidinal guard: a PreToolUse hook. It reads the tool call on stdin and lets it run (exit 0) unless it
+# Covort guard: a PreToolUse hook. It reads the tool call on stdin and lets it run (exit 0) unless it
 # sends a message to a person, spends money, ships a change, drives the screen or browser, or changes one
-# of Aidinal's own files. Those wait for the person's Approve in a dark window; Deny exits 2 and tells
+# of Covort's own files. Those wait for the person's Approve in a dark window; Deny exits 2 and tells
 # the model why. Whenever the guard cannot read or decide, it blocks (exit 2). The rules live beside it
 # in guard-rules.json.
 #   guard.ps1                    the hook (stdin: the tool call)

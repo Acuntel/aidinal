@@ -30,10 +30,10 @@ const LOCALFLOW = Object.freeze({ v: 1, engine: 'localflow', type: 'hello', talk
 const VIEWS = Object.freeze([{ view: 'settings', file: 'settings.png', rows: 12 }, { view: 'commands', file: 'commands.png', rows: 18 }]);
 const REFUSED_FILE = 'settings-refused.png';
 // A work folder that does not exist on any computer, at the top of the drive the temp folder is on.
-const MISSING = path.join(path.parse(os.tmpdir()).root, 'Aidinal render', 'No such folder');
+const MISSING = path.join(path.parse(os.tmpdir()).root, 'Covort render', 'No such folder');
 const SWITCH = 'orb.userSettings';
 // The render screen saves nothing: its setConfig refuses as main.js does when the settings file could not be read.
-const READ_ONLY = 'Aidinal could not read your settings file when it started, so it saves no settings until it starts again.';
+const READ_ONLY = 'Covort could not read your settings file when it started, so it saves no settings until it starts again.';
 
 // The sections and the Commands list as the part answers them, and what the part says to the two refused changes.
 async function pageData() {

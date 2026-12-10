@@ -34,7 +34,7 @@ const DROPPED = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT',
 const spec = (over = {}) => launch.spawnSpec({ model: 'sonnet', cfg, config: CONFIG, tools: TOOLS, rec: REC, files: FILES, workdir: WORK, extraEnv: {}, smoke: false, baseEnv: INHERITED, ...over });
 const after = (args, flag) => args[args.indexOf(flag) + 1];
 
-test('buildEnv drops inherited Claude Code, Codex, Anthropic, terminal and Aidinal variables', () => {
+test('buildEnv drops inherited Claude Code, Codex, Anthropic, terminal and Covort variables', () => {
   const env = launch.buildEnv({ base: INHERITED, tools: TOOLS });
   for (const k of DROPPED) assert.equal(env[k], undefined, k);
   assert.equal(env.KEEP_ME, 'yes');

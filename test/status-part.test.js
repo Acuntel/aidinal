@@ -486,8 +486,8 @@ test('words a line only shows lose the characters no one can see, so the line is
   t.beat(rec);
   const [q] = H.needsOf(t, 'question', rec);
   assert.deepEqual([q.detail, q.options], ['Which way should I go?', ['Keep it', 'Change it', 'Love it \u{2764}\u{FE0F}']], 'a heart keeps the one selector it is drawn with');
-  t.ctx.notice(`${'Aidinal kept a long note. '.repeat(23)}x\u{1F600} and more.`);
-  const [note] = H.needsOf(t, 'notice').filter(l => l.text === 'Aidinal has something to tell you.');
+  t.ctx.notice(`${'Covort kept a long note. '.repeat(23)}x\u{1F600} and more.`);
+  const [note] = H.needsOf(t, 'notice').filter(l => l.text === 'Covort has something to tell you.');
   assert.ok(note && note.detail.length <= 600 && !needsLib.HIDDEN.test(note.detail), 'a cut never leaves half a pair');
 });
 
@@ -582,10 +582,10 @@ test('ctx.problems and notices from before the part, and later ctx.notice calls 
   const long = `The settings could not be read ${'and so on '.repeat(20)}.`;
   const t = H.setup({}, ctx => {
     ctx.problems.push('The settings file could not be read, so it was kept as config.json.bad.', long);
-    ctx.notice('Aidinal made the work folder for orbs.');
+    ctx.notice('Covort made the work folder for orbs.');
   });
   const texts = () => H.needsOf(t, 'notice').map(l => l.text);
-  assert.deepEqual(texts(), ['The settings file could not be read, so it was kept as config.json.bad.', 'Aidinal has something to tell you.', 'Aidinal made the work folder for orbs.']);
+  assert.deepEqual(texts(), ['The settings file could not be read, so it was kept as config.json.bad.', 'Covort has something to tell you.', 'Covort made the work folder for orbs.']);
   assert.equal(H.needsOf(t, 'notice')[1].detail, long.replace(/\s+/g, ' ').slice(0, 600));
   t.ctx.notice('A later notice.');
   t.ctx.notice('A later notice.');

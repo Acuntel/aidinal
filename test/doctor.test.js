@@ -155,7 +155,7 @@ test('the parts come from guard.ps1 itself: a part it gains is checked, and a li
   const gained = run({ readText: guardReader(guardText([...PARTS, 'sed'])) });
   assert.deepEqual(allOf(gained, 'guardparts').map(r => r.say), [`The guard part ${path.join('guard', 'sed.ps1')} is missing from ${ROOT}, so the guard cannot run and orbs cannot start.`]);
   assert.equal(byId(run({ readText: guardReader(guardText(['util'])) }), 'guardparts').say, 'The guard\'s one part is in the app folder.');
-  const unreadable = 'Aidinal could not read the list of parts in the guard file guard.ps1, so orbs cannot start.';
+  const unreadable = 'Covort could not read the list of parts in the guard file guard.ps1, so orbs cannot start.';
   const broken = ['# no list at all\n', '$script:Parts = @()\n', '$script:Parts = @(\'util\', $extra)\n', '$script:Parts = @(\'..\\\\x\')\n', "$script:Parts = @('a b')\n"];
   for (const text of broken) {
     const results = run({ readText: guardReader(text) });

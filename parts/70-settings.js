@@ -22,7 +22,7 @@ const PAGE_FILE = 'settings.html';
 const VIEWS = Object.freeze(['settings', 'commands']);
 const LOOK_TARGETS = Object.freeze(['orb', 'hub', 'viewer', 'picker']);
 const KEY_PAGES = Object.freeze(['orb', 'hub', 'viewer', 'settings']);
-const WINDOW = Object.freeze({ width: 600, height: 820, minWidth: 440, minHeight: 520, title: 'Aidinal settings' });
+const WINDOW = Object.freeze({ width: 600, height: 820, minWidth: 440, minHeight: 520, title: 'Covort settings' });
 const HELPER_FILE = path.join('generated', 'aidinal.ahk');
 const NOTIFY_FLAG = 'CLAUDE_NOTIFY_DRY';
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -32,7 +32,7 @@ const SHOWN_MAX = 300;
 const LIST_TIMEOUT_MS = 10000;
 const LIST_BYTES = 1024 * 1024;
 const NEEDS_KEY = 'The settings door needs the name of a setting and its new value.';
-const UNCHECKED = 'Aidinal could not see which AutoHotkey scripts are running, so the key helper stays off and Aidinal looks again when you open settings.';
+const UNCHECKED = 'Covort could not see which AutoHotkey scripts are running, so the key helper stays off and Covort looks again when you open settings.';
 const IN_SMOKE = 'The key helper never runs in the self-check.';
 const RUNNING = 'The key helper is running.';
 const STOPPED = 'The key helper stopped, so turn it off and on again to start it.';
@@ -69,7 +69,7 @@ function workdirRow(config, home) {
     return configLib.set(next, 'workdir', dir);
   };
   return { key: 'workdir', label: 'Work folder', kind: 'text', value: config.workdir || '', placeholder: 'The Claude folder in your home folder',
-    say: "Orbs start in this folder. A new folder is used from Aidinal's next start.", apply };
+    say: "Orbs start in this folder. A new folder is used from Covort's next start.", apply };
 }
 
 function lookRows(config) {
@@ -114,9 +114,9 @@ function keyRows(config, facts) {
     { key: 'engine.talkKey', label: 'Talk key', kind: 'shown', value: talk.label || 'Not known yet', say: talk.where },
     { key: 'voice.transcribe.cmd', label: 'Mouse-hold command', kind: 'shown', value: commandText(config.voice.transcribe.cmd),
       say: own ? 'Holding an orb with the mouse records you, and this program turns it into words. It is set in config.json.'
-        : 'Holding an orb with the mouse records you, and Aidinal finds a program on this computer to turn it into words.' },
+        : 'Holding an orb with the mouse records you, and Covort finds a program on this computer to turn it into words.' },
     { key: 'shortcuts.runAhk', label: 'Key helper', kind: 'toggle', value: runAhk, disabled: !helper.ahk && !runAhk, note: helper.note,
-      say: "Runs Aidinal's own AutoHotkey script, so the chords under Anywhere work in every window." },
+      say: "Runs Covort's own AutoHotkey script, so the chords under Anywhere work in every window." },
     { key: 'commands', label: 'Commands', kind: 'button', value: 'Show every key', press: 'commands', say: 'Every key and gesture, in one list.' },
   ];
 }
@@ -182,7 +182,7 @@ function stopChild(h) {
 function writeScript(h, keys) {
   const file = helperFile(h.ctx);
   if (!file) return;
-  try { atomic.writeTextAtomic(file, shortcuts.toAhk(keys)); } catch (e) { h.tell(`Aidinal could not write the key helper (${why(e)}).`); }
+  try { atomic.writeTextAtomic(file, shortcuts.toAhk(keys)); } catch (e) { h.tell(`Covort could not write the key helper (${why(e)}).`); }
 }
 
 function failed(h, ahk, e) {
@@ -248,7 +248,7 @@ function looked(h, gen, own) {
 // never in the self-check.
 function lookAgain(h) {
   if (h.ctx.SMOKE || h.done || h.checking) return;
-  const tellFailure = e => { h.checking = false; h.tell(`Aidinal could not look at the key helper again (${why(e)}).`); };
+  const tellFailure = e => { h.checking = false; h.tell(`Covort could not look at the key helper again (${why(e)}).`); };
   if (h.status.state === 'missing') {
     if (!foundAhk(h.deps)) return;
     h.checking = true;

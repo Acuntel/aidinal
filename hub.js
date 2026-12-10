@@ -40,7 +40,7 @@ const SAY = Object.freeze({
   link: 'The main orb opens only the links in its own answers.',
   noNeeds: 'The Needs you list is not running.',
   noMail: 'The workspace part is not running, so notes cannot be written.',
-  notSaved: 'Aidinal cannot save settings here.',
+  notSaved: 'Covort cannot save settings here.',
   numbers: 'A move needs two numbers.',
   sentence: 'Write one full sentence of at most 140 characters, such as: Sonnet needs your eyes on the login page.',
   hidden: 'The words hold a control or hidden character, so nothing was sent.',
@@ -63,7 +63,7 @@ function keepFile(S) {
   const file = path.join(S.dataDir, 'hub.json'), old = path.join(S.ROOT, 'hub.json');
   if (!fs.existsSync(file) && fs.existsSync(old)) {
     try { fs.mkdirSync(S.dataDir, { recursive: true }); fs.copyFileSync(old, file, fs.constants.COPYFILE_EXCL); }
-    catch (e) { tellOnce(S, `The main orb could not copy its earlier conversation into Aidinal's data folder (${why(e)}), so it starts fresh.`); }
+    catch (e) { tellOnce(S, `The main orb could not copy its earlier conversation into Covort's data folder (${why(e)}), so it starts fresh.`); }
   }
   return file;
 }
@@ -518,7 +518,7 @@ module.exports = function startHub(S) {
   function show() {
     if (live()) { if (!SMOKE) { hub.win.show(); hub.win.focus(); } return hub.win; }
     const win = windows.makeWindow({ kind: 'hub', smoke: SMOKE, electron: { BrowserWindow }, opts: { ...placeFor(), frame: false, transparent: true,
-      backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, fullscreenable: false, title: 'Updates · Aidinal', icon: S.icon(), webPreferences: S.prefs } });
+      backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, fullscreenable: false, title: 'Updates · Covort', icon: S.icon(), webPreferences: S.prefs } });
     hub.win = win;
     win.setIgnoreMouseEvents(true, { forward: true });
     Promise.resolve(win.loadURL(S.url('/hub'))).catch(e => { if (!/ERR_ABORTED/.test(String(e && e.message))) tellOnce(S, `The main orb could not load its page (${why(e)}).`); });

@@ -154,7 +154,7 @@ test('windows: outside the self-check a window is hidden until asked, and keeps 
 test('windows: a window kind that is not a plain name is refused with a sentence and makes no window', () => {
   const electron = fakeElectron();
   for (const kind of ['', 'Orb', 'orb window', '9orb', null, undefined, 42, 'a'.repeat(40)]) {
-    assert.throws(() => windows.makeWindow({ kind, opts: {}, electron }), /is not a window kind Aidinal makes\./);
+    assert.throws(() => windows.makeWindow({ kind, opts: {}, electron }), /is not a window kind Covort makes\./);
   }
   assert.equal(electron.made.length, 0);
 });

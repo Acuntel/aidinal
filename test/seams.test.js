@@ -55,7 +55,7 @@ test('parts: a missing folder starts nothing, an unreadable one is one sentence,
   fs.writeFileSync(file, 'x');
   const got = loadParts(file, {}, () => { throw new Error('log broke'); });
   assert.equal(got.failed.length, 1);
-  assert.match(got.failed[0].error, /^Aidinal could not read its parts folder \(.+\)\.$/);
+  assert.match(got.failed[0].error, /^Covort could not read its parts folder \(.+\)\.$/);
   assert.deepEqual(loadParts(ORDER_PARTS, { order: [] }, () => { throw new Error('log broke'); }).started.length, 4);
 });
 
@@ -143,8 +143,8 @@ test('doors refuse unknown names, wrong window kinds and payloads over 64 KB, ea
   assert.equal(await doors.run('app.ping', undefined, orb), 'pong');
   assert.deepEqual(await doors.run('hub.state', null, hub), { orbs: [] });
   assert.deepEqual(await doors.run('orb.echo', { a: 1 }, orb), { payload: { a: 1 }, kind: 'orb', rec: 'r1' });
-  assert.deepEqual(await doors.run('sat.open', {}, orb), { error: 'Aidinal has no door called sat.open.' });
-  assert.deepEqual(await doors.run(42, {}, orb), { error: 'Aidinal has no door called with no name.' });
+  assert.deepEqual(await doors.run('sat.open', {}, orb), { error: 'Covort has no door called sat.open.' });
+  assert.deepEqual(await doors.run(42, {}, orb), { error: 'Covort has no door called with no name.' });
   assert.deepEqual(await doors.run('hub.state', null, orb), { error: 'The hub.state door is not open to this window.' });
   assert.deepEqual(await doors.run('app.ping', null, stray), { error: 'The app.ping door is not open to this window.' }, 'a window the factory did not make has no kind');
   // 64 KB is the most a payload may be, measured as IPC carries it (a structured clone).
@@ -156,7 +156,7 @@ test('doors refuse unknown names, wrong window kinds and payloads over 64 KB, ea
   assert.deepEqual(doors.names(), ['app.ping', 'hub.state', 'orb.echo']);
   assert.equal(doors.has('app.ping'), true);
   assert.equal(doors.has('toString'), false);
-  assert.deepEqual(await doors.run('toString', null, orb), { error: 'Aidinal has no door called toString.' });
+  assert.deepEqual(await doors.run('toString', null, orb), { error: 'Covort has no door called toString.' });
 });
 
 test('a door whose handler throws or rejects answers {error: sentence}, and opening doors is checked', async () => {
@@ -357,7 +357,7 @@ test('main.js answers doors from pages: app.ping for every window kind, and a pa
     assert.equal(await door(app, app.state.hub.win, 'app.ping'), 'pong', 'the hub window is found through ctx.hub.window()');
     assert.deepEqual(await door(app, rec.win, 'part.echo', { a: 1 }), { echo: { a: 1 }, kind: 'orb', orb: 'sonnet' });
     assert.deepEqual(await door(app, picker, 'part.echo', {}), { error: 'The part.echo door is not open to this window.' });
-    assert.deepEqual(await door(app, rec.win, 'no.such'), { error: 'Aidinal has no door called no.such.' });
+    assert.deepEqual(await door(app, rec.win, 'no.such'), { error: 'Covort has no door called no.such.' });
     assert.match((await door(app, rec.win, 'app.ping', 'x'.repeat(70000))).error, /takes at most 64 KB/);
     const loose = new app.electron.BrowserWindow({ show: false });
     assert.deepEqual(await door(app, loose, 'app.ping'), { error: 'The app.ping door is not open to this window.' });
@@ -462,7 +462,7 @@ test('ctx.setConfig saves new settings, and the next start, the gate and the gen
   // A settings file that could not be read at start is never written over.
   await withApp(t, { unreadableConfig: true }, async app => {
     assert.equal(app.ctx.configReadOnly, true);
-    assert.throws(() => app.ctx.setConfig(app.ctx.config), /^Error: Aidinal could not read your settings file when it started, so it saves no settings until it starts again\.$/);
+    assert.throws(() => app.ctx.setConfig(app.ctx.config), /^Error: Covort could not read your settings file when it started, so it saves no settings until it starts again\.$/);
     assert.equal(fs.statSync(path.join(app.dirs.userData, 'config.json')).isDirectory(), true);
   });
 });
@@ -493,13 +493,13 @@ test('every window comes from the factory without a menu, and an orb is never na
     assert.throws(() => ctx.openWindow({ kind: 'viewer' }), /either a file or an app page\./);
     assert.throws(() => ctx.openWindow({ kind: 'viewer', file: 'app.html' }), /full path\./);
     assert.throws(() => ctx.openWindow({ kind: 'viewer', path: 'p/x' }), /must start with a slash\./);
-    assert.throws(() => ctx.openWindow({ kind: 'Viewer', path: '/p/x' }), /is not a window kind Aidinal makes\./);
+    assert.throws(() => ctx.openWindow({ kind: 'Viewer', path: '/p/x' }), /is not a window kind Covort makes\./);
     // The name the page gives keeps its words and loses any program path.
     electron.ipc.send('title', rec.win, 'C:\\Program Files\\nodejs\\node.exe \u00b7 Sonnet \u00b7 working');
     assert.equal(rec.name, 'Sonnet \u00b7 working');
     assert.equal(rec.win.getTitle(), 'Sonnet \u00b7 working');
     electron.ipc.send('title', rec.win, 'node.exe');
-    assert.equal(rec.win.getTitle(), 'Aidinal');
+    assert.equal(rec.win.getTitle(), 'Covort');
     // A console's own title never reaches the page; Claude Code's does.
     ctx.startTerm(rec, 80, 24);
     pty.spawned[0].data('\u001b]0;C:\\Program Files\\nodejs\\node.exe\u0007Claude Code\r\n');
@@ -534,7 +534,7 @@ test('the menus keep their items and add the ones parts give, and a layout a par
     const rec = ctx.openOrb('sonnet', { quiet: true });
     electron.ipc.send('menu', rec.win);
     const menu = electron.templates.pop();
-    assert.ok(menu.some(i => i.label === 'Quit Aidinal') && menu.some(i => i.label === 'Make this orb bigger'));
+    assert.ok(menu.some(i => i.label === 'Quit Covort') && menu.some(i => i.label === 'Make this orb bigger'));
     const item = menu.find(i => i.label === 'Say hello from the part');
     assert.ok(item, 'the part\'s menu item is missing');
     item.click();
@@ -584,7 +584,7 @@ test('in the self-check main.js hands its ctx to smoke/index.js, makes no tray, 
     assert.deepEqual(quits, ['quit']);
     app.tick(2500);
     assert.ok(electron.log.includes('app.exit 0'), electron.log.join(', '));
-    assert.equal(fs.existsSync(app.dirs.stopped), false, 'the self-check left the flag that keeps the watchdog from starting Aidinal');
+    assert.equal(fs.existsSync(app.dirs.stopped), false, 'the self-check left the flag that keeps the watchdog from starting Covort');
   });
 });
 
@@ -615,7 +615,7 @@ test('an old orbs.json loads, and saved.open keeps each orb\'s id', TIMEOUT, asy
     ctx.menus.tray.push({ label: 'From a part', click: () => ctx.notice('Clicked.') });
     electron.trays[0].emit('right-click');
     const menu = electron.templates.pop();
-    assert.deepEqual(menu.map(i => i.label || '-'), [SONNET.full, '-', 'From a part', '-', 'Show the Updates orb', 'Open a model', '-', 'Quit Aidinal']);
+    assert.deepEqual(menu.map(i => i.label || '-'), [SONNET.full, '-', 'From a part', '-', 'Show the Updates orb', 'Open a model', '-', 'Quit Covort']);
     menu[2].click();
     assert.ok(ctx.notices.includes('Clicked.'));
   });
@@ -718,12 +718,12 @@ test('the self-check notes the start gate, problems and notices, and a part that
   const gate = refusal => ({ ok: () => !refusal, refusal: () => refusal });
   const noClaude = 'Claude Code was not found on this computer, so orbs cannot start until it is installed.';
   const notesFor = ctx => { const notes = []; hubStep.noteShell({ ctx, note: n => notes.push(String(n)) }); return notes; };
-  const fine = { gate: gate(''), problems: ['Aidinal could not keep a copy of your settings file (EPERM).'], notices: ['Aidinal made the work folder for orbs.'] };
-  assert.deepEqual(notesFor(fine), ['The start gate lets orbs start.', 'Problems: Aidinal could not keep a copy of your settings file (EPERM).',
-    'Notices: Aidinal made the work folder for orbs.']);
+  const fine = { gate: gate(''), problems: ['Covort could not keep a copy of your settings file (EPERM).'], notices: ['Covort made the work folder for orbs.'] };
+  assert.deepEqual(notesFor(fine), ['The start gate lets orbs start.', 'Problems: Covort could not keep a copy of your settings file (EPERM).',
+    'Notices: Covort made the work folder for orbs.']);
   assert.deepEqual(hubStep.partFailures(fine), []);
   const parts = ['The part 20-status.js could not start (boom).', 'The part 30-x.js could not load (no such module).', 'The part 40-y.js does not export a start function.',
-    'The part 50-z.js failed after it started (later).', 'Aidinal could not read its parts folder (EACCES).'];
+    'The part 50-z.js failed after it started (later).', 'Covort could not read its parts folder (EACCES).'];
   const broken = { gate: gate(noClaude), problems: ['A part could not give the rules for an orb (x).', ...parts], notices: [] };
   assert.deepEqual(notesFor(broken), [`The start gate refuses orbs: ${noClaude}`, `Problems: ${broken.problems.join(' ')}`, 'Notices: none.']);
   assert.deepEqual(hubStep.partFailures(broken), parts);

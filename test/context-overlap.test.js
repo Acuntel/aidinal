@@ -68,7 +68,7 @@ test('the block stays within 1,500 characters with 100 orbs of 10,000-character 
 
 test('at most 6 orbs, same project first, then the ones still working', () => {
   const orbs = [
-    ...Array.from({ length: 4 }, (_, i) => orb('a' + i, { name: 'Aidinal ' + i, touching: { project: 'aidinal', areas: ['lib'], files: [] } })),
+    ...Array.from({ length: 4 }, (_, i) => orb('a' + i, { name: 'Covort ' + i, touching: { project: 'aidinal', areas: ['lib'], files: [] } })),
     orb('r1', { name: 'Restomo idle', state: 'idle', at: NOW - 5000 }),
     orb('r2', { name: 'Restomo working' }),
     orb('r3', { name: 'Restomo done', state: 'done' }),

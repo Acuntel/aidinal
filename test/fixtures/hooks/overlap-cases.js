@@ -203,7 +203,7 @@ test('the write gate\'s own errors let the write go, while a protected path stil
   fs.writeFileSync(path.join(dirs.orb, gates.OTHERS_FILE), '{not json');
   assert.deepEqual(await h.run('prewrite', h.writeCall(dirs, path.join(repo.dir, 'src', 'prices.md')), dirs.env), { code: 0, out: '', err: '' });
   const guarded = await h.run('prewrite', h.writeCall(dirs, path.join(h.ROOT, 'hook.js')), dirs.env, [path.join(dirs.root, 'no-powershell.exe')]);
-  assert.equal(guarded.code, 2, 'with touching-others.json still broken, a write to one of Aidinal\'s own files waits for its guard, which cannot start');
+  assert.equal(guarded.code, 2, 'with touching-others.json still broken, a write to one of Covort\'s own files waits for its guard, which cannot start');
   assert.match(guarded.err, /could not start its guard for this write, so the write was blocked/);
   const outside = h.cleanEnv();
   assert.deepEqual(await h.run('prewrite', h.writeCall(dirs, path.join(repo.dir, 'src', 'prices.md')), outside), { code: 0, out: '', err: '' }, 'outside an orb there is no gate');

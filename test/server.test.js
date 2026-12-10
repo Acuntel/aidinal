@@ -23,7 +23,7 @@ const CHILD_WAIT_MS = 30000;
 const ANSWER_WAIT_MS = 10000;
 const GB = 2 ** 30;
 const RUNNERS = Object.freeze(['spawn', 'execFile', 'exec', 'execSync', 'execFileSync', 'spawnSync', 'fork']);
-const FAILED = 'Something went wrong in Aidinal. Try again.';
+const FAILED = 'Something went wrong in Covort. Try again.';
 
 // Every way to run a program, replaced by one that records the call and runs nothing.
 function recordRuns(t) {
@@ -169,7 +169,7 @@ test('a voice.json that cannot be written is named in the problems, and the serv
   fs.writeFileSync(blocker, '');
   const { s, ctx } = await startServer(t, { opts: { voiceFile: path.join(blocker, 'voice.json') } });
   assert.equal(ctx.problems.length, 1);
-  assert.match(ctx.problems[0], /^Aidinal could not write voice\.json, so dictation programs cannot move the orbs \(.+\)\.$/);
+  assert.match(ctx.problems[0], /^Covort could not write voice\.json, so dictation programs cannot move the orbs \(.+\)\.$/);
   assert.equal((await request(s.port, { route: '/' })).status, 200);
 });
 
@@ -355,7 +355,7 @@ test('a route that fails answers with a sentence and is named in the problems, o
   ctx.http.add('GET', '/api/part/boom', () => { throw new Error('the part broke'); });
   for (let i = 0; i < 2; i++) {
     const r = await get('/api/part/boom');
-    assert.deepEqual([r.status, r.json], [500, { error: 'Something went wrong in Aidinal. Try again.' }]);
+    assert.deepEqual([r.status, r.json], [500, { error: 'Something went wrong in Covort. Try again.' }]);
   }
   assert.deepEqual(ctx.problems, ['A request to the server failed (the part broke).']);
 });
@@ -456,7 +456,7 @@ test('main.js names a server that cannot start, and a signal or quit still ends 
   const app = await bootMain(t, { startError: new Error('the port is taken') });
   try {
     const [{ ctx }] = app.state.started;
-    assert.ok(ctx.problems.includes('Aidinal could not start the server its pages load from (the port is taken).'), ctx.problems.join('\n'));
+    assert.ok(ctx.problems.includes('Covort could not start the server its pages load from (the port is taken).'), ctx.problems.join('\n'));
     assert.deepEqual(app.added(), { SIGINT: [], SIGTERM: [] }, 'the process keeps its own way of ending');
     app.state.finishRun();
     await until(() => app.state.signals.length, 'main.js to quit');

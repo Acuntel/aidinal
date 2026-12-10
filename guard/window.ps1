@@ -200,7 +200,7 @@ function New-GuardWindow($view, [int]$offset) {
   $script:GuardAnswer = 'deny'; $script:GuardOffset = $offset
   $script:GuardWin = New-Object System.Windows.Window
   $w = $script:GuardWin
-  $w.Title = 'Aidinal: approve or deny'; $w.Content = $root
+  $w.Title = 'Covort: approve or deny'; $w.Content = $root
   $w.WindowStyle = 'None'; $w.AllowsTransparency = $true; $w.Background = [System.Windows.Media.Brushes]::Transparent
   $w.ResizeMode = 'NoResize'; $w.SizeToContent = 'WidthAndHeight'; $w.Topmost = $true; $w.ShowInTaskbar = $true
   $w.WindowStartupLocation = 'CenterScreen'

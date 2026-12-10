@@ -22,10 +22,10 @@ const SAY = Object.freeze({
   section: 'Your phone shows your orbs, Needs you and the main orb inside your tailnet only. Approving stays on the computer.',
   toggle: 'Runs the phone page on this computer and publishes it in your tailnet with Tailscale.',
   off: 'The phone page is off.',
-  asking: 'Aidinal is asking Tailscale for the address of this computer.',
+  asking: 'Covort is asking Tailscale for the address of this computer.',
   smoke: 'The self-check never publishes the phone page.',
-  pair: 'Makes a six-digit code to type in the Aidinal app on the phone. It works once, for 5 minutes.',
-  code: 'Type this code in the Aidinal app on the phone. It works once, for 5 minutes.',
+  pair: 'Makes a six-digit code to type in the Covort app on the phone. It works once, for 5 minutes.',
+  code: 'Type this code in the Covort app on the phone. It works once, for 5 minutes.',
   full: 'Eight phones are paired already, so remove one first.',
   address: 'Open this address on the phone, then choose Add to Home Screen.',
   inUse: port => `The phone port ${port} is used by another program, so the phone page is off. Choose another phone port in config.json.`,
@@ -54,7 +54,7 @@ const readOf = state => readPhone(state.file, line => problem(state, line));
 function notice(state, line) {
   if (!line || state.said.has(line)) return;
   state.said.add(line);
-  try { state.ctx.notice(line); } catch (e) { problem(state, `Aidinal could not show a notice about the phone (${why(e)}).`); }
+  try { state.ctx.notice(line); } catch (e) { problem(state, `Covort could not show a notice about the phone (${why(e)}).`); }
 }
 
 // ---------- the listener ----------
@@ -101,7 +101,7 @@ async function publish(state, port) {
   const { httpsPort } = phoneConfig(state.ctx);
   let outcome;
   try { outcome = await outcomeOf(state, runnerOf(state), httpsPort, port); } catch (e) {
-    outcome = { state: 'no-tailscale', steps: `Aidinal could not ask Tailscale about the phone page (${why(e)}).` };
+    outcome = { state: 'no-tailscale', steps: `Covort could not ask Tailscale about the phone page (${why(e)}).` };
   }
   state.setup = outcome;
   const data = readOf(state);

@@ -80,7 +80,7 @@ test('pickTarget matches the window handle, else the focused target when the eng
   const orb = { name: 'orb' }, hub = { name: 'hub' }, other = { name: 'picker' };
   const targets = [{ win: orb, hwnd: 101 }, { win: hub, hwnd: 202 }];
   assert.equal(wordFeed.pickTarget({ hwnd: 202, targets, focused: orb }), hub);
-  assert.equal(wordFeed.pickTarget({ hwnd: 303, targets, focused: orb }), null, 'another window of Aidinal that is not a target');
+  assert.equal(wordFeed.pickTarget({ hwnd: 303, targets, focused: orb }), null, 'another window of Covort that is not a target');
   assert.equal(wordFeed.pickTarget({ hwnd: 0, targets, focused: orb }), orb);
   assert.equal(wordFeed.pickTarget({ hwnd: 0, targets, focused: other }), null);
   assert.equal(wordFeed.pickTarget({ hwnd: 0, targets, focused: null }), null);
@@ -118,7 +118,7 @@ test('writeDiscovery writes the format; removeDiscovery removes only a file that
   assert.equal(wordFeed.writeDiscovery(file, info), file);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 1, ...info });
   assert.ok(fs.statSync(file).size <= 4096, 'LocalFlow reads at most 4096 bytes');
-  assert.equal(wordFeed.removeDiscovery(file, 'b'.repeat(48)), false, 'another Aidinal wrote it since');
+  assert.equal(wordFeed.removeDiscovery(file, 'b'.repeat(48)), false, 'another Covort wrote it since');
   assert.ok(fs.existsSync(file));
   assert.equal(wordFeed.removeDiscovery(file, info.token), true);
   assert.equal(fs.existsSync(file), false);
@@ -401,7 +401,7 @@ test('a flood of posts is turned away with 429', async t => {
   assert.deepEqual(answers, [200, 200, 200, 429, 429]);
 });
 
-test('a voice.json another Aidinal wrote after this one started is left alone at close', async t => {
+test('a voice.json another Covort wrote after this one started is left alone at close', async t => {
   const rig = await startFeedServer(t);
   const theirs = { v: 1, port: 1234, token: 't'.repeat(48), pid: 99 };
   fs.writeFileSync(rig.voiceFile, JSON.stringify(theirs));
@@ -440,7 +440,7 @@ test('feed-check fails on text, wrong shapes, posts after end, a wrong count, a 
   failsWith([...good, { bad: 'json', error: 'The request was not valid JSON.' }], 5, /not valid JSON/);
 });
 
-test('feed-check refuses a voice.json a running Aidinal owns, and needs its options', async t => {
+test('feed-check refuses a voice.json a running Covort owns, and needs its options', async t => {
   const dir = tempDir(t);
   const live = path.join(dir, 'voice.json');
   fs.writeFileSync(live, JSON.stringify({ v: 1, port: 1234, token: 'q'.repeat(48), pid: process.pid }));

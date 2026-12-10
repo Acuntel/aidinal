@@ -60,7 +60,7 @@ const SAY = Object.freeze({
   notRunning: 'Claude Code is not running in this orb, so there was nothing to stop.',
   stopOrbAsk: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.',
   stopped: 'The orb stopped, with everything it started. Resume starts it again on the same chat.',
-  stoppedPartly: 'The orb stopped, but Aidinal could not end every process it started, so some may still be running.',
+  stoppedPartly: 'The orb stopped, but Covort could not end every process it started, so some may still be running.',
   resumed: 'Claude Code is starting again on the same chat.',
   alreadyRunning: 'Claude Code is already running in this orb.',
   notResumed: 'Claude Code could not start again in this orb.',
@@ -127,7 +127,7 @@ function bringUp(state, win) {
 // of reach either; a helper's viewer and a card are windows the person opened, and keep theirs.
 function viewerOpts(bounds, quiet) {
   return { ...bounds, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false,
-    minimizable: !quiet, fullscreenable: false, skipTaskbar: quiet, title: 'Aidinal' };
+    minimizable: !quiet, fullscreenable: false, skipTaskbar: quiet, title: 'Covort' };
 }
 
 function openViewer(state, as, bounds, target, show) {

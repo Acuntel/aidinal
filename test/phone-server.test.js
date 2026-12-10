@@ -384,7 +384,7 @@ function addLines(ctx) {
     model: add({ kind: 'model', text: 'A new model is proposed for 4 dollars a month.' }),
     keys: add({ kind: 'keys', orb: 'sampc1_estimates', orbName: 'Estimates: room quantities', text: 'Estimates is waiting for you to press a key.' }),
     overlap: add({ kind: 'overlap', orb: 'sampc1_estimates', orbName: 'Estimates', text: 'A write by Estimates was held so two orbs do not change the same file.', buttons: ['see-orb', 'go-ahead'] }),
-    notice: add({ kind: 'notice', text: 'Aidinal updated its rules file.' }),
+    notice: add({ kind: 'notice', text: 'Covort updated its rules file.' }),
     account: add({ kind: 'account', text: 'The Main account reached its limit.' }),
   };
 }

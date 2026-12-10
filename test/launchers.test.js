@@ -87,7 +87,7 @@ function runVbsPlan(file) {
 }
 
 test('with /plan each launcher prints its own folder and what it would run, wherever it is', { skip: !CAN_RUN, timeout: TEST_TIMEOUT_MS }, t => {
-  const app = path.join(tempDir(t, 'launch'), 'Aidinal Copy');
+  const app = path.join(tempDir(t, 'launch'), 'Covort Copy');
   fs.mkdirSync(app);
   for (const file of LAUNCHERS) {
     assertPlanFirst(file, read(file));
@@ -218,7 +218,7 @@ test("watchdog -Plan counts an electron.exe under this repo's node_modules as ru
 test('watchdog -Plan prints plain ASCII JSON even when the folder name is not ASCII', { skip: !CAN_RUN, timeout: TEST_TIMEOUT_MS }, async t => {
   assertWatchdogAnswersFirst(read('watchdog.ps1'));
   const base = tempDir(t, 'watchdog');
-  const root = makeRoot(base, 'Aidinal Caf\u{E9} \u{17B}\u{F3}\u{142}w');
+  const root = makeRoot(base, 'Covort Caf\u{E9} \u{17B}\u{F3}\u{142}w');
   const local = path.join(base, 'local');
   fs.mkdirSync(local);
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'watchdog.ps1'), '-Plan'];

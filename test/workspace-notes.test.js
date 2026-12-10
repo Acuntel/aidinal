@@ -35,7 +35,7 @@ const local = c => JSON.parse(fs.readFileSync(path.join(c.dir, 'workspace.json')
 
 test('validate takes the documented workspace.json, keeps keys it does not know, and names what is wrong', () => {
   assert.deepEqual(WS.members, MEMBERS);
-  assert.equal(`${JSON.stringify(workspace.validate(WS).workspace, null, 2)}\n`, FIXTURE.replace(/\r\n/g, '\n'), 'the fixture is the file exactly as Aidinal writes it');
+  assert.equal(`${JSON.stringify(workspace.validate(WS).workspace, null, 2)}\n`, FIXTURE.replace(/\r\n/g, '\n'), 'the fixture is the file exactly as Covort writes it');
   const good = workspace.validate({ ...WS, later: { kept: true } });
   assert.equal(good.ok, true, good.problems.join(' '));
   assert.deepEqual(good.workspace.later, { kept: true });

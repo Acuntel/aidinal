@@ -53,7 +53,7 @@ test('nextLevel steps down after 30 slow frames in a row, and logs it in a plain
   assert.equal(after.level, 1);
   assert.equal(after.counters.stepDowns, 1);
   assert.equal(after.logs.length, 1);
-  assert.match(after.logs[0], /^Aidinal drew the water lighter/);
+  assert.match(after.logs[0], /^Covort drew the water lighter/);
   assert.match(after.logs[0], /\.$/);
   assert.doesNotMatch(after.logs[0], /[!—]/);
 });

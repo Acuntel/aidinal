@@ -16,7 +16,7 @@ const SMALL = Object.freeze({ width: 230, height: 204, gap: 20 });
 const SHEET = Object.freeze([['sonnet', 'idle'], ['fable', 'working'], ['opus', 'done'], ['coder', 'waiting'], ['fable', 'listening']]);
 // The lengths of "put overhead and profit above tax in the summary then show me the estimate for the kitchen".
 const LENS = Object.freeze([3, 8, 3, 6, 5, 3, 2, 3, 7, 4, 4, 2, 3, 8, 3, 3, 7]);
-const STEP_DOWN = /^Aidinal drew the water lighter/;
+const STEP_DOWN = /^Covort drew the water lighter/;
 // OrbStates.png: about 45 percent of the state's colour 2 px past the ring, fading out over some 26 px.
 const GLOW = Object.freeze({ near: [0.3, 0.62], idle: 0.05, fades: 0.5 });
 

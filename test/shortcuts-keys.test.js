@@ -2,7 +2,7 @@
 // The shortcuts file and what it drives. shortcuts.json validates; the Commands rows come from the same entries and the
 // menus, with the talk key the dictation program reported and where to change it; chordStep and doubleStep follow
 // Brady's AutoHotkey scripts (setup/pc/shortcuts.ahk Down and Up, dictation-repaste.ahk DotStep and DotConfirm); an
-// orb's keys come from lib/orb-keys.js; and the AutoHotkey v2 key helper Aidinal writes is checked as text, since
+// orb's keys come from lib/orb-keys.js; and the AutoHotkey v2 key helper Covort writes is checked as text, since
 // AutoHotkey is not installed here, with the rules for when it may start. Nothing here starts a program.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -396,11 +396,11 @@ test('toAhk holds every ahk-owned chord, the timings, and the double slash for W
   assert.equal((text.match(/\{/g) || []).length, (text.match(/\}/g) || []).length, 'the braces balance');
 });
 
-test('toAhk treats Aidinal windows as terminals: Ctrl+Insert goes to the orb, which copies or pastes by itself', () => {
+test('toAhk treats Covort windows as terminals: Ctrl+Insert goes to the orb, which copies or pastes by itself', () => {
   const text = S.toAhk(loaded());
   assert.match(text, /IsTerminal\(\) \{[\s\S]*?IsAidinal\(\)[\s\S]*?\}/);
   assert.match(text, /if IsAidinal\(\) \{\s*CtrlKey\("\{Insert\}"\)\s*return\s*\}/, 'no Ctrl+V after it, so nothing pastes twice');
-  assert.match(text, /AidinalExe := A_Args\.Length \? A_Args\[1\] : ""/, 'which program is Aidinal comes in when it starts');
+  assert.match(text, /AidinalExe := A_Args\.Length \? A_Args\[1\] : ""/, 'which program is Covort comes in when it starts');
 });
 
 test('toAhk holds no user path, and a changed chord moves in the script', () => {
@@ -436,7 +436,7 @@ test('the key helper starts only when AutoHotkey v2 is there, it is turned on an
   assert.equal(new Set([off.why, missing.why, own.why]).size, 3);
 });
 
-test('ownScriptsRunning sees Brady\'s setup/pc scripts in AutoHotkey, and not Aidinal\'s own helper', () => {
+test('ownScriptsRunning sees Brady\'s setup/pc scripts in AutoHotkey, and not Covort\'s own helper', () => {
   const ahk = cmd => ({ name: 'AutoHotkey64.exe', cmd });
   assert.equal(S.ownScriptsRunning([ahk('"X:\\Tools\\AutoHotkey64.exe" "D:\\code\\aidinal\\setup\\pc\\shortcuts.ahk"')]), true);
   assert.equal(S.ownScriptsRunning([ahk('AutoHotkey64.exe D:\\code\\aidinal\\setup\\pc\\dictation-repaste.ahk')]), true);

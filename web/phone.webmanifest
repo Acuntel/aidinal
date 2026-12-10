@@ -1,7 +1,7 @@
 {
   "id": "/phone",
-  "name": "Aidinal",
-  "short_name": "Aidinal",
+  "name": "Covort",
+  "short_name": "Covort",
   "description": "Your orbs, Needs you and the main orb, inside your tailnet.",
   "start_url": "/phone",
   "scope": "/",

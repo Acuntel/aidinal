@@ -25,7 +25,7 @@ $script:AskWords = @{
     note = $script:LEAVES; approve = 'Approve and ship'; next = 'Run the checks for this commit first, or tell {owner} why it should go live now, and wait.' }
   'drive' = @{ reason = 'This lets the orb click and type {where}.'; note = 'Nothing on your screen is touched until you approve.'
     approve = 'Approve for this turn'; next = 'Tell {owner} what you wanted to do on the screen, and wait.' }
-  'protected' = @{ reason = "This changes a file that keeps Aidinal's guard and hooks working."; note = 'Nothing is changed until you approve.'
+  'protected' = @{ reason = "This changes a file that keeps Covort's guard and hooks working."; note = 'Nothing is changed until you approve.'
     approve = 'Approve the change'; next = 'Tell {owner} what you wanted to change in this file and why, and wait.' }
 }
 

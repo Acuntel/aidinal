@@ -19,7 +19,7 @@ const LEVEL = 'floating';
 const ESC = '\x1b';
 const SAY = Object.freeze({
   noOrb: 'This window has no orb.',
-  stopped: 'Aidinal pressed Esc in this orb, so its turn stops and the orb comes back from the corner.',
+  stopped: 'Covort pressed Esc in this orb, so its turn stops and the orb comes back from the corner.',
   notRunning: 'Claude Code is not running in this orb, so there was nothing to stop.',
 });
 const CORNER_LABELS = Object.freeze({ 'top-right': 'Top right', 'top-left': 'Top left', 'bottom-right': 'Bottom right', 'bottom-left': 'Bottom left' });

@@ -103,7 +103,7 @@ const TRAPPED_STEP = `module.exports = async s => {
   win.minimize(); win.setKiosk(true);
   e.Menu.buildFromTemplate([]).popup();
   void e.Tray.prototype.setToolTip;
-  const tray = new e.Tray('icon.png'); tray.setToolTip('Aidinal'); tray.popUpContextMenu(); tray.displayBalloon({});
+  const tray = new e.Tray('icon.png'); tray.setToolTip('Covort'); tray.popUpContextMenu(); tray.displayBalloon({});
   s.ctx.answers = [await e.dialog.showMessageBox(win, { message: 'Close it?', buttons: ['Close', 'Keep'], cancelId: 1 }), e.dialog.showMessageBoxSync({ buttons: ['OK'] }),
     e.dialog.showMessageBoxSync({ buttons: ['Delete', 'Cancel'] }),
     await e.dialog.showOpenDialog({}), e.dialog.showOpenDialogSync({}), await e.dialog.showSaveDialog({}), e.dialog.showSaveDialogSync({})];

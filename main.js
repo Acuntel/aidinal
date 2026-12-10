@@ -1,4 +1,4 @@
-// Aidinal's desktop shell. The picker shows the orbs. Pick one and the picker goes away: that orb then lives on the
+// Covort's desktop shell. The picker shows the orbs. Pick one and the picker goes away: that orb then lives on the
 // desktop as its own small window, always on top. Tap it and it opens into a round terminal that runs the real
 // Claude Code, the same program a terminal tab runs, so everything a tab can do works here.
 // Later packages add to the shell through ctx instead of editing this file: parts in parts/, doors, pages, routes,
@@ -164,7 +164,7 @@ function openWindow({ kind, file, path: page, opts = {}, show = false } = {}) {
   if (file && (typeof file !== 'string' || !path.isAbsolute(file))) throw new Error('A window file must be a full path.');
   if (page && (typeof page !== 'string' || !page.startsWith('/'))) throw new Error('An app page must start with a slash.');
   const given = asObject(opts);
-  const base = { backgroundColor: '#090c0d', title: 'Aidinal', icon: icon(), autoHideMenuBar: true };
+  const base = { backgroundColor: '#090c0d', title: 'Covort', icon: icon(), autoHideMenuBar: true };
   const win = windows.makeWindow({ kind, smoke: SMOKE, electron, opts: { ...base, ...given, webPreferences: { ...asObject(given.webPreferences), ...prefs } } });
   loading(`${kind} window`, file ? win.loadFile(file) : win.loadURL(url(page)));
   if (show && !SMOKE) win.once('ready-to-show', () => win.show());
@@ -187,7 +187,7 @@ function runGate() { for (const r of startGate.run()) if (!r.ok) (r.required ? p
 // hook settings name, read back from disk. Orbs in the self-check never load user settings.
 function gateNow() {
   const wd = paths.workdir(config, { create: !SMOKE });     // the self-check never makes a folder in the home folder
-  if (wd.created) ctx.notice(`Aidinal made the work folder ${wd.dir} for orbs.`);
+  if (wd.created) ctx.notice(`Covort made the work folder ${wd.dir} for orbs.`);
   work = wd;
   return doctor.checkGate({ root: ROOT, tools, workdir: work, claudeJson, userSettings: config.orb.userSettings !== false && !SMOKE,
     settings: atomic.readJson(generated.settings, null) });
@@ -220,7 +220,7 @@ function quietNotices() {
   const found = doctor.noticeHooks(atomic.readJson(path.join(os.homedir(), '.claude', 'settings.json'), null));
   if (Object.keys(found.env).length) {
     try { config = configLib.set(config, 'orb.env', { ...config.orb.env, ...found.env }); configLib.save(DATA, config); }
-    catch (e) { problem(`Aidinal could not save the setting that keeps your notice hooks quiet in orbs (${why(e)}).`); }
+    catch (e) { problem(`Covort could not save the setting that keeps your notice hooks quiet in orbs (${why(e)}).`); }
   }
   const said = doctor.hooksNotice(found.unknown);
   if (said) ctx.notice(said);
@@ -234,12 +234,12 @@ function quietNotices() {
  * @returns {object} the config now in use
  */
 function setConfig(next) {
-  if (configReadOnly) throw new Error('Aidinal could not read your settings file when it started, so it saves no settings until it starts again.');
+  if (configReadOnly) throw new Error('Covort could not read your settings file when it started, so it saves no settings until it starts again.');
   const checked = configLib.validate(next);
   // 'The setting workdir was not valid, so it is back to its default.' becomes '..., so the settings were not saved.'
   const reason = checked.problems.length ? checked.problems[0].replace(/, so [^,]*\.$/, '').replace(/\.$/, '') : '';
   if (reason) throw new Error(`${reason}, so the settings were not saved.`);
-  try { configLib.save(DATA, checked.config); } catch (e) { throw new Error(`Aidinal could not save your settings (${why(e)}).`); }
+  try { configLib.save(DATA, checked.config); } catch (e) { throw new Error(`Covort could not save your settings (${why(e)}).`); }
   config = checked.config;
   writeGenerated();
   ctx.bus.emit('config', config);
@@ -255,7 +255,7 @@ function writeGenerated() {
     const rules = name => rulesFile.write(DATA, name, rulesFile.build({ template: fs.readFileSync(path.join(ROOT, name), 'utf8'), vars }));
     generated = { settings, rules: rules('style.md'), hubRules: rules('hub.md') };
   } catch (e) {
-    problem(`Aidinal could not write the hook settings and rules for orbs (${why(e)}).`);
+    problem(`Covort could not write the hook settings and rules for orbs (${why(e)}).`);
   }
 }
 
@@ -293,7 +293,7 @@ function orbWindow(id, at, opt) {
   const win = windows.makeWindow({ kind: 'orb', smoke: SMOKE, electron, opts: {
     x: Math.round(at.cx - small.w / 2), y: Math.round(at.cy - small.h / 2), width: small.w, height: small.h, frame: false, transparent: true,
     backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false, minimizable: true, fullscreenable: false, alwaysOnTop: at.pin,
-    skipTaskbar: false, title: modelOf(id).full || 'Aidinal', icon: icon(), webPreferences: prefs } });
+    skipTaskbar: false, title: modelOf(id).full || 'Covort', icon: icon(), webPreferences: prefs } });
   // An orb is an ordinary window: other windows can cover it. The star pins it above everything.
   if (at.pin) win.setAlwaysOnTop(true, 'floating');
   // A newly picked orb arrives the way a new terminal tab does: open, in front, and ready to type in.
@@ -307,7 +307,7 @@ function openOrb(id, opt = {}) {
   // Every orb has its own id and folder in userData; an orb brought back keeps both. They are made before the window,
   // so an id that cannot be made never leaves a window behind.
   const orbId = paths.isOrbId(opt.orbId) ? opt.orbId : paths.newOrbId(config.computer || 'pc'), dir = paths.orbDir(DATA, orbId);
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Aidinal could not make the folder for an orb (${why(e)}).`); }
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Covort could not make the folder for an orb (${why(e)}).`); }
   const at = orbPlace(id, opt);
   const win = orbWindow(id, at, opt);
   const key = id + '#' + (++seq), same = [...orbs.values()].filter(o => o.id === id).length;
@@ -502,7 +502,7 @@ function refuseTerm(rec, say) {
 // program holds stays and is named once; being older than this start, it never counts (sessionOf).
 function clearSession(rec) {
   try { fs.rmSync(path.join(rec.dir, SESSION_FILE), { force: true }); }
-  catch (e) { problem(`Aidinal could not remove the session file an earlier start of ${rec.boardName} left (${why(e)}).`); }
+  catch (e) { problem(`Covort could not remove the session file an earlier start of ${rec.boardName} left (${why(e)}).`); }
 }
 
 /**
@@ -525,7 +525,7 @@ function startTerm(rec, cols, rows) {
   let term;
   try {
     term = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: grid.cols, rows: grid.rows, cwd: spec.cwd, env: spec.env });
-  } catch (e) { return refuseTerm(rec, `Aidinal could not start Claude Code (${why(e)}).`); }
+  } catch (e) { return refuseTerm(rec, `Covort could not start Claude Code (${why(e)}).`); }
   Object.assign(rec, { term, grid, ready: false, flipped: false, startedAt, sessionAt: 0 });
   const titles = windows.createTitleFilter();               // a console's own title names its program; the orb's name never does
   term.onData(d => termData(rec, term, titles(d)));
@@ -615,7 +615,7 @@ function orbMenu(r) {
     { label: 'Open another model', click: showPicker },
     { label: 'Close this orb', click: () => { if (!r.win.isDestroyed()) r.win.close(); } },
     separator(),
-    { label: 'Quit Aidinal', click: quit },
+    { label: 'Quit Covort', click: quit },
   ];
 }
 // The tray lists every orb that is running, so a minimized or covered one is one click away.
@@ -623,7 +623,7 @@ function trayMenu() {
   const running = [...orbs.values()].map(o => ({ label: (o.name || modelOf(o.id).full || o.id) + (o.win.isMinimized() ? '  (minimized)' : ''), click: () => bringUp(o) }));
   const added = partItems(ctx.menus.tray, null);
   return Menu.buildFromTemplate([...running, ...(orbs.size ? [separator()] : []), ...(added.length ? [...added, separator()] : []),
-    { label: 'Show the Updates orb', click: () => hub.show() }, { label: 'Open a model', click: showPicker }, separator(), { label: 'Quit Aidinal', click: quit }]);
+    { label: 'Show the Updates orb', click: () => hub.show() }, { label: 'Open a model', click: showPicker }, separator(), { label: 'Quit Covort', click: quit }]);
 }
 
 // ---------- what pages ask the shell (the doors in lib/doors.js are the way for new ones) ----------
@@ -656,7 +656,7 @@ ipcMain.handle('route', (e, id, text) => {
 });
 ipcMain.handle('pin', (e, on) => { const r = byWin(e); if (!r) return false; if (typeof on === 'boolean') setPin(r, on); return r.pin; });
 ipcMain.on('minimize', e => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.minimize(); });
-ipcMain.on('title', (e, t) => { const r = byWin(e); if (!r || r.win.isDestroyed()) return; r.name = windows.cleanTitle(t); r.win.setTitle(r.name || 'Aidinal'); });
+ipcMain.on('title', (e, t) => { const r = byWin(e); if (!r || r.win.isDestroyed()) return; r.name = windows.cleanTitle(t); r.win.setTitle(r.name || 'Covort'); });
 ipcMain.on('close', e => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.close(); });
 ipcMain.on('through', (e, on) => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.setIgnoreMouseEvents(!!on, { forward: true }); });
 ipcMain.on('term-start', (e, cols, rows) => { const r = byWin(e); if (r) startTerm(r, cols, rows); });
@@ -689,7 +689,7 @@ async function startServer() {
     port = loopback.port;
     process.on('SIGINT', endOnSignal); process.on('SIGTERM', endOnSignal);
   } catch (e) {
-    problem(`Aidinal could not start the server its pages load from (${why(e)}).`);
+    problem(`Covort could not start the server its pages load from (${why(e)}).`);
   }
 }
 const closeServer = () => { if (!closing) closing = loopback ? loopback.close().catch(() => { }) : Promise.resolve(); return closing; };
@@ -719,15 +719,15 @@ async function runSmoke() {
   quit();
 }
 
-// With every orb closed and no picker, Aidinal stays in the tray by the clock so a model is one click away.
+// With every orb closed and no picker, Covort stays in the tray by the clock so a model is one click away.
 function startTray() {
-  tray = new Tray(icon()); tray.setToolTip('Aidinal');
+  tray = new Tray(icon()); tray.setToolTip('Covort');
   tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
   tray.on('click', () => { if (orbs.size) tray.popUpContextMenu(trayMenu()); else showPicker(); });
   try { fs.unlinkSync(STOPPED); } catch { }
   setInterval(() => { if (!quitting) saveOpen(); }, SAVE_EVERY_MS);
   setTimeout(() => hub.show(), HUB_AFTER_MS);                // the Updates orb is always there, in the middle
-  // Bring back the orbs that were open when Aidinal last stopped. With none, show the picker, unless this is a quiet start.
+  // Bring back the orbs that were open when Covort last stopped. With none, show the picker, unless this is a quiet start.
   const again = reopenable();
   setTimeout(() => { if (again.length) again.forEach(o => openOrb(o.id, o)); else if (!process.argv.includes('--background')) showPicker(); }, RESTORE_AFTER_MS);
 }
@@ -755,7 +755,7 @@ else {
   app.on('second-instance', (e, argv) => { if (!argv.includes('--background')) showPicker(); });
   app.on('window-all-closed', () => { });
   app.whenReady().then(start).catch(e => {
-    process.stderr.write(`Aidinal could not start: ${why(e)}.\n`);
+    process.stderr.write(`Covort could not start: ${why(e)}.\n`);
     if (SMOKE) app.exit(1);
   });
 }

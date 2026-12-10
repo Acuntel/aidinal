@@ -15,7 +15,7 @@ const { request, tempDir, startServer } = require('./fixtures/server/http');
 
 const ROOT = path.join(__dirname, '..');
 const ANSWER_WAIT_MS = 10000;
-const FAILED = 'Something went wrong in Aidinal. Try again.';
+const FAILED = 'Something went wrong in Covort. Try again.';
 
 // A request's answer, or a failure when none comes in time, so an answer that never comes fails a test, not hangs it.
 function answered(pending, what) {

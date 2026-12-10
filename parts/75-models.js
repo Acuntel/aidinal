@@ -23,7 +23,7 @@ const SAY = Object.freeze({
   smoke: 'The self-check downloads no models.',
   notLocal: 'Only a local model can be downloaded.',
   off: 'Ollama is not running, so nothing can be downloaded.',
-  failed: 'Aidinal could not start the download.',
+  failed: 'Covort could not start the download.',
   noJob: 'Say what the job is, so the orb starts with it after the Yes.',
   noNeeds: 'The Needs you list is not running.',
 });
@@ -179,7 +179,7 @@ async function lookAtPulls(state) {
 // model is there, and a download that ends without it is said.
 function watchPulls(state) {
   if (state.timer || !state.pulling.size) return;
-  state.timer = state.d.setInterval(() => lookAtPulls(state).catch(e => tell(state, `Aidinal could not check a model download (${why(e)}).`)), PULL_LOOK_MS);
+  state.timer = state.d.setInterval(() => lookAtPulls(state).catch(e => tell(state, `Covort could not check a model download (${why(e)}).`)), PULL_LOOK_MS);
   if (state.timer && typeof state.timer.unref === 'function') state.timer.unref();
 }
 

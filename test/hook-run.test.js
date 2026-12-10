@@ -259,7 +259,7 @@ const PREWRITE_RUNS = 6;
 const PREWRITE_OWN_MS = 75;
 // The reason guard.ps1 gives for a protected file when no Approve window can open. A call the guard cannot read gets
 // another sentence, so a test that sees this one knows the guard read the call and judged the file.
-const GUARD_PROTECTED = /a file that keeps Aidinal's guard and hooks working/;
+const GUARD_PROTECTED = /a file that keeps Covort's guard and hooks working/;
 const NO_POWERSHELL = dirs => [path.join(dirs.root, 'no-powershell.exe')];
 
 test('prewrite sends a protected write to guard.ps1 and passes its exit code and reason', GUARD_TIMEOUT, async () => {
@@ -404,7 +404,7 @@ test('prewrite sends a stream, a device path or a trailing dot to the guard, whi
   }
 });
 
-test('prewrite sees through a folder link into Aidinal\'s data, and the guard is asked about the real file', GUARD_TIMEOUT, async () => {
+test('prewrite sees through a folder link into Covort\'s data, and the guard is asked about the real file', GUARD_TIMEOUT, async () => {
   const dirs = orbSetup();
   // The link points into the temp data folder only, so removing it can never reach a real file.
   const link = path.join(dirs.root, 'looks-harmless');

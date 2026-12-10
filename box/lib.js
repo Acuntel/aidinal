@@ -11,7 +11,7 @@ const BOX = __dirname;
 const ROOT = path.dirname(BOX);
 const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8'));
 
-// The work folder orbs use on this computer, read from Aidinal's config without changing anything. A script that
+// The work folder orbs use on this computer, read from Covort's config without changing anything. A script that
 // needs it and finds none stops with the reason; the scripts that do not need it never ask.
 function workFolder() {
   const config = configLib.validate(atomic.readJson(path.join(paths.dataDirFor(), configLib.FILE), {})).config;

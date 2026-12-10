@@ -127,7 +127,7 @@ test('the self-check never downloads, and the picker\'s pull route asks the same
   const live = modelsCtx(t);
   require('../parts/75-models').start(live.ctx, { fetch: tagsFetch([]), env: () => ({}) });
   assert.deepEqual(await live.routes['POST /api/models/pull']({}, {}, { body: { id: 'opus' } }), { error: 'Only a local model can be downloaded.' });
-  assert.deepEqual(await live.ctx.models.pull('coder'), { error: 'Aidinal could not start the download.' }, 'without the page token nothing is asked');
+  assert.deepEqual(await live.ctx.models.pull('coder'), { error: 'Covort could not start the download.' }, 'without the page token nothing is asked');
   const off = modelsCtx(t);
   require('../parts/75-models').start(off.ctx, { fetch: async () => { throw new Error('down'); } });
   assert.deepEqual(await off.ctx.models.pull('coder'), { error: 'Ollama is not running, so nothing can be downloaded.' });

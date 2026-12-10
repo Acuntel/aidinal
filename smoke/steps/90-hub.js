@@ -23,7 +23,7 @@ const READY_MS = 30000, JOB_MS = 60000, MAIN_MS = 90000;
 // while the shell still runs.
 const QUIET_MS = 1200, LOOK_MS = 100;
 // The sentences lib/parts.js gives for a part that could not load or start.
-const PART_FAILED = /^(?:The part .+ (?:could not load|could not start|does not export a start function|failed after it started)|Aidinal could not read its parts folder)\b/;
+const PART_FAILED = /^(?:The part .+ (?:could not load|could not start|does not export a start function|failed after it started)|Covort could not read its parts folder)\b/;
 
 const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const events = rec => { try { return fs.readFileSync(path.join(rec.dir, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };

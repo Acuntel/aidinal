@@ -17,7 +17,7 @@ const DNS = 'pat-pc.example-tail.ts.net';
 const SENTENCE = /^[A-Z].*\.$/s;
 const MIN = 60 * 1000;
 
-// Recorded shapes, with a made-up tailnet: what Tailscale 1.106 prints, cut to the fields Aidinal reads.
+// Recorded shapes, with a made-up tailnet: what Tailscale 1.106 prints, cut to the fields Covort reads.
 const STATUS = Object.freeze({ Version: '1.106.4', BackendState: 'Running', Self: { DNSName: `${DNS}.`, HostName: 'pat-pc', TailscaleIPs: ['100.64.0.7'] },
   CertDomains: [DNS], MagicDNSSuffix: 'example-tail.ts.net', CurrentTailnet: { Name: 'example tailnet', MagicDNSSuffix: 'example-tail.ts.net', MagicDNSEnabled: true } });
 const NO_CERTS = Object.freeze({ ...STATUS, CertDomains: null });
@@ -235,7 +235,7 @@ test('each setup state says its steps once, and again only after the state chang
   assert.equal(T.noticeFor(null, { state: 'publish', steps: '' }, 1).say, '');
 });
 
-test('find uses the tailscale Aidinal found at start, else the usual install folder, else nothing', () => {
+test('find uses the tailscale Covort found at start, else the usual install folder, else nothing', () => {
   const programs = path.join('X:', 'Programs');
   const usual = path.join(programs, 'Tailscale', 'tailscale.exe');
   assert.equal(T.find({ tools: { tailscale: path.join('Y:', 'ts', 'tailscale.exe') }, env: {}, exists: () => true }), path.join('Y:', 'ts', 'tailscale.exe'));

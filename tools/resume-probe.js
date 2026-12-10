@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // The hand-run check of the spec's "keep the chat when switching if claude --resume works across slots (test it)".
-// It mirrors a sign-in slot from the home folder the way Aidinal does before each launch (lib/slots.js), finds the
+// It mirrors a sign-in slot from the home folder the way Covort does before each launch (lib/slots.js), finds the
 // newest chat for the work folder in the person's own projects folder, and checks that the slot sees that chat through
 // its shared projects folder. Nothing starts unless --run is given: then Claude Code starts in this terminal on the
 // slot with --resume, for the person to see whether the chat came back, and to leave with /exit. Nothing is typed.

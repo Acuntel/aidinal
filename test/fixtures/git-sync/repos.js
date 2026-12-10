@@ -1,6 +1,6 @@
 'use strict';
 // Temp git repos for the sync tests (test/git-sync.test.js, test/mailbox-suggest.test.js, test/workspace-notes.test.js
-// and test/sync-part.test.js): a bare origin, clones made the way Aidinal makes them, and git runners that record every
+// and test/sync-part.test.js): a bare origin, clones made the way Covort makes them, and git runners that record every
 // call. Git reads its settings from an empty temp file only, never this computer's, so no credential helper, editor,
 // signing key or hook of the person's is ever used, and every remote is a folder: nothing goes on the network. The
 // git the tests run by hand is found by its full path, so a git.exe a test commits into a copy never runs.
@@ -111,7 +111,7 @@ const showFile = (dir, branch, rel) => {
 };
 
 /**
- * Aidinal's git runner with the test environment, recording each call as {file, args, timeout, env}.
+ * Covort's git runner with the test environment, recording each call as {file, args, timeout, env}.
  * @param {object[]} calls where the calls go
  * @param {object} [opts] more makeGit options, such as present or env
  */
@@ -120,7 +120,7 @@ function recordingGit(calls = [], opts = {}) {
   return gitSync.makeGit({ env: ENV, hooksDir: HOOKS, run, ...opts });
 }
 
-/** A computer's clone and its sync, as Aidinal makes them: the mailbox branch, or main with area people. */
+/** A computer's clone and its sync, as Covort makes them: the mailbox branch, or main with area people. */
 async function side(originDir, me, { calls = [], branch = 'mailbox', area = 'mailbox', name = 'Restomo', log = () => {}, env = ENV } = {}) {
   const dir = path.join(tempDir(`clone-${me}`), 'repo');
   const git = recordingGit(calls, { env });

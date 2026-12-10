@@ -121,7 +121,7 @@ test('words routed or brought back wait for the session too, and a restart waits
     assert.equal(ctx.stopTerm(sonnet), false);
     assert.equal(sonnet.win.sentOn('term-exit').length, 1);
     assert.equal(ctx.typeWhenReady(sonnet, 'later'), 'queued');
-    // An orb that was working when Aidinal stopped picks the conversation back up, typed once it is ready.
+    // An orb that was working when Covort stopped picks the conversation back up, typed once it is ready.
     const back = ctx.openOrb('opus', { quiet: true, wasWorking: true, session: SESSION });
     const resumed = pty.spawned[2];
     assert.ok(resumed && resumed.args.includes(SESSION), 'the working orb was not started at once');
@@ -162,7 +162,7 @@ test('a session.json from before this start never counts, even one that could no
     });
     try { ctx.restartTerm(rec); ctx.restartTerm(rec); } finally { held.mock.restore(); }
     assert.equal(fs.existsSync(path.join(rec.dir, 'session.json')), true);
-    const said = 'Aidinal could not remove the session file an earlier start of Sonnet left (EBUSY: resource busy or locked).';
+    const said = 'Covort could not remove the session file an earlier start of Sonnet left (EBUSY: resource busy or locked).';
     assert.equal(ctx.problems.filter(p => p === said).length, 1, ctx.problems.join('\n'));
     assert.equal(ctx.typeWhenReady(rec, 'and the tests', { enter: true }), 'queued');
     app.tick(3000);

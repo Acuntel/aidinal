@@ -81,7 +81,7 @@ function linkDoor(deps) {
       await deps.openExternal(verdict.target);
       return { ok: true, kind: verdict.kind };
     } catch (e) {
-      return { error: `Aidinal could not open that link (${why(e)}).` };
+      return { error: `Covort could not open that link (${why(e)}).` };
     }
   };
 }

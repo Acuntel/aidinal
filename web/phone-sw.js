@@ -2,7 +2,7 @@
 // cached when the worker installs and served cache first, so the installed app opens even while the computer is
 // asleep. Every /api request goes to the network only, gives up after 4 seconds and is never cached; when the network
 // fails the page gets a 503, which it shows as Offline. Each state that comes back fine notes the time in IndexedDB,
-// so a cold open can say when Aidinal was last seen. The event stream and the mocks pass straight through. The phone
+// so a cold open can say when Covort was last seen. The event stream and the mocks pass straight through. The phone
 // listener writes the shell's version in place of __SHELL__, so a changed shell installs a new worker.
 'use strict';
 
@@ -15,7 +15,7 @@ const FETCH_LIMIT_MS = 4000;
 const STATE_PATH = '/api/phone/state';
 const PASS_THROUGH = Object.freeze([/^\/api\/phone\/events$/, /^\/api\/phone\/mock\//]);
 const DB = Object.freeze({ name: 'aidinal-phone', store: 'seen', key: 'lastOkAt' });
-const OFFLINE_BODY = JSON.stringify({ error: 'Aidinal cannot be reached right now.' });
+const OFFLINE_BODY = JSON.stringify({ error: 'Covort cannot be reached right now.' });
 
 /**
  * What the worker does with a request: 'shell' (cache first), 'api' (network only, 4 s, never cached) or 'pass'

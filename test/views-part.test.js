@@ -203,7 +203,7 @@ test('the part tells an orb page of each start of Claude Code it sees output fro
 test('link.open says so in a sentence when the browser cannot be reached', async t => {
   const { call } = startPart(t, { openExternal: () => Promise.reject(new Error('no handler')) });
   const r = await call('link.open', { uri: 'https://example.com/' });
-  assert.equal(r.error, 'Aidinal could not open that link (no handler).');
+  assert.equal(r.error, 'Covort could not open that link (no handler).');
 });
 
 test('views.state tells an orb page its view, whether Claude Code runs, the room it has, and where the link addon is', async t => {

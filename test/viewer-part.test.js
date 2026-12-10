@@ -526,7 +526,7 @@ test('stopping the whole orb with nothing running, or a tree that would not end,
   let released = 0;
   r.rec.term = { pid: 4242, write() {}, kill() { released += 1; } };
   const a = await r.viewerCall('sat.stopOrb', { confirm: true }, win);
-  assert.deepEqual(a, { ok: true, stopped: true, said: 'The orb stopped, but Aidinal could not end every process it started, so some may still be running.', offer: [{ kind: 'resume' }] });
+  assert.deepEqual(a, { ok: true, stopped: true, said: 'The orb stopped, but Covort could not end every process it started, so some may still be running.', offer: [{ kind: 'resume' }] });
   assert.deepEqual(r.stops, ['fable#1'], 'its terminal is stopped all the same');
   assert.equal(released, 1, 'its own kill still ends what is on its console');
   r.rec.term = { pid: 4243, write() {}, kill() { throw new Error('already gone'); } };

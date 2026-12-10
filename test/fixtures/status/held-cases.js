@@ -170,6 +170,6 @@ test('a pass that cannot be spent, or a turn that cannot be closed, is told as a
   withBrokenDisk([O.stop(tp, t0 + 200)]);
   assert.deepEqual(H.readJson(O.goAheadFile(b)), turn);
   assert.equal(t.ctx.problems.length, 2, t.ctx.problems.join(' '));
-  assert.match(t.ctx.problems[0], /^Aidinal could not spend the pass Go ahead anyway gave \S.* \(the disk is full\)\.$/);
-  assert.match(t.ctx.problems[1], /^Aidinal could not close the pass that let the last turn of \S.* write past another orb \(the disk is full\)\.$/);
+  assert.match(t.ctx.problems[0], /^Covort could not spend the pass Go ahead anyway gave \S.* \(the disk is full\)\.$/);
+  assert.match(t.ctx.problems[1], /^Covort could not close the pass that let the last turn of \S.* write past another orb \(the disk is full\)\.$/);
 });

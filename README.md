@@ -1,4 +1,4 @@
-# Aidinal
+# Covort
 
 Model orbs that live on the desktop. Each orb is a real terminal running the real Claude Code (or a local model), drawn as a drop of water: Plain shows what it is doing in words, Terminal shows Claude Code itself. One main orb in the middle, Updates, holds a short Needs you list and a chat that runs the others in plain English. Nothing is sent to a person and no money is spent until someone presses Approve.
 
@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File guard.ps1 -Check test/fixtur
 The phone page shows your orbs, Needs you and the chat with your main orb. It is reached only inside your own tailnet, and approving a send or a spend stays on the computer.
 
 1. Install Tailscale on this computer and on the phone, sign both in to the same tailnet, and turn on HTTPS certificates for the tailnet.
-2. In Settings, turn on Phone page. Aidinal listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If Tailscale needs something first, Aidinal says what, once.
+2. In Settings, turn on Phone page. Covort listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If Tailscale needs something first, Covort says what, once.
 3. Open that address on the phone and choose Add to Home Screen.
 4. In Settings, press Pair a phone and type the six-digit code in the app on the phone. Each phone gets its own token and can be removed on its own.
 
@@ -74,12 +74,12 @@ tailscale serve --https=8443 off
 | `hub.md` | The rules the main orb reads, filled in the same way. |
 | `models.json` | The models an orb can run, with each one's colour, kind, cost, what it is good at and its usage limit keys. |
 | `shortcuts.json` | Every key and gesture, which drive the orb's own keys, the key helper and the Commands list. |
-| `guard.ps1` | The Approve guard, a PreToolUse hook: a send, a spend, a ship, driving the screen or a change to Aidinal's own files waits for the person's Approve. |
+| `guard.ps1` | The Approve guard, a PreToolUse hook: a send, a spend, a ship, driving the screen or a change to Covort's own files waits for the person's Approve. |
 | `guard/` | The guard's parts, which guard.ps1 loads in this order: util, rules, paths, words, psread, pswalk, programs, ruletext, gitstate, inner, runners, valuerun, writes, sed, anywrite, loops, runwritten, capscan, commands, ships, drive, connectors, say, log, window and check. |
 | `guard-rules.json` | What the guard judges: the programs that send, spend and ship, the connectors, the screen and browser tools, and the files it protects. |
 | `accounts.ps1` | Sign-in slots: each account signed in once, in its own folder, for CLAUDE_CONFIG_DIR. |
-| `aidinal.vbs` | Starts Aidinal from the folder it is in. |
-| `aidinal-quiet.vbs` | Starts Aidinal in the background with the orbs that were open; the watchdog runs this. |
+| `aidinal.vbs` | Starts Covort from the folder it is in. |
+| `aidinal-quiet.vbs` | Starts Covort in the background with the orbs that were open; the watchdog runs this. |
 | `watchdog.vbs` | Runs watchdog.ps1 with no window. |
 | `watchdog.ps1` | Every five minutes: keeps the app and Ollama up, starts the students when tickets wait, and leaves a heartbeat. |
 | `package.json` | The npm scripts (test, cover, smoke, smoke:real and doctor) and the packages the app needs. |
@@ -116,7 +116,7 @@ tailscale serve --https=8443 off
 | `lib/doors.js` | The doors between pages and the shell: named, open only to the window kinds they list, and capped at 64 KB. |
 | `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
 | `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
-| `lib/hook-prewrite.js` | The gates before a write and before a prompt: Aidinal's own files wait for the guard, and another orb's work is held. |
+| `lib/hook-prewrite.js` | The gates before a write and before a prompt: Covort's own files wait for the guard, and another orb's work is held. |
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
 | `lib/hook-settings.js` | Claude Code's hook settings for orbs, generated at each start in exec form from where the app is. |
 | `lib/hub-chat.js` | The main orb's chat and its queue in hub.json, and one streamed turn of Claude Code. |
@@ -130,10 +130,10 @@ tailscale serve --https=8443 off
 | `lib/orb-name.js` | An orb's name, project then current idea, and when it changes. |
 | `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
 | `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
-| `lib/paths.js` | The tools and folders Aidinal needs, found on whatever computer it runs on. |
+| `lib/paths.js` | The tools and folders Covort needs, found on whatever computer it runs on. |
 | `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
 | `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes. |
-| `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Aidinal was last seen. |
+| `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Covort was last seen. |
 | `lib/place.js` | Where an orb's window goes in each of its modes. |
 | `lib/plain-model.js` | An orb's Plain face, built from its status and its meter. |
 | `lib/redact.js` | Keeps secrets, paths and code out of anything that leaves the computer. |
@@ -293,7 +293,7 @@ tailscale serve --https=8443 off
 | `tools/fake-claude.js` | A stand-in for Claude Code that plays markers as tool calls, runs hooks as written and never calls a model. |
 | `tools/capture-hooks.js` | Captures real hook inputs, scrubbed, to become test fixtures. |
 | `tools/scrub-fixture.js` | Replaces user paths, ids, emails and tokens in a captured input with made-up values. |
-| `tools/feed-check.js` | Checks a dictation engine against the word feed without Aidinal running. |
+| `tools/feed-check.js` | Checks a dictation engine against the word feed without Covort running. |
 | `tools/resume-probe.js` | Checks by hand whether a chat resumes across two sign-in slots. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
@@ -344,9 +344,9 @@ tailscale serve --https=8443 off
 | `walkthrough/` | A walkthrough page with its pictures. |
 | `walkthrough/board.png` | The full team board page, with orbs, the board list and a conversation. |
 | `walkthrough/live.png` | The orb terminal with ten model orbs and a conversation panel. |
-| `walkthrough/logo.png` | The Aidinal logo beside its name. |
+| `walkthrough/logo.png` | The Covort logo beside its name. |
 | `walkthrough/sample.png` | The sample view: lines between orbs, and the handoff inspector with a note from one model to another. |
-| `walkthrough/walkthrough.html` | What Aidinal is now, step by step. |
+| `walkthrough/walkthrough.html` | What Covort is now, step by step. |
 
 ## Rules
 

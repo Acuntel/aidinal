@@ -107,7 +107,7 @@ test('emoji sequences go as a whole: variation selector, skin tone, joiner, flag
 });
 
 test('text symbols that are not emoji stay', () => {
-  for (const s of ['\u{2605} Pinned.', '\u{2606} Not pinned.', 'Close \u{2715}.', '\u{A9} 2026 Aidinal.', 'Aidinal\u{2122} runs.', 'A \u{2192} B.', 'Step #1 of 3.']) {
+  for (const s of ['\u{2605} Pinned.', '\u{2606} Not pinned.', 'Close \u{2715}.', '\u{A9} 2026 Covort.', 'Covort\u{2122} runs.', 'A \u{2192} B.', 'Step #1 of 3.']) {
     assert.equal(plain(s), s);
   }
 });

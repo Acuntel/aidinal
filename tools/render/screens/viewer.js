@@ -96,7 +96,7 @@ function doorsScript(answers, opts) {
   };
   shell.call = (name, payload) => {
     window.__render.calls.push(['call', name, payload]);
-    const out = pick(name, payload), value = out === undefined ? { error: 'Aidinal has no door called ' + name + '.' } : JSON.parse(JSON.stringify(out));
+    const out = pick(name, payload), value = out === undefined ? { error: 'Covort has no door called ' + name + '.' } : JSON.parse(JSON.stringify(out));
     return delay[name] ? new Promise(r => setTimeout(() => r(value), delay[name])) : Promise.resolve(value);
   };
 }
@@ -390,7 +390,7 @@ async function promptWiring(kit) {
 async function livePanel(kit) {
   kit.route('GET /api/state', () => kit.state({ meter: METER, status: null, view: 'plain' }));
   const page = await kit.open({ path: '/orb?id=opus&test', ...PANEL, transparent: true,
-    inject: [kit.shell({ glass: 518 }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'live.stop': { ok: true, said: 'Aidinal pressed Esc.' } })] });
+    inject: [kit.shell({ glass: 518 }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'live.stop': { ok: true, said: 'Covort pressed Esc.' } })] });
   await page.until("typeof M === 'object' && !!M");
   const status = s => "window.__render.emit('status', Object.assign(" + JSON.stringify({ ...s, model: { id: 'opus', name: 'Opus' } }) + ', { at: Date.now() + 600000 })); true';
   await page.js(status(LIVE_STATUS));

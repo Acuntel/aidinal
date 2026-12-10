@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Checks a dictation engine against Aidinal's word feed (docs/word-feed.md) without Aidinal running. It listens on
+// Checks a dictation engine against Covort's word feed (docs/word-feed.md) without Covort running. It listens on
 // 127.0.0.1 with a fresh token, writes the voice.json given with --listen, and records every post the engine makes while
 // a person talks into it (or a script plays). Then it writes what it found to --out: ok only when every body is in the
 // format, none holds text, nothing is posted for an utterance after its end, the engine said hello, every utterance it
@@ -74,7 +74,7 @@ function check(records, expect) {
   const all = [...state.utterances.values()];
   const words = all.reduce((n, u) => n + u.words, 0);
   const problems = [...state.problems,
-    ...(state.hello ? [] : ['The engine never sent a hello, so Aidinal could not show its talk key.']),
+    ...(state.hello ? [] : ['The engine never sent a hello, so Covort could not show its talk key.']),
     ...(all.length ? [] : ['The engine never started an utterance.']),
     ...all.filter(u => !u.ended).map(u => `The utterance ${u.utterance} never ended.`),
     ...(words === expect ? [] : [`The engine sent ${words} words; ${expect} were expected.`])];
@@ -88,7 +88,7 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-// Answers like Aidinal: every start has a target, so the engine keeps sending live words.
+// Answers like Covort: every start has a target, so the engine keeps sending live words.
 function answerFor(v) {
   return ['start', 'listen', 'words'].includes(v.type) ? { ok: true, target: true } : { ok: true };
 }
@@ -145,7 +145,7 @@ async function main(argv, deps = {}) {
   const opts = parsed.opts;
   const owner = atomic.readJson(opts.listen, null);
   if (owner && Number.isSafeInteger(owner.pid) && owner.pid > 0 && pidAlive(owner.pid)) {
-    d.stderr.write(`Aidinal is running and owns ${opts.listen}. Close it first, or point the engine at another file with AIDINAL_VOICE_FILE.\n`);
+    d.stderr.write(`Covort is running and owns ${opts.listen}. Close it first, or point the engine at another file with AIDINAL_VOICE_FILE.\n`);
     return 1;
   }
   const token = crypto.randomBytes(24).toString('hex');

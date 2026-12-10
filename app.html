@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aidinal</title>
+<title>Covort</title>
 <link rel="icon" href="/icon.svg">
 <style>
   /* The picker: every model as a water drop. One that is connected goes to the desktop when picked; one that needs a
@@ -58,8 +58,8 @@
 </style>
 </head>
 <body>
-<section class="stage" aria-label="Aidinal">
-  <div class="mark"><img src="/icon.svg" alt="">Aidinal</div>
+<section class="stage" aria-label="Covort">
+  <div class="mark"><img src="/icon.svg" alt="">Covort</div>
   <header class="head"><h1>Pick a model</h1><p>Or tell the main orb the job, and it picks one for you.</p></header>
   <div class="mem fine" id="mem"></div>
   <div class="layer" id="nodes"></div>
@@ -264,7 +264,7 @@ function listen() {
   const s = await api('state');
   Object.assign(S, { ollama: s.ollama || S.ollama, voice: s.voice || {}, pulls: s.pulls || {}, memory: s.memory || {} });
   look = WATER.readLook(s); build(Array.isArray(s.models) ? s.models : []); layout(true); paintOrbs(); paintTop(); loadModels();
-  if (!picking) hint('Open Aidinal to pick a model.');
+  if (!picking) hint('Open Covort to pick a model.');
   new ResizeObserver(() => layout()).observe(stage);
   if (still) { paused = true; setInterval(() => { stepPhys(1); paint(); }, 120); } else { run(FRAMES_TO_SETTLE); listen(); }
 })();

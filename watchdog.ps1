@@ -1,4 +1,4 @@
-# The Aidinal watchdog. A plain script, run by Windows every five minutes, with no window.
+# The Covort watchdog. A plain script, run by Windows every five minutes, with no window.
 # It keeps the pieces up, starts the students when tickets are waiting, and leaves a heartbeat.
 # With -Plan it only looks: it prints what it would do as one line of JSON and exits. Plan mode does not use the
 # network, so it does not ask Ollama whether it is up; the real run starts the students only when Ollama answers.
@@ -24,7 +24,7 @@ function Get-Program([string]$commandLine) {
   return $line.Split(' ')[0]
 }
 
-# Aidinal is running when an electron.exe from this repo's node_modules is running, judged by its path or by the
+# Covort is running when an electron.exe from this repo's node_modules is running, judged by its path or by the
 # program its command line names. A folder next door whose name starts the same (aidinal-wt) does not count.
 function Test-AppRunning([string]$dir) {
   $prefix = (Join-Path $dir 'node_modules') + '\'
@@ -79,10 +79,10 @@ if (-not $ollamaUp) {
   if ($hasOllamaApp) { Start-Process $ollamaApp; Write-Note 'Ollama was down. Started it.' } else { Write-Note 'Ollama is down and its app was not found.' }
 }
 
-# 2. Aidinal itself, unless Brady quit it on purpose.
+# 2. Covort itself, unless Brady quit it on purpose.
 if ($appAction -eq 'start') {
   Start-Process (Join-Path $env:SystemRoot 'System32\wscript.exe') -ArgumentList "`"$(Join-Path $root 'aidinal-quiet.vbs')`""
-  Write-Note 'Aidinal was not running. Started it quietly; open orbs come back where they were.'
+  Write-Note 'Covort was not running. Started it quietly; open orbs come back where they were.'
 }
 
 # 3. The students: if tickets are waiting and nobody is working them, start the runner.

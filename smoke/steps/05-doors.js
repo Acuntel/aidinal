@@ -13,7 +13,7 @@ async function refusals(h, win) {
   const hubOnly = refusal(await call(h, win, 'hub.state'));
   h.assert(hubOnly === 'The hub.state door is not open to this window.', `The hub's own door answered an orb with ${JSON.stringify(hubOnly)}.`);
   const unknown = refusal(await call(h, win, 'smoke.no-such-door'));
-  h.assert(unknown === 'Aidinal has no door called smoke.no-such-door.', `An unknown door answered ${JSON.stringify(unknown)}.`);
+  h.assert(unknown === 'Covort has no door called smoke.no-such-door.', `An unknown door answered ${JSON.stringify(unknown)}.`);
   const big = refusal(await call(h, win, 'app.ping', `'x'.repeat(${TOO_BIG})`));
   h.assert(/takes at most 64 KB/.test(big), `A message over 64 KB answered ${JSON.stringify(big)}.`);
   h.note(`Refused, each with a sentence: ${hubOnly} ${unknown} ${big}`);

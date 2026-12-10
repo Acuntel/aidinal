@@ -399,8 +399,8 @@ test('a Needs line on the page: its name, sentence, detail, options and labelled
   const sug = chat.lineView({ id: 'd', kind: 'suggestion', from: 'Bo', text: 'Bo suggests a change.', detail: 'Put overhead above tax.', buttons: ['yes', 'no', 'reword'] });
   assert.deepEqual([sug.name, sug.say, sug.buttons.map(b => b.words)], ['From Bo', 'Put overhead above tax.', [false, false, true]]);
   assert.equal(chat.lineView({ kind: 'failed', orbName: 'Tests', text: 'It stopped.', buttons: ['open-orb'] }).buttons[0].label, 'See what failed');
-  assert.equal(chat.lineView({ kind: 'notice', text: 'Saved.' }).name, 'Aidinal');
-  assert.equal(chat.lineView(null).name, 'Aidinal');
+  assert.equal(chat.lineView({ kind: 'notice', text: 'Saved.' }).name, 'Covort');
+  assert.equal(chat.lineView(null).name, 'Covort');
 });
 
 // ---------- model picking ----------
@@ -434,7 +434,7 @@ test('each model not connected says why in one sentence', () => {
   assert.equal(pick.status(CLAUDE, { ...FACTS, tools: {} }).why, 'Claude Code is not installed on this computer.');
   assert.equal(pick.status(CLAUDE, { ...FACTS, accounts: [] }).why, 'No Claude account is signed in on this computer.');
   assert.equal(pick.status(CLAUDE, { ...FACTS, accounts: [{ id: 'a', signedIn: true, ready: false }] }).why, 'The signed-in Claude account needs one first start in Terminal.');
-  assert.equal(pick.status({ id: 'x', name: 'X', kind: 'cloud' }, FACTS).why, 'Aidinal does not know how to run X.');
+  assert.equal(pick.status({ id: 'x', name: 'X', kind: 'cloud' }, FACTS).why, 'Covort does not know how to run X.');
   for (const m of [LOCAL, CLAUDE]) for (const f of [FACTS, { ...FACTS, tools: {}, ollama: { up: false } }]) {
     const w = pick.status(m, f).why;
     assert.ok(!w || isFullSentence(w), w);

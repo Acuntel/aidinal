@@ -60,7 +60,7 @@ async function runTicket(t, { model, queue = true, keepBranch = true, log = cons
   if (rec.pass) {
     git(dir, ['add', '-A']);
     diff = git(dir, ['diff', '--cached', 'HEAD']);
-    git(dir, ['-c', 'user.name=Aidinal box', '-c', 'user.email=box@example.com', 'commit', '-q', '--no-verify', '-m', 'box(' + t.id + '): ' + clip(t.job.split('\n')[0], 60) + '\n\nDone by ' + model + ' on a ticket. Judged by script. Not landed: it waits on a Yes.']);
+    git(dir, ['-c', 'user.name=Covort box', '-c', 'user.email=box@example.com', 'commit', '-q', '--no-verify', '-m', 'box(' + t.id + '): ' + clip(t.job.split('\n')[0], 60) + '\n\nDone by ' + model + ' on a ticket. Judged by script. Not landed: it waits on a Yes.']);
   }
   tryGit(repo, ['worktree', 'remove', '--force', dir]);
   if (!rec.pass || !keepBranch) tryGit(repo, ['branch', '-D', branch]);

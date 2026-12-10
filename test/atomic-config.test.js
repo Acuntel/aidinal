@@ -320,7 +320,7 @@ test('validate never changes what it is given', () => {
   assert.notEqual(config.orb.env, raw.orb.env);
 });
 
-test('orb.env takes plain variables and refuses the ones Aidinal sets itself', () => {
+test('orb.env takes plain variables and refuses the ones Covort sets itself', () => {
   const { config, problems } = configLib.validate({ orb: { env: { CLAUDE_NOTIFY_DRY: '1' } } });
   assert.deepEqual(problems, []);
   assert.deepEqual(config.orb.env, { CLAUDE_NOTIFY_DRY: '1' });

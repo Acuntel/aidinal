@@ -14,12 +14,12 @@
 }(typeof globalThis === 'object' ? globalThis : this, function build() {
   'use strict';
 
-  const OUTSIDE = "This page opens from Aidinal's tray menu.";
-  const NO_ANSWER = 'Aidinal did not answer, so try again.';
+  const OUTSIDE = "This page opens from Covort's tray menu.";
+  const NO_ANSWER = 'Covort did not answer, so try again.';
   const NO_SETTINGS = 'There are no settings to show yet.';
   const NO_KEYS = 'There are no keys to show yet.';
   const FOOT = 'This list comes from the same file that drives the keys, so it is always current.';
-  const TITLES = Object.freeze({ settings: ['Settings', 'Aidinal settings'], commands: ['Commands', 'Aidinal commands'] });
+  const TITLES = Object.freeze({ settings: ['Settings', 'Covort settings'], commands: ['Commands', 'Covort commands'] });
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -276,7 +276,7 @@
     return { start, show: next => show(page, next), set: (key, value, typed) => save(page, key, value, typed), load: view => load(page, view) };
   }
 
-  /** Starts the page: outside Aidinal it only says where it opens from. */
+  /** Starts the page: outside Covort it only says where it opens from. */
   function boot(root, doc) {
     const shell = root.aidinal;
     if (!shell || typeof shell.call !== 'function') {

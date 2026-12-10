@@ -1,4 +1,4 @@
-' Starts Aidinal in the background from the folder this file is in; open orbs come back where they were.
+' Starts Covort in the background from the folder this file is in; open orbs come back where they were.
 ' The watchdog runs this. "cscript //nologo aidinal-quiet.vbs /plan" prints what it would run and starts nothing.
 Option Explicit
 Dim fso, sh, here, electron, command

@@ -432,7 +432,7 @@ function Get-TailGlobs([string]$full, $rules) {
   return , $out
 }
 
-# What the orb wants to do when it writes a protected file, or $null: one of Aidinal's own files (beside the
+# What the orb wants to do when it writes a protected file, or $null: one of Covort's own files (beside the
 # guard), a file the guard relies on to allow a call (in AIDINAL_DATA or the orb's folder), or, anywhere, a
 # Claude Code settings file, whose env and hooks can turn the gates off. Every spelling of the path counts, and a
 # share or device path that cannot be mapped to a folder here counts when its last parts could name one.

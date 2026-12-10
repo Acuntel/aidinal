@@ -408,7 +408,7 @@ test('JavaScript strings: comments, regex literals and template expressions do n
 
 test('HTML: text nodes, shown attributes and inline script strings are read; style and comments are not', () => {
   const src = [
-    '<!doctype html><title>Aidinal &mdash; Orb</title>',
+    '<!doctype html><title>Covort &mdash; Orb</title>',
     '<style>.a::after { content: "Hidden \u{2014} rule words"; }</style>',
     '<!-- a comment \u{2014} here -->',
     '<button title="Keep it on top" aria-label="Close this orb now">Close</button>',
@@ -417,7 +417,7 @@ test('HTML: text nodes, shown attributes and inline script strings are read; sty
   ].join('\n');
   const items = htmlTexts(src);
   const texts = items.map(i => i.text);
-  assert.ok(texts.includes('Aidinal \u{2014} Orb'), 'entities are decoded');
+  assert.ok(texts.includes('Covort \u{2014} Orb'), 'entities are decoded');
   assert.ok(texts.includes('Keep it on top'));
   assert.ok(texts.includes('Close this orb now'));
   assert.ok(texts.includes('Saved it for you!'));
@@ -455,7 +455,7 @@ test('JSON copy: say, goodAt, note, name and description', () => {
   const pick = (file, data) => jsonTexts(file, JSON.stringify(data)).map(i => i.text);
   assert.deepEqual(pick('shortcuts.json', { shortcuts: [{ say: 'Hold the key.' }, { id: 'x' }] }), ['Hold the key.']);
   assert.deepEqual(pick('models.json', { models: [{ note: 'Local and free', goodAt: ['Plans', 'Tests'] }] }), ['Plans', 'Tests', 'Local and free']);
-  assert.deepEqual(pick('web/phone.webmanifest', { name: 'Aidinal', description: 'Your orbs.' }), ['Aidinal', 'Your orbs.']);
+  assert.deepEqual(pick('web/phone.webmanifest', { name: 'Covort', description: 'Your orbs.' }), ['Covort', 'Your orbs.']);
 });
 
 // ---- the repo

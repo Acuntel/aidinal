@@ -3,7 +3,7 @@
 // part of the page, with every word escaped and the words a model wrote put through the copy rules. Nothing here
 // approves anything; a line the phone cannot answer says to answer it on the computer. boot() runs only in a page: it
 // registers the service worker, keeps the state fresh through the event stream, answers taps, draws the water drops
-// and says Offline, with when Aidinal was last seen, whenever the computer cannot be reached. In a page this is
+// and says Offline, with when Covort was last seen, whenever the computer cannot be reached. In a page this is
 // window.AidinalPhone; Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
@@ -34,13 +34,13 @@
     answer: 'Answer', yes: 'Yes', no: 'No', reword: 'Reword', dismiss: 'Dismiss', openMock: 'Open mock', send: 'Send', cancel: 'Cancel', close: 'Close',
     answerHint: 'Type or dictate your answer', rewordHint: 'Change the words, then send them', yourAnswer: 'Your answer', yourWords: 'Your words',
     composer: 'Message the main orb', you: 'You', queued: 'Waits for its turn.', busy: 'The main orb is working on a turn.',
-    offline: 'Offline', cold: 'Aidinal cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
-    unreachable: 'Aidinal cannot be reached right now.', notSent: 'Aidinal cannot be reached right now, so the message was not sent.',
-    fault: 'Something went wrong in Aidinal.',
+    offline: 'Offline', cold: 'Covort cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
+    unreachable: 'Covort cannot be reached right now.', notSent: 'Covort cannot be reached right now, so the message was not sent.',
+    fault: 'Something went wrong in Covort.',
     sixDigits: 'Type the six digits of the code.',
-    loading: 'Looking for Aidinal.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.',
-    error: 'Something went wrong in Aidinal. Try again.', pairTitle: 'Pair this phone',
-    pairSay: 'On the computer, open Aidinal settings, then Phone, and choose Make a code. Type its six digits here.',
+    loading: 'Looking for Covort.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.',
+    error: 'Something went wrong in Covort. Try again.', pairTitle: 'Pair this phone',
+    pairSay: 'On the computer, open Covort settings, then Phone, and choose Make a code. Type its six digits here.',
     pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb',
   });
   const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key on the computer.',

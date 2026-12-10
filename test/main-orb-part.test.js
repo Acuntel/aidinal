@@ -93,7 +93,7 @@ test('the queue survives a restart with no quit, and the message whose turn it c
   one.hub.say('Started.', { from: 'person' });
   await until(() => one.hub.state().busy, 'the turn');
   one.hub.say('Waiting through a restart.', { from: 'phone' });
-  // Windows ends the app while the turn runs (the power goes, or it ends Aidinal before telling it): no quit runs.
+  // Windows ends the app while the turn runs (the power goes, or it ends Covort before telling it): no quit runs.
   const two = startMain(t, { dir, shown: false }, answering('Here now.'));
   assert.deepEqual(two.hub.chat().map(m => [m.text, m.queued]), [['Started.', true], ['Waiting through a restart.', true]]);
   const early = two.hub.say('Before the window.', { from: 'person' });
@@ -342,7 +342,7 @@ test('a quit while the main orb works starts nothing more, and keeps its message
   assert.deepEqual(two.children.map(c => c.input.slice(c.input.lastIndexOf('\n') + 1)), ['First job.', 'Second job.', 'Third job.']);
 });
 
-test('Windows ending the session stops the main orb as a quit does, though Aidinal\'s own quit never runs then', async t => {
+test('Windows ending the session stops the main orb as a quit does, though Covort\'s own quit never runs then', async t => {
   const dir = tempDir(t);
   const one = startMain(t, { dir }, () => {});
   one.hub.say('First job.', { from: 'person' });
@@ -603,10 +603,10 @@ test('the header lists Personal and each workspace with Everyone or Only mine, s
   assert.ok(rec.sent.some(([target, name]) => target === 'hub' && name === 'hub'), 'the page is told');
   await hubDoor(S, 'hub.space', { space: 'personal' });
   assert.deepEqual([hub.state().space, hub.state().view], ['personal', 'mine']);
-  S.setConfig = () => { throw new Error('Aidinal could not read your settings file when it started'); };
-  assert.equal((await hubDoor(S, 'hub.space', { space: 'restomo' })).error, 'Aidinal could not read your settings file when it started.');
+  S.setConfig = () => { throw new Error('Covort could not read your settings file when it started'); };
+  assert.equal((await hubDoor(S, 'hub.space', { space: 'restomo' })).error, 'Covort could not read your settings file when it started.');
   delete S.setConfig;
-  assert.equal((await hubDoor(S, 'hub.space', { space: 'restomo' })).error, 'Aidinal cannot save settings here.');
+  assert.equal((await hubDoor(S, 'hub.space', { space: 'restomo' })).error, 'Covort cannot save settings here.');
 });
 
 test('the main orb\'s settings rows are one section at order 70, and save only through ctx.setConfig', async t => {

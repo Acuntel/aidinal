@@ -1,5 +1,5 @@
 'use strict';
-// Renders Aidinal's pages in hidden offscreen Electron windows and writes pictures and numbers, for checks and for
+// Renders Covort's pages in hidden offscreen Electron windows and writes pictures and numbers, for checks and for
 // people to look at. Nothing is shown on screen: every window is offscreen and never shown, input is in-page events
 // only, sound is muted, no browser opens and nothing outside 127.0.0.1 is fetched. No real user state is read: pages
 // get a made-up /api/state, and Electron's own profile lives in a temp folder that is removed after the run.

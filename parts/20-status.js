@@ -44,7 +44,7 @@ const INBOX_SHOWN = 10;                 // and shows at most this many
 const TEXT_MAX = 140;
 const DETAIL_MAX = 600;
 const WORDS_MAX = 4000;
-const NOTICE_TEXT = 'Aidinal has something to tell you.';
+const NOTICE_TEXT = 'Covort has something to tell you.';
 const HELD_COMMAND = 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.';
 const HELD_UNSHOWN = 'This line does not show the held prompt it would type, so nothing was typed.';
 const HELD_HIDDEN = 'This prompt holds characters that cannot be shown, so nothing was typed.';
@@ -114,7 +114,7 @@ function boardStore(given, onError) {
     if (next === board) return;
     board = boardLib.whole(next);
     if (!file) return;
-    try { boardLib.save(file, board); } catch (e) { onError(`Aidinal could not save the team board (${why(e)}).`); }
+    try { boardLib.save(file, board); } catch (e) { onError(`Covort could not save the team board (${why(e)}).`); }
   };
   const copy = () => JSON.parse(JSON.stringify(board));
   return {
@@ -196,7 +196,7 @@ function writeLine(state, t, line) {
     atomic.appendLine(path.join(t.rec.dir, FILES.events), line);
     t.echoes = [...t.echoes, JSON.stringify(line)].slice(-ECHOES_KEPT);
   } catch (e) {
-    report(state, `Aidinal could not add a line to what ${nameOf(t)} did (${why(e)}).`);
+    report(state, `Covort could not add a line to what ${nameOf(t)} did (${why(e)}).`);
   }
 }
 
@@ -315,7 +315,7 @@ function publish(state, t, now) {
     try {
       atomic.writeTextAtomic(path.join(t.rec.dir, FILES.status), text);
       t.written = { ...t.written, status: text };
-    } catch (e) { report(state, `Aidinal could not save the status of ${nameOf(t)} (${why(e)}).`); }
+    } catch (e) { report(state, `Covort could not save the status of ${nameOf(t)} (${why(e)}).`); }
   }
   const open = trimmed(without(t.shown, 'local'));
   const sent = JSON.stringify(open);
@@ -356,7 +356,7 @@ function wanted(state, t) {
 function addOrbLine(state, t, kind, want) {
   const { sig, ...line } = want;
   const r = state.store.add({ ...line, kind, orb: str(t.rec.orbId), orbName: plain(nameOf(t), 80), dedupe: `${kind}|${t.rec.orbId}` });
-  if (!r.ok) { report(state, `Aidinal could not add a line to the Needs you list (${why(r.why)}).`); return; }
+  if (!r.ok) { report(state, `Covort could not add a line to the Needs you list (${why(r.why)}).`); return; }
   t.lines = { ...t.lines, [kind]: { sig, id: r.line.id } };
 }
 
@@ -395,7 +395,7 @@ function takeHeld(state, t) {
     const full = path.join(t.rec.dir, file);
     if (!fs.existsSync(full)) continue;
     const held = atomic.readJson(full, null);
-    try { fs.rmSync(full, { force: true }); } catch (e) { report(state, `Aidinal could not clear a held ${kind} of ${nameOf(t)} (${why(e)}).`); }
+    try { fs.rmSync(full, { force: true }); } catch (e) { report(state, `Covort could not clear a held ${kind} of ${nameOf(t)} (${why(e)}).`); }
     if (isObj(held) && held.v === 1 && isObj(held.match) && str(held.match.orb)) addOverlap(state, t, held, kind);
   }
 }
@@ -464,7 +464,7 @@ function addOverlap(state, t, held, kind) {
     data: { ...view.data, other: str(m.orb), otherName: str(m.name), own, owner: str(m.owner), file: str(held.file) },
     dedupe: `overlap|${t.rec.orbId}|${m.orb}`, buttons: overlapButtons(own, view.last),
   });
-  if (!r.ok) report(state, `Aidinal could not add a line to the Needs you list (${why(r.why)}).`);
+  if (!r.ok) report(state, `Covort could not add a line to the Needs you list (${why(r.why)}).`);
 }
 
 // ---------- the context block and what the hooks compare ----------
@@ -514,7 +514,7 @@ function writeContext(state, t, facts, now) {
     atomic.writeTextAtomic(path.join(t.rec.dir, FILES.context), text);
     t.written = { ...t.written, context: text };
     if (text) t.contexts = [...t.contexts, { hash: contextBlock.hashOf(text), shown: shownMessages(text, inbox, alone) }].slice(-KEPT);
-  } catch (e) { report(state, `Aidinal could not write the context for ${nameOf(t)} (${why(e)}).`); }
+  } catch (e) { report(state, `Covort could not write the context for ${nameOf(t)} (${why(e)}).`); }
 }
 
 // touching-others.json: this orb and the others, as the prompt and write gates in lib/hook-prewrite.js read them.
@@ -529,7 +529,7 @@ function writeOthers(state, t, facts) {
   try {
     atomic.writeJsonAtomic(path.join(t.rec.dir, gates.OTHERS_FILE), { ...body, at: Date.now() });
     t.written = { ...t.written, others: text };
-  } catch (e) { report(state, `Aidinal could not write what the other orbs touch for ${nameOf(t)} (${why(e)}).`); }
+  } catch (e) { report(state, `Covort could not write what the other orbs touch for ${nameOf(t)} (${why(e)}).`); }
 }
 
 // ---------- the beat ----------
@@ -544,7 +544,7 @@ function beatOrb(state, rec) {
     writeContext(state, t, facts, now);
     writeOthers(state, t, facts);
   } catch (e) {
-    report(state, `Aidinal could not read what ${nameOf(t)} is doing (${why(e)}).`);
+    report(state, `Covort could not read what ${nameOf(t)} is doing (${why(e)}).`);
   }
   sweep(state);
   return wordOf(t, now);
@@ -580,7 +580,7 @@ function closeTracker(state, rec) {
   state.trackers.delete(rec.key);
   state.board.update(b => boardLib.remove(b, rec.key));
   try { fs.rmSync(path.join(rec.dir, FILES.shells), { recursive: true, force: true }); } catch (e) {
-    report(state, `Aidinal could not remove the shell files of ${nameOf(t)} (${why(e)}).`);
+    report(state, `Covort could not remove the shell files of ${nameOf(t)} (${why(e)}).`);
   }
   state.store.resolveFor(str(rec.orbId), { t: Date.now(), e: 'prompt' });
   state.store.list().filter(l => l.orb === rec.orbId).forEach(l => state.store.act(l.id, 'dismiss'));
@@ -657,7 +657,7 @@ function spendPasses(state, t, at) {
   if (!spent.length && !had.turn.some(o => o.at < at)) return;
   const passed = [...new Set(spent.map(o => o.other))].map(other => ({ other, at }));
   const turn = [...had.turn.filter(o => o.at >= at), ...passed];
-  keepGoAhead(state, t, { ...had, once: had.once.filter(o => o.at > at), turn }, `Aidinal could not spend the pass Go ahead anyway gave ${nameOf(t)}`);
+  keepGoAhead(state, t, { ...had, once: had.once.filter(o => o.at > at), turn }, `Covort could not spend the pass Go ahead anyway gave ${nameOf(t)}`);
 }
 
 // The turn a pass let through ends at its Stop, a failed Stop or the exit; a line from before that turn leaves it.
@@ -666,7 +666,7 @@ function endTurn(state, t, at) {
   const had = readGoAhead(t);
   const turn = had.turn.filter(o => o.at > at);
   if (turn.length === had.turn.length) return;
-  keepGoAhead(state, t, { ...had, turn }, `Aidinal could not close the pass that let the last turn of ${nameOf(t)} write past another orb`);
+  keepGoAhead(state, t, { ...had, turn }, `Covort could not close the pass that let the last turn of ${nameOf(t)} write past another orb`);
 }
 
 // What Go ahead anyway records: the pair for good, so the orb may go on past the other one; or, for a held prompt it

@@ -1,6 +1,6 @@
 'use strict';
 // The phone when the computer cannot be reached. Under Node: lib/phone-view.js decides Online, Offline, Pair, Wait or
-// Error from the state route's answer and says when Aidinal was last seen; web/phone-sw.js sends the shell to the cache
+// Error from the state route's answer and says when Covort was last seen; web/phone-sw.js sends the shell to the cache
 // and every /api request to the network only. Then in Electron, hidden (127.0.0.1 is a secure context, so the service
 // worker installs): the page pairs, answers a question and talks to a stand-in main orb, the worker takes over, and with
 // the listener gone a reload still renders the cached shell, Offline and 'Last seen 4 minutes ago' from IndexedDB
@@ -32,14 +32,14 @@ const COLD_LIMIT_MS = 3000;                 // the brief: Offline with last seen
 const FETCH_LIMIT_MS = 4000;
 const STALL_MAX_MS = FETCH_LIMIT_MS + 4000; // the limit, plus a reload on a loaded computer
 const ORIGIN = 'http://127.0.0.1:47318';
-const UNREAD = 'Aidinal could not read the list of paired phones just now, so try again in a moment.';
+const UNREAD = 'Covort could not read the list of paired phones just now, so try again in a moment.';
 const EXCLUSIVE = 0x10000000;               // libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing, as a program holding it does
 const FRAME_MS = 1000 / 60;
 const SHELL = ['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js'];
 
 // ---------- what the phone says (lib/phone-view.js) ----------
 
-test('lastSeenText says when Aidinal last answered, in whole minutes, hours or days', () => {
+test('lastSeenText says when Covort last answered, in whole minutes, hours or days', () => {
   const now = 10 * 24 * HOUR;
   assert.equal(view.lastSeenText(0, now), 'Not seen yet.');
   assert.equal(view.lastSeenText(-5, now), 'Not seen yet.');
@@ -63,7 +63,7 @@ test('decide: a good answer is Online; 401 asks to pair; 429 waits a minute; no 
   for (const httpStatus of [0, 502, 503, 504]) {
     assert.equal(view.decide({ lastOkAt: at, now, httpStatus, failures: 1 }).state, 'offline', `status ${httpStatus}`);
   }
-  assert.equal(view.decide({ lastOkAt: at, now, httpStatus: 500 }).state, 'error', 'Aidinal answered, with a fault: not Offline');
+  assert.equal(view.decide({ lastOkAt: at, now, httpStatus: 500 }).state, 'error', 'Covort answered, with a fault: not Offline');
   assert.equal(view.decide({ lastOkAt: at, now, httpStatus: 404 }).state, 'error');
   assert.equal(view.decide({ lastOkAt: at, now }).state, 'offline', 'no status at all is no answer');
   assert.deepEqual(view.decide(null), { state: 'offline', lastSeen: 'Not seen yet.', retryMs: 2000 });
@@ -140,7 +140,7 @@ function runOffline(t, more = {}) {
   });
 }
 
-test('in Electron the installed shell opens Offline with when Aidinal was last seen, and /api is never cached', { timeout: RUN_MS + 30000, skip: !electronPath() && 'Electron is not installed here' }, async t => {
+test('in Electron the installed shell opens Offline with when Covort was last seen, and /api is never cached', { timeout: RUN_MS + 30000, skip: !electronPath() && 'Electron is not installed here' }, async t => {
   const { code, result: r } = await runOffline(t);
   assert.equal(r.error, undefined, r.error);
   assert.equal(code, 0);
@@ -157,7 +157,7 @@ test('in Electron the installed shell opens Offline with when Aidinal was last s
   const fetched = r.networkOnReload.filter(p => SHELL.includes(p));
   assert.deepEqual(fetched, [], `the reload fetched the shell from the network: ${JSON.stringify(r.networkOnReload)}`);
   assert.ok(r.networkOnReload.includes('/api/phone/state'), `the reload asked for the state: ${JSON.stringify(r.networkOnReload)}`);
-  // The listener is gone: the cached shell says Offline and when Aidinal was last seen, from IndexedDB, within 3 s.
+  // The listener is gone: the cached shell says Offline and when Covort was last seen, from IndexedDB, within 3 s.
   assert.ok(r.coldMs <= COLD_LIMIT_MS, `the cold open took ${r.coldMs} ms`);
   assert.match(r.coldText, /Offline/);
   assert.match(r.coldText, /Last seen 4 minutes ago\./);

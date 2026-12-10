@@ -140,11 +140,11 @@ test('the menu\'s foot is one line, what this orb used, with every limit, each o
 });
 
 test('the account menu and usage lines hide when P13\'s doors are absent', () => {
-  const absent = { error: 'Aidinal has no door called orb.accounts.' };
+  const absent = { error: 'Covort has no door called orb.accounts.' };
   assert.equal(VIEW.accountMenu({ accounts: absent, usage: USAGE }), '');
   assert.equal(VIEW.accountPill({ accounts: absent, usage: USAGE }), '');
   assert.equal(VIEW.accountMenu({ accounts: { current: '', items: [] }, usage: null }), '');
-  const noUsage = VIEW.accountMenu({ accounts: ACCOUNTS, usage: { error: 'Aidinal has no door called orb.usage.' } });
+  const noUsage = VIEW.accountMenu({ accounts: ACCOUNTS, usage: { error: 'Covort has no door called orb.usage.' } });
   assert.match(noUsage, /Pat Max 1/);
   assert.doesNotMatch(noUsage, /percent used|left|tokens/);
   assert.equal(VIEW.usageLines(null), '');
@@ -233,7 +233,7 @@ test('a switch of account says what happened in a sentence', () => {
   assert.equal(VIEW.switchSaid({ ok: true, did: 'same' }), 'This orb is already on that account.');
   assert.equal(VIEW.switchSaid({ ok: true, did: 'made-up' }), '');
   assert.equal(VIEW.switchSaid({ ok: false, say: 'That account is not signed in here.' }), 'That account is not signed in here.');
-  assert.equal(VIEW.switchSaid({ error: 'Aidinal has no door called orb.switchAccount.' }), 'Aidinal has no door called orb.switchAccount.');
+  assert.equal(VIEW.switchSaid({ error: 'Covort has no door called orb.switchAccount.' }), 'Covort has no door called orb.switchAccount.');
   assert.equal(VIEW.switchSaid(null), 'The account could not be switched. Try again in a moment.');
   assert.equal(VIEW.switchSaid({ ok: false }), 'The account could not be switched. Try again in a moment.');
 });
@@ -315,7 +315,7 @@ test('the Live panel\'s words change in place, and only the ones that changed', 
 });
 
 test('the account doors\' answers come cleaned: a refused door is nothing, and the person\'s own dot stands in for people.colors', async () => {
-  const answers = { 'orb.accounts': ACCOUNTS, 'orb.usage': { error: 'Aidinal has no door called orb.usage.' }, 'people.colors': null };
+  const answers = { 'orb.accounts': ACCOUNTS, 'orb.usage': { error: 'Covort has no door called orb.usage.' }, 'people.colors': null };
   const asked = [];
   const got = await VIEW.accountAnswers(async name => { asked.push(name); return answers[name]; }, PEOPLE[0]);
   assert.deepEqual(asked.sort(), ['orb.accounts', 'orb.usage', 'people.colors']);
