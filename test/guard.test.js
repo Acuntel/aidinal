@@ -28,10 +28,16 @@ const HEADLESS_RATIO_MAX = 2;
 // End of P19b, 1,132 cases (the PC was never quiet: other builds shared it): ratios 25.8 to 32.1, typically 29, so
 // 1.5 times 29.
 // P19b fix round, 1,257 cases, -Check timing each decision alone (never quiet either: calibration 0.86 to 1.85 s
-// against about 0.3 s quiet): ratios 20.4 to 37.6, decisions 26.6 to 36.2 s. The quiet target (about 20) is not
-// shown, so this stays a regression limit.
-const CHECK_RATIO_MAX = 43;
-// The 3,000-option decisions after the fix round: ratios 0.44 to 0.88 under the same load. The limit is the brief's
+// against about 0.3 s quiet): ratios 20.4 to 37.6, decisions 26.6 to 36.2 s.
+// The ratio runs lower under load (the calibration loop slows more than the decisions), so the limit comes from the
+// quietest runs. P19b second fix round, 1,345 cases, on a nearly quiet PC (calibration 377 to 406 ms, where -Check's
+// largest-of-three calibration reads about 0.4 s): decisions 14.5 to 15.0 s, ratios 36.6 to 38.4; under load 23.9 to
+// 29.5. The commit before it ran 1,257 cases in 16.4 to 16.7 s against 403 to 424 ms (38.6 to 40.9), and the old
+// limit of 43 failed a nearly quiet run at 53.8 before this round's speed work. The limit is 1.5 times 38.4. The
+// brief's quiet target (under 6 s, a ratio near 20) is not met: a decision for Sam and Brady.
+const CHECK_RATIO_MAX = 58;
+// The 3,000-option decisions after the second fix round, on a quiet PC: 225 to 328 ms against calibrations of 293 to
+// 346 ms (ratios 0.66 to 1.11), so the slowest is 0.33 s against the brief's target of 0.5 s. The limit is that
 // target, 0.5 s against a quiet 0.3 s calibration.
 const DECISION_RATIO_MAX = 1.6;
 const CHECK_SANITY_MS = 60000;
