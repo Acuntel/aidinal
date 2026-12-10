@@ -1,6 +1,7 @@
 // The only doors between a page and the desktop shell. New ones are named doors (lib/doors.js): call(name, payload)
 // answers what the door gives, or {error: sentence}; on(name, cb) hears the shell's events and gives a function that
-// stops listening.
+// stops listening. The main orb's page uses only these two. The rest are the orb's and the picker's own channels, each
+// one handled in main.js (test/preload.test.js holds that).
 const { contextBridge, ipcRenderer } = require('electron');
 // The event name rule from lib/doors.js, written out here because a sandboxed preload cannot require app files.
 const NAME = /^[a-z][a-zA-Z0-9-]{0,30}(?:\.[a-z][a-zA-Z0-9-]{0,30}){0,3}$/;
@@ -36,13 +37,5 @@ contextBridge.exposeInMainWorld('aidinal', {
   clip: () => ipcRenderer.invoke('clip'),                   // what is on the clipboard: text, and whether there is a picture
   copy: text => ipcRenderer.send('copy', text),
   seen: () => ipcRenderer.send('seen'),                     // orb: Brady has looked at it, so it no longer needs him
-  mock: () => ipcRenderer.invoke('mock'),                   // orb: open the last mock this orb made; answers its path, or ''
-  // the Updates orb
-  onHub: cb => ipcRenderer.on('hub-data', (e, d) => cb(d)), // every orb's state, the messages and the meters
-  hubAsk: text => ipcRenderer.send('hub-ask', text),
-  hubGo: key => ipcRenderer.send('hub-go', key),            // bring that orb forward
-  hubMock: key => ipcRenderer.send('hub-mock', key),        // open that orb's last mock
-  hubLink: link => ipcRenderer.send('hub-link', link),      // open a file or page the Updates orb named
-  hubThrough: on => ipcRenderer.send('hub-through', on),
-  hubHide: () => ipcRenderer.send('hub-hide')
+  mock: () => ipcRenderer.invoke('mock')                    // orb: open the last mock this orb made; answers its path, or ''
 });
