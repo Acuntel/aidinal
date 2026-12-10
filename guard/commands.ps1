@@ -5,13 +5,14 @@
 # git's own options before the subcommand. -C, -c (the same pattern, as every pattern ignores case), --git-dir,
 # --work-tree, --namespace, --config-env, --super-prefix and --attr-source may take a value after a space. Each option is read one way only (an atomic
 # group), so a long run of options cannot make matching slow.
-$script:GitOpts = '(?<pre>(?:\s+(?>-C\s+(?:"[^"]*"|''[^'']*''|\S+)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
+$script:GitOpts = '(?<pre>(?:\s+(?>-[Cc]\s+(?:(?:[^\s"'']*(?:"[^"]*"|''[^'']*''))+[^\s"'']*|\S+)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|attr-source)\s+(?:"[^"]*"|''[^'']*''|\S+)|--?\w[\w-]*(?:=\S+)?))*)'
 # A tool's name may end in .cmd, .exe or .ps1 (git.cmd, npm.cmd) and in the quote that closes a full path, as in guard-rules.json's {exe}.
 $script:ExeRx = '(?:\.(?:cmd|exe|ps1))?["'']?'
 # A package manager's options before its subcommand, each with or without a value, as in guard-rules.json's {opts}.
 $script:RunnerOpts = '(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-)[^\s;&|]+)?)*'
 # A push's arguments run to the end of its statement. An & or | that belongs to a redirection (2>&1, &>, >|) stays in.
-$script:PushRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+push(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
+# git send-pack is a push too: git send-pack <repository> <ref>... (R8 judges it like git push).
+$script:PushRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:push|send-pack)(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
 # A command before the push that can move HEAD or a branch, so a check of HEAD no longer covers what is pushed.
 $script:MovesHeadRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:commit|merge|rebase|cherry-pick|am|reset|pull|checkout|switch|revert|update-ref|symbolic-ref|branch)(?![\w-])|\b(?:npm|yarn|pnpm)' + $script:ExeRx + $script:RunnerOpts + '\s+version\b')
 $script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?<cd>cd|chdir|pushd|sl|Set-Location|Push-Location)(?:\s+/d)?\s+(?:-(?:Literal)?Path\s+)?(?<path>"[^"]*"|''[^'']*''|[^\s;&|)]+)'
@@ -35,7 +36,7 @@ $script:StatementRx = New-Regex '\G(?:"[^"]*"|''[^'']*''|[^\n;&|)])*'
 # A statement's words as a shell reads them: quotes stay in each word; redirections (2>&1, > log, 2>$null)
 # drop out with their targets; a # that starts a word ends the statement.
 function Split-ShellWords([string]$s) {
-  $words = New-Object System.Collections.ArrayList; $target = $false
+  $words = [System.Collections.ArrayList]::new(); $target = $false
   foreach ($m in $script:ShellTokenRx.Matches($s)) {
     if ($m.Groups['hash'].Success) { break }
     if ($m.Groups['redir'].Success) { $target = $true; continue }
@@ -76,7 +77,7 @@ function Get-GitInfo([string]$dir, $ctx) {
   $info = $null
   $out = Invoke-Git @('-C', $dir, 'rev-parse', '--show-toplevel', 'HEAD', '--abbrev-ref', 'HEAD')
   if ($out) {
-    $l = @($out -split '\r?\n' | Where-Object { $_ })
+    $l = $out.Split([char[]]"`r`n", [StringSplitOptions]::RemoveEmptyEntries)
     if ($l.Count -ge 3) { $info = @{ top = $l[0]; head = $l[1]; branch = $l[2] } }
   }
   $ctx.Git[$dir] = $info
@@ -113,17 +114,55 @@ function Test-UnplacedCd([string]$cmd, [int]$index) {
   return $false
 }
 
+# cd (or pushd) to the top of the repo, as Resolve-SafeCommand reads it.
+$script:TopCdRx = New-Regex '(?:^|[\s;&|({])(?:cd|pushd)\s+"?\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)"?(?=[\s;&|)}]|$)'
+# What a text sets in the context it is read in: the names it assigns (at the top; nested text that sets a name the
+# guard cannot read adds *), CDPATH, whether it is loose text, and whether cd "$(git rev-parse --show-toplevel)" is
+# followed: only when no other folder change comes in the text, and nothing in it points git elsewhere (a GIT_* name,
+# HOME, XDG_CONFIG_HOME, a name the guard cannot read, git -c, git config).
+function Set-CommandContext([string]$cmd, $ctx, [int]$depth, [string]$mode) {
+  if ($depth -eq 0) {
+    $plain = $cmd -replace '[''"\\`^]', ''
+    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain) -or $ctx.Assigned.ContainsKey('*')
+  } else {
+    $a0 = $ctx['Assigned']
+    if (-not ($a0 -and $a0.ContainsKey('*')) -and (Test-AnyAssign $cmd)) {
+      $a = if ($a0) { $a0.Clone() } else { @{} }
+      $a['*'] = $true; $ctx['Assigned'] = $a; $ctx['CdPath'] = $true
+    }
+  }
+  $ctx['Loose'] = $mode -eq 'loose'
+  $ctx['TopOk'] = $cmd.IndexOf('show-toplevel') -ge 0 -and $script:FolderWordRx.Matches($cmd).Count -eq $script:TopCdRx.Matches($cmd).Count -and
+    -not (Test-GitPointedElsewhere $cmd $ctx)
+}
+
+# git given config on its command line, or git config run, anywhere in a text.
+$script:GitAnyConfigRx = New-Regex '\bgit(?:\.exe)?["'']?\s+(?:[^\n;&|]*\s)?(?:-c|--config-env)(?:[\s=]|$)|\bgit(?:\.exe)?["'']?\s+(?:[^\n;&|]*\s)?config\b'
+
+# Whether a text may point git at another repository or config than the folder's own: it sets a GIT_* name, HOME,
+# XDG_CONFIG_HOME or a name the guard cannot read, or runs git -c or git config.
+function Test-GitPointedElsewhere([string]$cmd, $ctx) {
+  $a = $ctx['Assigned']
+  if ($a) {
+    foreach ($k in $a.Keys) {
+      $n = ([string]$k -replace '^env:', '').ToUpperInvariant()
+      if ($n -eq '*' -or $n.StartsWith('GIT_') -or $n -eq 'HOME' -or $n -eq 'XDG_CONFIG_HOME') { return $true }
+    }
+  }
+  return $script:GitAnyConfigRx.IsMatch($cmd)
+}
+
 # ---------- deciding ----------
 
 # $writes (optional) are the writes of the command whose rule text this is, so a ship of the working folder after
-# one of them does not count as checked.
-function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null) {
+# one of them does not count as checked; $gits are its git commands (see Find-Ships).
+function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null, [bool]$rule = $true, $gits = $null) {
   if ($rules.CommandsAny -and $rules.CommandsAny.IsMatch($text)) {
     foreach ($group in $rules.Commands) {
       foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return (New-Verdict 'ask' $group.why $group.say) } }
     }
   }
-  $ships = Find-Ships $text $rules $ctx
+  $ships = Find-Ships $text $rules $ctx $rule $gits
   if ($ships.Count -eq 0) { return (New-Verdict 'allow' '' '') }
   return (Test-ShipGate $ships $text $ctx $remote $writes)
 }
@@ -190,20 +229,46 @@ function Get-AssignedNames([string]$cmd, [string]$plain = '') {
 }
 
 # The verdict when the guard cannot tell everything a command runs: it asks as a ship that no check covers.
-function New-UnsureVerdict($rules, $ctx) {
-  $ship = @{ say = $rules.Ship.unsureSay; index = 0; dir = $null; refs = @(); checkable = $false; kind = 'folder' }
+function New-UnsureVerdict($rules, $ctx, [string]$say = '') {
+  if (-not $say) { $say = $rules.Ship.unsureSay }
+  $ship = @{ say = $say; index = 0; dir = $null; refs = @(); checkable = $false; kind = 'folder' }
   $v = Test-ShipGate @($ship) '' $ctx $true
-  if ($v.verdict -eq 'allow') { $v = New-Verdict 'ask' 'ship' $rules.Ship.unsureSay }
+  if ($v.verdict -eq 'allow') { $v = New-Verdict 'ask' 'ship' $say }
   $v['reason'] = $script:UnsureReason
   return $v
 }
 
 # The context nested text runs in: the folder its command reached, or none the guard can follow (Lost).
-function Get-NestedContext($ctx, $n) {
+function Get-NestedContext($ctx, $n, $written = $null) {
   $c = $ctx.Clone()
+  # The files the command that runs this text wrote: run here by name, they are code the guard has not read.
+  if ($null -ne $written -and $written.Count -gt 0) { $c['Written'] = $written }
+  # The stdin the nested text reads, when its command was given one (bash -c 'bash -s' <<< text).
+  $c['Stdin'] = $n['stdin']
   if ($n['lost'] -or $ctx['Lost']) { $c['Lost'] = $true; return $c }
   if (@($n['cds']).Count -gt 0) { $b = Get-WriteBase $n.cds $ctx; if ($b) { $c.Cwd = $b } else { $c['Lost'] = $true } }
   return $c
+}
+
+# The texts a command's rules are matched on: the raw text (twice, for its continued lines) and the rule text, the
+# words of the simple commands the reader understands. The raw text is a second net for shell text the reader
+# takes for data but a program runs; the classes it once caught are read by their own rules now (a value git or a
+# browser variable runs, see guard/valuerun.ps1; a file the command writes and then runs, see guard/runwritten.ps1).
+# A push found only there is judged by where it goes, not by R8's unknown-destination checks (see Find-Ships), so
+# a commit message or a grep pattern that names git push stays quiet. The second raw text also reads printf's and
+# echo -e's escapes (\n, \t, \r) as the spaces they become: printf '#!/bin/sh\ngit push ...' > .git/hooks/post-commit.
+$script:EscapeBreakRx = New-Regex '\\[ntr]'
+function Get-CommandPasses([string]$cmd, $read) {
+  $ruleOnly = @{ text = $read.text; writes = $read.writes; rule = $true }
+  $flat = Get-FlatCommand $cmd
+  $passes = [System.Collections.ArrayList]::new()
+  $same = $read.text -ceq $flat
+  [void]$passes.Add(@{ text = $flat; writes = $(if ($same) { $read.writes } else { $null }); rule = $same })
+  $joined = $cmd -replace '[\\`]\r?\n', ''
+  if ($joined.IndexOf('\') -ge 0) { $joined = $script:EscapeBreakRx.Replace($joined, '  ') }
+  if ($joined -cne $flat) { [void]$passes.Add(@{ text = $joined; writes = $null; rule = $false }) }
+  if (-not $same) { [void]$passes.Add($ruleOnly) }
+  return , @($passes)
 }
 
 # A command is read three ways, and any one can ask: with each continued line as spaces (PowerShell reads a `
@@ -214,45 +279,36 @@ function Get-NestedContext($ctx, $n) {
 # (interpreter code) and loose (an argument that holds a command's text), which are judged only for what they
 # would send, spend or ship.
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0, [string]$mode = 'full') {
-  if ($depth -eq 0) {
-    $plain = $cmd -replace '[''"\\`^]', ''
-    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain) -or $ctx.Assigned.ContainsKey('*')
-  } else {
-    # Nested text (bash -c '...') starts its own commands, which may set a name the guard cannot read.
-    $a0 = $ctx['Assigned']
-    if (-not ($a0 -and $a0.ContainsKey('*')) -and (Test-AnyAssign $cmd)) {
-      $a = if ($a0) { $a0.Clone() } else { @{} }
-      $a['*'] = $true; $ctx['Assigned'] = $a; $ctx['CdPath'] = $true
-    }
-  }
   if (-not $mode) { $mode = 'full' }
+  Set-CommandContext $cmd $ctx $depth $mode
   $full = $mode -eq 'full'
-  $flat = Get-FlatCommand $cmd
   $read = Get-RuleText $cmd $shell $rules $ctx
-  $passes = New-Object System.Collections.ArrayList
-  [void]$passes.Add(@{ text = $flat; writes = $(if ($read.text -ceq $flat) { $read.writes } else { $null }) })
-  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null }) }
-  if ($read.text -cne $flat) { [void]$passes.Add(@{ text = $read.text; writes = $read.writes }) }
-  foreach ($p in $passes) {
-    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes
+  foreach ($p in (Get-CommandPasses $cmd $read)) {
+    $gits = if ($p.rule) { , $read.gits } else { $null }
+    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes $p.rule $gits
+    if ($v.verdict -ne 'allow') { return $v }
+  }
+  if ($read.send) { return (New-Verdict 'ask' 'send' $rules.Code.connectSay) }
+  # The shell text a command runs is judged before its writes, as the raw text once was: a push inside it reads as the
+  # ship it is, whatever else the command's arguments name.
+  $loose = [System.Collections.ArrayList]::new()
+  foreach ($n in $read.nested) {
+    if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
+    if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx ([bool]$n['args']); if ($v) { return $v }; continue }
+    if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
+    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n $read.written) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
     if ($v.verdict -ne 'allow') { return $v }
   }
   if ($full -and $read.writes.Count -gt 0) {
     $v = Test-ShellWrites $read.writes $rules $ctx
     if ($v.verdict -ne 'allow') { return $v }
   }
-  $loose = New-Object System.Collections.ArrayList
-  foreach ($n in $read.nested) {
-    if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
-    if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
-    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
-    if ($v.verdict -ne 'allow') { return $v }
-  }
-  if ($full -and $read.unsure) { return (New-UnsureVerdict $rules $ctx) }
+  # Unsure always asks, in full and loose mode alike (code mode is no shell text; the capability scan reads it).
+  if ($mode -ne 'code' -and $read.unsure) { return (New-UnsureVerdict $rules $ctx) }
   # Words that may hold a command's text, past NEST_MAX levels, are text the guard has not read.
   if ($loose.Count -gt 0 -and $depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
   foreach ($n in $loose) {
-    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) 'loose'
+    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n $read.written) $true $n.shell ($depth + 1) 'loose'
     if ($v.verdict -ne 'allow') { return $v }
   }
   return (New-Verdict 'allow' '' '')

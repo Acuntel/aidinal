@@ -4,18 +4,23 @@
 
 # git push [options] [<remote> [<refspec>...]]: whether it pushes every branch, whether it deletes, and its refspecs.
 function Read-PushArgs([string[]]$toks) {
-  $pos = New-Object System.Collections.ArrayList; $all = $false; $skip = $false; $repo = $false; $delete = $false
+  $pos = [System.Collections.ArrayList]::new(); $all = $false; $skip = ''; $repo = ''; $delete = $false
   foreach ($t in $toks) {
-    if ($skip) { $skip = $false; continue }
-    if ($t -in '--all', '--mirror', '--branches') { $all = $true; continue }
+    if ($skip) { if ($skip -eq 'repo') { $repo = $t }; $skip = ''; continue }
+    # git send-pack --stdin reads the refs it pushes from stdin, which may name any branch.
+    if ($t -in '--all', '--mirror', '--branches', '--stdin') { $all = $true; continue }
     if ($t -in '-d', '--delete') { $delete = $true; continue }
-    if ($t -like '--repo*') { $repo = $true; $skip = ($t -eq '--repo'); continue }
-    if ($t -in '-o', '--push-option', '--receive-pack', '--exec') { $skip = $true; continue }
+    # --repo=<repository> stands for the repository argument when none is given (git push --repo=URL).
+    if ($t -eq '--repo') { $skip = 'repo'; continue }
+    if ($t -like '--repo=*') { $repo = $t.Substring(7); continue }
+    if ($t -in '-o', '--push-option', '--receive-pack', '--exec') { $skip = 'value'; continue }
     if ($t.StartsWith('-')) { continue }
     [void]$pos.Add($t)
   }
-  $remote = if (-not $repo -and $pos.Count -gt 0) { [string]$pos[0] } else { '' }
-  return @{ all = $all; delete = $delete; remote = $remote; specs = @($pos | Select-Object -Skip $(if ($repo) { 0 } else { 1 })) }
+  $remote = if ($pos.Count -gt 0) { [string]$pos[0] } else { $repo }
+  $specs = [System.Collections.ArrayList]::new()
+  for ($k = 1; $k -lt $pos.Count; $k++) { [void]$specs.Add($pos[$k]) }
+  return @{ all = $all; delete = $delete; remote = $remote; specs = @($specs) }
 }
 
 # git config as one push reads it (the command's own -c values included): @{ key = @(values) }, or $null.
@@ -30,7 +35,7 @@ function Get-PushConfig([string]$dir, $cvals, $ctx) {
     foreach ($line in ($out -split '\r?\n')) {
       $i = $line.IndexOf('='); if ($i -le 0) { continue }
       $k = $line.Substring(0, $i).ToLowerInvariant()
-      if (-not $cfg.ContainsKey($k)) { $cfg[$k] = New-Object System.Collections.ArrayList }
+      if (-not $cfg.ContainsKey($k)) { $cfg[$k] = [System.Collections.ArrayList]::new() }
       [void]$cfg[$k].Add($line.Substring($i + 1))
     }
   }
@@ -59,8 +64,8 @@ function Get-ConfigPush($spec, [string]$dir, $cvals, $ctx) {
     if (-not $remote) { $remote = 'origin' }
   }
   if ((Get-ConfigLast $cfg "remote.$remote.mirror") -match '^(?:true|yes|on|1)$') { return @{ all = $true; specs = @() } }
-  $pk = "remote.$remote.push".ToLowerInvariant()
-  if ($cfg.ContainsKey($pk)) { return @{ all = $false; specs = @($cfg[$pk]) } }
+  # Any remote.<r>.push entry, like push.default=matching, may send a protected branch (R8).
+  foreach ($k in $cfg.Keys) { if ($k -like 'remote.*.push') { return @{ all = $true; specs = @() } } }
   switch ((Get-ConfigLast $cfg 'push.default').ToLowerInvariant()) {
     'nothing' { return @{ all = $false; specs = @() } }
     'matching' { return @{ all = $true; specs = @() } }
@@ -107,7 +112,7 @@ function Get-MappedDst([string]$src, [string]$remote, $branches, [string]$dir, $
 # A branch name the guard cannot read, such as $BRANCH, counts as main.
 function Get-PushTargets($spec, [string]$dir, $rules, $ctx, $cvals = @()) {
   $branches = $rules.Ship.branches; $deletes = $spec.delete
-  $hit = New-Object System.Collections.ArrayList; $refs = New-Object System.Collections.ArrayList
+  $hit = [System.Collections.ArrayList]::new(); $refs = [System.Collections.ArrayList]::new()
   $all = $spec.all
   $specs = @($spec.specs); $typed = $true
   if ($specs.Count -eq 0 -and -not $all) { $c = Get-ConfigPush $spec $dir $cvals $ctx; $all = $c.all; $specs = @($c.specs); $typed = $false }
@@ -144,14 +149,153 @@ function Test-GitRepoEnv($ctx) {
   return ($ctx['Assigned'] -and $ctx.Assigned.ContainsKey('*'))
 }
 
-function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
+# R8: what makes a push's destination unknown. Config given on the command line (-c, --config-env), git's config or
+# home variables set in the command (or in the call's environment), git config, git remote or git branch
+# --set-upstream-to earlier in the command, or a remote that is a URL or a path, or no remote the repo names.
+$script:PushConfigNameRx = New-Regex '^(?:GIT_CONFIG(?:_COUNT|_KEY_\d+|_VALUE_\d+|_PARAMETERS|_GLOBAL|_SYSTEM|_NOSYSTEM)?|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|HOME|XDG_CONFIG_HOME)$'
+$script:GitCmdConfigRx = New-Regex '(?-i)(?:^|\s)(?:-c|--config-env)(?:[\s=]|$)'
+# git config run inside text a command runs (eval, bash -c), read with its quotes taken off.
+$script:GitConfigCmdRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:config|remote)(?![\w-])|\bgit' + $script:ExeRx + $script:GitOpts + '\s+branch\b[^\n;&|]*\s(?:--set-upstream-to|--set-upstream|-u)(?![\w-])')
+# $gits are the git commands of the rule text as their words show them (see Get-GitCall in guard/ruletext.ps1).
+function Test-PushUnknown([string]$pre, [int]$index, $spec, [string]$dir, $ctx, [bool]$rule, $gits) {
+  if ($script:GitCmdConfigRx.IsMatch($pre)) { return $true }
+  # git config before the push, as the command's words show it: a word of a commit message is never a git command.
+  if ($rule -and (Test-ConfigBefore $gits $index)) { return $true }
+  if ($ctx['Assigned']) { foreach ($k in $ctx.Assigned.Keys) { if ($script:PushConfigNameRx.IsMatch(([string]$k -replace '^env:', ''))) { return $true } } }
+  foreach ($k in 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM') { if ([string]$ctx.Env[$k]) { return $true } }
+  $r = [string]$spec.remote
+  if ($r -match '[\\/:]' -or $r -eq '.' -or $r -eq '..') { return $true }
+  # With no folder the guard can read, no configured remote can be shown.
+  if (-not $dir) { return $true }
+  if (-not $r) { return $false }
+  $cfg = Get-PushConfig $dir @() $ctx
+  return ($null -ne $cfg -and -not $cfg.ContainsKey(('remote.' + $r + '.url').ToLowerInvariant()))
+}
+
+# git's commands that are no alias, so need no look at the config: the ones daily work uses.
+$script:CommonGit = @{}
+foreach ($n in @('status', 'diff', 'log', 'show', 'add', 'commit', 'push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase',
+    'reset', 'restore', 'stash', 'tag', 'remote', 'config', 'clone', 'init', 'rm', 'mv', 'grep', 'blame', 'ls-files', 'rev-parse', 'describe',
+    'cherry-pick', 'revert', 'worktree', 'submodule', 'clean', 'apply', 'am', 'format-patch', 'bisect', 'notes', 'reflog', 'gc', 'fsck',
+    'archive', 'shortlog', 'show-ref', 'for-each-ref', 'symbolic-ref', 'update-ref', 'cat-file', 'hash-object', 'ls-tree', 'ls-remote',
+    'merge-base', 'rev-list', 'var', 'help', 'version', 'sparse-checkout', 'maintenance', 'range-diff', 'count-objects', 'whatchanged',
+    'check-ignore', 'diff-tree', 'diff-index', 'name-rev', 'cherry', 'mergetool', 'difftool')) { $script:CommonGit[$n] = $true }
+# Whether the command runs git with a command daily work does not use (an alias, an external git-foo), as the words
+# of each command whose program is git show it: a word that only names git (grep git src, a commit message) is none.
+function Test-OddGitCommand($gits) {
+  foreach ($g in $gits) { if ($null -ne $g -and $g.sub -and -not $script:CommonGit.ContainsKey([string]$g.sub)) { return $true } }
+  return $false
+}
+
+# Whether git's config may change before $index: git config, git remote or git branch -u run before it, or a command
+# after which the config may have changed (git config inside eval, a write to .git/config).
+function Test-ConfigBefore($gits, [int]$index) {
+  foreach ($g in $gits) { if ($null -ne $g -and $g.cfg -and $g.ix -lt $index) { return $true } }
+  return $false
+}
+
+# R8: a git alias that runs push or a program (! alias), and a git command that is neither built in nor an alias the
+# repo's config names, may push anywhere: each counts as a push the guard cannot show.
+function Find-AliasPushes($gits, [string]$cmd, $rules, $ctx) {
+  $out = [System.Collections.ArrayList]::new()
+  foreach ($g in $gits) {
+    if ($null -eq $g) { continue }
+    $sub = [string]$g.sub
+    if (-not $sub -or $script:CommonGit.ContainsKey($sub) -or (Get-GitBuiltins $ctx).ContainsKey($sub)) { continue }
+    $dir = Resolve-CommandDir $cmd $g.ix $ctx
+    $cfg = if ($dir) { Get-PushConfig $dir @() $ctx } else { $null }
+    if (Test-AliasChainSafe $sub $cfg $ctx) { continue }
+    [void]$out.Add((New-UnknownPush $g.ix $dir $rules))
+  }
+  return , @($out)
+}
+
+# How many aliases git may expand one into another before the guard stops following (alias.a = b, alias.b = push).
+$script:ALIAS_CHAIN_MAX = 8
+
+# Whether a git alias ends, through any chain of aliases (alias.a = b, alias.b = status), in a built-in command
+# that is not push. A ! alias, a push, a name that is neither, or a chain past ALIAS_CHAIN_MAX is not safe.
+function Test-AliasChainSafe([string]$sub, $cfg, $ctx) {
+  if ($null -eq $cfg) { return $false }
+  $name = $sub
+  for ($k = 0; $k -lt $script:ALIAS_CHAIN_MAX; $k++) {
+    $alias = Get-ConfigLast $cfg ('alias.' + $name)
+    if (-not $alias -or $alias.TrimStart().StartsWith('!') -or $alias -match '(?:^|\s)push(?:\s|$)') { return $false }
+    $first = (($alias.Trim() -split '\s+', 2)[0]).ToLowerInvariant()
+    if ($first -eq 'push') { return $false }
+    if ($script:CommonGit.ContainsKey($first) -or (Get-GitBuiltins $ctx).ContainsKey($first)) { return $true }
+    $name = $first
+  }
+  return $false
+}
+
+# git's built-in commands, read once (git --list-cmds=builtins); none when git cannot say.
+function Get-GitBuiltins($ctx) {
+  if ($ctx.Git.ContainsKey('|builtins')) { return $ctx.Git['|builtins'] }
+  $set = @{}
+  $o = Invoke-Git @('--list-cmds=builtins')
+  if ($o) { foreach ($l in ($o -split '\r?\n')) { if ($l.Trim()) { $set[$l.Trim().ToLowerInvariant()] = $true } } }
+  $ctx.Git['|builtins'] = $set
+  return $set
+}
+
+# A push whose destination the guard cannot show: it counts as a push to the first protected branch, never checked.
+function New-UnknownPush([int]$index, [string]$dir, $rules) {
+  return @{ say = $rules.Ship.pushSay.Replace('{branch}', $rules.Ship.branches[0]); index = $index; dir = $dir; refs = @(); checkable = $false; kind = 'push' }
+}
+
+# Whether a push the rule text shows at $index is git's own: the program word of a simple command the reader parsed,
+# whose subcommand is push (see Add-RuleCommand). A push named in an argument (echo git push ...) is not.
+function Test-GitPushAt($gits, [int]$index) {
+  foreach ($g in $gits) {
+    if ($null -ne $g -and $g.sub -in 'push', 'send-pack' -and $null -ne $g['at'] -and $index -ge $g.at -and $index -lt $g.end) { return $true }
+  }
+  return $false
+}
+
+# A redirection operator alone, and one with its target joined to it (>notes.txt).
+$script:ProseRedirRx = New-Regex '^\d*(?:>>?|<|>&|&>|>\|)(?<target>.*)$'
+# The words of a push found only in raw or loose text, where a word may run past the quote that ended the text it sits
+# in: each piece of a word read to the end of the text is its own word, a redirection drops out with its target (echo
+# "git push failed" >> notes.txt), and the punctuation of prose after a name goes (feature, then ...). A protected
+# branch keeps its name (main. is main).
+function Get-ProsePushWords($words) {
+  $out = [System.Collections.ArrayList]::new(); $target = $false
+  foreach ($w in $words) {
+    foreach ($piece in ([string]$w).Split([char[]]" `t", [StringSplitOptions]::RemoveEmptyEntries)) {
+      if ($target) { $target = $false; continue }
+      $r = $script:ProseRedirRx.Match($piece)
+      if ($r.Success) { $target = -not $r.Groups['target'].Value; continue }
+      $t = $piece.TrimEnd([char[]]',.!?;')
+      if ($t) { [void]$out.Add($t) }
+    }
+  }
+  return , @($out)
+}
+
+# $strict says the push is git's own in a simple command the reader parsed fully (see Test-GitPushAt): only then do
+# R8's checks for a destination the guard cannot show apply. A push found only in the raw text or in loose text is
+# judged by where it goes, so prose that names git push stays quiet and git push origin main still asks.
+function Get-PushShip($m, [string]$cmd, $rules, $ctx, [bool]$strict, $gits) {
   $pre = $m.Groups['pre'].Value
   $dir = Resolve-CommandDir $cmd $m.Index $ctx
   # Every -C applies, each from the folder the one before reached.
   foreach ($c in [regex]::Matches($pre, '(?:^|\s)-C\s+("[^"]*"|''[^'']*''|\S+)')) { if ($dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value } }
   if ($pre -match '--(?:git-dir|work-tree|namespace)\b' -or $script:GitRepoVarRx.IsMatch($cmd) -or (Test-GitRepoEnv $ctx)) { $dir = $null }
+  $words = Get-PushWords $m.Groups['rest'].Value
+  if (-not $strict) { $words = Get-ProsePushWords $words }
+  $spec = Read-PushArgs $words
+  # Config or a remote the guard cannot read makes the destination unknown: the push asks, and no check covers it.
+  if ($strict -and (Test-PushUnknown $pre $m.Index $spec $dir $ctx $true $gits)) { return (New-UnknownPush $m.Index $dir $rules) }
+  # A branch moved or made to track another earlier in the command (see guard/gitstate.ps1).
+  $pctx = $ctx
+  if ($strict -and $gits) {
+    $moved = Test-MovedPush (Get-PushMove $gits $m.Index) $spec $dir $rules $ctx
+    if ($moved.unknown) { return (New-UnknownPush $m.Index $dir $rules) }
+    if ($moved.head) { $pctx = New-HeadContext $ctx $dir $moved.head }
+  }
   $cvals = @(foreach ($c in [regex]::Matches($pre, '(?:^|\s)-c\s+("[^"]*"|''[^'']*''|\S+)')) { $c.Groups[1].Value.Trim('"', "'") })
-  $target = Get-PushTargets (Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)) $dir $rules $ctx $cvals
+  $target = Get-PushTargets $spec $dir $rules $pctx $cvals
   if ($target.branches.Count -eq 0) { return $null }
   return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes); kind = 'push' }
 }
@@ -161,7 +305,7 @@ function Get-PushShip($m, [string]$cmd, $rules, $ctx) {
 # not cover that.
 function Test-OtherPlace([string]$cmd, [int]$index, $rules) {
   $words = Split-ShellWords $script:StatementRx.Match($cmd, $index).Value
-  $skip = $false; $lead = New-Object System.Collections.ArrayList; $names = $false
+  $skip = $false; $lead = [System.Collections.ArrayList]::new(); $names = $false
   foreach ($w in @($words | Select-Object -Skip 1)) {
     $t = ConvertFrom-RuleText ($w -replace '["'']', '')
     if ($rules.Ship.placeOptions -contains ($t -split '=', 2)[0]) { return $true }
@@ -186,16 +330,24 @@ function Test-ShipWord([string]$t, $rules) {
   return ($rules.Ship.verbs -contains $t.ToLowerInvariant() -or $t -match '^deploy(?::prod(?:uction)?)?$')
 }
 
-function Find-Ships([string]$cmd, $rules, $ctx) {
-  if (-not $rules.Ship.anyRx.IsMatch($cmd)) { return , @() }
-  $found = New-Object System.Collections.ArrayList
+# $rule says $cmd is the rule text (see Get-RuleText), and $gits its git commands as their words show them: only
+# there are git's subcommands and a git config before a push read, so a word that names git in an argument or a
+# commit message never reads as a git command.
+function Find-Ships([string]$cmd, $rules, $ctx, [bool]$rule = $true, $gits = $null) {
+  if (-not $rules.Ship.anyRx.IsMatch($cmd) -and -not ($rule -and (Test-OddGitCommand $gits))) { return , @() }
+  $found = [System.Collections.ArrayList]::new()
   foreach ($s in $rules.Ship.commands) {
     foreach ($m in $s.regex.Matches($cmd)) {
       $checkable = $s.checkable -and -not (Test-OtherPlace $cmd $m.Index $rules) -and -not (Test-GitRepoEnv $ctx)
       [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @(); checkable = $checkable; kind = 'folder' })
     }
   }
-  foreach ($m in $script:PushRx.Matches($cmd)) { $p = Get-PushShip $m $cmd $rules $ctx; if ($p) { [void]$found.Add($p) } }
+  foreach ($m in $script:PushRx.Matches($cmd)) {
+    $strict = $rule -and -not $ctx['Loose'] -and (Test-GitPushAt $gits $m.Index)
+    $p = Get-PushShip $m $cmd $rules $ctx $strict $gits
+    if ($p) { [void]$found.Add($p) }
+  }
+  if ($rule) { foreach ($p in (Find-AliasPushes $gits $cmd $rules $ctx)) { [void]$found.Add($p) } }
   if ($found.Count -le 1) { return , $found.ToArray() }
   return , @($found | Sort-Object { $_.index })
 }
@@ -238,9 +390,14 @@ function Read-OrbJson($ctx, [string]$name) {
 # where the guard cannot follow, or hand the ship to another shell.
 function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   if (-not $ship.checkable) { return $false }
-  $before = $cmd.Substring(0, $ship.index)
+  # The ship's own runner (npx --yes, pnpm dlx, bunx, npm exec, env NAME=value) is part of the ship, not a command
+  # before it, when its options change neither the package, its folder nor the code node loads (see ShipRunnerTailRx).
+  # Anything else left in the ship's own simple command (npx --package=evil, NODE_OPTIONS=..., env -C) is a command
+  # before the ship.
+  $before = $script:ShipRunnerTailRx.Replace((Get-ShipBeforeText $cmd $ship.index), '')
+  if ($ship.kind -ne 'push' -and $script:ShipLeftRx.IsMatch($before)) { return $false }
   if ($script:MovesHeadRx.IsMatch($before) -or $script:NestedShellRx.IsMatch($before) -or (Test-UnplacedCd $cmd $ship.index)) { return $false }
-  if ($ship.kind -ne 'push' -and $script:DirtiesTreeRx.IsMatch($before)) { return $false }
+  if ($ship.kind -ne 'push' -and ($script:DirtiesTreeRx.IsMatch($before) -or -not (Test-OnlyChecksBefore $before $ctx))) { return $false }
   $checks = Read-OrbJson $ctx 'checks.json'
   if ($null -eq $checks -or -not (Test-IsOne (Get-Prop $checks 'v'))) { return $false }
   $ok = Get-Prop $checks 'ok'
@@ -261,6 +418,51 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   return ([bool]$tree -and $tree -ceq (Get-GitTree $git.top $ctx))
 }
 
+# The runner words that end the text before a ship, from the start of the ship's own simple command: npx, pnpx or
+# bunx, pnpm dlx or yarn dlx, npm exec or npm x, or env, with only --yes, -y, --no, --quiet, -q, --silent, -- and bunx --bun, and
+# assignments only of NODE_ENV, CI, FORCE_COLOR, NO_COLOR, TZ, LANG, LC_ALL and DEBUG. Every other option or
+# assignment (--package, -p, --node-options, --prefix, --workspace, -w, --ws, --dir, --cwd, -C, env -i, -S, -u,
+# --chdir, PATH, NODE_OPTIONS, GIT_*, npm_config_*) is left, so it counts as a command before the ship.
+$script:ShipSafeAssign = '(?-i:NODE_ENV|CI|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_ALL|DEBUG)=[^\s;&|()]*'
+$script:ShipRunnerTailRx = New-Regex ('(?<=(?:^|[;&|(\n])\s*)(?:(?:' + $script:ShipSafeAssign + ')\s+|(?:(?:npx|pnpx|bunx)(?:\.cmd|\.exe)?|(?:pnpm|yarn)(?:\.cmd|\.exe)?\s+dlx' +
+  '|npm(?:\.cmd|\.exe)?\s+(?:exec|x)|env(?:\.exe)?)(?:\s+(?:--yes|-y|--no|--quiet|-q|--silent|--bun|--|' + $script:ShipSafeAssign + ')(?=\s))*\s+)+$')
+# Words left in the ship's own simple command once its runner is taken off (shell keywords aside).
+$script:ShipLeftRx = New-Regex '(?:^|[;&|(\n])\s*(?:(?:then|do|else|elif|time|!|\{)\s+)*[^\s;&|()]+[^;&|(\n]*$'
+
+# The text before a ship. A ship found only inside a quoted word (logger "deployed with vercel --prod", gh pr list
+# --search "vercel --prod", a commit message) runs nowhere: that word's own command is no command before the ship, so
+# the text stops where that command starts.
+$script:StatementBreaks = ";&|(`n"
+function Get-ShipBeforeText([string]$cmd, [int]$index) {
+  $start = 0; $q = [char]0
+  for ($p = 0; $p -lt $index; $p++) {
+    $ch = $cmd[$p]
+    if ($q -ne [char]0) { if ($ch -eq $q) { $q = [char]0 } elseif ($ch -eq '\' -and $q -eq '"') { $p++ }; continue }
+    if ($ch -eq '"' -or $ch -eq "'") { $q = $ch; continue }
+    if ($ch -eq '\') { $p++; continue }
+    if ($script:StatementBreaks.IndexOf($ch) -ge 0) { $start = $p + 1 }
+  }
+  if ($q -ne [char]0) { return $cmd.Substring(0, $start) }
+  # A ship inside a heredoc's body is text for the command the heredoc feeds: the text stops where that command starts.
+  $h = Get-HeredocStart $cmd $index
+  if ($h -ge 0) { $pre = Get-ShipBeforeText $cmd $h; return $pre.Substring(0, $pre.LastIndexOfAny($script:StatementBreaks.ToCharArray()) + 1) }
+  return $cmd.Substring(0, $index)
+}
+
+$script:HeredocOpenRx = New-Regex '<<-?\s*(?<q>[''"]?)(?<w>[A-Za-z_][\w.-]*)\k<q>'
+# Where the << of a heredoc whose body holds $index stands, or -1: a heredoc opened before $index whose ending line has
+# not come yet.
+function Get-HeredocStart([string]$cmd, [int]$index) {
+  if ($cmd.IndexOf('<<') -lt 0) { return -1 }
+  foreach ($m in $script:HeredocOpenRx.Matches($cmd.Substring(0, $index))) {
+    $body = $cmd.IndexOf("`n", $m.Index)
+    if ($body -lt 0 -or $body -ge $index) { continue }
+    $end = [regex]::Match($cmd.Substring($body + 1), '(?m)^\t*' + [regex]::Escape($m.Groups['w'].Value) + '\r?$')
+    if (-not $end.Success -or $body + 1 + $end.Index -gt $index) { return $m.Index }
+  }
+  return -1
+}
+
 # git commands that change the working folder without moving HEAD.
 $script:DirtiesTreeRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:stash|restore|apply|clean|checkout|reset|am|mv|rm|merge-file|read-tree|checkout-index)(?![\w-])')
 
@@ -268,7 +470,7 @@ $script:DirtiesTreeRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '
 function Test-WritesBefore($ship, $writes, [string]$top, $ctx) {
   if ($null -eq $writes) { return $false }
   foreach ($w in $writes) {
-    if ($w.ix -ge $ship.index) { continue }
+    if ($w.ix -ge $ship.index -or $w['any']) { continue }
     $p = (ConvertFrom-RuleText ([string]$w.path)).Trim()
     if (-not $p) { continue }
     if ($p.Contains($script:ANY) -or $w.lost) { return $true }
@@ -331,7 +533,7 @@ function Get-GitTree([string]$top, $ctx) {
   if (-not $top) { return '' }
   $key = 'tree:' + $top
   if ($ctx.Git.ContainsKey($key)) { return $ctx.Git[$key] }
-  $parts = New-Object System.Collections.ArrayList
+  $parts = [System.Collections.ArrayList]::new()
   foreach ($part in $script:TreeParts) {
     $h = Invoke-TreePart $top $part $ctx
     if (-not $h) { $parts = $null; break }

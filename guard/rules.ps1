@@ -117,6 +117,13 @@ function Read-DriveRules($json) {
   return $out
 }
 
+# A list that may be missing (it counts as empty); any item that is not text makes the file wrong.
+function Get-OptionalList($obj, [string]$name) {
+  if ($null -eq (Get-Prop $obj $name)) { return , @() }
+  $list = Get-NeedList $obj $name
+  return , $list
+}
+
 function Read-Rules([string]$dir = $script:Root) {
   $script:Stage = 'rules'
   $file = Join-Path $dir 'guard-rules.json'
@@ -126,9 +133,11 @@ function Read-Rules([string]$dir = $script:Root) {
   if ((Get-Prop $json 'v') -ne 1 -or -not (Test-IsNumber (Get-Prop $json 'v'))) { throw 'The rules file guard-rules.json is not version 1.' }
   $prot = Get-Need $json 'protected'
   $rules = @{ ShellTools = (Get-NeedList $json 'shellTools'); WriteTools = (Get-NeedList $json 'writeTools'); Commands = (Read-CommandRules $json)
-    Ship = (Read-ShipRules $json); Connectors = (Read-ConnectorRules $json); Drive = (Read-DriveRules $json)
+    Ship = (Read-ShipRules $json); Code = @{ connectSay = [string](Get-Need (Get-Need $json 'code') 'connectSay'); unreadSay = [string](Get-Need (Get-Need $json 'code') 'unreadSay') }
+    Connectors = (Read-ConnectorRules $json); Drive = (Read-DriveRules $json)
     Protected = @{ root = (Get-NeedList $prot 'root'); data = (Get-NeedList $prot 'data'); orb = (Get-NeedList $prot 'orb')
-      anywhere = (Get-NeedList $prot 'anywhere'); say = [string](Get-Need $prot 'say'); anywhereSay = [string](Get-Need $prot 'anywhereSay') } }
+      anywhere = (Get-NeedList $prot 'anywhere'); say = [string](Get-Need $prot 'say'); anywhereSay = [string](Get-Need $prot 'anywhereSay')
+      config = (Get-OptionalList $prot 'config') } }
   # Every command pattern as one, and every ship pattern with git push as one, so a command that matches none is
   # told apart with one match.
   $all = @(foreach ($g in $rules.Commands) { foreach ($rx in $g.regex) { '(?:' + $rx.ToString() + ')' } })

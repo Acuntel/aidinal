@@ -1,5 +1,5 @@
-# Shell words: a command split into simple commands and words the way its shell will read it (bash, PowerShell or
-# cmd). Quotes and escapes are taken off each word, redirections drop out with their targets, comments end where
+# Shell words: a command split into simple commands and words the way its shell will read it (bash or cmd here;
+# PowerShell through its own parser, see psread.ps1 and pswalk.ps1). Quotes and escapes are taken off each word, redirections drop out with their targets, comments end where
 # their shell ends them, and the text inside $( ), backticks and the like is kept aside to be judged on its own.
 # An expansion the guard can resolve (a variable of the call's own environment, $PWD, a brace list) is resolved;
 # any other becomes ANY, text the guard cannot know, which the parts that read words treat as anything at all.
@@ -17,10 +17,6 @@ $script:TokenRx = @{
   bash = New-Regex ('\G(?:[ \t]+|\\\r?\n)*(?:(?<cm>#[^\n]*)|(?<ps>[<>]' + $script:PAREN + ')|(?<rd>(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||>&|<&|>|<))' +
     '|(?<op>&&|\|\||;;|[;&|()\n]|\r\n?)|(?<wd>(?:''[^'']*''|\$''(?:[^''\\]|\\[\s\S])*''|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|' +
     $script:SubRx + '|\$\{[^}]*\}|`(?:[^`\\]|\\[\s\S])*`|[^\s''"\\;&|()<>`$]|\$)+)|(?<bad>[\s\S]+)|$)')
-  powershell = New-Regex ('\G(?:[ \t,]+|`\r?\n)*(?:(?<cm><#[\s\S]*?(?:#>|$)|#[^\n]*)|(?<rd>[1-6*]?>>?(?:&[12])?|<)' +
-    '|(?<op>&&|\|\||[;|(){}\n&]|\r\n?)|(?<wd>(?:' + $script:SQ + '(?:[^''\u2018\u2019\u201A\u201B]|' + $script:SQ + $script:SQ + ')*' + $script:SQ +
-    '|' + $script:DQ + '(?:[^"\u201C\u201D\u201E`]|`[\s\S]|' + $script:DQ + $script:DQ + ')*' + $script:DQ + '|`[\s\S]|' + $script:SubRx +
-    '|\$\{[^}]*\}|[^\s''"\u2018\u2019\u201A\u201B\u201C\u201D\u201E`;|(){}<>,&#]|(?<=[^\s;|(){}<>,&])#)+)|(?<bad>[\s\S]+)|$)')
   cmd = New-Regex ('\G(?:[ \t]+|\^\r?\n)*(?:(?<rd>\d?(?:>>|>&|<&|>|<))|(?<op>&&|\|\||[&|()\n]|\r\n?)' +
     '|(?<wd>(?:"[^"\r\n]*(?:"|(?=[\r\n])|$)|\^[\s\S]|[^\s"^&|()<>])+)|(?<bad>[\s\S]+)|$)')
 }
@@ -28,14 +24,14 @@ $script:TokenRx = @{
 $script:SpecialChars = @{ bash = [char[]]('''"\$`'); powershell = [char[]]('''"`$@' + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + [char]0x201C + [char]0x201D + [char]0x201E)
   cmd = [char[]]'"^%!' }
 $script:InnerChars = [char[]]'$`'
-# Text run by the command itself: $( ... ) in bash and PowerShell, `...` in bash.
+# A bash word with none of these but double quotes, or none of these but single quotes, needs only its quotes taken off.
+$script:DqOnlyChars = [char[]]'''\$`'
+$script:SqOnlyChars = [char[]]'"\$`'
+# Text run by the command itself in bash: $( ... ) and `...`.
 $script:InnerRx = @{
   bash = New-Regex ('\$\((?<t>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`(?<t>(?:[^`\\]|\\[\s\S])*)`')
-  powershell = New-Regex '\$\((?<t>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)'
   cmd = $null
 }
-# PowerShell keywords whose ( ) holds a condition or a list, not an argument.
-$script:PsKeywords = @('if', 'elseif', 'while', 'switch', 'foreach', 'for', 'until', 'catch', 'function', 'filter', 'param', 'trap', 'data')
 $script:PsEscapes = @{ 'n' = "`n"; 'r' = "`r"; 't' = "`t"; '0' = ''; 'a' = ''; 'b' = ''; 'f' = ''; 'v' = ''; 'e' = '' }
 
 # ---------- expansions ----------
@@ -73,7 +69,12 @@ function Get-VarValue([string]$name, $ctx, [string]$shell) {
 function Resolve-BashExpansion([string]$x, $ctx) {
   if ($null -eq $ctx) { return $x }
   if ($x.StartsWith('$((')) { return $script:NUM }
-  if ($x.StartsWith('$(')) { if ($x -match '^\$\(\s*\)$') { return '' }; return $script:ANY }
+  if ($x.StartsWith('$(')) {
+    if ($x -match '^\$\(\s*\)$') { return '' }
+    $safe = Resolve-SafeCommand $x.Substring(2, $x.Length - 3).Trim() $ctx
+    if ($null -ne $safe) { return $safe }
+    return $script:ANY
+  }
   if ($x.StartsWith('`')) { if ($x -match '^`\s*`$') { return '' }; return $script:ANY }
   if ($x.StartsWith('${')) {
     $inner = $x.Substring(2, $x.Length - 3)
@@ -85,6 +86,24 @@ function Resolve-BashExpansion([string]$x, $ctx) {
   if ($n -match '^[A-Za-z_]\w*$') { return (Get-VarValue $n $ctx 'bash') }
   if ($n -match '^[#?$!-]$') { return $script:NUM }
   return $script:ANY
+}
+
+# A command substitution whose output the guard knows: $(pwd) is the folder it runs in, $(mktemp -d) a new empty
+# temp folder, and $(git rev-parse --show-toplevel) the top of the working folder's repo when nothing in the command
+# moves the folder first (TopOk, see Test-Command). $null for any other.
+$script:PwdRx = New-Regex '^pwd(?:\s+-[LP])?$'
+$script:MktempRx = New-Regex '^mktemp\s+(?:-q\s+)?(?:-d|--directory|-dq|-qd)(?:\s+-q)?(?:\s+(?:-t|--tmpdir)\s+[\w.-]+)?$|^mktemp\s+-dt\s+[\w.-]+$'
+$script:TopRx = New-Regex '^git\s+rev-parse\s+--show-toplevel$'
+function Resolve-SafeCommand([string]$inner, $ctx) {
+  if ($script:PwdRx.IsMatch($inner)) { return '.' }
+  if ($script:MktempRx.IsMatch($inner)) {
+    # TMPDIR set by the command itself moves where mktemp makes its folder.
+    if (Test-Assigned $ctx 'TMPDIR') { return $null }
+    $tmp = Get-EnvValue $ctx 'TMPDIR'; if (-not $tmp) { $tmp = [IO.Path]::GetTempPath() }
+    return ($tmp.TrimEnd('\', '/') + '/tmp.' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+  }
+  if ($script:TopRx.IsMatch($inner) -and $ctx['TopOk']) { $g = Get-GitInfo $ctx.Cwd $ctx; if ($g -and $g.top) { return [string]$g.top } }
+  return $null
 }
 
 # One PowerShell variable or subexpression as text: $env:NAME from the environment, $HOME, $PWD, $null, $true and
@@ -152,7 +171,7 @@ function ConvertFrom-PsEscape([string]$c) {
 }
 
 function ConvertFrom-BashWord([string]$raw, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($m in $script:BashPieceRx.Matches($raw)) {
     $g = $m.Groups
     if ($g['s'].Success) { [void]$sb.Append($g['s'].Value) }
@@ -173,7 +192,7 @@ function ConvertFrom-BashWord([string]$raw, $ctx) {
 }
 
 function ConvertFrom-PsDouble([string]$s, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($q in $script:PsDqRx.Matches($s)) {
     $h = $q.Groups
     if ($h['e'].Success) { [void]$sb.Append((ConvertFrom-PsEscape $h['e'].Value)) }
@@ -189,7 +208,7 @@ function ConvertFrom-PsWord([string]$raw, $ctx) {
   if ($here.Success) { $b = $here.Groups['b'].Value; if ($here.Groups['q'].Value -eq '"') { return (ConvertFrom-PsDouble $b $ctx) }; return $b }
   # @name passes a hashtable or array of arguments (splatting): text the guard cannot see.
   if ($null -ne $ctx -and $raw -match '^@[A-Za-z_]\w*$') { return $script:ANY }
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($m in $script:PsPieceRx.Matches($raw)) {
     $g = $m.Groups
     if ($g['s'].Success) { [void]$sb.Append([regex]::Replace($g['s'].Value, '[''\u2018\u2019\u201A\u201B]{2}', "'")) }
@@ -212,7 +231,7 @@ function Resolve-CmdVars([string]$s, $ctx) {
 }
 
 function ConvertFrom-CmdWord([string]$raw, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($m in $script:CmdPieceRx.Matches($raw)) {
     $g = $m.Groups
     if ($g['s'].Success) { [void]$sb.Append((Resolve-CmdVars $g['s'].Value $ctx)) }
@@ -256,7 +275,7 @@ $script:BRACE_MAX = 64
 
 # Where the first brace list of a word is ({a,b} or {1..3}, outside quotes and not ${): @{ open; close; items }, or $null.
 function Find-BraceList([string]$raw) {
-  $depth = 0; $open = -1; $cuts = New-Object System.Collections.ArrayList; $i = 0
+  $depth = 0; $open = -1; $cuts = [System.Collections.ArrayList]::new(); $i = 0
   while ($i -lt $raw.Length) {
     $c = $raw[$i]
     if ($c -eq '\') { $i += 2; continue }
@@ -270,7 +289,7 @@ function Find-BraceList([string]$raw) {
       if ($depth -eq 0) {
         $body = $raw.Substring($open + 1, $i - $open - 1)
         if ($cuts.Count -gt 0) {
-          $items = New-Object System.Collections.ArrayList; $from = $open + 1
+          $items = [System.Collections.ArrayList]::new(); $from = $open + 1
           foreach ($k in $cuts) { [void]$items.Add($raw.Substring($from, $k - $from)); $from = $k + 1 }
           [void]$items.Add($raw.Substring($from, $i - $from))
           return @{ open = $open; close = $i; items = @($items) }
@@ -292,107 +311,31 @@ function Get-BraceRange($r) {
   if (-not $isNum -and ($a.Length -ne 1 -or $b.Length -ne 1 -or $a -match '\d' -or $b -match '\d')) { return $null }
   $x = if ($isNum) { [long]$a } else { [int][char]$a }; $y = if ($isNum) { [long]$b } else { [int][char]$b }
   $dir = if ($y -ge $x) { 1 } else { -1 }
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   for ($v = $x; ($dir -gt 0 -and $v -le $y) -or ($dir -lt 0 -and $v -ge $y); $v += $dir * $step) {
-    if ($out.Count -ge $script:BRACE_MAX) { break }
+    if ($out.Count -ge $script:BRACE_MAX) { [void]$out.Add($script:ANY); break }
     [void]$out.Add($(if ($isNum) { [string]$v } else { [string][char]$v }))
   }
   return , @($out)
 }
 
-# A raw bash word with its brace lists expanded, as raw words (at most BRACE_MAX).
+# A raw bash word with its brace lists expanded, as raw words (at most BRACE_MAX). The words past the limit become
+# one word the guard cannot know (ANY), so a limit never hides what runs.
 function Expand-BashBraces([string]$raw) {
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   $todo = New-Object System.Collections.Queue
-  $todo.Enqueue($raw)
+  $todo.Enqueue($raw); $over = $false
   while ($todo.Count -gt 0) {
     $w = [string]$todo.Dequeue()
     $b = Find-BraceList $w
-    if ($null -eq $b) { [void]$out.Add($w); if ($out.Count -ge $script:BRACE_MAX) { break }; continue }
-    foreach ($it in $b.items) { if ($todo.Count + $out.Count -lt $script:BRACE_MAX) { $todo.Enqueue($w.Substring(0, $b.open) + $it + $w.Substring($b.close + 1)) } }
+    if ($null -eq $b) { [void]$out.Add($w); if ($out.Count -ge $script:BRACE_MAX) { $over = $over -or $todo.Count -gt 0; break }; continue }
+    foreach ($it in $b.items) { if ($todo.Count + $out.Count -lt $script:BRACE_MAX) { $todo.Enqueue($w.Substring(0, $b.open) + $it + $w.Substring($b.close + 1)) } else { $over = $true } }
   }
+  if ($over) { [void]$out.Add($script:ANY) }
   return , @($out)
 }
 
 # ---------- PowerShell expressions as arguments ----------
-
-# The index of the ) that closes the ( at $open, past quoted text, or -1.
-function Find-CloseParen([string]$text, [int]$open) {
-  $depth = 0
-  for ($i = $open; $i -lt $text.Length; $i++) {
-    $c = $text[$i]
-    if ($c -eq '`') { $i++; continue }
-    if ($c -eq "'") { $e = $text.IndexOf("'", $i + 1); if ($e -lt 0) { return -1 }; $i = $e; continue }
-    if ($c -eq '"') { $i++; while ($i -lt $text.Length -and $text[$i] -ne '"') { if ($text[$i] -eq '`') { $i++ }; $i++ }; continue }
-    if ($c -eq '(') { $depth++ } elseif ($c -eq ')') { $depth--; if ($depth -eq 0) { return $i } }
-  }
-  return -1
-}
-
-$script:PsLiteralRx = New-Regex ('^\s*(?:' + $script:SQ + '(?<s>(?:[^''\u2018\u2019\u201A\u201B]|' + $script:SQ + $script:SQ + ')*)' + $script:SQ + '|' + $script:DQ + '(?<d>[^"`$\u201C\u201D\u201E]*)' + $script:DQ + '|(?<b>[\w.:\\/-]+))\s*$')
-
-# A literal PowerShell value ('text', "text" with nothing to expand, a bare word or number), or $null.
-function Get-PsLiteral([string]$s) {
-  $m = $script:PsLiteralRx.Match($s)
-  if (-not $m.Success) { return $null }
-  if ($m.Groups['s'].Success) { return [regex]::Replace($m.Groups['s'].Value, '[''\u2018\u2019\u201A\u201B]{2}', "'") }
-  if ($m.Groups['d'].Success) { return $m.Groups['d'].Value }
-  if ($m.Groups['b'].Value.StartsWith('$')) { return $null }
-  return $m.Groups['b'].Value
-}
-
-# The pieces of a text split at commas or plus signs outside quotes and brackets.
-function Split-PsTop([string]$s, [char]$sep) {
-  $out = New-Object System.Collections.ArrayList; $depth = 0; $from = 0
-  for ($i = 0; $i -lt $s.Length; $i++) {
-    $c = $s[$i]
-    if ($c -eq "'") { $e = $s.IndexOf("'", $i + 1); if ($e -lt 0) { break }; $i = $e; continue }
-    if ($c -eq '"') { $i++; while ($i -lt $s.Length -and $s[$i] -ne '"') { $i++ }; continue }
-    if ('([{'.Contains([string]$c)) { $depth++ } elseif (')]}'.Contains([string]$c)) { $depth-- }
-    elseif ($c -eq $sep -and $depth -eq 0) { [void]$out.Add($s.Substring($from, $i - $from)); $from = $i + 1 }
-  }
-  [void]$out.Add($s.Substring($from))
-  return , @($out)
-}
-
-# What a PowerShell expression in an argument or the program's place gives: @{ words; nested; unsure }. A literal
-# array (@('a','b') or ('a','b')) gives its items, 'a'+'b' gives one word, (Get-Command git) gives git, Join-Path
-# gives the joined path, [scriptblock]::Create('text') runs its text; anything else is ANY.
-function ConvertFrom-PsExpression([string]$raw, $ctx) {
-  $inner = $raw
-  if ($inner.StartsWith('@')) { $inner = $inner.Substring(1) }
-  $inner = $inner.Substring(1, $inner.Length - 2).Trim()
-  $out = @{ words = @($script:ANY); nested = @(@{ text = $inner; shell = 'powershell'; mode = 'full' }); unsure = $false }
-  $items = Split-PsTop $inner ([char]',')
-  if ($items.Count -gt 1 -or $raw.StartsWith('@')) {
-    $vals = @(foreach ($it in $items) { if ($it.Trim()) { $v = Get-PsLiteral $it; if ($null -eq $v) { $script:ANY } else { $v } } })
-    $out.words = $vals
-    return $out
-  }
-  $sum = Split-PsTop $inner ([char]'+')
-  if ($sum.Count -gt 1) {
-    $vals = @(foreach ($it in $sum) { Get-PsLiteral $it })
-    if (@($vals | Where-Object { $null -eq $_ }).Count -eq 0) { $out.words = @($vals -join '') }
-    return $out
-  }
-  $m = [regex]::Match($inner, '^\[(?:System\.)?Management\.Automation\.ScriptBlock\]::Create\((?<a>[\s\S]*)\)$|^\[scriptblock\]::Create\((?<a>[\s\S]*)\)$', 'IgnoreCase')
-  if ($m.Success) {
-    $text = Get-PsLiteral $m.Groups['a'].Value
-    $out.words = @($script:ANY)
-    if ($null -eq $text) { $out.unsure = $true } else { $out.nested = @($out.nested) + @(@{ text = $text; shell = 'powershell'; mode = 'full'; run = $true }) }
-    return $out
-  }
-  $read = Read-ShellText $inner 'powershell' $ctx
-  $cmds = @($read.parts | Where-Object { $_ -isnot [string] })
-  if ($cmds.Count -eq 1) {
-    $w = @($cmds[0])
-    $name = ([string]$w[0]).ToLowerInvariant()
-    $vals = @($w | Select-Object -Skip 1 | Where-Object { $_ -notmatch '^-(?:name|path|childpath)$' })
-    if ($name -in 'get-command', 'gcm' -and $vals.Count -eq 1) { $out.words = @($vals[0]); return $out }
-    if ($name -eq 'join-path' -and $vals.Count -ge 2) { $out.words = @(($vals | ForEach-Object { ([string]$_).TrimEnd('\', '/') }) -join '\'); return $out }
-  }
-  return $out
-}
 
 # ---------- reading a whole text ----------
 
@@ -408,10 +351,12 @@ function Get-InnerTexts([string]$raw, [string]$shell) {
   return , @(foreach ($m in $rx.Matches($raw)) { @{ text = $m.Groups['t'].Value; shell = $shell; mode = 'full' } })
 }
 
-# The bodies of the heredocs waiting at a line break, read from $pos; returns the position after the last.
-function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
+# The bodies of the heredocs waiting at a line break, read from $pos; returns the position after the last. The shell
+# runs each $( ) and backticks in the body of a heredoc whose delimiter is not quoted (<<EOF, not <<'EOF'), before the
+# command it feeds: those are nested texts of that command.
+function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs, $nested = $null, [bool]$expands = $false) {
   foreach ($d in $docs) {
-    $lines = New-Object System.Collections.ArrayList
+    $lines = [System.Collections.ArrayList]::new()
     while ($pos -lt $text.Length) {
       $nl = $text.IndexOf("`n", $pos)
       $line = if ($nl -lt 0) { $text.Substring($pos) } else { $text.Substring($pos, $nl - $pos) }
@@ -420,7 +365,11 @@ function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
       if ($cmp -ceq $d.delim) { break }
       [void]$lines.Add($line.TrimEnd("`r"))
     }
-    $inputs[$d.at] = @{ text = ($lines -join "`n"); kind = 'text' }
+    $body = $lines -join "`n"
+    $inputs[$d.at] = @{ text = $body; kind = 'text' }
+    if ($expands -and $d['expand'] -and $body.IndexOfAny($script:InnerChars) -ge 0) {
+      foreach ($n in (Get-InnerTexts $body 'bash')) { [void]$nested.Add($n + @{ at = $d.at }) }
+    }
   }
   $docs.Clear()
   return $pos
@@ -434,11 +383,12 @@ function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
 # the text of each <( ) it is given; calls marks PowerShell commands run with &; unsure says some expression could
 # not be read. $ctx (optional) resolves expansions.
 function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
+  if ($shell -eq 'powershell') { return (Read-PsText $text $ctx) }
   if ($shell -eq 'bash' -and $text.IndexOf('(') -ge 0) { $text = $script:ExtGlobRx.Replace($text, '*') }
-  $parts = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList
-  $writes = New-Object System.Collections.ArrayList; $inputs = @{}; $quoted = @{}; $psubs = @{}; $calls = @{}; $unsure = $false
-  $docs = New-Object System.Collections.ArrayList
-  $words = New-Object System.Collections.ArrayList; $target = ''; $call = $false
+  $parts = [System.Collections.ArrayList]::new(); $nested = [System.Collections.ArrayList]::new()
+  $writes = [System.Collections.ArrayList]::new(); $inputs = @{}; $quoted = @{}; $psubs = @{}; $calls = @{}; $unsure = $false
+  $docs = [System.Collections.ArrayList]::new()
+  $words = [System.Collections.ArrayList]::new(); $target = ''
   $special = $script:SpecialChars[$shell]; $rx = $script:TokenRx[$shell]; $pos = 0
   # Only a text with a ~ has a word that starts with one (read below for each word).
   $tilde = $null -ne $ctx -and $text.IndexOf('~') -ge 0
@@ -450,20 +400,9 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if ($g['cm'].Success) { continue }
     if ($g['op'].Success) {
       $op = $g['op'].Value
-      if ($shell -eq 'powershell' -and $op -eq '(' -and ($call -or ($words.Count -gt 0 -and $script:PsKeywords -notcontains ([string]$words[0]).ToLowerInvariant()))) {
-        $open = $pos - 1; $close = Find-CloseParen $text $open
-        if ($close -lt 0) { $close = $text.Length - 1; $unsure = $true }
-        $raw = $text.Substring($open, $close - $open + 1); $pos = $close + 1
-        $api = if ($words.Count -gt 0) { Get-PsRunApi ([string]$words[$words.Count - 1]) } else { '' }
-        # (Get-Command git).Path, ('a','b')[0]: a member of the value, which the guard does not work out.
-        $member = $script:PsMemberRx.Match($text, $pos); if ($member.Length -gt 0) { $pos += $member.Length }
-        Add-ExprWord $raw $words $nested $parts.Count $ctx ([ref]$unsure) $api $member.Value
-        $call = $false; continue
-      }
-      if ($shell -eq 'powershell' -and $op -eq '&' -and $words.Count -eq 0) { $call = $true; $calls[$parts.Count] = $true; continue }
-      if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = New-Object System.Collections.ArrayList }
-      [void]$parts.Add($op); $target = ''; $call = $false
-      if ($docs.Count -gt 0 -and $op -match '\n') { $pos = Read-HereDocs $text $pos $docs $inputs }
+      if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = [System.Collections.ArrayList]::new() }
+      [void]$parts.Add($op); $target = ''
+      if ($docs.Count -gt 0 -and $op -match '\n') { $pos = Read-HereDocs $text $pos $docs $inputs $nested ($shell -eq 'bash') }
       continue
     }
     if ($g['rd'].Success) {
@@ -474,7 +413,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if ($g['ps'].Success) {
       $inner = $g['ps'].Value.Substring(2, $g['ps'].Value.Length - 3)
       [void]$nested.Add(@{ text = $inner; shell = 'bash'; at = $parts.Count; mode = 'full' })
-      if (-not $psubs.ContainsKey($parts.Count)) { $psubs[$parts.Count] = New-Object System.Collections.ArrayList }
+      if (-not $psubs.ContainsKey($parts.Count)) { $psubs[$parts.Count] = [System.Collections.ArrayList]::new() }
       [void]$psubs[$parts.Count].Add($inner)
       if ($target -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'psub'; source = $inner } }
       if ($target) { $target = ''; continue }
@@ -484,71 +423,29 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if (-not $wd.Success) { $wd = $g['bad'] }
     if (-not $wd.Success) { continue }
     $raw = $wd.Value
-    if ($tilde -and $raw.Length -gt 0 -and ($raw[0] -eq '~' -or ($shell -eq 'powershell' -and $raw.Length -gt 1 -and $raw[1] -eq '~' -and ($raw[0] -eq '"' -or $raw[0] -eq "'")))) {
-      if ($shell -eq 'bash') { $raw = Resolve-BashTilde $raw $ctx }
-      # PowerShell's ~ (quoted too) is its file system provider's Home, which (Get-PSProvider FileSystem).Home = moves.
-      elseif ($shell -eq 'powershell' -and (Test-Assigned $ctx 'HOME')) { $raw = $script:ANY }
-    }
+    if ($tilde -and $shell -eq 'bash' -and $raw.Length -gt 0 -and $raw[0] -eq '~') { $raw = Resolve-BashTilde $raw $ctx }
     if ($raw.IndexOfAny($script:InnerChars) -ge 0) { foreach ($n in (Get-InnerTexts $raw $shell)) { [void]$nested.Add($n + @{ at = $parts.Count }) } }
     if ($target) {
       $t = $target; $target = ''
       if ($t -eq 'w' -and $raw -notmatch '^(?:\d+|-)$') { [void]$writes.Add(@{ path = (ConvertFrom-ShellWord $raw $shell $ctx); at = $parts.Count }) }
-      elseif ($t -eq 'h') { [void]$docs.Add(@{ at = $parts.Count; delim = ($raw -replace '[''"\\]', ''); strip = ($text.Substring(0, $wd.Index) -match '<<-\s*$') }) }
+      elseif ($t -eq 'h') { [void]$docs.Add(@{ at = $parts.Count; delim = ($raw -replace '[''"\\]', ''); strip = ($text.Substring(0, $wd.Index) -match '<<-\s*$'); expand = ($raw.IndexOfAny([char[]]'''"\') -lt 0) }) }
       elseif ($t -eq 's') { $inputs[$parts.Count] = @{ text = (ConvertFrom-ShellWord $raw $shell $ctx); kind = 'text' } }
-      elseif ($t -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'file' } }
+      elseif ($t -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'file'; path = (ConvertFrom-ShellWord $raw $shell $ctx) } }
       continue
     }
     if ($words.Count -eq 0 -and $raw.Length -gt 0 -and ('''"@' + [char]0x2018 + [char]0x201C).Contains([string]$raw[0])) { $quoted[$parts.Count] = $true }
     if ($g['bad'].Success) { [void]$words.Add(($raw -replace '["''\u2018\u2019\u201A\u201B\u201C\u201D\u201E]', '')); continue }
-    if ($shell -eq 'powershell' -and $raw -eq '--%') {
-      $end = $text.IndexOfAny([char[]]"|`n", $pos); if ($end -lt 0) { $end = $text.Length }
-      foreach ($a in (Split-ArgvText (Resolve-CmdVars $text.Substring($pos, $end - $pos) $ctx))) { [void]$words.Add($a) }
-      $pos = $end; continue
-    }
-    if ($shell -eq 'powershell' -and $raw -eq '@' -and $pos -lt $text.Length -and $text[$pos] -eq '(') {
-      $close = Find-CloseParen $text $pos
-      if ($close -lt 0) { $close = $text.Length - 1; $unsure = $true }
-      $expr = '@' + $text.Substring($pos, $close - $pos + 1); $pos = $close + 1
-      Add-ExprWord $expr $words $nested $parts.Count $ctx ([ref]$unsure)
-      continue
-    }
-    $call = $false
     if ($raw.IndexOfAny($special) -lt 0 -and -not ($shell -eq 'bash' -and $raw.IndexOf('{') -ge 0)) { [void]$words.Add($raw); continue }
     if ($shell -eq 'bash' -and $raw.IndexOf('{') -ge 0 -and ($raw.IndexOf(',') -ge 0 -or $raw.Contains('..'))) {
       foreach ($b in (Expand-BashBraces $raw)) { $v = ConvertFrom-ShellWord $b $shell $ctx; if ($v -ne '' -or $b -match '[''"]') { [void]$words.Add($v) } }
       continue
     }
+    # A bash word whose only specials are double quotes (k="v 1") or only single quotes is its text without them.
+    if ($shell -eq 'bash' -and $raw.IndexOf('{') -lt 0 -and $raw.IndexOfAny($script:DqOnlyChars) -lt 0) { [void]$words.Add($raw.Replace('"', '')); continue }
+    if ($shell -eq 'bash' -and $raw.IndexOf('{') -lt 0 -and $raw.IndexOfAny($script:SqOnlyChars) -lt 0) { [void]$words.Add($raw.Replace("'", '')); continue }
     [void]$words.Add((ConvertFrom-ShellWord $raw $shell $ctx))
   }
   if ($docs.Count -gt 0) { foreach ($d in $docs) { $inputs[$d.at] = @{ text = ''; kind = 'text' } } }
   if ($words.Count -gt 0) { [void]$parts.Add(@($words)) }
   return @{ parts = $parts; nested = $nested; writes = $writes; inputs = $inputs; quoted = $quoted; psubs = $psubs; calls = $calls; unsure = $unsure }
-}
-
-# Adds a PowerShell expression as the words it gives (ANY and the member's name when a member of it follows), and
-# its text as a nested command. When it holds the arguments of an API that runs text ($api script:
-# [scriptblock]::Create, InvokeScript, AddScript and the like), its first argument runs too; one that builds a
-# command word by word ($api command: AddCommand, AddArgument) leaves the guard unsure.
-function Add-ExprWord([string]$raw, $words, $nested, [int]$at, $ctx, [ref]$unsure, [string]$api = '', [string]$member = '') {
-  $e = ConvertFrom-PsExpression $raw $ctx
-  if ($member) { [void]$words.Add($script:ANY + $member) } else { foreach ($w in $e.words) { [void]$words.Add($w) } }
-  foreach ($n in $e.nested) { [void]$nested.Add($n + @{ at = $at }) }
-  if ($e.unsure -or $api -eq 'command') { $unsure.Value = $true }
-  if ($api -ne 'script') { return }
-  $parts = Split-PsTop $raw.Substring(1, $raw.Length - 2) ([char]',')
-  $text = if ($parts.Count -gt 0) { Get-PsLiteral ([string]$parts[0]) } else { $null }
-  if ($null -eq $text) { $unsure.Value = $true } else { [void]$nested.Add(@{ text = $text; shell = 'powershell'; mode = 'full'; at = $at }) }
-}
-
-$script:PsMemberRx = New-Regex '\G(?:\.[A-Za-z_]\w*|::[A-Za-z_]\w*|\[[^\]\r\n]*\])+'
-$script:PsScriptApiRx = New-Regex '(?:\[(?:System\.)?(?:Management\.Automation\.)?ScriptBlock\]::Create|\.(?:InvokeScript|NewScriptBlock|ExpandString|AddScript))$'
-$script:PsCommandApiRx = New-Regex '\.(?:AddCommand|AddArgument|AddParameters?|AddStatement)$'
-
-# What a word before ( calls: script (an API that runs its text), command (one that builds a command), or ''.
-function Get-PsRunApi([string]$w) {
-  if ($w.IndexOf('Script', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $w.IndexOf('String', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-    if ($script:PsScriptApiRx.IsMatch($w)) { return 'script' }
-  }
-  if ($w.IndexOf('.Add', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:PsCommandApiRx.IsMatch($w)) { return 'command' }
-  return ''
 }

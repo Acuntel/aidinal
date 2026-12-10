@@ -12,7 +12,7 @@ $env:AIDINAL_GUARD_HEADLESS = '1'
 Remove-Item Env:AIDINAL_GUARD_HEADLESS
 function Show-Dialog($view, [int]$offset = 0) {
   $marker = Join-Path $env:AIDINAL_DATA ('guard-open\' + $PID)
-  $seen = [ordered]@{ title = $view.title; approve = $view.approve; reason = $view.reason; marker = (Test-Path -LiteralPath $marker); offset = $offset }
+  $seen = [ordered]@{ header = $view.header; title = $view.title; approve = $view.approve; reason = $view.reason; marker = (Test-Path -LiteralPath $marker); offset = $offset }
   [IO.File]::AppendAllText($Record, (ConvertTo-Json -InputObject $seen -Compress) + [Environment]::NewLine)
   return $Answer
 }
@@ -72,44 +72,6 @@ $env:AIDINAL_GUARD_HEADLESS = '1'
 $text = -join @($Units.Split(',') | ForEach-Object { [char][Convert]::ToInt32($_, 16) })
 $hex = @((Format-Box $text).ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join ','
 $hex
-`;
-
-// One -Check run inside a job object, so the processor time of every process it starts (git, cmd and theirs) is
-// counted. Prints the guard thread's own processor time, its children's, and what PowerShell's start took.
-const CHECK_WORK_HARNESS = String.raw`param([string]$Guard, [string]$Cases)
-$start = [long][Diagnostics.Process]::GetCurrentProcess().TotalProcessorTime.TotalMilliseconds
-Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
-public static class CheckJob {
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
-  [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
-  [DllImport("kernel32.dll")] static extern bool QueryInformationJobObject(IntPtr job, int infoClass, byte[] info, int size, IntPtr returned);
-  static IntPtr job = IntPtr.Zero;
-  // -1 is this process's own pseudo handle, which no garbage collection can close before the call.
-  public static bool Join() {
-    job = CreateJobObjectW(IntPtr.Zero, null);
-    return job != IntPtr.Zero && AssignProcessToJobObject(job, new IntPtr(-1));
-  }
-  // The processor time in ms of every process the job has held (this one and all it started), or -1.
-  public static long Used() {
-    var b = new byte[48];
-    if (job == IntPtr.Zero || !QueryInformationJobObject(job, 1, b, 48, IntPtr.Zero)) return -1;
-    return (BitConverter.ToInt64(b, 0) + BitConverter.ToInt64(b, 8)) / 10000;
-  }
-}
-'@
-if (-not [CheckJob]::Join()) { [Console]::Error.WriteLine('This process could not join a job object.'); exit 3 }
-$tid = [AppDomain]::GetCurrentThreadId()
-function Get-ThreadMs { foreach ($t in [Diagnostics.Process]::GetCurrentProcess().Threads) { if ($t.Id -eq $tid) { return $t.TotalProcessorTime.TotalMilliseconds } }; return -1 }
-function Get-OwnMs { return [Diagnostics.Process]::GetCurrentProcess().TotalProcessorTime.TotalMilliseconds }
-$t0 = Get-ThreadMs; $own0 = Get-OwnMs; $job0 = [CheckJob]::Used()
-$env:AIDINAL_GUARD_HEADLESS = '1'
-. $Guard
-$null = Invoke-CheckFile $Cases
-$t1 = Get-ThreadMs; $own1 = Get-OwnMs; $job1 = [CheckJob]::Used()
-if ($job0 -lt 0 -or $job1 -lt 0 -or $t0 -lt 0) { [Console]::Error.WriteLine('The processor times could not be read.'); exit 4 }
-$children = [Math]::Max(0, ($job1 - $job0) - ($own1 - $own0))
-[Console]::Error.WriteLine(('thread {0} children {1} start {2}' -f [long]($t1 - $t0), [long]$children, $start))
 `;
 
 // Writes a marker for another process into guard-open, as if its Approve window were open. $Stamp 'live' writes
@@ -218,21 +180,27 @@ $cmds = @(
   @('PowerShell', ('git ' + ((1..3000 | ForEach-Object { "-c 'k" + $_ + "=v " + $_ + "'" }) -join ' ') + ' push origin main'))
 )
 $null = Get-Decision ([pscustomobject]@{ tool_name = 'Bash'; tool_input = [pscustomobject]@{ command = 'git "push" origin main' } }) $rules $ctx
-$tid = [AppDomain]::GetCurrentThreadId()
-function Get-ThreadMs { foreach ($t in [Diagnostics.Process]::GetCurrentProcess().Threads) { if ($t.Id -eq $tid) { return $t.TotalProcessorTime.TotalMilliseconds } }; return -1 }
-foreach ($c in $cmds) {
+# The computer's own speed just before and just after each decision (see Measure-Calibration), the larger of the
+# two: load that comes and goes during one decision slows its own calibration too.
+$results = foreach ($c in $cmds) {
   $call = [pscustomobject]@{ tool_name = $c[0]; tool_input = [pscustomobject]@{ command = $c[1] } }
-  $best = [long]::MaxValue; $bestThread = [long]::MaxValue
-  # The best of up to three decisions, as other programs share this computer.
-  for ($k = 0; $k -lt 3 -and $best -ge 1000; $k++) {
-    $t0 = Get-ThreadMs
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $d = Get-Decision $call $rules $ctx
-    $sw.Stop()
-    $best = [Math]::Min($best, $sw.ElapsedMilliseconds); $bestThread = [Math]::Min($bestThread, [long]((Get-ThreadMs) - $t0))
-  }
-  [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ verdict = $d.verdict; why = $d.why; ms = $best; cpu = $bestThread }) -Compress))
+  $before = Measure-Calibration
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $d = Get-Decision $call $rules $ctx
+  $sw.Stop()
+  $after = Measure-Calibration
+  [ordered]@{ verdict = $d.verdict; why = $d.why; ms = [long]$sw.ElapsedMilliseconds; calibrationMs = [Math]::Max($before, $after) }
 }
+foreach ($r in $results) { [Console]::Out.WriteLine((ConvertTo-Json -InputObject $r -Compress)) }
+`;
+
+// Loads the guard's functions and runs the calibration loop once, as a headless hook run loads them: its whole run's
+// time is what a headless decision is measured against.
+const CALIBRATE_HARNESS = String.raw`param([string]$Guard)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+$rules = Read-Rules
+[Console]::Out.WriteLine((Measure-Calibration))
 `;
 
 // Reads the id and start stamp of the process that started this one, as -Check does for {ppid}, $Reads times while
@@ -249,6 +217,6 @@ try {
 `;
 
 module.exports = {
-  HOOK_HARNESS, PARTS_HARNESS, BOX_HARNESS, CHECK_WORK_HARNESS, LATE_HARNESS, BUSY_HARNESS, SPELLING_HARNESS,
-  TREE_HARNESS, LONG_HARNESS, PARENT_HARNESS,
+  HOOK_HARNESS, PARTS_HARNESS, BOX_HARNESS, LATE_HARNESS, BUSY_HARNESS, SPELLING_HARNESS,
+  TREE_HARNESS, LONG_HARNESS, PARENT_HARNESS, CALIBRATE_HARNESS,
 };

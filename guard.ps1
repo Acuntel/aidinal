@@ -35,6 +35,7 @@ $script:NEST_MAX = 4                              # how deep commands inside com
 $script:CONVERT_MAX = 8                           # how many programs one simple command may hand on to (env wsl npx ...)
 $script:REGEX_TIMEOUT = [TimeSpan]::FromSeconds(2)
 $script:LOG_MAX_BYTES = 1048576
+[regex]::CacheSize = 256                          # PowerShell's -match keeps only 15 patterns by default
 $script:Stage = 'start'
 $script:LogCtx = $null
 $script:LogWhy = 'unreadable'
@@ -44,7 +45,7 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # The guard's parts, loaded in this order (later parts use what earlier ones define). A part that is missing or
 # broken blocks the call: nothing can be decided without it.
-$script:Parts = @('util', 'rules', 'paths', 'words', 'programs', 'inner', 'writes', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
+$script:Parts = @('util', 'rules', 'paths', 'words', 'psread', 'pswalk', 'programs', 'ruletext', 'gitstate', 'inner', 'runners', 'valuerun','writes', 'sed', 'anywrite', 'loops', 'runwritten', 'capscan', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
 try {
   foreach ($script:Part in $script:Parts) { . (Join-Path $PSScriptRoot ('guard/' + $script:Part + '.ps1')) }
 } catch {

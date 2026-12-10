@@ -28,7 +28,7 @@ function ConvertFrom-JsonSafe([string]$text) {
 
 function Read-JsonFile([string]$file) {
   try {
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+    if (-not [IO.File]::Exists($file)) { return $null }
     return (ConvertFrom-JsonSafe ([IO.File]::ReadAllText($file, $script:Utf8)))
   } catch { return $null }
 }
@@ -66,8 +66,10 @@ function Get-EnvValue($ctx, [string]$name) {
 
 function New-Context($envTable, [string]$cwd) {
   $dir = $null
-  if ($cwd) { $dir = Resolve-PathFrom (Get-Location).ProviderPath $cwd }
-  if (-not $dir) { $dir = (Get-Location).ProviderPath }
+  # The session's own folder, read without a cmdlet (Get-Location costs as much as the rest of this).
+  $here = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+  if ($cwd) { $dir = Resolve-PathFrom $here $cwd }
+  if (-not $dir) { $dir = $here }
   return @{ Env = $envTable; Cwd = $dir; Now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Git = @{}; Real = @{} }
 }
 
