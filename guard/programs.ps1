@@ -255,23 +255,44 @@ function Read-InvokeExpression($words, [int]$i) {
   return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full'; here = $true }); unsure = $text.Contains($script:ANY) }
 }
 
-# find ... -exec cmd {} \; (and -execdir, -ok, -okdir): each command runs as a command of its own.
+# find ... -exec cmd {} \; (and -execdir, -ok, -okdir): each command runs as a command of its own. find's {} stands for
+# paths under its start folders, so the command is also read once with each start folder in place of {}: a writer
+# there is judged on that folder (find lib -exec sed -i ... {} + reaches into lib), a reader stays quiet.
 function Read-FindExec($words, [int]$i) {
   $keep = [System.Collections.ArrayList]::new(); $nested = [System.Collections.ArrayList]::new(); $j = $i + 1
   [void]$keep.Add($words[$i])
+  $starts = Get-FindStarts $words ($i + 1)
   while ($j -lt $words.Count) {
     $w = [string]$words[$j]
     if ($w -in '-exec', '-execdir', '-ok', '-okdir') {
       $seg = [System.Collections.ArrayList]::new(); $j++
       while ($j -lt $words.Count -and [string]$words[$j] -notin ';', '+') { [void]$seg.Add($words[$j]); $j++ }
       $j++
-      if ($seg.Count -gt 0) { [void]$nested.Add(@{ text = (Join-QuotedWords $seg); shell = 'bash'; mode = 'full'; moved = ($w -like '*dir') }) }
+      if ($seg.Count -eq 0) { continue }
+      [void]$nested.Add(@{ text = (Join-QuotedWords $seg); shell = 'bash'; mode = 'full'; moved = ($w -like '*dir') })
+      if ((@($seg) -join ' ').Contains('{}')) {
+        foreach ($s in $starts) { [void]$nested.Add(@{ text = (Join-QuotedWords @(foreach ($x in $seg) { ([string]$x).Replace('{}', $s) })); shell = 'bash'; mode = 'full' }) }
+      }
       continue
     }
     [void]$keep.Add($w); $j++
   }
   if ($nested.Count -eq 0) { return $null }
   return @{ words = @((Get-WordsBefore $words $i) + @($keep)); nested = @($nested); final = $true }
+}
+
+# find's start folders: the words before its first expression (an option, (, ! or ,), or . when there are none.
+function Get-FindStarts($words, [int]$from) {
+  $out = [System.Collections.ArrayList]::new()
+  $j = $from
+  while ($j -lt $words.Count -and [string]$words[$j] -cin '-H', '-L', '-P') { $j++ }
+  for (; $j -lt $words.Count; $j++) {
+    $w = [string]$words[$j]
+    if ($w.StartsWith('-') -or $w -in '(', '!', ',', '\(', '\!') { break }
+    [void]$out.Add($w)
+  }
+  if ($out.Count -eq 0) { [void]$out.Add('.') }
+  return , @($out)
 }
 
 # A simple command's words as the program will see them. Returns @{ words; nested; moved; unsure; stdin }: nested

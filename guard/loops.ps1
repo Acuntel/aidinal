@@ -151,20 +151,58 @@ function Test-PerlReads($a) {
 # Each loop body command that takes a loop's variable, with each word of the loop's list in its place, as nested text
 # read in full mode in the folder its command runs in. The text is read again without the call's context, so the
 # loop's variables stay as written ($f) and can be found.
+# The loop's variable counts in any form: copied into another variable (g="$f"), set as the positional words (set --
+# "$f", then "$1"), ${f%...}, ${f:-x} and $(echo "$f"). A writer fed what a loop prints (done | xargs <writer>) is read
+# with each word of the loop's list as its last word.
 function Add-LoopTexts($rt) {
   $raw = Read-ShellText $rt.cmd 'bash' $null
-  $vars = @{}
+  $vars = @{}; $last = $null; $piped = $false
   for ($k = 0; $k -lt $raw.parts.Count; $k++) {
     $p = $raw.parts[$k]
     if ($p -is [string]) { continue }
     $ws = @((Convert-SimpleCommand $p 'bash' $rt.rules).words)
+    $fed = $piped; $piped = $false
+    if ($ws.Count -gt 0 -and [string]$ws[0] -eq 'done') { $piped = $k + 1 -lt $raw.parts.Count -and $raw.parts[$k + 1] -is [string] -and $raw.parts[$k + 1] -eq '|'; continue }
     $i = Find-ProgramIndex $ws
+    Add-LoopTaint $vars $ws $i
     if ($i -lt 0) { continue }
     $name = Get-ProgramName ([string]$ws[$i])
-    if ($name -in 'for', 'select' -and $i + 2 -lt $ws.Count -and [string]$ws[$i + 2] -eq 'in') { $vars[[string]$ws[$i + 1]] = Get-LoopWords $ws ($i + 3); continue }
+    if ($name -in 'for', 'select' -and $i + 2 -lt $ws.Count -and [string]$ws[$i + 2] -eq 'in') { $last = Get-LoopWords $ws ($i + 3); $vars[[string]$ws[$i + 1]] = $last; continue }
     if ($vars.Count -eq 0 -or (Test-ReaderCall $ws $i $name)) { continue }
     $b = if ($rt.before.ContainsKey($k)) { $rt.before[$k] } else { $rt.st }
-    foreach ($v in $vars.Keys) { Add-LoopBody $rt $ws $v $vars[$v] $b }
+    if ($fed -and $null -ne $last) { Add-LoopFed $rt $ws $last $b }
+    foreach ($v in @($vars.Keys)) { Add-LoopBody $rt $ws $v $vars[$v] $b }
+  }
+}
+
+# A reference to a loop variable in any form: $v, ${v}, ${v...} with an operator, ${#v}.
+function Get-LoopRefRx([string]$v) {
+  $e = [regex]::Escape($v)
+  return (New-Object Text.RegularExpressions.Regex(('\$(?:' + $e + '(?![\w@*])|\{[#!]?' + $e + '(?:[^\w}][^}]*)?\})'), [Text.RegularExpressions.RegexOptions]::CultureInvariant))
+}
+
+# Variables a body command sets from a loop variable: NAME=...$f... before its program, and set -- ... "$f" (the
+# positional words $1 to $9, $@ and $*).
+function Add-LoopTaint($vars, $ws, [int]$i) {
+  if ($vars.Count -eq 0) { return }
+  $to = if ($i -lt 0) { $ws.Count } else { $i }
+  foreach ($v in @($vars.Keys)) {
+    $rx = Get-LoopRefRx $v
+    for ($x = 0; $x -lt $to; $x++) {
+      $s = [string]$ws[$x]
+      if ($s -match '^(?<n>[A-Za-z_]\w*)=' -and $rx.IsMatch($s)) { $vars[$Matches['n']] = $vars[$v] }
+    }
+    if ($i -ge 0 -and [string]$ws[$i] -eq 'set') {
+      foreach ($w in (Get-WordsFrom $ws ($i + 1))) { if ($rx.IsMatch([string]$w)) { foreach ($n in '1', '2', '3', '4', '5', '6', '7', '8', '9', '@', '*') { $vars[$n] = $vars[$v] }; break } }
+    }
+  }
+}
+
+# A writer fed a loop's output through a pipe (done | xargs npx prettier --write): its words with each list word last.
+function Add-LoopFed($rt, $ws, $list, $b) {
+  $keep = @(foreach ($w in $ws) { $s = [string]$w; if ($s -ne '' -and -not $s.Contains($script:ANY)) { $s } })
+  foreach ($lw in $list) {
+    [void]$rt.nested.Add(@{ text = (Join-QuotedWords (@($keep) + @($lw))); shell = 'bash'; mode = 'full'; cds = $b.cds; lost = [bool]$b.lost })
   }
 }
 
@@ -178,15 +216,23 @@ function Get-LoopWords($ws, [int]$from) {
   return , @($list)
 }
 
-# One body command with each of a variable's words in place of $v and ${v}.
+# One body command with each of a variable's words in its place: $v and ${v} are replaced where they stand, and a word
+# that holds the variable in any other form (${v%.js}.js, ${v:-x}, $(echo "$v")) becomes the list word itself.
 function Add-LoopBody($rt, $ws, [string]$v, $list, $b) {
-  $rx = New-Object Text.RegularExpressions.Regex(('\$(?:' + [regex]::Escape($v) + '(?!\w)|\{' + [regex]::Escape($v) + '\})'), [Text.RegularExpressions.RegexOptions]::CultureInvariant)
+  $e = [regex]::Escape($v)
+  $plain = New-Object Text.RegularExpressions.Regex(('\$(?:' + $e + '(?![\w@*])|\{' + $e + '\})'), [Text.RegularExpressions.RegexOptions]::CultureInvariant)
+  $any = Get-LoopRefRx $v
   $uses = $false
-  foreach ($w in $ws) { if ($rx.IsMatch([string]$w)) { $uses = $true; break } }
+  foreach ($w in $ws) { if ($any.IsMatch([string]$w)) { $uses = $true; break } }
   if (-not $uses) { return }
   foreach ($lw in $list) {
     $sub = [System.Collections.ArrayList]::new()
-    foreach ($w in $ws) { [void]$sub.Add($rx.Replace([string]$w, $lw.Replace('$', '$$'))) }
+    foreach ($w in $ws) {
+      $s = [string]$w
+      if (-not $any.IsMatch($s)) { [void]$sub.Add($s); continue }
+      $whole = $s.Contains('$(') -or $s.Contains('`') -or $any.Matches($s).Count -ne $plain.Matches($s).Count
+      [void]$sub.Add($(if ($whole) { $lw } else { $plain.Replace($s, $lw.Replace('$', '$$')) }))
+    }
     [void]$rt.nested.Add(@{ text = (Join-QuotedWords $sub); shell = 'bash'; mode = 'full'; cds = $b.cds; lost = [bool]$b.lost })
   }
 }
