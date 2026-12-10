@@ -424,7 +424,8 @@ function Add-NestedHint($writes, $n, $b, $rules, $ctx = $null) {
   if ($n.mode -ne 'full') { return }
   $only = $null -ne $ctx -and $n.shell -eq 'bash' -and (Test-OnlyChecksBefore ([string]$n.text) $ctx)
   if ($only -and -not (Test-TextWrites $n.text $n.shell $rules 0)) { return }
-  [void]$writes.Add(@{ path = $script:ANY; hint = $true; reach = $false; literal = $false; cds = $b.cds; lost = $b.lost; ix = $b.ix; drives = $false; after = $false })
+  # The text a command's words or heredoc run is run before the command itself (vercel --prod <<EOF $(npm i) EOF).
+  [void]$writes.Add(@{ path = $script:ANY; hint = $true; reach = $false; literal = $false; cds = $b.cds; lost = $b.lost; ix = ($b.ix - 1); drives = $false; after = $false })
 }
 
 # Whether a text writes a file: a redirection to one, a command that writes (see Get-CommandWrites), or text it

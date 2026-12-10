@@ -351,8 +351,10 @@ function Get-InnerTexts([string]$raw, [string]$shell) {
   return , @(foreach ($m in $rx.Matches($raw)) { @{ text = $m.Groups['t'].Value; shell = $shell; mode = 'full' } })
 }
 
-# The bodies of the heredocs waiting at a line break, read from $pos; returns the position after the last.
-function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
+# The bodies of the heredocs waiting at a line break, read from $pos; returns the position after the last. The shell
+# runs each $( ) and backticks in the body of a heredoc whose delimiter is not quoted (<<EOF, not <<'EOF'), before the
+# command it feeds: those are nested texts of that command.
+function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs, $nested = $null, [bool]$expands = $false) {
   foreach ($d in $docs) {
     $lines = [System.Collections.ArrayList]::new()
     while ($pos -lt $text.Length) {
@@ -363,7 +365,11 @@ function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
       if ($cmp -ceq $d.delim) { break }
       [void]$lines.Add($line.TrimEnd("`r"))
     }
-    $inputs[$d.at] = @{ text = ($lines -join "`n"); kind = 'text' }
+    $body = $lines -join "`n"
+    $inputs[$d.at] = @{ text = $body; kind = 'text' }
+    if ($expands -and $d['expand'] -and $body.IndexOfAny($script:InnerChars) -ge 0) {
+      foreach ($n in (Get-InnerTexts $body 'bash')) { [void]$nested.Add($n + @{ at = $d.at }) }
+    }
   }
   $docs.Clear()
   return $pos
@@ -396,7 +402,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
       $op = $g['op'].Value
       if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = [System.Collections.ArrayList]::new() }
       [void]$parts.Add($op); $target = ''
-      if ($docs.Count -gt 0 -and $op -match '\n') { $pos = Read-HereDocs $text $pos $docs $inputs }
+      if ($docs.Count -gt 0 -and $op -match '\n') { $pos = Read-HereDocs $text $pos $docs $inputs $nested ($shell -eq 'bash') }
       continue
     }
     if ($g['rd'].Success) {
@@ -422,7 +428,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if ($target) {
       $t = $target; $target = ''
       if ($t -eq 'w' -and $raw -notmatch '^(?:\d+|-)$') { [void]$writes.Add(@{ path = (ConvertFrom-ShellWord $raw $shell $ctx); at = $parts.Count }) }
-      elseif ($t -eq 'h') { [void]$docs.Add(@{ at = $parts.Count; delim = ($raw -replace '[''"\\]', ''); strip = ($text.Substring(0, $wd.Index) -match '<<-\s*$') }) }
+      elseif ($t -eq 'h') { [void]$docs.Add(@{ at = $parts.Count; delim = ($raw -replace '[''"\\]', ''); strip = ($text.Substring(0, $wd.Index) -match '<<-\s*$'); expand = ($raw.IndexOfAny([char[]]'''"\') -lt 0) }) }
       elseif ($t -eq 's') { $inputs[$parts.Count] = @{ text = (ConvertFrom-ShellWord $raw $shell $ctx); kind = 'text' } }
       elseif ($t -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'file' } }
       continue
