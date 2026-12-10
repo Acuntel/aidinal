@@ -205,8 +205,12 @@ test('linesFor shows each window as its own line and each Claude model with its 
     ['opus', 0, 0, 'Its own limit is the Weekly Opus limit, at 100 percent.'],
     ['sonnet', 500, 0.1, 'Its own limit is the Weekly Sonnet limit, at 30 percent.'],
   ]);
-  const plain = usage.linesFor(STATUS_WINDOWS, REPO_MODELS, {});
-  assert.ok(plain.models.length >= 3 && plain.models.every(m => m.say === 'No separate limit is reported for it.'), 'models.json maps no window to a model yet');
+  const repo = usage.linesFor(STATUS_WINDOWS, REPO_MODELS, {});
+  assert.deepEqual(repo.models.map(m => [m.model, m.say]), [
+    ['fable', 'No separate limit is reported for it.'],
+    ['opus', 'Its own limit is the Weekly Opus limit, at 100 percent.'],
+    ['sonnet', 'Its own limit is the Weekly Sonnet limit, at 30 percent.'],
+  ], 'models.json ties the Opus and Sonnet windows to their models through limitKeys');
   assert.deepEqual(usage.linesFor([{ key: 'monthly_spend', used: 0.25, resetsAt: 0 }], MODELS, {}).windows[0].label, 'Monthly spend limit');
 });
 
@@ -218,7 +222,8 @@ test('ranOut: the account-wide windows count for every model, a model window onl
   assert.equal(usage.ranOut(weekFull, 'fable', MODELS, NOW), true);
   assert.equal(usage.ranOut(weekFull, 'fable', MODELS, MS(4102531200) + 1), false);
   assert.equal(usage.ranOut([{ key: 'seven_day_omelette', used: 1, resetsAt: 0 }], 'fable', MODELS, NOW), false);
-  assert.equal(usage.ranOut([{ key: 'seven_day_opus', used: 1, resetsAt: 0 }], 'opus', REPO_MODELS, NOW), false, 'with no limitKeys a model window ties to nothing');
+  assert.equal(usage.ranOut([{ key: 'seven_day_opus', used: 1, resetsAt: 0 }], 'opus', REPO_MODELS, NOW), true, 'models.json ties the Opus window to opus');
+  assert.equal(usage.ranOut([{ key: 'seven_day_opus', used: 1, resetsAt: 0 }], 'fable', REPO_MODELS, NOW), false, 'with no limitKeys a model window ties to nothing');
 });
 
 test('markOut and isOut keep a usage limit an orb hit until its time, and clearOut ends it early', () => {
