@@ -487,6 +487,10 @@ function Add-LooseStdin($rt, $c, [int]$i, [int]$k) {
   if ($script:ShellNames -contains $name -or $name -in 'cmd', 'powershell', 'pwsh') { return }
   $in = $rt.read.inputs[$k]
   $text = if ($in -and $in.kind -eq 'text') { [string]$in.text } elseif ($rt.prev -and $rt.prev.text) { [string]$rt.prev.text } else { '' }
+  # awk whose program runs a command (system, a pipe) hands its input lines to a shell (R2): read them in full mode.
+  if ($text -and $name -match '^[gmn]?awk$' -and (Test-AwkRunsInput $c.words $i)) {
+    [void]$rt.nested.Add(@{ text = $text; shell = 'bash'; mode = 'full'; cds = $rt.st.cds; lost = $rt.st.lost }); return
+  }
   if ($text -and $script:LooseRx.IsMatch($text)) { Add-LooseText $rt $text }
 }
 

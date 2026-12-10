@@ -15,28 +15,104 @@ foreach ($script:tt0 in @('sort', 'uniq', 'cut', 'awk', 'gawk', 'mawk', 'nawk', 
     'paste', 'fold', 'iconv', 'perl', 'eslint', 'prettier', 'tsc', 'get-unique', 'format-hex')) { $script:TextTools[$script:tt0] = $true }
 $script:XxdValues = @('-c', '-cols', '-g', '-groupsize', '-l', '-len', '-s', '-seek', '-o', '-offset', '-n', '-name')
 $script:UniqValues = @('-f', '-s', '-w', '--skip-fields', '--skip-chars', '--check-chars')
+# Short options of sort and iconv: the flags, and the letters that take a value (the rest of the word, or the next
+# word). -o names the file the tool writes; any other letter is one the guard does not know.
+$script:ShortOpts = @{
+  sort = @{ flags = 'bdfghiMmnRrVcCsuz'; values = 'ktST'; write = 'o' }
+  iconv = @{ flags = 'csl'; values = 'ft'; write = 'o' }
+}
+# GNU's long options take any unique start: --o, --out=, --outp FILE are --output. sort --compress-program runs a program.
+$script:OutputLongRx = New-Regex '^--o(?:u(?:t(?:p(?:u(?:t)?)?)?)?)?(?:=.*)?$'
+$script:SortRunsRx = New-Regex '^--com(?:p(?:r(?:e(?:s(?:s(?:-(?:p(?:r(?:o(?:g(?:r(?:a(?:m)?)?)?)?)?)?)?)?)?)?)?)?)?(?:=.*)?$'
+# awk's program as a reader: no system, no pipe (print | "cmd", "cmd" | getline), no > or >> into a file, no @ directive
+# (@include, @load), no getline from a command. A > after print or printf is a redirection; one in a pattern or
+# condition (NR>=10, $1 > 5) compares; || is a logical or.
+$script:AwkUnsafeRx = New-Regex 'system|(?<!\|)\|(?!\|)|\bprintf?\b[^;}]*>|@|getline'
+# perl -n and -p code that writes or runs, beside the capability scan's own perl markers: $^I (in place), any open or
+# sysopen, unlink, rename, truncate, system, exec, backticks, qx and pipe.
+$script:PerlUnsafeRx = New-Regex '\$\^I|\$\{\^|\bopen\b|\bsysopen\b|\bunlink\b|\brename\b|\btruncate\b|\bsystem\b|\bexec\b|`|\bqx\b|\bpipe\b'
+# eslint, prettier and tsc options that name a file or folder they write, or make them write one.
+$script:EslintWriteRx = New-Regex '^(?:--fix(?:-type)?|--cache-location|--cache-file|--output-file|-o)(?:=.*)?$|^-o.+$'
+$script:PrettierWriteRx = New-Regex '^(?:--write|-w|--cache-location)(?:=.*)?$'
+$script:TscWriteRx = New-Object Text.RegularExpressions.Regex('^(?:--outDir|--outFile|--out|--declarationDir|--tsBuildInfoFile|--generateCpuProfile|--generateTrace|--incremental|--composite|--build|-b|-i|--declaration|-d|--sourceMap|--emitDeclarationOnly)(?:=.*)?$',
+  ([Text.RegularExpressions.RegexOptions]::CultureInvariant -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase), $script:REGEX_TIMEOUT)
 
 # Whether a text tool only reads here (see the top of this file).
 function Test-TextToolReads($words, [int]$i, [string]$name) {
-  $a = @(foreach ($x in (Get-WordsFrom $words ($i + 1))) { [string]$x })
+  $a = @(foreach ($x in (Get-WordsFrom $words ($i + 1))) { ConvertFrom-RuleText ([string]$x) })
   switch -Regex ($name) {
-    '^sort$' { return (-not (Test-AnyWord $a '^(?:-[a-zA-Z]*o.*|--output(?:=.*)?)$')) }
+    '^(?:sort|iconv)$' { return (Test-ShortLongReads $a $name) }
     '^uniq$' { return ((Get-PlainCount $a $script:UniqValues) -le 1) }
-    '^[gmn]?awk$' { return (-not (Test-AnyWord $a '^(?:-i\s*inplace|-iinplace|--include=inplace)$') -and -not (Test-AwkInplace $a)) }
+    '^[gmn]?awk$' { return (Test-AwkReads $a) }
     '^xxd$' { return (-not (Test-AnyWord $a '^-(?:r|revert)$') -and (Get-PlainCount $a $script:XxdValues) -le 1) }
-    '^(?:base64|iconv)$' { return (-not (Test-AnyWord $a '^(?:-o.*|--output(?:=.*)?)$')) }
+    '^base64$' { return (-not (Test-AnyWord $a '^(?:-o.*|--o[a-z]*(?:=.*)?)$')) }
     '^perl$' { return (Test-PerlReads $a) }
-    '^eslint$' { return (-not (Test-AnyWord $a '^(?:--fix(?:-type)?(?:=.*)?|-o|--output-file(?:=.*)?)$')) }
-    '^prettier$' { return ((Test-AnyWord $a '^(?:--check|-c|--list-different|-l)$') -and -not (Test-AnyWord $a '^(?:--write|-w)$')) }
-    '^tsc$' { return ((Test-AnyWord $a '^--noEmit(?:=true)?$') -and -not (Test-AnyWord $a '^(?:-b|--build|--generateTrace)$')) }
+    '^eslint$' { return (-not (Test-RxWord $a $script:EslintWriteRx)) }
+    '^prettier$' { return ((Test-AnyWord $a '^(?:--check|-c|--list-different|-l)$') -and -not (Test-RxWord $a $script:PrettierWriteRx)) }
+    '^tsc$' { return (Test-TscReads $a) }
   }
   return $true
 }
 
-# awk -i inplace given as two words.
-function Test-AwkInplace($a) {
-  for ($k = 0; $k + 1 -lt $a.Count; $k++) { if ($a[$k] -ceq '-i' -and $a[$k + 1] -eq 'inplace') { return $true } }
+# Whether any word matches a built pattern.
+function Test-RxWord($a, $rx) {
+  foreach ($x in $a) { if ($rx.IsMatch($x)) { return $true } }
   return $false
+}
+
+# sort and iconv: every short option group made of known letters with no -o, no long option that starts --output,
+# and no sort --compress-program.
+function Test-ShortLongReads($a, [string]$name) {
+  $o = $script:ShortOpts[$name]
+  for ($k = 0; $k -lt $a.Count; $k++) {
+    $w = $a[$k]
+    if ($w -eq '--') { return $true }
+    if ($w.StartsWith('--')) { if ($script:OutputLongRx.IsMatch($w) -or $script:SortRunsRx.IsMatch($w)) { return $false }; continue }
+    if (-not $w.StartsWith('-') -or $w.Length -lt 2) { continue }
+    for ($q = 1; $q -lt $w.Length; $q++) {
+      $c = [string]$w[$q]
+      if ($o.write.Contains($c)) { return $false }
+      if ($o.values.Contains($c)) { if ($q + 1 -ge $w.Length) { $k++ }; break }
+      if (-not $o.flags.Contains($c)) { return $false }
+    }
+  }
+  return $true
+}
+
+# awk is a reader only with -F, -v and -- for options (glued or with the next word) and a program with no system,
+# pipe, redirection, @ directive or getline. Any other option (-f, -i, --include, -l, -E, -o, -d, -p, -D, -e, and every
+# long one) makes it a writer judged on every argument.
+function Test-AwkReads($a) {
+  for ($k = 0; $k -lt $a.Count; $k++) {
+    $w = $a[$k]
+    if ($w -ceq '--') { $k++; break }
+    if ($w -cmatch '^-[Fv]$') { $k++; continue }
+    if ($w -cmatch '^-[Fv].') { continue }
+    if ($w.StartsWith('-') -and $w.Length -gt 1) { return $false }
+    break
+  }
+  if ($k -ge $a.Count) { return $false }
+  return (-not $script:AwkUnsafeRx.IsMatch($a[$k]))
+}
+
+# Whether an awk call's words hold a program that runs commands: system( or a pipe.
+function Test-AwkRunsInput($words, [int]$i) {
+  foreach ($x in (Get-WordsFrom $words ($i + 1))) { $s = ConvertFrom-RuleText ([string]$x); if ($s.Contains('system') -or $s.Replace('||', '').Contains('|')) { return $true } }
+  return $false
+}
+
+# tsc reads only with --noEmit on (not --noEmit false) and no option that names or makes an output.
+function Test-TscReads($a) {
+  $noEmit = $false
+  for ($k = 0; $k -lt $a.Count; $k++) {
+    $w = $a[$k]
+    if ($script:TscWriteRx.IsMatch($w)) { return $false }
+    if ($w -match '^--noEmit(?:=(.*))?$') {
+      $val = if ($Matches[1]) { $Matches[1] } elseif ($k + 1 -lt $a.Count -and $a[$k + 1] -match '^(?:true|false)$') { $a[$k + 1] } else { 'true' }
+      $noEmit = $val -ne 'false'
+    }
+  }
+  return $noEmit
 }
 
 # How many words are no option nor an option's value (uniq IN OUT and xxd IN OUT write OUT).
@@ -50,18 +126,26 @@ function Get-PlainCount($a, $values) {
   return $n
 }
 
-# perl -n (alone or in a group: -ne, -lne) with no -i (-i, -pi, -i.bak) reads its files and writes none of them; the
-# code given with -e is read by the capability scan.
+# perl -n or -p (alone or in a group: -ne, -lne, -0777ne) with no -i, -M or -m reads its files and writes none of
+# them, when its -e code is clean: no marker of the capability scan's perl list and none of PerlUnsafeRx.
 function Test-PerlReads($a) {
-  $n = $false
+  $n = $false; $code = [System.Collections.ArrayList]::new()
   for ($k = 0; $k -lt $a.Count; $k++) {
     $w = $a[$k]
     if ($w -eq '--' -or -not $w.StartsWith('-')) { break }
-    if ($w -cmatch '^-[a-zA-Z0-9]*i') { return $false }
-    if ($w -cmatch '^-[a-zA-Z0-9]*n') { $n = $true }
-    if ($w -cmatch '^-[a-zA-Z0-9]*[eE]$') { $k++ }
+    if ($w -cmatch '^-[a-zA-Z0-9]*[iMmIdxS]') { return $false }
+    if ($w -cmatch '^-[0-9a-zA-Z]*[np]') { $n = $true }
+    if ($w -cmatch '^-[0-9]*[a-zA-Z0-9]*?[eE](.*)$') {
+      if ($Matches[1]) { [void]$code.Add($Matches[1]) } elseif ($k + 1 -lt $a.Count) { $k++; [void]$code.Add($a[$k]) }
+    }
   }
-  return $n
+  if (-not $n -or $code.Count -eq 0) { return $false }
+  $m = $script:CodeMarks['perl']
+  foreach ($c in $code) {
+    if ($script:PerlUnsafeRx.IsMatch($c)) { return $false }
+    foreach ($kind in 'start', 'follow', 'connect', 'write') { if ($m[$kind].IsMatch($c)) { return $false } }
+  }
+  return $true
 }
 
 # Each loop body command that takes a loop's variable, with each word of the loop's list in its place, as nested text
