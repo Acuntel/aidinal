@@ -1,9 +1,9 @@
 'use strict';
-// README.md holds the map of the repo: every tracked file is on a line of its own or in a folder that has one (each
-// file at the top and each module in lib/, parts/ and web/ on its own), every folder at the top of the repo has its own
-// line, and every path the map names is in the repo, on one line, so the map cannot go stale. The guard is guard.ps1
-// and one line for guard/, which names the parts in the order guard.ps1 loads them. The README says how to install,
-// run, test and start the phone, and keeps the copy rule.
+// README.md holds the map of the repo: every tracked file has a line of its own, except the files of the folders the
+// map gives one line for all their files (FOLDER_ONLY), every folder at the top of the repo has its own line, and every
+// path the map names is in the repo, on one line, so the map cannot go stale. The guard is guard.ps1 and one line for
+// guard/, which names the parts in the order guard.ps1 loads them. The README says how to install, run, test and start
+// the phone, and keeps the copy rule.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -37,17 +37,17 @@ function mapRows(text = README) {
 const isFolder = name => name.endsWith('/');
 const covers = (row, file) => (isFolder(row.name) ? file.startsWith(row.name) : row.name === file);
 const rowOf = name => mapRows().find(r => r.name === name);
+// The only folders whose files the map gives one line in all: the guard's parts, which guard/'s line names in the order
+// guard.ps1 loads them, and the tests' made-up inputs. Any other folder's line says what the folder is for, and each of
+// its files still needs a line of its own.
+const FOLDER_ONLY = Object.freeze(['guard/', 'test/fixtures/']);
 
-test('every tracked file is on the map, on a line of its own or in a folder that has one', () => {
+test('every tracked file has a line of its own, except the files of guard/ and test/fixtures/, which their folder\'s line maps', () => {
   const rows = mapRows(), files = trackedFiles();
   assert.ok(rows.length > 100 && files.length > 100, `the map has ${rows.length} lines for ${files.length} files`);
-  assert.deepEqual(files.filter(f => !rows.some(r => covers(r, f))), [], 'these files are not on the map');
-});
-
-test('every file at the top of the repo and every module in lib/, parts/ and web/ has a line of its own', () => {
-  const rows = mapRows();
-  const own = trackedFiles().filter(f => !f.includes('/') || /^(lib|parts|web)\/[^/]+$/.test(f)).filter(f => f !== 'parts/.gitkeep');
-  assert.ok(own.includes('main.js') && own.includes('lib/doctor.js') && own.includes('parts/36-viewer.js') && own.includes('web/viewer.js'));
+  for (const folder of FOLDER_ONLY) assert.ok(rowOf(folder) && files.some(f => f.startsWith(folder)), `${folder} is in the repo and has its one line`);
+  const own = files.filter(f => !FOLDER_ONLY.some(folder => f.startsWith(folder)));
+  assert.ok(['main.js', 'lib/doctor.js', 'parts/36-viewer.js', 'web/viewer.js', 'tools/render/screens/hub.js', 'setup/pc/asc.ps1'].every(f => own.includes(f)));
   assert.deepEqual(own.filter(f => !rows.some(r => r.name === f)), [], 'these files need a line of their own in README.md');
 });
 

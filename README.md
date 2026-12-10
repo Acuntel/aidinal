@@ -298,6 +298,12 @@ tailscale serve --https=8443 off
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |
+| `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the picker asking before a download. |
+| `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the picker's drops and Brady's own mock, and a bench of 300 frames. |
+| `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
+| `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
+| `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |
+| `tools/render/screens/viewer.js` | The viewer: a helper's Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
 
 ### Around the app
 
@@ -317,12 +323,29 @@ tailscale serve --https=8443 off
 | `docs/notes-format.md` | The format of a saved note. |
 | `docs/word-feed.md` | The word feed a dictation engine posts to. |
 | `context/` | Where Brady's saved notes went: the private memory repo. |
+| `context/README.md` | Says where Brady's saved notes moved, and where the format of a note is described. |
 | `setup/` | Brady's PC setup around the app: terminal tabs, the tab keeper, dictation helpers and PC helpers. |
 | `setup/README.md` | What is in setup and where each piece lives on the PC. |
 | `setup/pc/` | Dictation helpers and shortcuts for AutoHotkey, and PC helpers that read keys without printing them. |
+| `setup/pc/asc.ps1` | A helper for the App Store Connect API: it reads its key from the PC without printing it, and changes nothing unless told it may. |
+| `setup/pc/dictation-repaste.ahk` | A double tap of the period key pastes the last dictation again, wherever the cursor is. |
+| `setup/pc/double-slash.ahk` | A double tap of the slash key in the terminal clears what is typed at the prompt. |
+| `setup/pc/pin-taskbar.ps1` | Pins the taskbar layout for the person signed in, with one admin prompt, and restarts Explorer. |
+| `setup/pc/save-keys.ps1` | Saves Brady's AWS and Apple keys where the agents on the PC find them, typed in a terminal and never in a chat. |
+| `setup/pc/shortcuts.ahk` | Two-key shortcuts for AutoHotkey: copy or paste, a new terminal window, and a screenshot. |
+| `setup/pc/update-terminal-ai.ps1` | Updates Claude Code and the Codex CLI to their latest stable release before a new tab starts either one. |
 | `setup/tabkeep/` | The tab keeper: brings back lost terminal tabs. |
+| `setup/tabkeep/daemon.ps1` | The tab keeper's hidden watcher: notes which tabs are alive and which conversation each has open, and keeps the lost ones. |
+| `setup/tabkeep/lib.ps1` | The code the watcher and restart share. |
+| `setup/tabkeep/restore.ps1` | Restart: reopens the lost tabs in the same folder, with the same AI tool and the same conversation. |
+| `setup/tabkeep/shell.ps1` | Loaded in every terminal tab: keeps a small file with the tab's folder and the command it is running. |
 | `setup/terminal/` | The terminal profile and its AI shortcuts. |
+| `setup/terminal/profile.ps1` | The PowerShell profile: the c, ch, g, q, qc, o and e shortcuts, the ai menu, and a colour for each model's tab. |
 | `walkthrough/` | A walkthrough page with its pictures. |
+| `walkthrough/board.png` | The full team board page, with orbs, the board list and a conversation. |
+| `walkthrough/live.png` | The orb terminal with ten model orbs and a conversation panel. |
+| `walkthrough/logo.png` | The Aidinal logo beside its name. |
+| `walkthrough/sample.png` | The sample view: lines between orbs, and the handoff inspector with a note from one model to another. |
 | `walkthrough/walkthrough.html` | What Aidinal is now, step by step. |
 
 ## Rules
