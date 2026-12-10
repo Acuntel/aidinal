@@ -63,6 +63,7 @@ function Get-RunFiles($words, [int]$i, [string]$name, [string]$shell) {
     $w = [string]$words[$j]
     if ($w -eq '--') { continue }
     if ($script:RunFileOptions -ccontains $w -and $j + 1 -lt $words.Count) { [void]$out.Add([string]$words[$j + 1]); $j++; continue }
+    if ($name -in 'perl', 'ruby' -and (Test-GluedValueGroup $w $name)) { continue }
     if ($script:RunCodeRx.IsMatch($w) -and -not ($script:ShellNames -contains $name -and $w -cmatch '^-[a-zA-Z]*[eE]$')) { break }
     if ($script:RunValueOptions -ccontains $w) { $j++; continue }
     if ($w.StartsWith('-') -or $w.StartsWith('+')) { continue }

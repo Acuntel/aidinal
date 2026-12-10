@@ -154,13 +154,15 @@ function Add-AnyArgWrites($out, $words, [int]$i, [string]$name, [string]$shell) 
   if (Test-ExtractsHere $name $args2) { [void]$out.Add(@{ path = '.'; reach = 'yes'; literal = $false; any = $true }) }
   # A decompressor writes each input's path without its suffix (gunzip lib/hook-run.js.gz writes lib/hook-run.js).
   foreach ($p in (Get-DecompressedPaths $name $args2)) { [void]$out.Add(@{ path = $p; reach = $false; literal = $false; any = $true }) }
+  # gunzip -N (gzip -dN) writes the name stored in the archive, which the guard cannot see: anywhere in the folder.
+  if (Test-DecompressNamed $name $args2) { [void]$out.Add(@{ path = '.'; reach = 'yes'; literal = $false; any = $true }) }
 }
 
 # Programs that always decompress, and those that do with -d (--decompress, --uncompress, or d in a short group).
 $script:Decompressors = @('gunzip', 'bunzip2', 'unxz', 'unlzma', 'unzstd', 'uncompress', 'unlz4', 'unpigz', 'lbunzip2')
-$script:DecompressWithD = @('gzip', 'bzip2', 'xz', 'lzma', 'zstd', 'lz4', 'pigz', 'pbzip2', 'lbzip2', 'compress', 'lzip', 'plzip')
+$script:DecompressWithD = @('gzip', 'bzip2', 'xz', 'lzma', 'zstd', 'lz4', 'pigz', 'pbzip2', 'lbzip2', 'compress', 'lzip', 'plzip', 'brotli', 'lzop')
 # A compressed file's suffix, and the tar suffixes that stand for .tar.gz and the like.
-$script:PackedSuffixRx = New-Regex '\.(?:gz|z|bz2|bz|xz|lzma|lz|zst|zstd|lz4)$'
+$script:PackedSuffixRx = New-Regex '\.(?:gz|z|bz2|bz|xz|lzma|lz|zst|zstd|lz4|br|lzo)$'
 $script:PackedTarRx = New-Regex '\.t(?:gz|az|bz2?|xz|lz|zst)$'
 
 # The files a decompressor writes: each input's path without its suffix (.tgz becomes .tar, and -S or --suffix names
@@ -177,7 +179,7 @@ function Get-DecompressedPaths([string]$name, $args2) {
     if ($w -cin '--stdout', '--to-stdout', '--test', '--list') { return , @() }
     if ($w -cmatch '^-[a-zA-Z0-9]+$') {
       if ($w -cmatch '^-[a-zA-Z0-9]*[ctl]') { return , @() }
-      if ($w.Contains('d')) { $decompress = $true }
+      if ($w.Contains('d') -or ($name -eq 'lzop' -and $w.Contains('x'))) { $decompress = $true }
       continue
     }
     if (-not $w.StartsWith('-')) { [void]$files.Add($w) }
@@ -190,6 +192,14 @@ function Get-DecompressedPaths([string]$name, $args2) {
     if ($script:PackedSuffixRx.IsMatch($f)) { [void]$out.Add($script:PackedSuffixRx.Replace($f, '')) }
   }
   return , @($out)
+}
+
+# Whether a decompressor that decompresses here takes the file's name from the archive (-N, --name).
+function Test-DecompressNamed([string]$name, $args2) {
+  $a = @(foreach ($x in $args2) { [string]$x })
+  if (-not (Test-AnyWord $a '^(?:-[a-zA-Z0-9]*N[a-zA-Z0-9]*|--name)$')) { return $false }
+  if ((Get-DecompressedPaths $name $args2).Count -gt 0) { return $true }
+  return ($script:Decompressors -contains $name -and -not (Test-AnyWord $a '^(?:-[a-zA-Z0-9]*[ctl][a-zA-Z0-9]*|--stdout|--to-stdout|--test|--list)$'))
 }
 
 # Whether an archive tool unpacks into the folder it runs in: tar (bsdtar, gtar) extracting with no -C or --directory,
@@ -207,6 +217,10 @@ function Test-ExtractsHere([string]$name, $args2) {
     '^cpio$' { return ((Test-AnyWord $a '^(?:-[a-zA-Z]*i[a-zA-Z]*|--extract)$') -and -not (Test-AnyWord $a '^(?:-D.*|--directory(?:=.*)?)$')) }
     '^ar$' { return ((Get-FirstPlainWord $a -dashed) -match '^-?[a-wyz]*x[a-z]*$' -and -not (Test-AnyWord $a '^--output(?:=.*)?$')) }
     '^expand-archive$' { return (Test-ExpandHere $a) }
+    # unrar x or e, unar with no -o (-output-directory), and extrac32 with no /L unpack here too.
+    '^unrar$' { return ((Get-FirstPlainWord $a) -in 'x', 'e') }
+    '^unar$' { return (-not (Test-AnyWord $a '^-(?:o|output-directory)(?:=.*)?$')) }
+    '^extrac32$' { return (-not (@($a | Where-Object { $_ -match '^/{1,2}l$' }).Count)) }
   }
   return $false
 }
@@ -251,7 +265,7 @@ function Add-GluedValues($list, [string]$s) {
 
 # The programs R7 names that unpack or copy into a folder: tar when it extracts, unzip, 7z, Expand-Archive, rsync,
 # robocopy and xcopy.
-$script:ArchiveWriters = @('unzip', '7z', '7za', '7zr', 'expand-archive', 'rsync', 'robocopy', 'xcopy')
+$script:ArchiveWriters = @('unzip', '7z', '7za', '7zr', 'expand-archive', 'rsync', 'robocopy', 'xcopy', 'unrar', 'unar', 'extrac32')
 $script:TarExtractRx = New-Object Text.RegularExpressions.Regex('^(?:-?[A-Za-wyz]*x[A-Za-z]*|--extract|--get)$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
 function Test-ArchiveWriter([string]$name, $args2) {
   if ($script:ArchiveWriters -contains $name) { return $true }

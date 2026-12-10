@@ -34,7 +34,7 @@ $script:PsCommonValues = @('erroraction', 'warningaction', 'informationaction', 
   'outbuffer', 'pipelinevariable', 'credential')
 $script:PsCommonSwitches = @('verbose', 'debug', 'whatif', 'confirm', 'usetransaction')
 # Windows programs that take /x switches from any shell (//x from Git Bash, which would turn /x into a drive path).
-$script:WinSwitchPrograms = @('xcopy', 'robocopy', 'attrib', 'fsutil', 'mklink')
+$script:WinSwitchPrograms = @('xcopy', 'robocopy', 'attrib', 'fsutil', 'mklink', 'extrac32')
 $script:WinSwitchRx = New-Regex '^/{1,2}[a-z?][\w?-]*(?::[\s\S]*)?$'
 
 # The words after the program that are not options, and the values given inside options (--x=path, -Path:path, of=path).

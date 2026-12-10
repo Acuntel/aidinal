@@ -388,7 +388,9 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
     $subs = Get-SubcommandWords $rest $name ($script:SubcommandTools[$name])
     foreach ($s in $subs) { if ($s.Contains($any)) { return $true } }
     # A glob as the subcommand (git pu?h), or among a push's options (git push --forc?), is no word the guard can read.
-    if ($subs.Count -gt 0 -and (Test-GlobWord ([string]$subs[0]))) { return $true }
+    # A glob as the subcommand (git pu?h) or the script a package manager runs (npm run deplo?) is no word the guard can read.
+    $globAt = if ($name -in 'npm', 'pnpm', 'yarn', 'bun') { $subs.Count } else { [Math]::Min(1, $subs.Count) }
+    for ($k = 0; $k -lt $globAt; $k++) { if (Test-GlobWord ([string]$subs[$k])) { return $true } }
     if ($name -eq 'git' -and $subs.Count -gt 0 -and $subs[0] -in 'push', 'send-pack') { return (Test-GlobOption $rest) }
     return $false
   }
@@ -400,8 +402,8 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
       if ($s.StartsWith('-') -and -not $s.Contains('=') -and $rules.Ship.valueOptions -contains $s) { $skip = $true; continue }
       if ($s.Contains($any)) { return $true }
     }
-    # A ship's flag with a glob (vercel --pro?) could be any flag.
-    return (Test-GlobOption $rest)
+    # A ship's flag with a glob (vercel --pro?), or a glob as a flag's value (vercel --target producti?n), could be any.
+    return ((Test-GlobOption $rest) -or (Test-GlobValue $rest))
   }
   return $false
 }
@@ -419,6 +421,12 @@ function Test-GlobProgram([string]$prog, [string]$shell) {
 # Whether an option word holds a glob (vercel --pro?, git push --forc?).
 function Test-GlobOption($rest) {
   foreach ($w in $rest) { $s = [string]$w; if ($s.StartsWith('-') -and (Test-GlobWord $s)) { return $true } }
+  return $false
+}
+
+# Whether a word after an option (--target producti?n) holds a glob.
+function Test-GlobValue($rest) {
+  for ($k = 1; $k -lt $rest.Count; $k++) { $p = [string]$rest[$k - 1]; if ($p.StartsWith('-') -and -not $p.Contains('=') -and (Test-GlobWord ([string]$rest[$k]))) { return $true } }
   return $false
 }
 

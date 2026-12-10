@@ -228,6 +228,8 @@ function ConvertTo-LoadedCode([string]$v) {
 function Get-CodeOption([string]$w, [string]$next, [bool]$isPython, [string]$lang, [bool]$hasNext) {
   # php -r'code' (and -B, -R, -E): the code glued to its option.
   if ($lang -eq 'php' -and $w -cmatch '^-[rBRE](?<v>[\s\S]+)$') { return @{ code = $Matches['v']; used = 0 } }
+  # An option whose glued value ends in e (ruby -rtime, perl -Mautodie, -ie, -Fe) is no code option.
+  if ($lang -in 'perl', 'ruby' -and (Test-GluedValueGroup $w $lang)) { return $null }
   $m = if ($isPython) { $script:PyCodeRx.Match($w) }
   elseif (($lang -eq 'php' -and $script:PhpCodeOptions -ccontains $w) -or ($lang -eq 'node' -and $w -ceq '-p')) { $script:CodeRx.Match('-e') }
   else { $script:CodeRx.Match($w) }
@@ -235,6 +237,26 @@ function Get-CodeOption([string]$w, [string]$next, [bool]$isPython, [string]$lan
   if ($m.Groups['v'].Success) { return @{ code = $m.Groups['v'].Value; used = 0 } }
   if (-not $hasNext) { return @{ code = $null; used = 0 } }
   return @{ code = $next; used = 1 }
+}
+
+# The letters of perl's and ruby's short options that take the rest of their word as a value (perl -Mmod, -Idir,
+# -i.bak, -F:, -xdir, -C; ruby -rlib, -Idir, -Cdir, -Eenc, -xdir, -F:, -i.bak), those that take only digits (perl -l0,
+# -0777; ruby -W2, -T1, -0), and ruby's -K, which takes one letter (-Ke is EUC, not code).
+$script:GluedRestLetters = @{ perl = 'IMmiFxC'; ruby = 'rICExFi' }
+$script:GluedDigitLetters = @{ perl = 'l0'; ruby = 'WT0' }
+
+# Whether a short-option group's last e belongs to a value glued to an earlier letter (see GluedRestLetters).
+function Test-GluedValueGroup([string]$w, [string]$lang) {
+  if ($w -cnotmatch '^-[a-zA-Z0-9]' -or $w.StartsWith('--') -or -not $w.EndsWith('e', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $rest = $script:GluedRestLetters[$lang]; $digits = $script:GluedDigitLetters[$lang]; $last = $w.Length - 1
+  for ($k = 1; $k -lt $last; $k++) {
+    $c = $w[$k]
+    if ($rest.IndexOf($c) -ge 0) { return $true }
+    if ($lang -eq 'ruby' -and $c -ceq 'K') { if ($k + 1 -eq $last) { return $true }; $k++; continue }
+    if ($lang -eq 'perl' -and $c -ceq 'd' -and $w[$k + 1] -eq ':') { return $true }
+    if ($digits.IndexOf($c) -ge 0) { while ($k + 1 -lt $last -and [char]::IsDigit($w[$k + 1])) { $k++ } }
+  }
+  return $false
 }
 
 # python -c code (-Ic, -c"code"), node -e or -p code (--eval=code), perl -e code (-ne, -e'code', more than one),
