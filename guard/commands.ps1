@@ -247,19 +247,22 @@ function Get-NestedContext($ctx, $n) {
   return $c
 }
 
-# The texts a command's rules are matched on. Shell text is judged on its rule text alone: the words of the simple
-# commands the reader understands, where a quoted argument, a heredoc body fed to a program that does not run it, a
-# commit message, a grep pattern and a comment are data, each one word that no pattern reads across. The raw text is
-# read too only where the reader is unsure (R1 asks there anyway; the raw text gives the sentence), and for
-# interpreter code (code mode), whose copy has no shell words.
-function Get-CommandPasses([string]$cmd, $read, [string]$mode) {
+# The texts a command's rules are matched on: the raw text (twice, for its continued lines) and the rule text, the
+# words of the simple commands the reader understands. The raw text is the safety net for shell text the reader
+# takes for data but a program runs (git config core.fsmonitor '...', echo '...' > s.sh && bash s.sh, BROWSER=...).
+# A push found only there is judged by where it goes, not by R8's unknown-destination checks (see Find-Ships), so
+# a commit message or a grep pattern that names git push stays quiet. The second raw text also reads printf's and
+# echo -e's escapes (\n, \t, \r) as the spaces they become: printf '#!/bin/sh\ngit push ...' > .git/hooks/post-commit.
+$script:EscapeBreakRx = New-Regex '\\[ntr]'
+function Get-CommandPasses([string]$cmd, $read) {
   $ruleOnly = @{ text = $read.text; writes = $read.writes; rule = $true }
-  if ($mode -ne 'code' -and -not $read.unsure) { return , @($ruleOnly) }
   $flat = Get-FlatCommand $cmd
   $passes = [System.Collections.ArrayList]::new()
   $same = $read.text -ceq $flat
   [void]$passes.Add(@{ text = $flat; writes = $(if ($same) { $read.writes } else { $null }); rule = $same })
-  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null; rule = $false }) }
+  $joined = $cmd -replace '[\\`]\r?\n', ''
+  if ($joined.IndexOf('\') -ge 0) { $joined = $script:EscapeBreakRx.Replace($joined, '  ') }
+  if ($joined -cne $flat) { [void]$passes.Add(@{ text = $joined; writes = $null; rule = $false }) }
   if (-not $same) { [void]$passes.Add($ruleOnly) }
   return , @($passes)
 }
@@ -276,7 +279,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   Set-CommandContext $cmd $ctx $depth $mode
   $full = $mode -eq 'full'
   $read = Get-RuleText $cmd $shell $rules $ctx
-  foreach ($p in (Get-CommandPasses $cmd $read $mode)) {
+  foreach ($p in (Get-CommandPasses $cmd $read)) {
     $gits = if ($p.rule) { , $read.gits } else { $null }
     $v = Test-CommandText $p.text $rules $ctx $remote $p.writes $p.rule $gits
     if ($v.verdict -ne 'allow') { return $v }

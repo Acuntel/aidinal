@@ -243,18 +243,52 @@ function New-UnknownPush([int]$index, [string]$dir, $rules) {
   return @{ say = $rules.Ship.pushSay.Replace('{branch}', $rules.Ship.branches[0]); index = $index; dir = $dir; refs = @(); checkable = $false; kind = 'push' }
 }
 
-function Get-PushShip($m, [string]$cmd, $rules, $ctx, [bool]$rule, $gits) {
+# Whether a push the rule text shows at $index is git's own: the program word of a simple command the reader parsed,
+# whose subcommand is push (see Add-RuleCommand). A push named in an argument (echo git push ...) is not.
+function Test-GitPushAt($gits, [int]$index) {
+  foreach ($g in $gits) {
+    if ($null -ne $g -and $g.sub -eq 'push' -and $null -ne $g['at'] -and $index -ge $g.at -and $index -lt $g.end) { return $true }
+  }
+  return $false
+}
+
+# A redirection operator alone, and one with its target joined to it (>notes.txt).
+$script:ProseRedirRx = New-Regex '^\d*(?:>>?|<|>&|&>|>\|)(?<target>.*)$'
+# The words of a push found only in raw or loose text, where a word may run past the quote that ended the text it sits
+# in: each piece of a word read to the end of the text is its own word, a redirection drops out with its target (echo
+# "git push failed" >> notes.txt), and the punctuation of prose after a name goes (feature, then ...). A protected
+# branch keeps its name (main. is main).
+function Get-ProsePushWords($words) {
+  $out = [System.Collections.ArrayList]::new(); $target = $false
+  foreach ($w in $words) {
+    foreach ($piece in ([string]$w).Split([char[]]" `t", [StringSplitOptions]::RemoveEmptyEntries)) {
+      if ($target) { $target = $false; continue }
+      $r = $script:ProseRedirRx.Match($piece)
+      if ($r.Success) { $target = -not $r.Groups['target'].Value; continue }
+      $t = $piece.TrimEnd([char[]]',.!?;')
+      if ($t) { [void]$out.Add($t) }
+    }
+  }
+  return , @($out)
+}
+
+# $strict says the push is git's own in a simple command the reader parsed fully (see Test-GitPushAt): only then do
+# R8's checks for a destination the guard cannot show apply. A push found only in the raw text or in loose text is
+# judged by where it goes, so prose that names git push stays quiet and git push origin main still asks.
+function Get-PushShip($m, [string]$cmd, $rules, $ctx, [bool]$strict, $gits) {
   $pre = $m.Groups['pre'].Value
   $dir = Resolve-CommandDir $cmd $m.Index $ctx
   # Every -C applies, each from the folder the one before reached.
   foreach ($c in [regex]::Matches($pre, '(?:^|\s)-C\s+("[^"]*"|''[^'']*''|\S+)')) { if ($dir) { $dir = Resolve-PathFrom $dir $c.Groups[1].Value } }
   if ($pre -match '--(?:git-dir|work-tree|namespace)\b' -or $script:GitRepoVarRx.IsMatch($cmd) -or (Test-GitRepoEnv $ctx)) { $dir = $null }
-  $spec = Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)
+  $words = Get-PushWords $m.Groups['rest'].Value
+  if (-not $strict) { $words = Get-ProsePushWords $words }
+  $spec = Read-PushArgs $words
   # Config or a remote the guard cannot read makes the destination unknown: the push asks, and no check covers it.
-  if (Test-PushUnknown $pre $m.Index $spec $dir $ctx $rule $gits) { return (New-UnknownPush $m.Index $dir $rules) }
+  if ($strict -and (Test-PushUnknown $pre $m.Index $spec $dir $ctx $true $gits)) { return (New-UnknownPush $m.Index $dir $rules) }
   # A branch moved or made to track another earlier in the command (see guard/gitstate.ps1).
   $pctx = $ctx
-  if ($rule -and $gits) {
+  if ($strict -and $gits) {
     $moved = Test-MovedPush (Get-PushMove $gits $m.Index) $spec $dir $rules $ctx
     if ($moved.unknown) { return (New-UnknownPush $m.Index $dir $rules) }
     if ($moved.head) { $pctx = New-HeadContext $ctx $dir $moved.head }
@@ -307,7 +341,11 @@ function Find-Ships([string]$cmd, $rules, $ctx, [bool]$rule = $true, $gits = $nu
       [void]$found.Add(@{ say = $s.say; index = $m.Index; dir = (Resolve-CommandDir $cmd $m.Index $ctx); refs = @(); checkable = $checkable; kind = 'folder' })
     }
   }
-  foreach ($m in $script:PushRx.Matches($cmd)) { $p = Get-PushShip $m $cmd $rules $ctx $rule $gits; if ($p) { [void]$found.Add($p) } }
+  foreach ($m in $script:PushRx.Matches($cmd)) {
+    $strict = $rule -and -not $ctx['Loose'] -and (Test-GitPushAt $gits $m.Index)
+    $p = Get-PushShip $m $cmd $rules $ctx $strict $gits
+    if ($p) { [void]$found.Add($p) }
+  }
   if ($rule) { foreach ($p in (Find-AliasPushes $gits $cmd $rules $ctx)) { [void]$found.Add($p) } }
   if ($found.Count -le 1) { return , $found.ToArray() }
   return , @($found | Sort-Object { $_.index })

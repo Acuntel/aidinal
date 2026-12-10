@@ -208,18 +208,22 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   if ($c.moved -or ($rt.st.lost -and -not $wasLost)) { [void]$rt.sb.Append($script:UNFOLLOWED) }
   if ($c.moved) { $rt.after = $true }
   if ($script:DrivePrograms -contains $name) { $rt.drives = $true }
+  $g = $null
   if ($name -eq 'git') {
     $g = Get-GitCall $c.words $i; $g['ix'] = $rt.sb.Length
     # The folder a branch move happens in, when the guard follows it (git -C elsewhere is not followed here).
     if ($g['move'] -and -not $st.lost -and -not $c.moved -and $null -ne $rt.ctx -and ($c.words -cnotcontains '-C')) { $g['dir'] = Get-WriteBase $st.cds $rt.ctx }
     [void]$rt.gits.Add($g)
   }
-  # Each word as Format-RuleWord writes it (inline: this runs for every word of every command).
-  $sb = $rt.sb; $sep = ''
-  foreach ($w in $c.words) {
-    $s = [string]$w
+  # Each word as Format-RuleWord writes it (inline: this runs for every word of every command). Where git's own word
+  # stands is kept, so a push is known to be git's (see Test-GitPushAt).
+  $sb = $rt.sb; $sep = ''; $ws = @($c.words)
+  for ($x = 0; $x -lt $ws.Count; $x++) {
+    $s = [string]$ws[$x]
     if ($s -eq '') { $s = [string][char]0xE100 } elseif ($script:RuleCharRx.IsMatch($s)) { $s = $script:RuleCharRx.Replace($s, $script:RuleCharEval) }
-    [void]$sb.Append($sep).Append($s); $sep = ' '
+    [void]$sb.Append($sep)
+    if ($null -ne $g -and $x -eq $i) { $g['at'] = $sb.Length; $g['end'] = $sb.Length + $s.Length }
+    [void]$sb.Append($s); $sep = ' '
   }
 }
 
