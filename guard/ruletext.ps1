@@ -40,6 +40,7 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
     Add-RuleCommand $rt $p $k
   }
   Add-RuleTail $rt
+  if ($shell -eq 'bash' -and $script:LoopRx.IsMatch($cmd)) { Add-LoopTexts $rt }
   $text = $rt.sb.ToString()
   # A GIT_CONFIG_* name split by quotes (export GIT_CONFIG''_PARAMETERS=...) is whole once its quotes are gone.
   if ($text.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($text)) { $rt.unsure = $true }

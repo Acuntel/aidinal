@@ -34,6 +34,7 @@ function Test-ReaderCall($words, [int]$i, [string]$name, $checks = $null) {
   if ($name -in 'node', 'nodejs') { return (Test-NodeCheckRun $words $i) }
   if ($name -in 'powershell', 'pwsh') { return (Test-GuardTestRun $words $i) }
   if ($name -eq 'find') { return (Test-FindReads $words $i $checks) }
+  if ($script:TextTools.ContainsKey($name)) { return (Test-TextToolReads $words $i $name) }
   return $false
 }
 
