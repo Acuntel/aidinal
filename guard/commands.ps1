@@ -240,6 +240,8 @@ function New-UnsureVerdict($rules, $ctx, [string]$say = '') {
 # The context nested text runs in: the folder its command reached, or none the guard can follow (Lost).
 function Get-NestedContext($ctx, $n) {
   $c = $ctx.Clone()
+  # The stdin the nested text reads, when its command was given one (bash -c 'bash -s' <<< text).
+  $c['Stdin'] = $n['stdin']
   if ($n['lost'] -or $ctx['Lost']) { $c['Lost'] = $true; return $c }
   if (@($n['cds']).Count -gt 0) { $b = Get-WriteBase $n.cds $ctx; if ($b) { $c.Cwd = $b } else { $c['Lost'] = $true } }
   return $c

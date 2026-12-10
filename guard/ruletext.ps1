@@ -7,10 +7,14 @@
 # through sh, and an editor or pager (GIT_PAGER, then PAGER) is started the same way.
 $script:EnvCommandNames = @{}
 foreach ($script:n0 in @('GIT_SSH_COMMAND', 'GIT_SSH', 'GIT_EXTERNAL_DIFF', 'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'EDITOR', 'VISUAL', 'GIT_ASKPASS',
-    'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_PAGER', 'PAGER', 'MANPAGER')) { $script:EnvCommandNames[$script:n0] = $true }
-# Variables an interpreter reads its own options from: node's NODE_OPTIONS (--import, --require, --loader) and perl's
-# PERL5OPT (-M, -m) load code given there, as the same options on the command line do.
-$script:EnvCodeNames = @{ 'NODE_OPTIONS' = 'node'; 'PERL5OPT' = 'perl' }
+    'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_PAGER', 'PAGER', 'MANPAGER', 'PROMPT_COMMAND', 'PS0', 'PS1', 'PS2', 'PS4', 'LESSOPEN',
+    'LESSCLOSE')) { $script:EnvCommandNames[$script:n0] = $true }
+# Variables an interpreter reads its own options from: node's NODE_OPTIONS (--import, --require, --loader), perl's
+# PERL5OPT (-M, -m) and ruby's RUBYOPT (-r) load code given there, as the same options on the command line do. perl's
+# PERL5DB is code itself, which perl -d runs (perl-code).
+$script:EnvCodeNames = @{ 'NODE_OPTIONS' = 'node'; 'PERL5OPT' = 'perl'; 'RUBYOPT' = 'ruby'; 'PERL5DB' = 'perl-code' }
+# less runs LESSOPEN and LESSCLOSE as shell text after the | or - that may start them.
+$script:LessPipeRx = New-Regex '^\s*[|-]+'
 # Variables that name a script a shell runs before its own text (bash's BASH_ENV, sh's ENV).
 $script:EnvScriptNames = @('BASH_ENV', 'ENV')
 # Commands that export the names they are given (export X=1, declare -x X=1).
@@ -48,11 +52,15 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
 function Get-EnvValueNested([string]$name, [string]$value) {
   $n = $name.ToUpperInvariant()
   if (-not $value) { return , @() }
-  if ($script:EnvCommandNames.ContainsKey($n)) { return , @(@{ text = $value; shell = 'bash'; mode = 'full' }) }
+  if ($script:EnvCommandNames.ContainsKey($n)) {
+    $t = if ($n.StartsWith('LESS')) { $script:LessPipeRx.Replace($value, '') } else { $value }
+    return , @(@{ text = $t; shell = 'bash'; mode = 'full' })
+  }
   if (-not $script:EnvCodeNames.ContainsKey($n)) { return , @() }
   $lang = $script:EnvCodeNames[$n]
   $unread = @{ text = $script:ANY; shell = 'bash'; mode = 'full' }
   if ($value.Contains($script:ANY)) { return , @($unread) }
+  if ($lang -eq 'perl-code') { $list = Get-CodeNested $value 'perl'; return , $list }
   # node reads NODE_OPTIONS with double quotes keeping a value whole; perl splits PERL5OPT at each space.
   if ($lang -eq 'perl') { $words = @($value.Trim() -split '\s+') } else { $words = Split-ArgvText $value }
   $code = [System.Text.StringBuilder]::new()
@@ -75,7 +83,7 @@ function Get-EnvValueNested([string]$name, [string]$value) {
 function New-RuleState([string]$cmd, [string]$shell, $rules, $ctx, $read) {
   $rt = @{ cmd = $cmd; shell = $shell; rules = $rules; ctx = $ctx; read = $read; sb = [System.Text.StringBuilder]::new()
     nested = [System.Collections.ArrayList]::new(); writes = [System.Collections.ArrayList]::new(); looseCount = 0; drives = $false
-    prev = $null; after = $false; before = @{}; saved = [System.Collections.Stack]::new(); envScript = ''; cfgAt = @{}; cfgRedir = @{}
+    prev = $null; after = $false; before = @{}; saved = [System.Collections.Stack]::new(); envScript = ''; vars = @{}; allExport = $false; cfgAt = @{}; cfgRedir = @{}
     gits = [System.Collections.ArrayList]::new(); looseMode = ($null -ne $ctx -and [bool]$ctx['Loose']) }
   $rt.unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd)) -or
     ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd)) -or
@@ -194,7 +202,7 @@ function Add-RuleCommand($rt, $p, [int]$k) {
     if (Test-RuleUnsure $rt $c $k $name) { $rt.unsure = $true }
   }
   $n0 = $rt.nested.Count; $w0 = $rt.writes.Count
-  $stdin = if ($i -ne 0 -or $rt.envScript -or $script:ExportNames -contains $name) { Add-EnvTexts $rt $c $i $name $k } else { $null }
+  $stdin = if ($i -ne 0 -or $rt.envScript -or $name -eq 'set' -or $script:ExportNames -contains $name) { Add-EnvTexts $rt $c $i $name $k } else { $null }
   $hereMoved = if ($c.nested.Count -gt 0 -or $c.stdin -or $stdin) { Add-RuleNested $rt $c $k $stdin } else { $false }
   if ($name -eq 'sed') { Add-SedRuns $rt $c $i $k }
   # What it writes to a pipe matters only when a pipe follows.
@@ -278,14 +286,17 @@ function Test-RuleUnsure($rt, $c, [int]$k, [string]$name) {
 # whether text it runs in this shell (eval, source, iex) changes the folder.
 function Add-RuleNested($rt, $c, [int]$k, $envStdin) {
   $st = $rt.st; $hereMoved = $false
+  # Shell text a command's words run (bash -c, env -S) reads that command's stdin (bash -c 'bash -s' <<< text).
+  $inherit = $null
+  foreach ($n in $c.nested) { if ($n.mode -eq 'full') { $s = Get-CommandStdin $rt $k; if ($s.text -or $s.unsure) { $inherit = $s }; break } }
   foreach ($n in $c.nested) {
-    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']); args = $n['args']; lang = $n['lang'] })
+    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']); args = $n['args']; lang = $n['lang']; stdin = $inherit })
     if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules $rt.ctx }
     if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true }
   }
   $how = if ($c.stdin) { $c.stdin } else { $envStdin }
   if (-not $how) { return $hereMoved }
-  $src = Get-StdinText $rt.read $k $rt.prev $rt.shell $rt.rules $rt.ctx
+  $src = Get-CommandStdin $rt $k
   if ($src.unsure) { $rt.unsure = $true; return $hereMoved }
   if (-not $src.text) { return $hereMoved }
   foreach ($n in (Get-StdinNested $src.text $how)) {
@@ -296,29 +307,54 @@ function Add-RuleNested($rt, $c, [int]$k, $envStdin) {
   return $hereMoved
 }
 
+# What one command reads on stdin (see Get-StdinText). A command of nested text with no input of its own reads the
+# stdin that text was given (see Add-RuleNested and Get-NestedContext).
+function Get-CommandStdin($rt, [int]$k) {
+  $src = Get-StdinText $rt.read $k $rt.prev $rt.shell $rt.rules $rt.ctx
+  if ($src.text -or $src.unsure -or $null -eq $rt.ctx -or -not $rt.ctx['Stdin']) { return $src }
+  if ($rt.read.inputs.ContainsKey($k) -or $rt.read.psubs.ContainsKey($k) -or $rt.prev) { return $src }
+  return $rt.ctx.Stdin
+}
+
 # Values a program runs as shell text, given on the command (GIT_SSH_COMMAND=... git fetch, export GIT_EDITOR=...):
 # read as nested texts. BASH_ENV or ENV given to a shell names a script it runs first: stdin (/dev/stdin, a <( )) is
 # read as the shell's stdin, an expansion the guard cannot read or a file the same command writes leaves it unsure.
 # Returns the stdin a shell reads that way, or $null.
 function Add-EnvTexts($rt, $c, [int]$i, [string]$name, [int]$k) {
   if ($rt.shell -ne 'bash') { return $null }
-  $to = if ($i -lt 0 -or $script:ExportNames -contains $name) { $c.words.Count } else { $i }
+  if ($name -eq 'set') { Set-AllExport $rt $c.words $i; return $null }
+  $export = $script:ExportNames -contains $name
+  $to = if ($i -lt 0 -or $export) { $c.words.Count } else { $i }
   $script0 = ''
   for ($x = 0; $x -lt $to; $x++) {
     $w = [string]$c.words[$x]; $e = $w.IndexOf('=')
+    # export BASH_ENV exports the value a plain BASH_ENV=... gave it before.
+    if ($e -lt 0 -and $export -and $x -gt $i) { $n = $w.ToUpperInvariant(); if ($script:EnvScriptNames -contains $n -and $rt.vars.ContainsKey($n)) { $rt.envScript = $rt.vars[$n] }; continue }
     if ($e -le 0 -or -not $script:AssignRx.IsMatch($w)) { continue }
     $n = $w.Substring(0, $e).ToUpperInvariant(); $v = $w.Substring($e + 1)
     if ($script:EnvCommandNames.ContainsKey($n) -or $script:EnvCodeNames.ContainsKey($n)) {
       foreach ($t in (Get-EnvValueNested $n $v)) { [void]$rt.nested.Add($t + @{ cds = $rt.st.cds; lost = $rt.st.lost }) }
       continue
     }
-    if ($script:EnvScriptNames -contains $n) { if ($script:ExportNames -contains $name) { $rt.envScript = $v } else { $script0 = $v } }
+    if ($script:EnvScriptNames -notcontains $n) { continue }
+    # A plain assignment is the shell's own variable: exported later (export BASH_ENV), or at once under set -a.
+    if ($i -lt 0) { $rt.vars[$n] = $v; if ($rt.allExport) { $rt.envScript = $v } }
+    elseif ($export) { $rt.envScript = $v } else { $script0 = $v }
   }
   if (-not $script0) { $script0 = $rt.envScript }
   if (-not $script0 -or $script:ShellNames -notcontains $name) { return $null }
   if ($rt.read.psubs.ContainsKey($k) -or $script:StdinDevRx.IsMatch($script0)) { return @{ shell = 'bash'; mode = 'full' } }
   if ($script0.Contains($script:ANY) -or (Test-WrittenHere $rt $script0)) { $rt.unsure = $true }
   return $null
+}
+
+# set -a (set -o allexport) exports every plain assignment after it; set +a stops that.
+function Set-AllExport($rt, $words, [int]$i) {
+  for ($x = $i + 1; $x -lt $words.Count; $x++) {
+    $w = [string]$words[$x]
+    if ($w -cmatch '^-[a-zA-Z]*a' -or ($w -eq '-o' -and $x + 1 -lt $words.Count -and [string]$words[$x + 1] -eq 'allexport')) { $rt.allExport = $true }
+    elseif ($w -cmatch '^\+[a-zA-Z]*a' -or ($w -eq '+o' -and $x + 1 -lt $words.Count -and [string]$words[$x + 1] -eq 'allexport')) { $rt.allExport = $false }
+  }
 }
 
 # Whether the text writes a file with the same name as $path (a redirection anywhere in it, or a command before).
