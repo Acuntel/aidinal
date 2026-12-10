@@ -11,7 +11,6 @@ const launch = require('../lib/launch');
 const paths = require('../lib/paths');
 const configLib = require('../lib/config');
 const cfg = require('../models.json');
-const hubFake = require('./launch.hub-fake');
 
 const DATA = path.join('D:', 'data', 'aidinal');
 const WORK = path.join('D:', 'work');
@@ -280,70 +279,8 @@ test('signInVars names every variable that signs Claude Code in or sends it to a
   assert.deepEqual(launch.signInVars({}), []);
 });
 
-// ---------- the main orb and its account probes (hub.js) ----------
-
-// A claude.cmd stand-in: Node refuses to start a .cmd without a shell, by throwing before anything runs.
-test('the main orb and the account probes survive a Claude Code that cannot be started, and stay usable', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p01-hub-'));
-  try {
-    const cmd = path.join(dir, 'claude.cmd');
-    fs.writeFileSync(cmd, '@exit /b 0\r\n');
-    fs.mkdirSync(path.join(dir, '.claude-accounts', 'account-1'), { recursive: true });
-    const calls = [];
-    const notices = [];
-    const startHub = hubFake.loadHub({ cmd, calls });
-    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
-    const S = hubFake.fakeCtx({ dir, tools: { ...TOOLS, claude: cmd }, config: CONFIG, notices });
-    const hub = hubFake.startWithHome(startHub, S, dir);
-    const win = hub.show();
-    assert.equal(await hub.ask('Hello.'), '');
-    assert.equal(await hub.ask('Hello again.'), '');
-    const tries = () => calls.filter(([, file]) => file === cmd).length;
-    assert.equal(tries(), 2, 'the main orb was left busy after the first failed start');
-    const data = win.lastData();
-    assert.equal(data.busy, false);
-    assert.match(data.feed[data.feed.length - 1].text, /^I could not start Claude Code[^]*\.$/);
-    // The account probes run 6 s after start and then every 5 minutes; neither may throw out of its timer.
-    assert.doesNotThrow(() => t.mock.timers.tick(6000));
-    assert.equal(tries(), 4);
-    assert.doesNotThrow(() => t.mock.timers.tick(5 * 60 * 1000));
-    assert.equal(tries(), 6, 'an account probe was left busy after a failed start');
-    assert.equal(notices.length, 1);
-    assert.match(notices[0], /^Aidinal could not start Claude Code[^]*\.$/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-// The gate said yes at start (ok), but a file went missing since: each message checks again, and nothing starts.
-test('the main orb checks the start gate again for each message, and starts nothing while it refuses', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p01-hubgate-'));
-  try {
-    const cmd = path.join(dir, 'claude.cmd');
-    fs.writeFileSync(cmd, '@exit /b 0\r\n');
-    const calls = [];
-    const startHub = hubFake.loadHub({ cmd, calls });
-    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
-    const SAY = 'The guard file guard.ps1 is missing from the app folder, so orbs cannot start.';
-    let open = false;
-    let checks = 0;
-    const gate = { ok: () => true, refusal: () => (open ? '' : SAY), results: () => [], recheck: () => { checks += 1; return open; } };
-    const S = { ...hubFake.fakeCtx({ dir, tools: { ...TOOLS, claude: cmd }, config: CONFIG, notices: [] }), gate };
-    const hub = hubFake.startWithHome(startHub, S, dir);
-    const win = hub.show();
-    assert.equal(await hub.ask('Hello.'), '');
-    assert.equal(checks, 1);
-    assert.deepEqual(calls, [], 'the main orb started Claude Code past a refused gate');
-    const feed = win.lastData().feed;
-    assert.equal(feed[feed.length - 1].text, SAY);
-    open = true;
-    await hub.ask('Hello again.');
-    assert.equal(checks, 2);
-    assert.equal(calls.filter(([, file]) => file === cmd).length, 1);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+// The main orb's own start (hub.js) is tested in test/main-orb-part.test.js: a Claude Code that cannot be started is
+// said once per message, the start gate is checked again for each message, and no claude -p probe runs.
 
 // The real program, through the real node-pty, in a resolved work folder. Only --version: nothing is spent.
 // node-pty runs in its own process (launch.spawn-check.js), which exits when the program ends.
