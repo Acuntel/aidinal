@@ -390,7 +390,9 @@ function Read-OrbJson($ctx, [string]$name) {
 # where the guard cannot follow, or hand the ship to another shell.
 function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   if (-not $ship.checkable) { return $false }
-  $before = $cmd.Substring(0, $ship.index)
+  # The ship's own runner (npx --yes, pnpm dlx, bunx, npm exec, env NAME=value) is part of the ship, not a command
+  # before it.
+  $before = $script:ShipRunnerTailRx.Replace($cmd.Substring(0, $ship.index), '')
   if ($script:MovesHeadRx.IsMatch($before) -or $script:NestedShellRx.IsMatch($before) -or (Test-UnplacedCd $cmd $ship.index)) { return $false }
   if ($ship.kind -ne 'push' -and ($script:DirtiesTreeRx.IsMatch($before) -or -not (Test-OnlyChecksBefore $before $ctx))) { return $false }
   $checks = Read-OrbJson $ctx 'checks.json'
@@ -412,6 +414,12 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   $tree = Get-Str $checks 'tree'
   return ([bool]$tree -and $tree -ceq (Get-GitTree $git.top $ctx))
 }
+
+# The runner words that end the text before a ship, in the ship's own simple command: assignments, then npx, pnpx or
+# bunx, pnpm dlx or yarn dlx, npm exec or npm x, or env, each with options that take no separate value (env's
+# -C, --chdir, -S and --split-string are left, so a folder change or a command string still counts).
+$script:ShipRunnerTailRx = New-Regex ('(?<=^|[\s;&|(])(?:(?:[A-Za-z_]\w*=[^\s;&|()]*\s+)*(?:(?:npx|pnpx|bunx)(?:\.cmd|\.exe)?|(?:pnpm|yarn)(?:\.cmd|\.exe)?\s+dlx' +
+  '|npm(?:\.cmd|\.exe)?\s+(?:exec|x)|env(?:\.exe)?)(?:\s+(?:(?!-C|--chdir|-S|--split-string|-u\b|--unset)--?[\w-]+(?:=[^\s;&|()]+)?|[A-Za-z_]\w*=[^\s;&|()]*|--))*\s+)+$')
 
 # git commands that change the working folder without moving HEAD.
 $script:DirtiesTreeRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:stash|restore|apply|clean|checkout|reset|am|mv|rm|merge-file|read-tree|checkout-index)(?![\w-])')
