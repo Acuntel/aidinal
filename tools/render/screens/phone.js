@@ -1,0 +1,210 @@
+'use strict';
+// The phone page, rendered hidden (see tools/render/harness.js) in a window the size of a phone, 390 by 844:
+//   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the chat with the main orb,
+//                      as the PhoneMain board lays them out, without Approve, Hold to answer or Hold to talk
+//   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Aidinal was last seen
+//   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
+//   phone-answer.png   a question opened in place, with its box to answer in
+//   phone-orb.png      an orb tapped: its Plain face in a sheet, which takes the focus and gives it back on Escape
+//   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
+//   phone-pair.png     the first open in the installed app: the six digits of the pairing code
+// The state is lib/phone-server.js phoneState from made-up orbs, lines and chat. The page gets it from the harness's
+// own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
+// The service worker is not served here (test/phone-offline.test.js runs it): the page goes on without it, as it does
+// in any browser that has none. Last seen 4 minutes ago comes from IndexedDB, written in the page beforehand.
+const fs = require('fs');
+const path = require('path');
+const { phoneState } = require('../../../lib/phone-server');
+
+const ROOT = path.join(__dirname, '..', '..', '..');
+const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
+const HEIGHT = 844;
+const SETTLE_MS = 700;        // the drops draw and the page settles
+const SEEN_AGO_MS = 4 * 60 * 1000;
+const FIELD_MIN_PX = 16;      // a smaller box or switch makes an iPhone zoom the page in when it is tapped
+const EDGE_BAND = 16;         // CSS px at each side of the screen, where the outer drops' glow fades out
+const STEP_MAX = 6;           // the most two neighbouring pixels of a fading glow differ by, in any colour channel
+const NEVER = Object.freeze(['Approve', 'Hold to answer', 'Hold to talk']);
+const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
+  'Calendar: sync button', 'Finished. The mock is ready.', 'Open mock', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No',
+  'You: Is Brady on the room scan?', 'Yes. He is on step 2 of 6, changing how walls snap to corners.', 'Message the main orb', '2 running']);
+const MINUTE = 60 * 1000;
+
+const sats = (ar, ad, sr, sd) => ({ agents: { running: ar, done: ad }, shells: { running: sr, done: sd } });
+
+// Sam's orbs in the Restomo workspace and one of Brady's, the three lines of the board, and the board's chat.
+function boardState(now) {
+  const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
+  return phoneState({
+    now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
+    space: 'restomo', view: 'everyone', models,
+    own: [
+      { id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', step: { n: 3, of: 7 },
+        doing: 'Reading the room sizes', done: ['Added the rooms'], sats: sats(1, 0, 1, 1), tokens: 48210, minutes: 6, at: now - MINUTE },
+      { id: 'o2', name: 'Calendar: sync button', model: { id: 'opus', name: 'Opus' }, workspace: 'restomo', state: 'done', done: ['Built the sync button'], at: now - 3 * MINUTE },
+      { id: 'o3', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen Coder' }, workspace: 'restomo', state: 'question', waiting: 'question',
+        question: 'Which price column is the list price?', at: now - 2 * MINUTE },
+    ],
+    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' },
+      step: { n: 2, of: 6 }, sats: sats(2, 1, 0, 0), at: now - MINUTE }],
+    colors: { brady: '#e3a6ff' },
+    lines: [
+      { id: 'l1', kind: 'question', orb: 'o3', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which price column is the list price?', options: [], buttons: ['answer'], data: {}, at: now - 2 * MINUTE },
+      { id: 'l2', kind: 'finished', orb: 'o2', orbName: 'Calendar: sync button', text: 'Calendar is done.', detail: '', options: [], buttons: ['open-mock'], data: {}, at: now - 3 * MINUTE },
+      { id: 'l3', kind: 'suggestion', orb: 'o1', orbName: 'Estimates: room quantities', from: 'Brady', fromColor: '#e3a6ff', text: 'Put overhead and profit above tax.',
+        detail: 'Put overhead and profit above tax.', options: [], buttons: ['yes', 'no', 'reword'], data: {}, at: now - MINUTE },
+    ],
+    mockable: new Set(['l2']),
+    hub: { busy: false, chat: [
+      { id: 1, who: 'person', text: 'Is Brady on the room scan?', at: now - 5 * MINUTE, queued: false },
+      { id: 2, who: 'main', text: 'Yes. He is on step 2 of 6, changing how walls snap to corners.', at: now - 5 * MINUTE + 4000, queued: false },
+    ] },
+  });
+}
+
+// What the state route answers: the board online, a computer that cannot be reached (503, as the worker answers when
+// the network fails), or a phone that is not paired yet (401).
+function routes(kit, how) {
+  const file = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
+  kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
+  kit.route('GET /api/phone/events', () => ({ sse: true }));
+  // The finished line's mock, as an orb would have made it: a page of its own, light, in the sandbox.
+  kit.route('GET /api/phone/mock/l2', () => '<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>'
+    + 'body{margin:0;padding:28px 22px;font:16px/1.5 Georgia,serif;background:#f7f5f0;color:#1f2a24}h1{margin:0 0 6px;font-weight:normal;font-size:26px}'
+    + 'p{margin:0 0 18px;color:#4b5a52}button{font:15px "Segoe UI",sans-serif;padding:10px 18px;border-radius:9px;border:0;background:#1f6f54;color:#fff}'
+    + '</style></head><body><h1>Calendar</h1><p>Your calendar syncs with Google every five minutes, or now.</p><button>Sync now</button></body></html>');
+  kit.route('GET /api/phone/state', () => {
+    if (how.mode === 'offline') return { status: 503, body: { error: 'Aidinal cannot be reached right now.' } };
+    if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Aidinal on the computer and type it here.' } };
+    return boardState(Date.now());
+  });
+}
+
+const modeIs = mode => `document.getElementById('app').dataset.mode === ${JSON.stringify(mode)}`;
+const seedSeen = at => `new Promise(resolve => { const o = indexedDB.open('aidinal-phone', 1); o.onupgradeneeded = () => o.result.createObjectStore('seen');
+  o.onsuccess = () => { const tx = o.result.transaction('seen', 'readwrite'); tx.objectStore('seen').put(${at}, 'lastOkAt'); tx.oncomplete = () => { o.result.close(); resolve(true); }; }; })`;
+
+// Words that must show whole: everything but an orb's name and count, a line's title and a sheet's title, which may end
+// in an ellipsis when they are long.
+const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .count, .plain .head, .plain .said, .plain li, .btn';
+
+// Runs in the page: overflow, words cut off, what the page says, the fonts in use, and whether every drop drew.
+function measureScript() {
+  return `(() => {
+    const doc = document.documentElement, text = document.body.innerText, font = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : ''; };
+    const clipped = [...document.querySelectorAll(${JSON.stringify(WHOLE)})].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
+    const inked = c => { try { const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; } catch { return false; } return false; };
+    const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
+    const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX});
+    const first = document.querySelector('canvas[data-drop]'), box = first ? first.getBoundingClientRect() : null;
+    return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length,
+      small: small.map(e => (e.id || e.name || e.tagName.toLowerCase()) + ' at ' + getComputedStyle(e).fontSize), dropRow: box ? box.top + box.height / 2 : null,
+      fonts: { title: font('.title'), body: getComputedStyle(document.body).fontFamily, count: font('.orbs .count'), badge: font('.badge') } };
+  })()`;
+}
+
+// Where, in the row through the drops' middles, the outer drops' glow stops in a straight line within EDGE_BAND of
+// either side of the screen, as CSS px from the left: a glow pixel right beside bare page (the colour of the shot's
+// top left corner), with a bigger jump than a fade has. Electron is loaded here only, inside the harness.
+function edgeCuts(file, row, scale) {
+  const { nativeImage } = require('electron');
+  const img = nativeImage.createFromPath(file);
+  const { width, height } = img.getSize();
+  const y = Math.round(row * scale), band = Math.round(EDGE_BAND * scale), bmp = img.toBitmap();
+  if (!(y >= 0 && y < height)) return [];
+  const at = (x, yy) => { const i = (yy * width + x) * 4; return [bmp[i], bmp[i + 1], bmp[i + 2]]; };
+  const near = (a, b, most) => a.every((v, k) => Math.abs(v - b[k]) <= most);
+  const page = at(0, 0);
+  const cut = x => { const a = at(x, y), b = at(x + 1, y); return !near(a, b, STEP_MAX) && (near(a, page, 1) || near(b, page, 1)); };
+  const xs = [...Array.from({ length: band }, (_, i) => i), ...Array.from({ length: band }, (_, i) => width - band - 1 + i)];
+  return xs.filter(cut).map(x => Math.round((x + 1) / scale));
+}
+
+async function shoot(kit, page, file) {
+  await page.wait(SETTLE_MS);
+  const seen = await page.js(measureScript());
+  const shot = await page.shot(file);
+  const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker/i.test(l.message)).map(l => l.message);
+  return { file, shot, seen, errors };
+}
+
+function judge(kit, r, wanted) {
+  const { seen } = r;
+  if (seen.overflow) kit.fail(`${r.file}: the page is wider than the phone.`);
+  if (seen.clipped.length) kit.fail(`${r.file}: words are cut off: ${seen.clipped.join(' | ')}.`);
+  NEVER.forEach(w => { if (seen.text.includes(w)) kit.fail(`${r.file}: the phone shows ${w}, which stays on the computer.`); });
+  wanted.forEach(w => { if (!seen.text.includes(w)) kit.fail(`${r.file}: the page does not say ${JSON.stringify(w)}.`); });
+  if (seen.inked !== seen.drops) kit.fail(`${r.file}: ${seen.drops - seen.inked} of ${seen.drops} water drops drew nothing.`);
+  if (seen.small.length) kit.fail(`${r.file}: these fields are under ${FIELD_MIN_PX} px, so an iPhone zooms in when one is tapped: ${seen.small.join(', ')}.`);
+  if (!/Georgia/.test(seen.fonts.title) || !/Segoe UI/.test(seen.fonts.body)) kit.fail(`${r.file}: the fonts are ${JSON.stringify(seen.fonts)}.`);
+  if (r.errors.length) kit.fail(`${r.file}: the page logged errors: ${r.errors.join(' ')}`);
+}
+
+async function online(kit, how) {
+  how.mode = 'online';
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
+  const r = await shoot(kit, page, 'phone-online.png');
+  judge(kit, r, ONLINE_WORDS);
+  if (!/Consolas/.test(r.seen.fonts.count)) kit.fail(`phone-online.png: the orbs' counts are in ${r.seen.fonts.count}, not Consolas.`);
+  const cuts = edgeCuts(r.shot.file, r.seen.dropRow, kit.scale);
+  if (cuts.length) kit.fail(`phone-online.png: the outer drops' glow stops in a straight line at x ${cuts.join(', ')} instead of fading out.`);
+  // A question opened in place: its box, with Send and Cancel.
+  await page.js(`document.querySelector('[data-act="open"][data-id="l1"]').click(); true`);
+  await page.until(`document.activeElement && document.activeElement.matches('form.reply input')`);
+  const answer = await shoot(kit, page, 'phone-answer.png');
+  judge(kit, answer, ['Send', 'Cancel', 'Which price column is the list price?']);
+  await page.js(`document.querySelector('[data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
+  const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Reading the room sizes', '1 agent and 1 shell running, 1 done', 'Close']);
+  const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
+  // The computer goes away: the event stream breaks or the next look fails, and what the page last saw stays, dimmed.
+  how.mode = 'offline';
+  await page.js(`window.dispatchEvent(new Event('online')); true`);
+  await page.until(modeIs('offline'));
+  const lost = await shoot(kit, page, 'phone-lost.png');
+  judge(kit, lost, ['Offline', 'Last seen less than a minute ago.', 'Try again', 'Estimates']);
+  await page.js(seedSeen(`Date.now() - ${SEEN_AGO_MS}`));
+  page.close();
+  return [r, answer, orb, mock, lost];
+}
+
+// A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from.
+async function sheet(kit, page, opener, file, words) {
+  await page.js(`document.querySelector('${opener}').click(); true`);
+  await page.until(`document.activeElement !== null && document.activeElement.matches('.sheet [data-act="close"]')`);
+  const r = await shoot(kit, page, file);
+  judge(kit, r, words);
+  await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+  await page.until(`!document.querySelector('.sheet') && document.activeElement !== null && document.activeElement.matches('${opener}')`);
+  return r;
+}
+
+async function offline(kit, how) {
+  how.mode = 'offline';
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  await page.until(`${modeIs('offline')} && document.querySelector('[data-part="net"]').textContent.includes('Last seen 4 minutes ago.')`);
+  const r = await shoot(kit, page, 'phone-offline.png');
+  judge(kit, r, ['Offline', 'Last seen 4 minutes ago.', 'Try again']);
+  page.close();
+  return r;
+}
+
+async function pair(kit, how) {
+  how.mode = 'pair';
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  await page.until(modeIs('pair'));
+  const r = await shoot(kit, page, 'phone-pair.png');
+  judge(kit, r, ['Pair this phone', 'Pair']);
+  page.close();
+  return r;
+}
+
+module.exports = async function phoneScreen(kit) {
+  const how = { mode: 'online' };
+  routes(kit, how);
+  const shots = [...await online(kit, how), await offline(kit, how), await pair(kit, how)];
+  const summary = shots.map(r => ({ file: r.file, width: r.shot.width, height: r.shot.height, pageHeight: r.seen.height, drops: r.seen.drops, fonts: r.seen.fonts }));
+  kit.write('phone.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale }, shots: summary });
+  return { shots: summary };
+};

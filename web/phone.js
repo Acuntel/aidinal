@@ -1,0 +1,586 @@
+// The phone page (phone.html): your orbs with their counts, the space switch, Needs you, and the main orb's chat.
+// render(ui) is pure: it turns the state from /api/phone/state and what the person has open into HTML strings, one per
+// part of the page, with every word escaped and the words a model wrote put through the copy rules. Nothing here
+// approves anything; a line the phone cannot answer says to answer it on the computer. boot() runs only in a page: it
+// registers the service worker, keeps the state fresh through the event stream, answers taps, draws the water drops
+// and says Offline, with when Aidinal was last seen, whenever the computer cannot be reached. In a page this is
+// window.AidinalPhone; Node loads it with require, for tests.
+(function expose(root, build) {
+  'use strict';
+  const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
+  const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
+  const deps = {
+    copy: need('AidinalCopy', '../lib/copy.js'), view: need('AidinalPhoneView', '../lib/phone-view.js'),
+    plainModel: need('AidinalPlainModel', '../lib/plain-model.js'), plainPage: need('AidinalPlainPage', './plain.js'),
+  };
+  if (!deps.copy || !deps.view) throw new Error('The phone page needs /x/copy.js and /x/phone-view.js, so load them first.');
+  const api = build(deps);
+  if (hasModule) module.exports = api;
+  if (!hasModule || typeof window === 'object') root.AidinalPhone = api;
+  if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
+}(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
+  'use strict';
+  const { copy, view: phoneView, plainModel, plainPage } = deps;
+
+  const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
+  const PARTS = Object.freeze(['head', 'net', 'pair', 'orbs', 'needs', 'chat', 'composer', 'sheet']);
+  const CHAT_SHOWN = 8;
+  const DONE_SHOWN = 8;
+  const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
+  const COLOR = /^#[0-9a-f]{6}$/i;
+  const MUTED = '#8fa59a';
+  const WORDS = Object.freeze({
+    title: 'Updates', space: 'Space', needs: 'Needs you', none: 'Nothing needs you right now.', noOrbs: 'No orbs are open in this space.',
+    answer: 'Answer', yes: 'Yes', no: 'No', reword: 'Reword', dismiss: 'Dismiss', openMock: 'Open mock', send: 'Send', cancel: 'Cancel', close: 'Close',
+    answerHint: 'Type or dictate your answer', rewordHint: 'Change the words, then send them', yourAnswer: 'Your answer', yourWords: 'Your words',
+    composer: 'Message the main orb', you: 'You', queued: 'Waits for its turn.', busy: 'The main orb is working on a turn.',
+    offline: 'Offline', cold: 'Aidinal cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
+    unreachable: 'Aidinal cannot be reached right now.', notSent: 'Aidinal cannot be reached right now, so the message was not sent.',
+    fault: 'Something went wrong in Aidinal.',
+    sixDigits: 'Type the six digits of the code.',
+    loading: 'Looking for Aidinal.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.',
+    error: 'Something went wrong in Aidinal. Try again.', pairTitle: 'Pair this phone',
+    pairSay: 'On the computer, open Aidinal settings, then Phone, and choose Make a code. Type its six digits here.',
+    pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb',
+  });
+  const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key on the computer.',
+    failed: 'It stopped.', done: 'Done.', idle: 'Ready.' });
+  const ICON = Object.freeze({
+    check: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    send: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    chevron: '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.6l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  });
+
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const str = v => (typeof v === 'string' ? v : '');
+  const list = v => (Array.isArray(v) ? v : []);
+  const esc = v => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, c => ESC[c]);
+  const plain = v => copy.plain(str(v));
+  const colorOf = (c, fallback = MUTED) => (COLOR.test(str(c)) ? c : fallback);
+  const shortName = name => { const p = plain(name); const head = p.split(':')[0].trim(); return head || p; };
+  const disabled = on => (on ? ' disabled' : '');
+
+  // ---------- the parts of the page ----------
+
+  function headHtml(s) {
+    const spaces = s ? list(s.spaces).filter(x => isObj(x) && str(x.id)) : [];
+    const pick = spaces.length ? `<label class="space"><span class="vh">${WORDS.space}</span><select name="space" data-act="space"${disabled(spaces.length < 2)}>`
+      + spaces.map(x => `<option value="${esc(x.id)}"${x.id === s.space ? ' selected' : ''}>${esc(x.name)}</option>`).join('') + `</select>${ICON.chevron}</label>` : '';
+    return `<h1 class="title">${WORDS.title}</h1>${pick}`;
+  }
+
+  function coldHtml(lastSeen) {
+    return `<div class="cold" role="status"><canvas class="cold-drop" data-cold="1" aria-hidden="true"></canvas><h2>${WORDS.offline}</h2>`
+      + `<p class="seen">${esc(lastSeen)}</p><p class="muted">${WORDS.cold}</p><button type="button" class="btn" data-act="retry">${WORDS.tryAgain}</button></div>`;
+  }
+
+  // A line across the page: a still dot, what happened and what follows, and Try again.
+  function bannerHtml(kind, head, said) {
+    return `<div class="net ${kind}" role="status"><i class="dot" aria-hidden="true"></i><span class="net-words"><b>${head}</b>`
+      + (said ? `<span>${esc(said)}</span>` : '') + `</span><button type="button" class="link" data-act="retry">${WORDS.tryAgain}</button></div>`;
+  }
+
+  function netHtml(mode, u, s) {
+    if (mode === 'loading') return `<p class="net quiet" role="status">${WORDS.loading}</p>`;
+    if (mode === 'wait') return `<p class="net bad" role="status">${WORDS.wait}</p>`;
+    if (mode === 'error') return bannerHtml('bad', WORDS.fault, '');
+    if (mode !== 'offline') return '';
+    return s ? bannerHtml('offline', WORDS.offline, u.lastSeen) : coldHtml(u.lastSeen);
+  }
+
+  function pairHtml(p) {
+    const x = isObj(p) ? p : {};
+    return `<form class="pair" data-act="pair" novalidate><h2>${WORDS.pairTitle}</h2><p class="muted">${WORDS.pairSay}</p>`
+      + `<label class="field-label" for="pair-code">${WORDS.pairCode}</label><input id="pair-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" `
+      + `pattern="[0-9 ]*" maxlength="7" aria-describedby="pair-say"${disabled(x.busy)}>`
+      + `<p id="pair-say" class="bad" role="alert">${esc(x.error)}</p><button type="submit" class="btn primary"${disabled(x.busy)}>${WORDS.pair}</button></form>`;
+  }
+
+  // The count under an orb, short enough for a quarter of a phone's width: how many of its agents and shells run, or,
+  // when none runs, how many are done. The whole sentence ('1 agent and 1 shell running, 1 done') is in its label.
+  function countOf(sats) {
+    const n = (g, k) => (isObj(sats) && isObj(sats[g]) && Number.isFinite(sats[g][k]) && sats[g][k] > 0 ? Math.floor(sats[g][k]) : 0);
+    const running = n('agents', 'running') + n('shells', 'running'), done = n('agents', 'done') + n('shells', 'done');
+    if (running) return `${running} running`;
+    return done ? `${done} done` : '';
+  }
+
+  function orbLabel(o) {
+    const whose = o.own ? '' : ` ${plain(o.ownerName)}'s ${WORDS.theirs}.`;
+    const counts = plainModel ? plainModel.countsLine(o.sats) : countOf(o.sats);
+    const said = `${plain(o.name)}.${whose} ${Object.hasOwn(STATE_WORDS, o.state) ? STATE_WORDS[o.state] : STATE_WORDS.idle}`;
+    return counts ? `${said} ${counts[0].toUpperCase()}${counts.slice(1)}.` : said;
+  }
+
+  function orbHtml(o, i) {
+    const count = countOf(o.sats);
+    return `<li class="orb is-${esc(o.state)}${o.own ? '' : ' theirs'}">`
+      + `<button type="button" class="drop" data-act="orb" data-orb="${i}" aria-label="${esc(orbLabel(o))}"><canvas data-drop="${i}" aria-hidden="true"></canvas></button>`
+      + `<span class="name">${o.own ? '' : `<i class="who" style="--c:${colorOf(o.color)}" aria-hidden="true"></i>`}${esc(shortName(o.name))}</span>`
+      + (count ? `<span class="count" aria-hidden="true">${esc(count)}</span>` : '') + '</li>';
+  }
+
+  function orbsHtml(s) {
+    const orbs = list(s.orbs).filter(isObj);
+    if (!orbs.length) return `<p class="empty">${WORDS.noOrbs}</p>`;
+    return `<ul class="orbs">${orbs.map(orbHtml).join('')}</ul>`;
+  }
+
+  function button(act, line, which, words, primary, icon = '') {
+    const kind = primary ? 'btn primary' : 'btn';
+    return `<button type="button" class="${kind}" data-act="${act}" data-id="${esc(line.id)}" data-button="${which}">${icon}${words}</button>`;
+  }
+
+  function buttonsHtml(line, off) {
+    const b = list(line.buttons);
+    const all = [
+      b.includes('answer') ? button('open', line, 'answer', WORDS.answer, true) : '',
+      b.includes('yes') ? button('send', line, 'yes', WORDS.yes, true, ICON.check) : '',
+      b.includes('no') ? button('send', line, 'no', WORDS.no, false) : '',
+      b.includes('reword') ? button('open', line, 'reword', WORDS.reword, false) : '',
+      line.mock === true ? button('mock', line, '', WORDS.openMock, false) : '',
+      b.includes('dismiss') ? button('send', line, 'dismiss', WORDS.dismiss, false) : '',
+    ].filter(Boolean);
+    if (!all.length) return '';
+    const html = all.join('');
+    return `<div class="acts">${off ? html.replace(/<button /g, '<button disabled ') : html}</div>`;
+  }
+
+  function replyHtml(line, u) {
+    const which = u.open.button === 'reword' ? 'reword' : 'answer';
+    const drafts = isObj(u.drafts) ? u.drafts : {};
+    const draft = typeof drafts[line.id] === 'string' ? drafts[line.id] : which === 'reword' ? plain(line.text) : '';
+    const hint = which === 'reword' ? WORDS.rewordHint : WORDS.answerHint;
+    const busy = isObj(u.busy) && u.busy[line.id] === true;
+    return `<form class="reply" data-act="reply" data-id="${esc(line.id)}" data-button="${which}"><label class="vh" for="r-${esc(line.id)}">`
+      + `${which === 'reword' ? WORDS.yourWords : WORDS.yourAnswer}</label><input id="r-${esc(line.id)}" type="text" name="words" value="${esc(draft)}" `
+      + `placeholder="${hint}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" maxlength="4000"${disabled(busy)}>`
+      + `<div class="acts"><button type="submit" class="btn primary"${disabled(busy)}>${WORDS.send}</button>`
+      + `<button type="button" class="btn" data-act="cancel">${WORDS.cancel}</button></div></form>`;
+  }
+
+  function lineHtml(line, u, live) {
+    const tone = line.tone === 'needs' ? ' needs' : line.tone === 'person' ? ' person' : '';
+    const errors = isObj(u.errors) ? u.errors : {};
+    const open = live && isObj(u.open) && u.open.id === line.id;
+    const busy = isObj(u.busy) && u.busy[line.id] === true;
+    const options = list(line.options).filter(o => typeof o === 'string' && o);
+    return `<li class="line" data-id="${esc(line.id)}"><p class="line-head${tone}" style="--c:${colorOf(line.color)}"><i class="dot" aria-hidden="true"></i>`
+      + `<b>${esc(plain(line.title))}</b></p><p class="line-text">${esc(plain(line.text))}</p>`
+      + (str(line.detail) ? `<p class="line-detail">${esc(plain(line.detail))}</p>` : '')
+      + (options.length ? `<ol class="opts">${options.map(o => `<li>${esc(plain(o))}</li>`).join('')}</ol>` : '')
+      + (str(line.note) ? `<p class="line-note">${esc(line.note)}</p>` : '')
+      + (str(errors[line.id]) ? `<p class="bad" role="alert">${esc(errors[line.id])}</p>` : '')
+      + (open ? replyHtml(line, u) : buttonsHtml(line, !live || busy)) + '</li>';
+  }
+
+  function needsHtml(s, u, live) {
+    const lines = list(s.needs).filter(l => isObj(l) && str(l.id));
+    const count = lines.length ? ` <span class="badge num">${lines.length}</span>` : '';
+    const body = lines.length ? `<ul class="lines">${lines.map(l => lineHtml(l, u, live)).join('')}</ul>` : `<p class="empty">${WORDS.none}</p>`;
+    return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${count}</h2>${body}</section>`;
+  }
+
+  function messageHtml(m) {
+    if (m.who !== 'main') {
+      const waits = m.queued === true ? ` <small class="queued">${WORDS.queued}</small>` : '';
+      return `<p class="msg you">${WORDS.you}: ${esc(m.text)}${waits}</p>`;
+    }
+    const paras = plain(m.text).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    return `<div class="msg main">${paras.map(p => `<p>${esc(p)}</p>`).join('')}</div>`;
+  }
+
+  function chatHtml(s) {
+    const main = isObj(s.main) ? s.main : { running: false, say: '' };
+    const messages = list(s.chat).filter(m => isObj(m) && str(m.text)).slice(-CHAT_SHOWN);
+    const quiet = main.running === true ? '' : `<p class="muted">${esc(str(main.say) || 'The main orb is not running.')}</p>`;
+    const busy = main.running === true && s.busy === true ? `<p class="muted working"><i class="dot" aria-hidden="true"></i>${WORDS.busy}</p>` : '';
+    if (!messages.length && !quiet && !busy) return '';
+    return `<section class="chat" aria-label="The main orb" aria-live="polite">${messages.map(messageHtml).join('')}${busy}${quiet}</section>`;
+  }
+
+  function composerHtml(s, u, live) {
+    const say = isObj(u.say) ? u.say : {};
+    const off = !live || !s || !isObj(s.main) || s.main.running !== true || say.busy === true;
+    return `<form class="composer" data-act="say"><label class="vh" for="say-text">${WORDS.composer}</label>`
+      + `<input id="say-text" name="text" type="text" placeholder="${WORDS.composer}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" maxlength="2000"${disabled(off)}>`
+      + `<button type="submit" class="send" aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>`
+      + (str(say.error) ? `<p class="say-error bad" role="alert">${esc(say.error)}</p>` : '');
+  }
+
+  function orbSheet(s, sh) {
+    const orb = s ? list(s.orbs).find(o => isObj(o) && o.id === sh.id && o.owner === sh.owner) : null;
+    if (!orb) return `<p class="muted">${WORDS.orbGone}</p>`;
+    const who = orb.own ? '' : `${plain(orb.ownerName)}, `;
+    const face = plainModel && plainPage ? plainPage.render({ view: plainModel.view(orb), ended: false, doneShown: DONE_SHOWN }) : '';
+    return `<p class="sheet-meta">${esc(who)}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>`;
+  }
+
+  function sheetHtml(s, u) {
+    const sh = isObj(u.sheet) ? u.sheet : null;
+    if (!sh) return '';
+    const mock = sh.kind === 'mock';
+    const title = esc(plain(sh.title)) || WORDS.mockTitle;
+    const body = mock ? `<iframe class="mock" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${title}" src="/api/phone/mock/${encodeURIComponent(str(sh.id))}"></iframe>` : orbSheet(s, sh);
+    return `<div class="sheet${mock ? ' is-mock' : ''}" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">${title}</h2>`
+      + `<button type="button" class="btn" data-act="close">${WORDS.close}</button></div>${body}</div>`;
+  }
+
+  /**
+   * The page as HTML strings, one per part, from the state and what is open. Pure: the same ui gives the same strings.
+   * @param {{mode: string, state: object|null, lastSeen?: string, open?: {id: string, button: string}|null,
+   *   drafts?: object, busy?: object, errors?: object, pair?: {error: string, busy: boolean},
+   *   say?: {error: string, busy: boolean}, sheet?: object|null}} ui
+   * @returns {{head: string, net: string, pair: string, orbs: string, needs: string, chat: string, composer: string, sheet: string}}
+   */
+  function render(ui) {
+    const u = isObj(ui) ? ui : {};
+    const mode = MODES.includes(u.mode) ? u.mode : 'loading';
+    const s = isObj(u.state) && mode !== 'pair' ? u.state : null;
+    const live = mode === 'online';
+    return {
+      head: headHtml(s), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
+      orbs: s ? orbsHtml(s) : '', needs: s ? needsHtml(s, u, live) : '', chat: s ? chatHtml(s) : '',
+      composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetHtml(s, u) : '',
+    };
+  }
+
+  /**
+   * Starts the page in a browser: the service worker, the state and its event stream, the taps and the water drops.
+   * @param {Window} win
+   * @returns {object} the page's own running parts, for checks
+   */
+  const boot = win => browserPart(win);
+
+  // ---------- the browser part: everything below runs only in a page ----------
+
+  const DB = Object.freeze({ name: 'aidinal-phone', store: 'seen', key: 'lastOkAt' });
+  const SPACE_KEY = 'aidinal-phone-space';
+  const POLL_MS = 60000;          // a fresh state now and then, besides the event stream
+  const SEEN_TICK_MS = 30000;     // how often 'Last seen' is said again while offline
+  const STREAM_RETRY_MS = 1000;   // after the event stream breaks, the page looks again this soon
+  const STREAM_CLOSED = 2;        // EventSource.CLOSED: the browser gave up on the stream and will not try again
+  const DIAMETER = 64;            // drawn at 64 for a drop 56 px across on screen, a little sharper than the screen
+  const EXTENT = 2;               // the canvas reaches a whole drop's width past the skin, so the glow fades out inside it
+  const HALO = Object.freeze({ gap: 5, blur: 18 });   // the state's ring and light, close to the drop as on the board
+
+  function seenStore(win, mode, fn) {
+    return new Promise(resolve => {
+      try {
+        const open = win.indexedDB.open(DB.name, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore(DB.store);
+        open.onerror = () => resolve(0);
+        open.onsuccess = () => {
+          const db = open.result, tx = db.transaction(DB.store, mode), req = fn(tx.objectStore(DB.store));
+          tx.oncomplete = () => { db.close(); resolve(req && typeof req.result === 'number' ? req.result : 0); };
+          tx.onerror = () => { db.close(); resolve(0); };
+        };
+      } catch { resolve(0); }
+    });
+  }
+  const readSeen = win => seenStore(win, 'readonly', store => store.get(DB.key));
+  const saveSeen = (win, at) => seenStore(win, 'readwrite', store => store.put(at, DB.key));
+
+  async function within(win, url, init, ms) {
+    const ctrl = new win.AbortController();
+    const timer = win.setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await win.fetch(url, { cache: 'no-store', credentials: 'same-origin', ...init, signal: ctrl.signal });
+      const json = await res.json().catch(() => null);
+      return { status: res.status, json };
+    } catch { return { status: 0, json: null }; } finally { win.clearTimeout(timer); }
+  }
+
+  function post(win, url, body) {
+    return within(win, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, phoneView.FETCH_LIMIT_MS);
+  }
+
+  function browserPart(win) {
+    const doc = win.document, app = doc.getElementById('app');
+    const el = Object.fromEntries(PARTS.map(k => [k, app.querySelector(`[data-part="${k}"]`)]));
+    const reduced = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
+    const p = {
+      win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, looks: 0, shownLook: 0, events: null, streamFails: 0, broke: 0,
+      timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '',
+      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, sheet: null },
+      space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
+    };
+    wire(p);
+    registerWorker(win);
+    paint(p);
+    readSeen(win).then(at => { p.lastOkAt = Math.max(p.lastOkAt, at); return load(p); });
+    return p;
+  }
+
+  function registerWorker(win) {
+    const sw = win.navigator && win.navigator.serviceWorker;
+    if (!sw || typeof sw.register !== 'function') return;
+    sw.register('/phone-sw.js', { scope: '/phone', updateViaCache: 'none' }).catch(() => { /* the page still works, only not offline */ });
+  }
+
+  function setUi(p, patch) {
+    p.ui = { ...p.ui, ...patch };
+    paint(p);
+  }
+
+  // Each part is written again only when its HTML changed, and never under a field the person is typing in.
+  function paint(p) {
+    const out = render(p.ui);
+    const typingIn = p.doc.activeElement && p.doc.activeElement.matches && p.doc.activeElement.matches('input, select') ? p.doc.activeElement : null;
+    p.deferred = false;
+    for (const k of PARTS) {
+      if (!p.el[k] || out[k] === p.shown[k]) continue;
+      if (typingIn && p.el[k].contains(typingIn)) { p.deferred = true; continue; }
+      const said = k === 'composer' ? sayDraft(p) : null;
+      p.el[k].innerHTML = out[k];
+      p.shown = { ...p.shown, [k]: out[k] };
+      if (said !== null) restoreSay(p, said);
+      if (k === 'orbs' || k === 'net') drawAll(p);
+    }
+    p.app.dataset.mode = p.ui.mode;
+    p.doc.body.classList.toggle('has-sheet', Boolean(p.ui.sheet));
+    loop(p);
+  }
+
+  // The message box is written again with its part, so it is always found afresh: the one on the page now.
+  const sayBox = p => p.el.composer.querySelector('#say-text');
+  const sayDraft = p => { const input = sayBox(p); return input ? input.value : ''; };
+  function restoreSay(p, text) {
+    const input = sayBox(p);
+    if (input && text) input.value = text;
+  }
+
+  // ---------- the state ----------
+
+  // Looks at the state overlap (a change, the slow look, Try again, a sent message), so each is numbered. An answer
+  // older than one already shown is dropped, and so is an older look's failure while a newer look is on its way: a
+  // slow look never puts an old state back, and one that stalls never turns a live page Offline.
+  async function load(p) {
+    p.win.clearTimeout(p.timer);
+    p.looks += 1;
+    const look = p.looks;
+    const q = p.space ? `?space=${encodeURIComponent(p.space)}` : '';
+    const got = await within(p.win, `/api/phone/state${q}`, {}, phoneView.FETCH_LIMIT_MS);
+    const ok = got.status >= 200 && got.status < 300 && isObj(got.json) && got.json.v === 1;
+    if (look < p.shownLook || (!ok && look < p.looks)) return;
+    p.shownLook = look;
+    const now = Date.now();
+    if (ok) { p.failures = 0; p.lastOkAt = now; saveSeen(p.win, now); } else p.failures += 1;
+    const d = phoneView.decide({ lastOkAt: p.lastOkAt, now, failures: p.failures, httpStatus: ok ? 200 : got.status >= 200 && got.status < 300 ? 500 : got.status });
+    settle(p, d, ok ? got.json : null);
+  }
+
+  // p.space is only ever the space the person picked here, so until then the phone follows the main orb's.
+  function settle(p, d, state) {
+    const keep = d.state === 'pair' ? null : state || p.ui.state;
+    setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
+    follow(p, d);
+  }
+
+  // Online: the event stream says when to look again, with a slow look besides. Offline: look again later, a little
+  // later each time. Pair: nothing until the code is typed, so an unpaired page never spends the bad-token minute.
+  function follow(p, d) {
+    p.win.clearTimeout(p.timer);
+    p.win.clearInterval(p.ticker);
+    if (d.state === 'online') { listen(p); p.timer = p.win.setTimeout(() => load(p), POLL_MS); return; }
+    unlisten(p);
+    if (d.state === 'pair') return;
+    p.timer = p.win.setTimeout(() => load(p), d.retryMs || POLL_MS);
+    if (d.state === 'offline') p.ticker = p.win.setInterval(() => setUi(p, { lastSeen: phoneView.lastSeenText(p.lastOkAt, Date.now()) }), SEEN_TICK_MS);
+  }
+
+  // A stream that breaks makes the page look at once, so a computer that went away shows Offline within seconds. One the
+  // browser gave up on for good (an answer that was not 200 closes it) is replaced at that look; one that is trying
+  // again by itself is kept. Each stream in a row that closes doubles the wait before the look, up to a minute, so a
+  // refused stream is never asked for again every second; a stream that opens starts the count again.
+  function listen(p) {
+    if (p.events && p.events.readyState !== STREAM_CLOSED) return;
+    unlisten(p);
+    if (typeof p.win.EventSource !== 'function') return;
+    const q = p.space ? `?space=${encodeURIComponent(p.space)}` : '';
+    const events = new p.win.EventSource(`/api/phone/events${q}`);
+    p.events = events;
+    events.addEventListener('open', () => { p.streamFails = 0; });
+    events.addEventListener('change', () => load(p));
+    events.addEventListener('error', () => {
+      if (p.broke) return;
+      const closed = events.readyState === STREAM_CLOSED;
+      const wait = closed ? Math.min(STREAM_RETRY_MS * 2 ** p.streamFails, POLL_MS) : STREAM_RETRY_MS;
+      if (closed) p.streamFails += 1;
+      p.broke = p.win.setTimeout(() => { p.broke = 0; load(p); }, wait);
+    });
+  }
+
+  function unlisten(p) {
+    if (p.events) p.events.close();
+    p.events = null;
+  }
+
+  // ---------- what the person does ----------
+
+  function withLine(p, id, patch) {
+    const pick = (o, v) => (v === undefined ? Object.fromEntries(Object.entries(o).filter(([k]) => k !== id)) : { ...o, [id]: v });
+    return { busy: pick(p.ui.busy, patch.busy), errors: pick(p.ui.errors, patch.error), drafts: patch.draft === null ? pick(p.ui.drafts) : p.ui.drafts };
+  }
+
+  async function act(p, id, button, text) {
+    setUi(p, withLine(p, id, { busy: true }));
+    const got = await post(p.win, `/api/phone/needs/${encodeURIComponent(id)}`, { button, ...(text !== undefined ? { text } : {}) });
+    if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
+    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
+    const why = errorOf(got, WORDS.unreachable);
+    setUi(p, { ...withLine(p, id, ok ? { draft: null } : { error: why }), ...(ok && isObj(p.ui.open) && p.ui.open.id === id ? { open: null } : {}) });
+    if (ok) load(p);
+  }
+
+  async function say(p, input) {
+    const text = input.value.trim();
+    if (!text) return;
+    setUi(p, { say: { error: '', busy: true } });
+    const got = await post(p.win, '/api/phone/say', { text });
+    if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
+    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
+    // The box Send was tapped in was written over while the message went; the one on the page now holds its words.
+    const box = ok ? sayBox(p) : null;
+    if (box) box.value = '';
+    setUi(p, { say: { error: ok ? '' : errorOf(got, WORDS.notSent), busy: false } });
+    if (ok) load(p);
+  }
+
+  const errorOf = (got, fallback) => (isObj(got.json) && str(got.json.error) ? got.json.error : got.status ? WORDS.error : fallback);
+
+  async function pairWith(p, input) {
+    const code = input.value.replace(/\D/g, '');
+    if (code.length !== 6) { setUi(p, { pair: { error: WORDS.sixDigits, busy: false } }); return; }
+    setUi(p, { pair: { error: '', busy: true } });
+    const ua = str(p.win.navigator && p.win.navigator.userAgent);
+    const name = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : 'Phone';
+    const got = await post(p.win, '/api/phone/pair', { code, name });
+    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
+    setUi(p, { pair: { error: ok ? '' : errorOf(got, WORDS.unreachable), busy: false }, ...(ok ? { mode: 'loading' } : {}) });
+    if (ok) load(p);
+  }
+
+  const safeId = id => String(id || '').replace(/[^A-Za-z0-9_-]/g, '');
+
+  // A sheet takes the focus to its Close button, and gives it back to what opened it when it closes.
+  function openSheet(p, sheet, opener) {
+    p.opener = opener;
+    setUi(p, { sheet });
+    const close = p.el.sheet.querySelector('[data-act="close"]');
+    if (close) close.focus();
+  }
+
+  function closeSheet(p) {
+    const back = p.opener ? p.app.querySelector(p.opener) : null;
+    p.opener = '';
+    setUi(p, { sheet: null });
+    if (back) back.focus();
+  }
+
+  function onClick(p, e) {
+    const t = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!t || t.tagName === 'FORM' || t.tagName === 'SELECT' || t.disabled) return;
+    const { act: what, id, button } = t.dataset;
+    if (what === 'retry') { setUi(p, { mode: p.ui.state ? p.ui.mode : 'loading' }); load(p); return; }
+    if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
+    if (what === 'cancel') { setUi(p, { open: null }); return; }
+    if (what === 'send') { act(p, id, button); return; }
+    if (what === 'close') { closeSheet(p); return; }
+    if (what === 'mock') {
+      const line = list(p.ui.state && p.ui.state.needs).find(l => l.id === id);
+      openSheet(p, { kind: 'mock', id, title: line ? line.title : '' }, `[data-act="mock"][data-id="${safeId(id)}"]`);
+      return;
+    }
+    if (what === 'orb') {
+      const at = Number(t.dataset.orb), orb = list(p.ui.state && p.ui.state.orbs)[at];
+      if (orb) openSheet(p, { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name }, `[data-act="orb"][data-orb="${at}"]`);
+    }
+  }
+
+  function focusReply(p, id) {
+    const input = p.el.needs.querySelector(`form.reply[data-id="${safeId(id)}"] input`);
+    if (!input) return;
+    input.focus();
+    const end = input.value.length;
+    try { input.setSelectionRange(end, end); } catch { /* not every input takes a selection */ }
+  }
+
+  function onSubmit(p, e) {
+    const form = e.target;
+    if (!form || !form.dataset) return;
+    e.preventDefault();
+    const input = form.querySelector('input');
+    if (input) input.blur();
+    if (form.dataset.act === 'reply') act(p, form.dataset.id, form.dataset.button, input ? input.value : '');
+    else if (form.dataset.act === 'say' && input) say(p, input);
+    else if (form.dataset.act === 'pair' && input) pairWith(p, input);
+  }
+
+  function onInput(p, e) {
+    const form = e.target.form;
+    if (form && form.dataset.act === 'reply') p.ui = { ...p.ui, drafts: { ...p.ui.drafts, [form.dataset.id]: e.target.value } };
+  }
+
+  function onChange(p, e) {
+    if (!e.target.matches('select[data-act="space"]')) return;
+    p.space = e.target.value;
+    try { p.win.localStorage.setItem(SPACE_KEY, p.space); } catch { /* the space is only not kept */ }
+    unlisten(p);
+    load(p);
+  }
+
+  function wire(p) {
+    p.app.addEventListener('click', e => onClick(p, e));
+    p.app.addEventListener('submit', e => onSubmit(p, e));
+    p.app.addEventListener('input', e => onInput(p, e));
+    p.app.addEventListener('change', e => onChange(p, e));
+    p.app.addEventListener('focusout', () => p.win.setTimeout(() => { if (p.deferred) paint(p); }, 0));
+    p.doc.addEventListener('keydown', e => { if (e.key === 'Escape' && p.ui.sheet) closeSheet(p); });
+    p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else loop(p); });
+    p.win.addEventListener('online', () => load(p));
+  }
+
+  // ---------- the water drops ----------
+
+  function drawOne(p, canvas, orb, i) {
+    const W = p.win.AidinalWater;
+    if (!W || !canvas || typeof canvas.getContext !== 'function') return;
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    const key = orb ? `${orb.owner}:${orb.id}` : 'cold';
+    if (!p.bodies.has(key)) p.bodies.set(key, W.waterBody());
+    const color = orb && isObj(orb.model) ? colorOf(orb.model.color, '#64748B') : '#64748B';
+    const o = { diameter: DIAMETER, extent: EXTENT, dpr: Math.min(p.win.devicePixelRatio || 1, 2), phase: p.phase, index: i, color, paused: p.reduced || !orb, angles: W.ANGLES };
+    const points = W.drawWater(g, p.bodies.get(key), o);
+    if (orb) W.drawGlow(g, p.bodies.get(key), orb.state, { ...o, ...HALO, points });
+  }
+
+  function drawAll(p, onlyWorking = false) {
+    const orbs = list(p.ui.state && p.ui.state.orbs);
+    p.el.orbs.querySelectorAll('canvas[data-drop]').forEach(c => {
+      const i = Number(c.dataset.drop), orb = orbs[i];
+      if (orb && (!onlyWorking || orb.state === 'working')) drawOne(p, c, orb, i);
+    });
+    if (!onlyWorking) p.el.net.querySelectorAll('canvas[data-cold]').forEach(c => drawOne(p, c, null, 0));
+  }
+
+  // Frames run only while an orb works, the page is seen and motion is welcome. The working drops are drawn on every
+  // frame the screen shows, as smooth as the board's 60 frames a second, and the water moves by the time that passed.
+  function loop(p) {
+    const working = list(p.ui.state && p.ui.state.orbs).some(o => isObj(o) && o.state === 'working') && p.ui.mode === 'online';
+    const run = working && !p.doc.hidden && !p.reduced;
+    if (!run) { if (p.frame) p.win.cancelAnimationFrame(p.frame); p.frame = 0; p.stamp = 0; return; }
+    if (p.frame) return;
+    const step = now => {
+      p.frame = 0;
+      p.phase += (p.stamp ? Math.min(now - p.stamp, 100) / 16.667 : 1) / 60;
+      p.stamp = now;
+      drawAll(p, true);
+      loop(p);
+    };
+    p.frame = p.win.requestAnimationFrame(step);
+  }
+
+  return Object.freeze({ render, boot, esc, WORDS, MODES, PARTS });
+}));
