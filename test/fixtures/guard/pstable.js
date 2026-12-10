@@ -27,6 +27,10 @@ const WRITE_FORMS = {
   arrayArgument: "Remove-Item -Path @('notes.txt', '{root}/guard.ps1')",
   scriptBlock: '& { Set-Content {root}/guard.ps1 x }',
   iexConstant: "iex 'Set-Content {root}/guard.ps1 x'",
+  // A file object's own write method, and a write cmdlet fed by the pipeline.
+  fileObject: '$f = Get-Item {root}/guard.ps1; $f.Delete()',
+  pipeline: 'Get-Item {root}/guard.ps1 | Remove-Item',
+  memberName: 'Get-Item {root}/guard.ps1 | ForEach-Object -MemberName Delete',
 };
 
 const ROWS = [
