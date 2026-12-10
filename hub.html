@@ -4,156 +4,377 @@
 <meta charset="utf-8">
 <title>Updates</title>
 <style>
-  /* The Updates orb. The window is as large as the screen and see-through; the orb sits in its middle and a line runs
-     from it to every worker orb. Orange means: this one needs you. */
+  /* The main orb. Its window is the size of the orb and see-through; only the circle takes clicks. The glass is Brady's
+     water (lib/water.js), drawn round a dark face that holds two things: Needs you, and the chat. The glow is the
+     state: orange when something needs you, mint while the main orb works on a message, white while it listens. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
-  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --o:#ff8a1f; --d:480px; }
+  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:512px; --x:1.13; caret-color:#c2efd0; }
   body.test { background:#1b2a3a; }
-  button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
-  button:focus-visible, input:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; background:none; border:0; padding:0; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  ::selection { background:#3b5346; color:#fff; }
+  [hidden] { display:none !important; }
 
-  svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-  line { stroke-width:1.5; stroke-linecap:round; opacity:.45; }
-  line.working { stroke-dasharray:2 10; stroke-width:2.5; opacity:.9; animation:flow 1s linear infinite; }
-  line.needs { stroke:var(--o); stroke-width:3; opacity:1; filter:drop-shadow(0 0 7px var(--o)); animation:glow 1.1s ease-in-out infinite; }
-  circle.needs { fill:none; stroke:var(--o); stroke-width:3; filter:drop-shadow(0 0 9px var(--o)); animation:glow 1.1s ease-in-out infinite; }
-  @keyframes flow { to { stroke-dashoffset:-24; } }
-  @keyframes glow { 0%,100% { opacity:.55; } 50% { opacity:1; } }
+  .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); cursor:grab; }
+  .blob.dragging { cursor:grabbing; }
+  /* the water is drawn larger than the glass so its waves and glow have room; one soft shadow beneath it */
+  .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x)); margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2);
+           pointer-events:none; filter:drop-shadow(0 12px 14px #040e1799); }
+  .face { position:absolute; inset:4.5%; border-radius:50%; overflow:hidden; cursor:default;
+          background:radial-gradient(circle at 50% 34%, #142019 0%, #0b100f 58%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), inset 0 10px 40px rgba(0,0,0,.55); }
+  .inner { position:absolute; left:11.5%; right:11.5%; top:6.5%; bottom:9%; display:flex; flex-direction:column; min-height:0; }
 
-  .hub { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); border-radius:50%;
-         background:radial-gradient(circle at 34% 26%, #f4fbff 0%, #b9c9d6 14%, #55636c 36%, #1b2327 62%, #0b0f10 100%); box-shadow:0 18px 36px rgba(0,0,0,.6); }
-  .hub::after { content:""; position:absolute; inset:-6px; border-radius:50%; border:2px solid transparent; pointer-events:none; }
-  body.needs .hub::after { border-color:var(--o); box-shadow:0 0 30px var(--o); animation:glow 1.1s ease-in-out infinite; }
-  body.busy .hub::after { border-color:#c2efd0; box-shadow:0 0 22px #c2efd0; animation:glow 1.5s ease-in-out infinite; }
-  body.listening .hub::after { border-color:#fff; box-shadow:0 0 34px #bff4ce; animation:none; }
-  .face { position:absolute; inset:3.5%; border-radius:50%; overflow:hidden; background:radial-gradient(circle at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%);
-          box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
-  .cap { position:absolute; left:0; right:0; top:6%; text-align:center; }
-  .cap b { font:normal 17px/1.1 Georgia,serif; letter-spacing:-.03em; }
-  .cap small { display:block; margin-top:2px; color:#8fa59a; font:10.5px/1.3 Consolas,monospace; }
-  .hide { position:absolute; right:27%; top:5.5%; width:22px; height:22px; border-radius:50%; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; }
-  .hide:hover { border-color:#fff; }
+  /* the head: the name, the space it shows, and in a workspace whose orbs */
+  .head { flex:none; display:flex; flex-direction:column; align-items:center; gap:7px; padding-bottom:10px; cursor:grab; }
+  .title { margin:0; font:normal 21px/1.1 Georgia,serif; letter-spacing:-.02em; }
+  .where { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
+  .space { appearance:none; -webkit-appearance:none; cursor:pointer; padding:3px 26px 4px 12px; border-radius:12px; border:1px solid #33463d; color:#d5e0d9; font-size:12px;
+           background:#0d1513 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23b4c9bc' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 10px center; }
+  .space:hover { border-color:#6f8f80; }
+  .space option { background:#0d1513; color:#eef2ed; }
+  .views { display:flex; gap:2px; padding:2px; border-radius:13px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
+  .views button { padding:2px 12px 3px; border-radius:10px; font-size:12px; line-height:1.3; color:#9fb4ac; }
+  .views button:hover { color:#eef2ed; }
+  .views button[aria-pressed="true"] { background:#c2efd0; color:#13221a; }
+  .hide { position:absolute; right:21%; top:7.4%; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
+  .hide:hover { border-color:#b9f4cf; color:#eef2ed; }
 
-  /* the widest clean block of text a circle can hold */
-  .body { position:absolute; left:12%; right:12%; top:17%; bottom:21%; display:flex; flex-direction:column; gap:8px; min-height:0; }
-  .feed { flex:0 0 auto; max-height:60%; overflow-y:auto; display:flex; flex-direction:column; gap:5px; }
-  .feed:empty { display:none; }
-  .msg { padding:6px 9px; border-radius:10px; background:#141d1b; border:1px solid #24322c; font-size:12.5px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
-  .msg.needs { color:#1a0f02; background:var(--o); border-color:var(--o); font-weight:600; }
-  .msg.you { color:#8fa59a; background:none; border-color:transparent; padding:0 9px; }
-  .msg .row { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; }
-  .msg button { padding:2px 9px 3px; border-radius:9px; background:#0a0f0e; color:#eef2ed; border:1px solid #3b5346; font-weight:400; font-size:12px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .msg button:hover { border-color:#fff; }
-  .list { flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:1px; }
-  .orb { display:grid; grid-template-columns:10px 1fr auto; gap:1px 8px; align-items:baseline; padding:4px 6px; border-radius:8px; text-align:left; width:100%; }
-  .orb:hover { background:#16211e; }
-  .orb i { width:8px; height:8px; border-radius:50%; align-self:center; grid-row:1 / 3; }
-  .orb b { font-weight:600; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .orb em { font:normal 10.5px/1.3 Consolas,monospace; color:#8fa59a; white-space:nowrap; }
-  .orb span { grid-column:2 / 4; color:#b4c9bc; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .orb.working em { color:#c2efd0; } .orb.needs em { color:var(--o); font-weight:700; } .orb.needs b { color:var(--o); }
-  .none { color:#8fa59a; text-align:center; padding:14px 0; }
+  /* Needs you: one line per thing that waits for the person, each with its buttons. It has the room first, and all of
+     the chat's while the chat is empty. A line cut at the scroll edge fades out, so it reads as more below. */
+  .asks { flex:0 1 auto; min-height:0; display:flex; flex-direction:column; }
+  .inner.quiet .asks { flex-grow:1; }
+  .inner.quiet .rule, .inner.quiet .talk { display:none; }
+  .asks h2 { flex:none; margin:0 0 6px; display:flex; align-items:center; gap:7px; font:600 12px/1.2 "Segoe UI",sans-serif; color:#9fb4ac; letter-spacing:.01em; }
+  .count { min-width:17px; height:17px; padding:0 4px; border-radius:9px; display:inline-grid; place-items:center; background:#ff8a1f; color:#1a0f02; font:700 10.5px/1 Consolas,monospace; }
+  .count.zero { background:#26332e; color:#9fb4ac; }
+  .lines { margin:0; padding:0 4px 0 0; list-style:none; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
+  .lines.fade-bottom { mask-image:linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+  .lines.fade-top { mask-image:linear-gradient(to bottom, transparent, #000 22px); }
+  .lines.fade-top.fade-bottom { mask-image:linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 30px), transparent); }
+  .line { display:grid; grid-template-columns:8px minmax(0, 1fr) auto; column-gap:9px; align-items:start; padding:5px 6px; border-radius:10px; }
+  .line:hover { background:rgba(255,255,255,.035); }
+  .line.open { background:#121a18; box-shadow:inset 0 0 0 1px #24322c; }
+  .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; background:#6f8f80; }
+  .words { min-width:0; }
+  .name { display:block; font-weight:600; font-size:12.5px; line-height:1.3; overflow-wrap:anywhere; }
+  .k-question .name { color:#ff8a1f; }
+  .k-failed .name { color:#ffa9a0; }
+  .text { display:block; color:#b4c9bc; font-size:12px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .detail { margin:4px 0 0; color:#dfe8e2; font-size:12px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+  .opts { margin:4px 0 0; padding-left:1.3em; color:#d5e0d9; font-size:12px; }
+  .btns { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; max-width:172px; }
+  .btn { padding:3px 9px 4px; border-radius:11px; border:1px solid #3b5346; font-size:12px; line-height:1.25; white-space:nowrap; }
+  .btn:hover { border-color:#b9f4cf; }
+  .btn.go { background:#c2efd0; border-color:#c2efd0; color:#13221a; font-weight:600; }
+  .btn.go:hover { background:#defde7; }
+  .btn svg { width:9px; height:9px; margin-left:5px; vertical-align:-1px; }
+  .reply { grid-column:2 / 4; display:flex; gap:6px; margin-top:6px; }
+  .reply input { flex:1; min-width:0; padding:5px 11px; border-radius:11px; border:1px solid #3b5346; background:rgba(255,255,255,.05); color:#eef2ed; user-select:text; -webkit-user-select:text; }
+  .reply input::placeholder, .box::placeholder { color:#7d9188; }
+  .calm { margin:2px 0 0; color:#8fa59a; font-size:12px; }
 
-  .ask { position:absolute; left:19%; right:19%; bottom:11.5%; }
-  .ask input { width:100%; padding:6px 12px; border-radius:14px; border:1px solid #3b5346; background:#0d1413; color:#eef2ed; font:inherit; }
-  .ask input::placeholder { color:#7e9388; }
-  .foot { position:absolute; left:24%; right:24%; bottom:5%; text-align:center; color:#8fa59a; font:10.5px/1.3 Consolas,monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .foot.on { color:#fff; } .foot.bad { color:#ffa9a0; }
-  ::-webkit-scrollbar { width:5px; } ::-webkit-scrollbar-thumb { background:#2c3d35; border-radius:3px; }
-  @media (prefers-reduced-motion:reduce) { line, circle, .hub::after { animation:none !important; } }
+  /* the chat: what room Needs you leaves, never less than two lines */
+  .rule { flex:none; height:1px; margin:9px 2px 8px; background:linear-gradient(90deg, transparent, #2c3b35 18%, #2c3b35 82%, transparent); }
+  .talk { flex:1 1 0; min-height:44px; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding:0 4px 2px 0; user-select:text; -webkit-user-select:text; }
+  .msg { margin:0; font-size:12.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msg.you { color:#9fb4ac; }
+  .msg .wait { margin-left:6px; color:#7d9188; font-size:11px; }
+  .msg .links { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; white-space:normal; }
+  .working { color:#c2efd0; font-size:12px; }
+  .say { flex:none; margin:5px 0 0; color:#8fa59a; font-size:11.5px; line-height:1.3; text-align:center; overflow-wrap:anywhere; }
+  .say:empty { display:none; }
+  .say.bad { color:#ffa9a0; }
+  .box { flex:none; align-self:center; width:84%; margin-top:5px; padding:7px 14px; border-radius:16px; border:1px solid #33463d; background:rgba(255,255,255,.04); color:#eef2ed;
+         user-select:text; -webkit-user-select:text; }
+  .box:hover { border-color:#4a6357; }
+  ::-webkit-scrollbar { width:5px; } ::-webkit-scrollbar-thumb { background:#2c3d35; border-radius:3px; } ::-webkit-scrollbar-track { background:transparent; }
 </style>
 </head>
 <body>
-<svg id="lines" aria-hidden="true"></svg>
-<div class="hub" id="hub" aria-label="Updates. Hold to talk, or type.">
-  <div class="face">
-    <div class="cap"><b>Updates</b><small id="count"></small></div>
-    <button class="hide" id="hide" aria-label="Hide the Updates orb" title="Hide. The tray icon brings it back.">–</button>
-    <div class="body">
-      <div class="feed" id="feed" role="log"></div>
-      <div class="list" id="list"></div>
+<div class="blob" id="blob" aria-label="The main orb. Drag its rim to move it, or hold its rim to talk.">
+  <canvas class="water" id="water" aria-hidden="true"></canvas>
+  <div class="face" id="face">
+    <div class="inner">
+      <header class="head" id="head">
+        <h1 class="title">Updates</h1>
+        <div class="where">
+          <select class="space" id="space" aria-label="The space the main orb shows"></select>
+          <div class="views" id="views" role="group" aria-label="Whose orbs" hidden>
+            <button type="button" data-view="everyone" aria-pressed="true">Everyone</button>
+            <button type="button" data-view="mine" aria-pressed="false">Only mine</button>
+          </div>
+        </div>
+      </header>
+      <section class="asks" aria-labelledby="asksHead">
+        <h2 id="asksHead">Needs you <span class="count zero" id="count">0</span></h2>
+        <ul class="lines" id="needs"></ul>
+      </section>
+      <div class="rule" aria-hidden="true"></div>
+      <div class="talk" id="talk" role="log" aria-live="polite" aria-label="The chat with the main orb"></div>
+      <p class="say" id="say" role="status"></p>
+      <input class="box" id="box" maxlength="4000" autocomplete="off" spellcheck="true" aria-label="A message for the main orb. Enter sends it.">
     </div>
-    <div class="ask"><input id="say" placeholder="Hold the orb to talk, or type here" autocomplete="off" spellcheck="false"></div>
-    <div class="foot" id="foot" role="status"></div>
+    <button class="hide" id="hide" type="button" aria-label="Hide the main orb. The tray icon brings it back." title="Hide the main orb. The tray icon brings it back.">
+      <svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true"><path d="M0 1h10" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
   </div>
 </div>
+<script src="/x/water.js"></script>
+<script src="/x/water-loop.js"></script>
 <script>
-const T = '__TOKEN__', shell = window.aidinal, $ = s => document.querySelector(s), hub = $('#hub');
+const T = '__TOKEN__', shell = window.aidinal, $ = s => document.querySelector(s), blob = $('#blob');
+const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const WORD = { idle: 'idle', working: 'working', done: 'done', waiting: 'needs you' };
-let D = { orbs: [], feed: [], accounts: [], ram: null }, drawn = {}, note = '', press = null;
-if (new URLSearchParams(location.search).has('test')) document.body.classList.add('test');
-
-function put(el, html) { if (drawn[el.id] !== html) { drawn[el.id] = html; el.innerHTML = html; return true; } return false; }
-function paint() {
-  const cx = innerWidth / 2, cy = innerHeight / 2, R = hub.offsetWidth / 2, any = D.orbs.some(o => o.needs);
-  document.body.classList.toggle('needs', any); document.body.classList.toggle('busy', !!D.busy && !any);
-  // a line from the hub's edge to each orb; an orb that needs you gets an orange ring as well
-  let s = '';
-  for (const o of D.orbs) { if (!o.shown) continue; const dx = o.x - cx, dy = o.y - cy, len = Math.hypot(dx, dy); if (len < R + 80) continue; const ux = dx / len, uy = dy / len;
-    s += `<line class="${o.needs ? 'needs' : o.state === 'working' ? 'working' : ''}" stroke="${esc(o.color)}" x1="${(cx + ux * (R + 8)).toFixed(1)}" y1="${(cy + uy * (R + 8)).toFixed(1)}" x2="${(o.x - ux * 66).toFixed(1)}" y2="${(o.y - uy * 66).toFixed(1)}"/>`;
-    if (o.needs) s += `<circle class="needs" cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="64"/>`; }
-  put($('#lines'), s);
-  const work = D.orbs.filter(o => o.state === 'working').length, need = D.orbs.filter(o => o.needs).length;
-  $('#count').textContent = D.orbs.length ? `${D.orbs.length} open · ${work} working · ${need} need you` : '';
-  put($('#list'), D.orbs.length ? D.orbs.map(o => `<button class="orb ${o.needs ? 'needs' : o.state}" data-key="${esc(o.key)}" title="Click to go to it. Double-click to open its last mock."><i style="background:${esc(o.color)}"></i><b>${esc(o.label)}</b><em>${esc(o.needs ? (o.state === 'waiting' ? 'needs you' : 'done') : WORD[o.state] || '')}${o.mb ? ' · ' + (o.mb >= 1024 ? (o.mb / 1024).toFixed(1) + ' GB' : o.mb + ' MB') : ''}</em><span>${esc(o.line)}</span></button>`).join('') : '<div class="none">No orbs are open yet. Tell me what you need done.</div>');
-  const last = [...D.feed.filter(m => m.kind === 'needs').reverse(), ...D.feed.filter(m => m.kind !== 'needs').slice(-3).reverse()];   // what needs you comes first
-  if (put($('#feed'), last.map(m => m.kind === 'needs'
-      ? `<div class="msg needs">${esc(m.text)}<div class="row">${m.mock ? `<button data-mock="${esc(m.key)}">Open its mock</button>` : ''}<button data-key="${esc(m.key)}">Go to it</button></div></div>`
-      : `<div class="msg ${m.kind === 'you' ? 'you' : ''}">${m.kind === 'you' ? 'You: ' : ''}${esc(m.text)}${(m.links || []).length ? `<div class="row">${m.links.map(l => `<button data-link="${esc(l)}" title="${esc(l)}">Open ${esc(l.split(/[\\/]/).filter(Boolean).pop())}</button>`).join('')}</div>` : ''}</div>`).join(''))) $('#feed').scrollTop = 0;
-  if (!note) { const gb = n => Math.round(n / 2 ** 30), acc = (D.accounts || []).map(a => a.label + ' ' + (a.week ? Math.round(a.week.used * 100) + '%' : '…')).join(' · ');
-    $('#foot').className = 'foot'; $('#foot').textContent = D.busy ? 'Thinking…' : [acc && 'Week: ' + acc, D.ram && 'Memory ' + gb(D.ram.total - D.ram.free) + ' of ' + gb(D.ram.total) + ' GB'].filter(Boolean).join('   '); }
-}
-function say(text, cls = 'on', ms = 0) { note = text; $('#foot').textContent = text; $('#foot').className = 'foot ' + cls; if (ms) setTimeout(() => { if (note === text) { note = ''; paint(); } }, ms); }
-if (shell) shell.onHub(d => { D = d; paint(); });
-window.addEventListener('resize', paint);
-
-// clicks: one click goes to the orb, a double click opens its last mock
-let clickTimer = 0;
-document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || !shell) return;
-  if (b.dataset.link) return shell.hubLink(b.dataset.link);
-  if (b.dataset.mock) return shell.hubMock(b.dataset.mock);
-  if (b.dataset.key) { const key = b.dataset.key; if (!b.classList.contains('orb')) return shell.hubGo(key); clearTimeout(clickTimer); clickTimer = setTimeout(() => shell.hubGo(key), 280); }
-});
-document.addEventListener('dblclick', e => { const b = e.target.closest('button.orb'); if (!b || !shell) return; clearTimeout(clickTimer); shell.hubMock(b.dataset.key); });
-$('#hide').onclick = () => shell && shell.hubHide();
-function send(text) { text = String(text || '').trim(); if (!text || !shell) return; if (D.busy) return say('Still thinking. Ask again in a moment.', 'bad', 3000); shell.hubAsk(text); note = ''; }
-$('#say').addEventListener('keydown', e => { if (e.key === 'Enter') { send($('#say').value); $('#say').value = ''; } });
-
-// outside the orb the window is empty: clicks there go to whatever is behind it
-if (shell) { let out = true; window.addEventListener('mousemove', e => { const r = hub.getBoundingClientRect(), o = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > r.width / 2 + 8; if (o !== out && !press) { out = o; shell.hubThrough(o); } }); }
-
-// talking: press and hold the orb. Let go and your words go straight to the Updates orb.
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+if (new URLSearchParams(location.search).has('test')) document.body.classList.add('test');
+let H = null, drawn = {}, sayTimer = 0;
+
+/* ---------- the water: Brady's drop as an open orb's ring, round the face. It shakes when dragged and takes each word ---------- */
+const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const MARGIN = 34;                    // the room round the glass for its waves and glow, in the window's own pixels
+const GLASS = [143, 163, 176];        // the main orb's own glass is steel, so orange and mint stay the state's
+let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
+let diameter = 512, view = WATER.orbView({ open: true, look, diameter, side: 580 }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0;
+const angles = new Map();
+const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
+const glowNow = () => (listening ? 'listening' : H && H.glow === 'needs' ? 'needs' : H && H.busy ? 'working' : 'idle');
+function sizeWater() {
+  const side = Math.min(innerWidth, innerHeight);
+  diameter = Math.max(200, side - 2 * MARGIN);
+  view = WATER.orbView({ open: true, look, diameter, side });
+  document.body.style.setProperty('--d', diameter + 'px'); document.body.style.setProperty('--x', String(view.extent));
+  draw();
+}
+function draw() {
+  const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 3, color: GLASS, paused: still(), angles: anglesFor(lv.samples) };
+  WATER.drawGlow(pen, drop, glowNow(), { ...o, points: WATER.drawWater(pen, drop, o) });
+}
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: !!(H && H.busy), energy: WATER.energy(drop) });
+function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
+function frame(now) {
+  const began = performance.now(), opts = { jiggle: look.jiggle };
+  let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; phase += dt / 60;
+  while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0, dragging: held }, s, opts); dt -= s; }
+  draw();
+  const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
+  if (next.log) console.warn(next.log);
+  frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
+}
+function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: still() }); run(); }
+// Each word the dictation program hears pushes the skin once; only its length arrives, never the word.
+function words(p) {
+  if (still()) return;
+  const lens = (p && Array.isArray(p.lens) ? p.lens : Array.isArray(p) ? p : typeof p === 'number' ? [p] : []).filter(n => typeof n === 'number' && Number.isFinite(n)).slice(0, 12);
+  for (const len of lens) drop = WATER.wordPush(drop, len, { strength: 1 }, Math.random);
+  run();
+}
+function hear(on) { listening = !!on; draw(); run(); }
+function applyLook(l) {
+  const o = l && typeof l === 'object' ? l : {};
+  look = WATER.readLook({ look: o }); reduce = ['on', 'off'].includes(o.reduceMotion) ? o.reduceMotion : 'system';
+  sizeWater(); run();
+}
+document.addEventListener('visibilitychange', run);
+calm.addEventListener('change', () => { draw(); run(); });
+window.addEventListener('resize', sizeWater);
+
+/* ---------- what the main orb holds: the header, Needs you and the chat, from the hub.state door ---------- */
+const LINK_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+const GO = new Set(['answer', 'yes', 'switch-account']);
+let replyOpen = null;                 // the line whose box is open: {id, button}
+let refreshing = null, again = false;
+async function refresh() {
+  if (refreshing) { again = true; return refreshing; }
+  refreshing = call('hub.state').then(s => { if (s && !s.error && s.v === 1) { const was = glowNow(); H = s; render(); if (glowNow() !== was) { draw(); nudge(.03); } run(); } });
+  await refreshing; refreshing = null;
+  if (again) { again = false; refresh(); }
+}
+function put(el, html) { if (drawn[el.id] === html) return false; drawn[el.id] = html; el.innerHTML = html; return true; }
+function render() { renderHead(); renderNeeds(); renderTalk(); edges(); }
+// The list fades at an edge where it holds more than it shows.
+function edges() {
+  const el = $('#needs'), below = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
+  el.classList.toggle('fade-top', el.scrollTop > 1); el.classList.toggle('fade-bottom', below);
+}
+function renderHead() {
+  put($('#space'), H.spaces.map(s => `<option value="${esc(s.id)}"${s.id === H.space ? ' selected' : ''}>${esc(s.label)}</option>`).join(''));
+  $('#space').value = H.space;
+  $('#views').hidden = H.space === 'personal';
+  document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === H.view)));
+  const key = H.talkKey ? `Hold ${H.talkKey} to talk, or type here` : 'Type here, and Enter sends it';
+  $('#box').placeholder = key;
+}
+// A line: its name, the words it says, its detail in full where it has more, a picker's choices, and its buttons. Its
+// full sentence is its title and the start of what a screen reader says.
+function lineHtml(l) {
+  const more = l.more ? `<p class="detail">${esc(l.more)}</p>` : '';
+  const opts = l.options.length ? `<ul class="opts" aria-label="Its choices, which you pick in the orb">${l.options.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : '';
+  const btns = l.buttons.map(b => `<button type="button" class="btn${GO.has(b.id) ? ' go' : ''}" data-b="${esc(b.id)}" data-words="${b.words ? 1 : ''}">${esc(b.label)}${b.id === 'open-mock' ? LINK_ICON : ''}</button>`).join('');
+  const style = l.color ? ` style="background:${esc(l.color)}"` : '';
+  const nameStyle = l.from && l.color ? ` style="color:${esc(l.color)}"` : '';
+  return `<li class="line k-${esc(l.kind)}" data-id="${esc(l.id)}" title="${esc(l.text)}"><i class="dot"${style}></i><div class="words"><b class="name"${nameStyle}>${esc(l.name)}</b>` +
+    `<span class="text">${esc(l.say)}</span>${more}${opts}</div><div class="btns">${btns}</div></li>`;
+}
+// A box open in a line keeps its words, and its focus, when the list is drawn again.
+function renderNeeds() {
+  const keep = replyOpen ? { ...replyOpen, value: ($('.reply input') || {}).value || '', focused: document.activeElement === $('.reply input') } : null;
+  const html = H.needs.length ? H.needs.map(lineHtml).join('') : '<li class="calm">Nothing needs you right now.</li>';
+  $('#count').textContent = String(H.needsCount); $('#count').classList.toggle('zero', !H.needsCount);
+  if (!put($('#needs'), html)) return;                  // the list as it was: an open box stays as it is
+  if (keep && H.needs.some(l => l.id === keep.id)) openReply(keep.id, keep.button, keep.value, keep.focused); else replyOpen = null;
+}
+function linkLabel(link) { const name = link.replace(/[?#].*$/, '').split(/[\\/]/).filter(Boolean).pop() || link; return /^https?:/.test(link) && name.includes('.') && !/\.(html?|png|pdf)$/i.test(name) ? link.replace(/^https?:\/\//, '').slice(0, 40) : name; }
+function msgHtml(m) {
+  const links = (m.links || []).length ? `<div class="links">${m.links.map(l => `<button type="button" class="btn" data-link="${esc(l)}" title="${esc(l)}">Open ${esc(linkLabel(l))}${LINK_ICON}</button>`).join('')}</div>` : '';
+  if (m.who === 'main') return `<p class="msg">${esc(m.text)}${links}</p>`;
+  const who = m.who === 'phone' ? 'From your phone: ' : 'You: ';
+  return `<p class="msg you">${who}${esc(m.text)}${m.queued ? '<span class="wait">waits for its turn</span>' : ''}</p>`;
+}
+function renderTalk() {
+  const el = $('#talk'), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const busy = H.busy ? '<p class="msg working">Working on your message.</p>' : H.paused ? '<p class="msg you">Your message waits for an account. See Needs you.</p>' : '';
+  // With nothing said yet and lines waiting, Needs you takes the chat's room; the box below still takes a message.
+  document.querySelector('.inner').classList.toggle('quiet', !H.chat.length && !busy && H.needs.length > 0);
+  const html = H.chat.length || busy ? H.chat.map(msgHtml).join('') + busy : '<p class="msg you">Ask what your orbs are doing, or tell me what you need done.</p>';
+  if (put(el, html) && stick) el.scrollTop = el.scrollHeight;
+}
+function tell(text, bad = false) {
+  const el = $('#say'); el.textContent = text || ''; el.classList.toggle('bad', !!bad);
+  clearTimeout(sayTimer); if (text) sayTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+}
+
+/* ---------- the buttons: every press goes to the shell, which acts through the Needs you list as it is now ---------- */
+function openReply(id, button, value = '', focus = true) {
+  document.querySelectorAll('.reply').forEach(r => r.remove()); document.querySelectorAll('.line.open').forEach(l => l.classList.remove('open'));
+  const li = [...document.querySelectorAll('.line')].find(x => x.dataset.id === id); if (!li) return;
+  const line = H.needs.find(l => l.id === id) || {}, key = H.talkKey ? `Hold ${H.talkKey} to answer, or type` : 'Type your answer';
+  const form = document.createElement('form'); form.className = 'reply';
+  form.innerHTML = `<input maxlength="4000" aria-label="${button === 'reword' ? 'The suggestion in your own words' : 'Your answer'}" placeholder="${esc(button === 'reword' ? 'Say it the way you want it' : key)}"><button type="submit" class="btn go">Send</button>`;
+  li.append(form); li.classList.add('open'); replyOpen = { id, button };
+  const opener = li.querySelector(`button[data-b="${button}"]`); if (opener) opener.hidden = true;   // the box is the answer now
+  const input = form.querySelector('input'); input.value = value || (button === 'reword' ? line.detail || '' : '');
+  form.addEventListener('submit', e => { e.preventDefault(); press(id, button, input.value); });
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { replyOpen = null; form.remove(); li.classList.remove('open'); if (opener) opener.hidden = false; edges(); } });
+  if (focus) input.focus();
+  edges();
+}
+async function press(id, button, words) {
+  const r = await call('hub.act', { id, button, ...(words !== undefined ? { words } : {}) });
+  if (r && r.ok) { if (replyOpen && replyOpen.id === id) replyOpen = null; tell(''); } else tell((r && (r.why || r.error)) || 'That did not work.', true);
+  refresh();
+}
+$('#needs').addEventListener('scroll', edges, { passive: true });
+window.addEventListener('resize', edges);
+$('#needs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-b]'), li = e.target.closest('.line'); if (!b || !li) return;
+  if (b.dataset.words) openReply(li.dataset.id, b.dataset.b); else press(li.dataset.id, b.dataset.b);
+});
+$('#talk').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-link]'); if (!b) return;
+  const r = await call('hub.link', { link: b.dataset.link }); if (r && r.error) tell(r.error, true);
+});
+$('#space').addEventListener('change', async e => { const r = await call('hub.space', { space: e.target.value }); if (r && r.error) tell(r.error, true); refresh(); });
+$('#views').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-view]'); if (!b) return;
+  const r = await call('hub.space', { view: b.dataset.view }); if (r && r.error) tell(r.error, true); refresh();
+});
+$('#hide').addEventListener('click', () => call('hub.hide'));
+$('#box').addEventListener('keydown', async e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const box = e.target, text = box.value; if (!text.trim()) return;
+  const r = await call('hub.say', { text });
+  if (r && r.ok) { box.value = ''; tell(r.queued ? 'It goes when the main orb has answered what came before.' : ''); } else tell((r && r.error) || 'The main orb did not take that.', true);
+  refresh();
+});
+
+/* ---------- the window: drag the rim or the head to move it; outside the circle clicks go to what is behind ---------- */
+let press0 = null, moveDx = 0, moveDy = 0, movePending = false;
+const ON_FACE = 'button, input, select, form, .lines, .talk, .views';
+function sendMove() { movePending = false; const dx = moveDx, dy = moveDy; moveDx = moveDy = 0; if (dx || dy) call('hub.move', { dx, dy }); }
+blob.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || press0 || e.target.closest(ON_FACE)) return;
+  const onHead = !!e.target.closest('#head'), onFace = !!e.target.closest('#face');
+  if (onFace && !onHead) return;
+  e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ }
+  const r = blob.getBoundingClientRect();
+  drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
+  const p = press0 = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap' };
+  p.timer = setTimeout(() => talk(p), 450);
+});
+window.addEventListener('pointermove', e => {
+  const p = press0; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
+  if (p.kind === 'tap' && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 6) return;
+  clearTimeout(p.timer); p.kind = 'drag'; blob.classList.add('dragging'); held = true;
+  const dx = e.screenX - p.lx, dy = e.screenY - p.ly; p.lx = e.screenX; p.ly = e.screenY;
+  moveDx += dx; moveDy += dy; if (!movePending) { movePending = true; requestAnimationFrame(sendMove); }
+  if (!still()) { drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; run(); }
+});
+function letGo(cancel) {
+  const p = press0; if (!p) return; press0 = null; clearTimeout(p.timer); clearTimeout(p.limit); blob.classList.remove('dragging'); held = false;
+  drop = WATER.release(drop, { jiggle: look.jiggle, paused: still() }); run();
+  if (p.kind === 'drag') { sendMove(); call('hub.settle'); }
+  if (p.kind === 'voice') { hear(false); p.cancel = cancel; if (p.rec && p.rec.state === 'recording') p.rec.stop(); }
+}
+window.addEventListener('pointerup', e => { if (press0 && press0.id === e.pointerId) letGo(false); });
+window.addEventListener('pointercancel', () => letGo(true));
+window.addEventListener('blur', () => letGo(true));
+if (shell) {
+  let out = true;
+  window.addEventListener('mousemove', e => {
+    const r = blob.getBoundingClientRect(), o = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > r.width / 2 + 10;
+    if (o !== out && !press0) { out = o; call('hub.through', { on: o }); }
+  });
+}
+
+/* ---------- holding the rim still talks: the words land in the box, and Enter sends them ---------- */
 async function transcribe(b) {
   const ac = new AudioContext(); let src; try { src = await ac.decodeAudioData(await b.arrayBuffer()); } finally { await ac.close(); }
   const n = Math.min(720000, Math.ceil(src.duration * 16000)), off = new OfflineAudioContext(1, n, 16000), source = off.createBufferSource(); source.buffer = src; source.connect(off.destination); source.start();
   const samples = (await off.startRendering()).getChannelData(0), pcm = new DataView(new ArrayBuffer(n * 2));
   for (let i = 0; i < n; i++) pcm.setInt16(i * 2, Math.round(clamp(samples[i], -1, 1) * 32767), true);
   const bytes = new Uint8Array(pcm.buffer); let str = ''; for (let i = 0; i < bytes.length; i += 16384) str += String.fromCharCode(...bytes.subarray(i, i + 16384));
-  const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm: btoa(str) }) }); const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'That did not work.'); return String(j.text || '').trim();
+  const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm: btoa(str) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'That did not work.');
+  return String(j.text || '').trim();
 }
-async function listen(p) {
-  p.voice = true; say('Asking for the microphone…');
+async function talk(p) {
+  p.kind = 'voice'; tell('Asking for the microphone.');
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); if (press !== p) { stream.getTracks().forEach(x => x.stop()); note = ''; paint(); return; }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); if (press0 !== p) { stream.getTracks().forEach(x => x.stop()); tell(''); return; }
     const rec = p.rec = new MediaRecorder(stream), chunks = [];
     rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    rec.onstop = async () => { stream.getTracks().forEach(x => x.stop()); if (!chunks.length) { note = ''; paint(); return; }
-      try { say('Turning your words into text…'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType })); if (!text) return say('No speech heard. Hold again to retry.', 'bad', 4000); note = ''; send(text); } catch (err) { say(err.message, 'bad', 6000); } };
-    rec.start(); document.body.classList.add('listening'); say('Listening. Let go when you are done.'); p.limit = setTimeout(() => { if (press === p) done(); }, 44500);
-  } catch { if (press === p) say('The microphone is not available. Type instead.', 'bad', 5000); }
+    rec.onstop = async () => {
+      stream.getTracks().forEach(x => x.stop()); if (p.cancel || !chunks.length) { tell(''); return; }
+      try { tell('Turning your words into text.'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType }));
+        if (!text) { tell('No speech was heard. Hold the rim again to talk.', true); return; }
+        const box = $('#box'); box.value = [box.value.trim(), text].filter(Boolean).join(' '); box.focus(); tell('Your words are in the box. Press Enter to send them.');
+      } catch (err) { tell(err.message, true); }
+    };
+    rec.start(); hear(true); tell('Listening. Let go when you are done.'); p.limit = setTimeout(() => { if (press0 === p) letGo(false); }, 44500);
+  } catch { if (press0 === p) tell('The microphone is not available here. Type instead.', true); }
 }
-function done() { const p = press; if (!p) return; press = null; clearTimeout(p.timer); clearTimeout(p.limit); document.body.classList.remove('listening'); if (p.rec && p.rec.state === 'recording') p.rec.stop(); else if (p.voice) { note = ''; paint(); } }
-hub.addEventListener('pointerdown', e => { if (e.button !== 0 || press || e.target.closest('button, input, .msg')) return; const p = press = { id: e.pointerId, x: e.screenX, y: e.screenY }; p.timer = setTimeout(() => listen(p), 450); });
-window.addEventListener('pointermove', e => { const p = press; if (p && !p.voice && Math.hypot(e.screenX - p.x, e.screenY - p.y) > 8) { clearTimeout(p.timer); press = null; } });
-window.addEventListener('pointerup', e => { if (press && press.id === e.pointerId) done(); });
-window.addEventListener('pointercancel', () => done());
-window.addEventListener('blur', () => done());
-paint();
+
+/* ---------- the shell's events ---------- */
+let soon = 0;
+const refreshSoon = () => { if (soon) return; soon = requestAnimationFrame(() => { soon = 0; refresh(); }); };
+if (shell && shell.on) {
+  shell.on('hub', refreshSoon);
+  shell.on('word', words);
+  shell.on('listening', on => hear(on === true || !!(on && on.on)));
+  shell.on('look', l => applyLook(l));
+}
+(async function boot() {
+  sizeWater();
+  await refresh();
+  applyLook(H && H.look);
+  nudge(.04);
+})();
 </script>
 </body>
 </html>

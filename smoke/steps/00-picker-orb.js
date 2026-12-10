@@ -1,11 +1,16 @@
 'use strict';
-// The picker lists the models. Picking one closes it and puts that orb on the desktop, open, with Claude Code running
-// in it. The orb's name never names a program, the star pins it and lets it go, folding keeps Claude Code running,
-// and its own close button closes it. Nothing is typed into Claude Code: with the real one, the orb meets its first
-// question in a temp folder and leaves it unanswered.
+// The picker lists the models and marks as ready to pick only the ones that are connected now; a click on a local model
+// that is not on this computer asks first, and nothing is downloaded before a Yes. For that, Ollama is a stand-in on
+// 127.0.0.1 for this step only, with one small model on its disk. Picking a model closes the picker and puts that orb on
+// the desktop, open, with Claude Code running in it. The orb's name never names a program, the star pins it and lets
+// it go, folding keeps Claude Code running, and its own close button closes it. Nothing is typed into Claude Code: with
+// the real one, the orb meets its first question in a temp folder and leaves it unanswered.
+const http = require('http');
 const { isProgramTitle } = require('../../lib/windows');
 
 const MODEL = 'sonnet';
+const ON_DISK = 'gemma4:e4b-it-qat';
+const NOT_ON_DISK = 'coder';
 const START_MS = 45000;                    // a real Claude Code can take a while to draw its first screen
 const SMALL = Object.freeze({ width: 230, height: 204 });
 const SCREEN_LINES = 14;
@@ -18,21 +23,74 @@ const SCREEN = `(() => {
   for (let i = 0; i < term.rows; i++) { const l = b.getLine(b.viewportY + i); if (l) lines.push(l.translateToString(true)); }
   return lines.filter(x => x.trim()).slice(0, ${SCREEN_LINES}).join('\\n');
 })()`;
+const MARKED = "[...document.querySelectorAll('.orb')].filter(o => o.dataset.connected).map(o => o.dataset.model).join(',')";
 
 const namesProgram = text => PROGRAM.test(text) || String(text).split(SEPARATOR).some(isProgramTitle);
 const click = (h, win, selector) => h.js(win, `document.querySelector(${JSON.stringify(selector)}).click(); 1`);
 
+// A stand-in Ollama for this step: one small model on its disk, nothing loaded, and every request it hears kept.
+function standInOllama() {
+  const heard = [];
+  const server = http.createServer((req, res) => {
+    heard.push(`${req.method} ${req.url}`);
+    const body = req.url === '/api/tags' ? { models: [{ name: ON_DISK, size: 6e9 }] } : req.url === '/api/ps' ? { models: [] } : {};
+    res.writeHead(req.url === '/api/tags' || req.url === '/api/ps' ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}`, heard, close: () => new Promise(r => server.close(() => r())) }));
+  });
+}
+
+// A press and a let-go on one model's drop, as a click is, through in-page pointer events.
+const pressModel = id => `(() => { const b = document.querySelector('.orb[data-model="${id}"]'), r = b.getBoundingClientRect();
+  const fire = type => b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 31, pointerType: 'mouse', isPrimary: true,
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  fire('pointerdown'); fire('pointerup'); return 1; })()`;
+
+// The picker marks exactly the models ctx.models says are connected, and a model that needs a download asks first.
+async function asksBeforeDownload(h, picker, ollama) {
+  const { ctx } = h;
+  const connected = ctx.models.connected().join(',');
+  const marked = await h.until(() => h.js(picker, `(${MARKED}) === ${JSON.stringify(connected)} ? ${MARKED} || '(none)' : ''`), { what: `the picker to mark ${connected || 'no model'} as connected` });
+  h.assert(connected.split(',').includes('gemma4'), `The model on the stand-in's disk is not connected: ${connected}.`);
+  await h.js(picker, pressModel(NOT_ON_DISK));
+  const say = await h.until(() => h.js(picker, "document.querySelector('#ask').hidden ? '' : document.querySelector('#askSay').textContent"), { what: 'the picker to ask before a download' });
+  h.assert(/^Download .+\? It is a \d+ GB download/.test(say), `The picker asked: ${say}`);
+  await h.wait(500);
+  const model = ctx.models.list().find(m => m.id === NOT_ON_DISK);
+  h.assert(!model.pulling && !ollama.heard.some(r => r.startsWith('POST')) && ![...ctx.orbs.values()].some(r => r.id === NOT_ON_DISK), 'Something was downloaded or opened before Yes.');
+  await click(h, picker, '#askNo');
+  h.assert(await h.js(picker, "document.querySelector('#ask').hidden"), 'Not now did not put the question away.');
+  h.note(`The picker marks ${marked} as connected, as ctx.models does; a click on a model that is not on this computer asked "${say}" and nothing was downloaded.`);
+}
+
 async function pick(h) {
   const { ctx } = h;
-  const picker = ctx.showPicker();
-  h.assert(ctx.kindOf(picker) === 'picker', 'The picker window was not made by the window factory.');
-  const count = await h.until(() => h.js(picker, "document.querySelectorAll('.orb').length").catch(() => 0), { what: 'the picker to list the models' });
-  h.note(`The picker lists ${count} models.`);
-  await h.js(picker, `window.aidinal.pick(${JSON.stringify(MODEL)}); 1`);
-  const rec = await h.until(() => [...ctx.orbs.values()].find(r => r.id === MODEL), { what: 'the picked orb' });
-  await h.until(() => picker.isDestroyed(), { what: 'the picker to close' });
-  h.assert(ctx.kindOf(rec.win) === 'orb', 'The orb window was not made by the window factory.');
-  return rec;
+  const ollama = await standInOllama();
+  const was = ctx.cfg.ollama;
+  ctx.cfg.ollama = ollama.url;
+  try {
+    // A read already under way may still be from the old address, so Ollama is asked twice.
+    await ctx.models.refresh();
+    await ctx.models.refresh();
+    const picker = ctx.showPicker();
+    h.assert(ctx.kindOf(picker) === 'picker', 'The picker window was not made by the window factory.');
+    const count = await h.until(() => h.js(picker, "document.querySelectorAll('.orb').length").catch(() => 0), { what: 'the picker to list the models' });
+    h.note(`The picker lists ${count} models.`);
+    await asksBeforeDownload(h, picker, ollama);
+    await h.js(picker, `window.aidinal.pick(${JSON.stringify(MODEL)}); 1`);
+    const rec = await h.until(() => [...ctx.orbs.values()].find(r => r.id === MODEL), { what: 'the picked orb' });
+    await h.until(() => picker.isDestroyed(), { what: 'the picker to close' });
+    h.assert(ctx.kindOf(rec.win) === 'orb', 'The orb window was not made by the window factory.');
+    return rec;
+  } finally {
+    ctx.cfg.ollama = was;
+    await ollama.close();
+    await ctx.models.refresh();
+    await ctx.models.refresh();
+  }
 }
 
 // The orb opens with Claude Code running; when it does not and the start gate refused it, the failure says why.
@@ -75,7 +133,7 @@ async function closeByButton(h, rec) {
 }
 
 module.exports = {
-  timeout: 110000,
+  timeout: 140000,
   async run(h) {
     const rec = await pick(h);
     await opened(h, rec);
