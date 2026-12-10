@@ -75,7 +75,7 @@ tailscale serve --https=8443 off
 | `models.json` | The models an orb can run, with each one's colour, kind, cost, what it is good at and its usage limit keys. |
 | `shortcuts.json` | Every key and gesture, which drive the orb's own keys, the key helper and the Commands list. |
 | `guard.ps1` | The Approve guard, a PreToolUse hook: a send, a spend, a ship, driving the screen or a change to Aidinal's own files waits for the person's Approve. |
-| `guard/` | The guard's parts, which guard.ps1 loads in this order: util, rules, paths, words, programs, inner, writes, commands, ships, drive, connectors, say, log, window and check. |
+| `guard/` | The guard's parts, which guard.ps1 loads in this order: util, rules, paths, words, psread, pswalk, programs, ruletext, gitstate, inner, runners, valuerun, writes, sed, anywrite, loops, runwritten, capscan, commands, ships, drive, connectors, say, log, window and check. |
 | `guard-rules.json` | What the guard judges: the programs that send, spend and ship, the connectors, the screen and browser tools, and the files it protects. |
 | `accounts.ps1` | Sign-in slots: each account signed in once, in its own folder, for CLAUDE_CONFIG_DIR. |
 | `aidinal.vbs` | Starts Aidinal from the folder it is in. |
