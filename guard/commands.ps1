@@ -11,7 +11,8 @@ $script:ExeRx = '(?:\.(?:cmd|exe|ps1))?["'']?'
 # A package manager's options before its subcommand, each with or without a value, as in guard-rules.json's {opts}.
 $script:RunnerOpts = '(?:\s+--?\w[\w-]*(?:=\S+|\s+(?!-)[^\s;&|]+)?)*'
 # A push's arguments run to the end of its statement. An & or | that belongs to a redirection (2>&1, &>, >|) stays in.
-$script:PushRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+push(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
+# git send-pack is a push too: git send-pack <repository> <ref>... (R8 judges it like git push).
+$script:PushRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:push|send-pack)(?![\w-])(?<rest>(?:[^\n;&|)]|(?<=[<>])&|&(?=>)|(?<=>)\|)*)')
 # A command before the push that can move HEAD or a branch, so a check of HEAD no longer covers what is pushed.
 $script:MovesHeadRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:commit|merge|rebase|cherry-pick|am|reset|pull|checkout|switch|revert|update-ref|symbolic-ref|branch)(?![\w-])|\b(?:npm|yarn|pnpm)' + $script:ExeRx + $script:RunnerOpts + '\s+version\b')
 $script:CdRx = New-Regex '(?:^|[;&|(\n])\s*(?<cd>cd|chdir|pushd|sl|Set-Location|Push-Location)(?:\s+/d)?\s+(?:-(?:Literal)?Path\s+)?(?<path>"[^"]*"|''[^'']*''|[^\s;&|)]+)'

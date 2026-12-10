@@ -356,9 +356,10 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
   if ($i -lt 0) { return $false }
   $any = $script:ANY; $prog = [string]$words[$i]
   $rest = Get-WordsFrom $words ($i + 1)
-  # The program is a deciding place: one the guard cannot name could be any program, in every shell. In loose text (a
-  # commit message that starts with $VAR) it counts only where a ship program in its place would ship.
-  if ($prog.Contains($any)) {
+  # The program is a deciding place: one the guard cannot name could be any program, in every shell, and so could a
+  # glob (gi? push origin main). In loose text (a commit message that starts with $VAR) it counts only where a ship
+  # program in its place would ship.
+  if ($prog.Contains($any) -or (Test-GlobProgram $prog $shell)) {
     if ($loose) { return (Test-RemapShips $words $rules) }
     return $true
   }
@@ -383,6 +384,9 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
   if ($script:SubcommandTools.ContainsKey($name)) {
     $subs = Get-SubcommandWords $rest $name ($script:SubcommandTools[$name])
     foreach ($s in $subs) { if ($s.Contains($any)) { return $true } }
+    # A glob as the subcommand (git pu?h), or among a push's options (git push --forc?), is no word the guard can read.
+    if ($subs.Count -gt 0 -and (Test-GlobWord ([string]$subs[0]))) { return $true }
+    if ($name -eq 'git' -and $subs.Count -gt 0 -and $subs[0] -in 'push', 'send-pack') { return (Test-GlobOption $rest) }
     return $false
   }
   if ($script:DeployTools -contains $name) {
@@ -393,7 +397,25 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
       if ($s.StartsWith('-') -and -not $s.Contains('=') -and $rules.Ship.valueOptions -contains $s) { $skip = $true; continue }
       if ($s.Contains($any)) { return $true }
     }
+    # A ship's flag with a glob (vercel --pro?) could be any flag.
+    return (Test-GlobOption $rest)
   }
+  return $false
+}
+
+# A shell glob: *, ?, or a bracket class ([ab]). [ and [[ alone are the test command.
+$script:GlobWordRx = New-Regex '[*?]|\[[^\]]*\]'
+function Test-GlobWord([string]$w) { return ($w.IndexOfAny([char[]]'*?[') -ge 0 -and $script:GlobWordRx.IsMatch($w)) }
+
+# Whether a program word is a glob (gi? push origin main). PowerShell's ? (Where-Object) is an alias, not a glob.
+function Test-GlobProgram([string]$prog, [string]$shell) {
+  if ($shell -eq 'powershell' -and $prog -eq '?') { return $false }
+  return (Test-GlobWord $prog)
+}
+
+# Whether an option word holds a glob (vercel --pro?, git push --forc?).
+function Test-GlobOption($rest) {
+  foreach ($w in $rest) { $s = [string]$w; if ($s.StartsWith('-') -and (Test-GlobWord $s)) { return $true } }
   return $false
 }
 

@@ -7,7 +7,8 @@ function Read-PushArgs([string[]]$toks) {
   $pos = [System.Collections.ArrayList]::new(); $all = $false; $skip = ''; $repo = ''; $delete = $false
   foreach ($t in $toks) {
     if ($skip) { if ($skip -eq 'repo') { $repo = $t }; $skip = ''; continue }
-    if ($t -in '--all', '--mirror', '--branches') { $all = $true; continue }
+    # git send-pack --stdin reads the refs it pushes from stdin, which may name any branch.
+    if ($t -in '--all', '--mirror', '--branches', '--stdin') { $all = $true; continue }
     if ($t -in '-d', '--delete') { $delete = $true; continue }
     # --repo=<repository> stands for the repository argument when none is given (git push --repo=URL).
     if ($t -eq '--repo') { $skip = 'repo'; continue }
@@ -247,7 +248,7 @@ function New-UnknownPush([int]$index, [string]$dir, $rules) {
 # whose subcommand is push (see Add-RuleCommand). A push named in an argument (echo git push ...) is not.
 function Test-GitPushAt($gits, [int]$index) {
   foreach ($g in $gits) {
-    if ($null -ne $g -and $g.sub -eq 'push' -and $null -ne $g['at'] -and $index -ge $g.at -and $index -lt $g.end) { return $true }
+    if ($null -ne $g -and $g.sub -in 'push', 'send-pack' -and $null -ne $g['at'] -and $index -ge $g.at -and $index -lt $g.end) { return $true }
   }
   return $false
 }

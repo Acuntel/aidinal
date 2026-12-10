@@ -187,7 +187,7 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   $name = if ($i -ge 0) { Get-ProgramName ([string]$c.words[$i]) } else { '' }
   # The checks below run for every command, so each is tried only when a cheap look says it can matter.
   $joined = $c.words -join ' '
-  if ($c.unsure -or $rt.wild -or $name -eq 'git' -or $joined.IndexOf($script:ANY) -ge 0 -or $script:AliasPrograms -contains $name -or
+  if ($c.unsure -or $rt.wild -or $name -eq 'git' -or $joined.IndexOf($script:ANY) -ge 0 -or $script:AliasPrograms -contains $name -or $joined.IndexOfAny($script:GlobChars) -ge 0 -or
     ($rt.shell -eq 'powershell' -and $joined.IndexOf('Diagnostics.Process', [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
     if (Test-RuleUnsure $rt $c $k $name) { $rt.unsure = $true }
   }
@@ -271,6 +271,8 @@ function Get-GitCall($words, [int]$i) {
   return $g
 }
 
+# The characters a glob holds (see Test-GlobWord): a glob may stand in a deciding place.
+$script:GlobChars = [char[]]'*?['
 # The characters that make a word one a loose reading may need (see Add-LooseWords).
 $script:LooseChars = [char[]]" `t;&|"
 
@@ -281,7 +283,7 @@ function Test-RuleUnsure($rt, $c, [int]$k, [string]$name) {
   if ($c.unsure) { return $true }
   $joined = $c.words -join ' '
   # Only a command holding an expansion, or one that can name another program (git -c alias., alias), can be unsure.
-  if (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name) -and
+  if (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name -or $joined.IndexOfAny($script:GlobChars) -ge 0) -and
     (Test-UnsureWords $c.words $rt.shell $rt.rules ($rt.read.calls.ContainsKey($k)) $rt.looseMode)) { return $true }
   if ($rt.wild -and $name -eq 'git') { return $true }
   if ($rt.remap -and (Test-RemapShips $c.words $rt.rules)) { return $true }

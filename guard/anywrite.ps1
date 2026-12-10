@@ -151,11 +151,49 @@ function Add-AnyArgWrites($out, $words, [int]$i, [string]$name, [string]$shell) 
   }
   # An extractor given no folder unpacks into the working folder, placed like any other write.
   if (Test-ExtractsHere $name $args2) { [void]$out.Add(@{ path = '.'; reach = 'yes'; literal = $false; any = $true }) }
+  # A decompressor writes each input's path without its suffix (gunzip lib/hook-run.js.gz writes lib/hook-run.js).
+  foreach ($p in (Get-DecompressedPaths $name $args2)) { [void]$out.Add(@{ path = $p; reach = $false; literal = $false; any = $true }) }
+}
+
+# Programs that always decompress, and those that do with -d (--decompress, --uncompress, or d in a short group).
+$script:Decompressors = @('gunzip', 'bunzip2', 'unxz', 'unlzma', 'unzstd', 'uncompress', 'unlz4', 'unpigz', 'lbunzip2')
+$script:DecompressWithD = @('gzip', 'bzip2', 'xz', 'lzma', 'zstd', 'lz4', 'pigz', 'pbzip2', 'lbzip2', 'compress', 'lzip', 'plzip')
+# A compressed file's suffix, and the tar suffixes that stand for .tar.gz and the like.
+$script:PackedSuffixRx = New-Regex '\.(?:gz|z|bz2|bz|xz|lzma|lz|zst|zstd|lz4)$'
+$script:PackedTarRx = New-Regex '\.t(?:gz|az|bz2?|xz|lz|zst)$'
+
+# The files a decompressor writes: each input's path without its suffix (.tgz becomes .tar, and -S or --suffix names
+# another suffix), none when it only writes to stdout, tests or lists (-c, -t, -l).
+function Get-DecompressedPaths([string]$name, $args2) {
+  $always = $script:Decompressors -contains $name
+  if (-not $always -and $script:DecompressWithD -notcontains $name) { return , @() }
+  $decompress = $always; $suffix = ''; $files = [System.Collections.ArrayList]::new()
+  for ($k = 0; $k -lt $args2.Count; $k++) {
+    $w = [string]$args2[$k]
+    if ($w -cin '-S', '--suffix' -and $k + 1 -lt $args2.Count) { $k++; $suffix = [string]$args2[$k]; continue }
+    if ($w -like '--suffix=*') { $suffix = $w.Substring(9); continue }
+    if ($w -cin '--decompress', '--uncompress') { $decompress = $true; continue }
+    if ($w -cin '--stdout', '--to-stdout', '--test', '--list') { return , @() }
+    if ($w -cmatch '^-[a-zA-Z0-9]+$') {
+      if ($w -cmatch '^-[a-zA-Z0-9]*[ctl]') { return , @() }
+      if ($w.Contains('d')) { $decompress = $true }
+      continue
+    }
+    if (-not $w.StartsWith('-')) { [void]$files.Add($w) }
+  }
+  if (-not $decompress) { return , @() }
+  $out = [System.Collections.ArrayList]::new()
+  foreach ($f in $files) {
+    if ($suffix -and $f.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase) -and $f.Length -gt $suffix.Length) { [void]$out.Add($f.Substring(0, $f.Length - $suffix.Length)); continue }
+    if ($script:PackedTarRx.IsMatch($f)) { [void]$out.Add($script:PackedTarRx.Replace($f, '.tar')); continue }
+    if ($script:PackedSuffixRx.IsMatch($f)) { [void]$out.Add($script:PackedSuffixRx.Replace($f, '')) }
+  }
+  return , @($out)
 }
 
 # Whether an archive tool unpacks into the folder it runs in: tar (bsdtar, gtar) extracting with no -C or --directory,
 # unzip with no -d (and not only listing, testing or printing), 7z x or e with no -o, jar x with no -C or --dir, cpio
-# -i with no -D, ar x with no --output, and Expand-Archive with no destination.
+# -i with no -D, ar x with no --output, pax -r, and Expand-Archive with no destination.
 function Test-ExtractsHere([string]$name, $args2) {
   $a = @(foreach ($x in $args2) { [string]$x })
   switch -Regex ($name) {
@@ -163,6 +201,8 @@ function Test-ExtractsHere([string]$name, $args2) {
     '^unzip$' { return (-not (Test-AnyWord $a '^-(?:d.*|[a-zA-Z]*[ltpvcZ][a-zA-Z]*)$')) }
     '^7z[ar]?$' { return ((Get-FirstPlainWord $a) -in 'x', 'e' -and -not (Test-AnyWord $a '^-o.+$')) }
     '^jar$' { return ((Get-FirstPlainWord $a -dashed) -match '^(?:-?[a-wyz]*x[a-z]*|--extract)$' -and -not (Test-AnyWord $a '^(?:-C|--dir(?:=.*)?)$')) }
+    # pax -r reads an archive and extracts it here; with -w too (-rw) it copies into the folder its last word names.
+    '^pax$' { return ((Test-AnyWord $a '^-[a-zA-Z]*r[a-zA-Z]*$') -and -not (Test-AnyWord $a '^-[a-zA-Z]*w[a-zA-Z]*$')) }
     '^cpio$' { return ((Test-AnyWord $a '^(?:-[a-zA-Z]*i[a-zA-Z]*|--extract)$') -and -not (Test-AnyWord $a '^(?:-D.*|--directory(?:=.*)?)$')) }
     '^ar$' { return ((Get-FirstPlainWord $a -dashed) -match '^-?[a-wyz]*x[a-z]*$' -and -not (Test-AnyWord $a '^--output(?:=.*)?$')) }
     '^expand-archive$' { return (Test-ExpandHere $a) }
