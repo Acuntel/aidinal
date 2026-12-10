@@ -364,7 +364,7 @@ function Test-RemapShips($words, $rules) {
 # Whether one simple command holds an expansion the guard cannot read where it could make the command ship: as the
 # program (run by bash, or by PowerShell's &), as the subcommand of git or a package manager or the script it runs,
 # among a deploy tool's arguments, or an alias (git -c alias., alias, Set-Alias) that names a ship program.
-function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$loose = $false) {
+function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$loose = $false, [string]$dir = '') {
   $i = Find-ProgramIndex $words
   if ($i -lt 0) { return $false }
   $any = $script:ANY; $prog = [string]$words[$i]
@@ -399,6 +399,8 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
     foreach ($s in $subs) { if ($s.Contains($any)) { return $true } }
     # A glob as the subcommand (git pu?h), or among a push's options (git push --forc?), is no word the guard can read.
     # A glob as the subcommand (git pu?h) or the script a package manager runs (npm run deplo?) is no word the guard can read.
+    # pnpm run /regex/ runs every script whose name matches: read from package.json (see Test-PnpmRegexShips).
+    if ($name -eq 'pnpm' -and $subs.Count -ge 2 -and [string]$subs[0] -in 'run', 'run-script' -and ([string]$subs[1]) -match '^/(?<rx>.+)/$') { return (Test-PnpmRegexShips $Matches['rx'] $dir $rules) }
     $globAt = if ($name -in 'npm', 'pnpm', 'yarn', 'bun') { $subs.Count } else { [Math]::Min(1, $subs.Count) }
     for ($k = 0; $k -lt $globAt; $k++) { if (Test-GlobWord ([string]$subs[$k])) { return $true } }
     if ($name -eq 'git' -and $subs.Count -gt 0 -and $subs[0] -in 'push', 'send-pack') { return (Test-GlobOption $rest) }
@@ -431,6 +433,22 @@ function Test-GlobProgram([string]$prog, [string]$shell) {
 # Whether an option word holds a glob (vercel --pro?, git push --forc?).
 function Test-GlobOption($rest) {
   foreach ($w in $rest) { $s = [string]$w; if ($s.StartsWith('-') -and (Test-GlobWord $s)) { return $true } }
+  return $false
+}
+
+# pnpm run /regex/ (pnpm's selector): whether a script it runs could ship. The script names come from package.json
+# in the folder the command runs in; a ship script that matches, a package.json the guard cannot read, or a pattern
+# .NET cannot read means it could.
+function Test-PnpmRegexShips([string]$pattern, [string]$dir, $rules) {
+  if (-not $dir) { return $true }
+  $pkg = Read-JsonFile (Join-Path $dir 'package.json')
+  $scripts = if ($null -ne $pkg) { Get-Prop $pkg 'scripts' } else { $null }
+  if ($scripts -isnot [System.Management.Automation.PSCustomObject]) { return $true }
+  try { $rx = New-Object Text.RegularExpressions.Regex($pattern, [Text.RegularExpressions.RegexOptions]::None, $script:REGEX_TIMEOUT) } catch { return $true }
+  foreach ($p in $scripts.PSObject.Properties) {
+    try { $hit = $rx.IsMatch($p.Name) } catch { return $true }
+    if ($hit -and (Test-ShipText ('pnpm run ' + $p.Name) $rules)) { return $true }
+  }
   return $false
 }
 

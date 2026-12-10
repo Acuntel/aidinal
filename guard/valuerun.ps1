@@ -37,7 +37,7 @@ $script:GitOwnValueOptions = @('-C', '-c', '--git-dir', '--work-tree', '--namesp
 function New-GitValueText([string]$value) {
   $t = $value.Trim()
   if ($t.StartsWith('!')) { $t = $t.Substring(1) }
-  return (New-ShellText $t $true)
+  return ((New-ShellText $t $true) + @{ value = $true })
 }
 
 # The value of key=value given to git -c (or clone -c) when git runs it, or $null.

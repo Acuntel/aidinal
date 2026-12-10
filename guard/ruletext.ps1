@@ -186,6 +186,8 @@ function Add-RuleOperator($rt, [string]$p) {
 function Add-RuleCommand($rt, $p, [int]$k) {
   $st = $rt.st
   $rt.before[$k] = @{ cds = $st.cds; lost = $st.lost; ix = $rt.sb.Length; drives = $rt.drives; after = $rt.after }
+  # The folder a package script is looked up in (see Test-PackageScriptReads).
+  $script:RunDir = if ($null -ne $rt.ctx -and -not $st.lost) { [string](Get-WriteBase $st.cds $rt.ctx) } else { '' }
   $c = Convert-SimpleCommand $p $rt.shell $rt.rules
   $i = Find-ProgramIndex $c.words
   $name = if ($i -ge 0) { Get-ProgramName ([string]$c.words[$i]) } else { '' }
@@ -295,7 +297,7 @@ function Test-RuleUnsure($rt, $c, [int]$k, [string]$name) {
   $joined = $c.words -join ' '
   # Only a command holding an expansion, or one that can name another program (git -c alias., alias), can be unsure.
   if (($joined.Contains($script:ANY) -or $name -eq 'git' -or $script:AliasPrograms -contains $name -or $joined.IndexOfAny($script:GlobChars) -ge 0) -and
-    (Test-UnsureWords $c.words $rt.shell $rt.rules ($rt.read.calls.ContainsKey($k)) $rt.looseMode)) { return $true }
+    (Test-UnsureWords $c.words $rt.shell $rt.rules ($rt.read.calls.ContainsKey($k)) $rt.looseMode $(if ($null -ne $rt.ctx -and -not $rt.st.lost -and $name -eq 'pnpm') { [string](Get-WriteBase $rt.st.cds $rt.ctx) } else { '' }))) { return $true }
   if ($rt.wild -and $name -eq 'git') { return $true }
   if ($rt.remap -and (Test-RemapShips $c.words $rt.rules)) { return $true }
   if ($rt.shell -eq 'powershell' -and $joined.IndexOf('Diagnostics.Process', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
@@ -312,7 +314,11 @@ function Add-RuleNested($rt, $c, [int]$k, $envStdin) {
   $inherit = $null
   foreach ($n in $c.nested) { if ($n.mode -eq 'full') { $s = Get-CommandStdin $rt $k; if ($s.text -or $s.unsure) { $inherit = $s }; break } }
   foreach ($n in $c.nested) {
-    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']); args = $n['args']; lang = $n['lang']; stdin = $inherit })
+    # A value git runs at the repository's top, named inside loose text (an argument that may be a command, such as a
+    # log line that quotes git config core.pager 'git push'), is judged in the loose text's own folder: the loose text is
+    # a guess, and its push is judged by where it goes.
+    $moved = [bool]$n['moved'] -and -not ($rt.looseMode -and $n['value'])
+    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or $moved); args = $n['args']; lang = $n['lang']; stdin = $inherit })
     if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules $rt.ctx }
     if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true }
   }

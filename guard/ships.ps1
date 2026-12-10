@@ -391,8 +391,11 @@ function Read-OrbJson($ctx, [string]$name) {
 function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   if (-not $ship.checkable) { return $false }
   # The ship's own runner (npx --yes, pnpm dlx, bunx, npm exec, env NAME=value) is part of the ship, not a command
-  # before it.
-  $before = $script:ShipRunnerTailRx.Replace($cmd.Substring(0, $ship.index), '')
+  # before it, when its options change neither the package, its folder nor the code node loads (see ShipRunnerTailRx).
+  # Anything else left in the ship's own simple command (npx --package=evil, NODE_OPTIONS=..., env -C) is a command
+  # before the ship.
+  $before = $script:ShipRunnerTailRx.Replace((Get-ShipBeforeText $cmd $ship.index), '')
+  if ($ship.kind -ne 'push' -and $script:ShipLeftRx.IsMatch($before)) { return $false }
   if ($script:MovesHeadRx.IsMatch($before) -or $script:NestedShellRx.IsMatch($before) -or (Test-UnplacedCd $cmd $ship.index)) { return $false }
   if ($ship.kind -ne 'push' -and ($script:DirtiesTreeRx.IsMatch($before) -or -not (Test-OnlyChecksBefore $before $ctx))) { return $false }
   $checks = Read-OrbJson $ctx 'checks.json'
@@ -415,11 +418,50 @@ function Test-FreshCheck($ship, [string]$cmd, $ctx, $writes = $null) {
   return ([bool]$tree -and $tree -ceq (Get-GitTree $git.top $ctx))
 }
 
-# The runner words that end the text before a ship, in the ship's own simple command: assignments, then npx, pnpx or
-# bunx, pnpm dlx or yarn dlx, npm exec or npm x, or env, each with options that take no separate value (env's
-# -C, --chdir, -S and --split-string are left, so a folder change or a command string still counts).
-$script:ShipRunnerTailRx = New-Regex ('(?<=^|[\s;&|(])(?:(?:[A-Za-z_]\w*=[^\s;&|()]*\s+)*(?:(?:npx|pnpx|bunx)(?:\.cmd|\.exe)?|(?:pnpm|yarn)(?:\.cmd|\.exe)?\s+dlx' +
-  '|npm(?:\.cmd|\.exe)?\s+(?:exec|x)|env(?:\.exe)?)(?:\s+(?:(?!-C|--chdir|-S|--split-string|-u\b|--unset)--?[\w-]+(?:=[^\s;&|()]+)?|[A-Za-z_]\w*=[^\s;&|()]*|--))*\s+)+$')
+# The runner words that end the text before a ship, from the start of the ship's own simple command: npx, pnpx or
+# bunx, pnpm dlx or yarn dlx, npm exec or npm x, or env, with only --yes, -y, --no, --quiet, -q, --silent, -- and bunx --bun, and
+# assignments only of NODE_ENV, CI, FORCE_COLOR, NO_COLOR, TZ, LANG, LC_ALL and DEBUG. Every other option or
+# assignment (--package, -p, --node-options, --prefix, --workspace, -w, --ws, --dir, --cwd, -C, env -i, -S, -u,
+# --chdir, PATH, NODE_OPTIONS, GIT_*, npm_config_*) is left, so it counts as a command before the ship.
+$script:ShipSafeAssign = '(?-i:NODE_ENV|CI|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_ALL|DEBUG)=[^\s;&|()]*'
+$script:ShipRunnerTailRx = New-Regex ('(?<=(?:^|[;&|(\n])\s*)(?:(?:' + $script:ShipSafeAssign + ')\s+|(?:(?:npx|pnpx|bunx)(?:\.cmd|\.exe)?|(?:pnpm|yarn)(?:\.cmd|\.exe)?\s+dlx' +
+  '|npm(?:\.cmd|\.exe)?\s+(?:exec|x)|env(?:\.exe)?)(?:\s+(?:--yes|-y|--no|--quiet|-q|--silent|--bun|--|' + $script:ShipSafeAssign + ')(?=\s))*\s+)+$')
+# Words left in the ship's own simple command once its runner is taken off (shell keywords aside).
+$script:ShipLeftRx = New-Regex '(?:^|[;&|(\n])\s*(?:(?:then|do|else|elif|time|!|\{)\s+)*[^\s;&|()]+[^;&|(\n]*$'
+
+# The text before a ship. A ship found only inside a quoted word (logger "deployed with vercel --prod", gh pr list
+# --search "vercel --prod", a commit message) runs nowhere: that word's own command is no command before the ship, so
+# the text stops where that command starts.
+$script:StatementBreaks = ";&|(`n"
+function Get-ShipBeforeText([string]$cmd, [int]$index) {
+  $start = 0; $q = [char]0
+  for ($p = 0; $p -lt $index; $p++) {
+    $ch = $cmd[$p]
+    if ($q -ne [char]0) { if ($ch -eq $q) { $q = [char]0 } elseif ($ch -eq '\' -and $q -eq '"') { $p++ }; continue }
+    if ($ch -eq '"' -or $ch -eq "'") { $q = $ch; continue }
+    if ($ch -eq '\') { $p++; continue }
+    if ($script:StatementBreaks.IndexOf($ch) -ge 0) { $start = $p + 1 }
+  }
+  if ($q -ne [char]0) { return $cmd.Substring(0, $start) }
+  # A ship inside a heredoc's body is text for the command the heredoc feeds: the text stops where that command starts.
+  $h = Get-HeredocStart $cmd $index
+  if ($h -ge 0) { $pre = Get-ShipBeforeText $cmd $h; return $pre.Substring(0, $pre.LastIndexOfAny($script:StatementBreaks.ToCharArray()) + 1) }
+  return $cmd.Substring(0, $index)
+}
+
+$script:HeredocOpenRx = New-Regex '<<-?\s*(?<q>[''"]?)(?<w>[A-Za-z_][\w.-]*)\k<q>'
+# Where the << of a heredoc whose body holds $index stands, or -1: a heredoc opened before $index whose ending line has
+# not come yet.
+function Get-HeredocStart([string]$cmd, [int]$index) {
+  if ($cmd.IndexOf('<<') -lt 0) { return -1 }
+  foreach ($m in $script:HeredocOpenRx.Matches($cmd.Substring(0, $index))) {
+    $body = $cmd.IndexOf("`n", $m.Index)
+    if ($body -lt 0 -or $body -ge $index) { continue }
+    $end = [regex]::Match($cmd.Substring($body + 1), '(?m)^\t*' + [regex]::Escape($m.Groups['w'].Value) + '\r?$')
+    if (-not $end.Success -or $body + 1 + $end.Index -gt $index) { return $m.Index }
+  }
+  return -1
+}
 
 # git commands that change the working folder without moving HEAD.
 $script:DirtiesTreeRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:stash|restore|apply|clean|checkout|reset|am|mv|rm|merge-file|read-tree|checkout-index)(?![\w-])')

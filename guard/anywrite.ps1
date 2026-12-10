@@ -9,7 +9,7 @@ foreach ($n in @('cat', 'type', 'get-content', 'gc', 'head', 'tail', 'less', 'mo
     'select-string', 'sls', 'wc', 'diff', 'cmp', 'file', 'stat', 'ls', 'dir', 'get-childitem', 'gci', 'test-path', 'get-item', 'gi',
     'get-filehash', 'sha256sum', 'sha1sum', 'sha512sum', 'md5sum', 'cksum', 'b2sum', 'code', 'notepad', 'echo', 'printf', 'true',
     'false', 'test', '[', '[[', 'pwd', 'which', 'where', 'basename', 'dirname', 'realpath', 'readlink', 'sleep', 'date', 'whoami',
-    'hostname', 'uname', 'printenv', 'export', 'unset', 'set', 'declare', 'local', 'read', 'shift', 'exit', 'return', 'jq',
+    'hostname', 'uname', 'logger', 'printenv', 'export', 'unset', 'set', 'declare', 'local', 'read', 'shift', 'exit', 'return', 'jq',
     'write-host', 'write-output', 'write-verbose', 'write-debug', 'write-warning', 'write-information', 'write-error',
     'out-null', 'out-string', 'out-host', 'out-default', 'start-sleep', 'echo.', 'cls', 'clear', 'tree', 'du', 'df',
     # A loop's word list (for f in guard/*.ps1) and a case's word are a shell's own words, not a program's arguments:
@@ -35,7 +35,61 @@ function Test-ReaderCall($words, [int]$i, [string]$name, $checks = $null) {
   if ($name -in 'powershell', 'pwsh') { return (Test-GuardTestRun $words $i) }
   if ($name -eq 'find') { return (Test-FindReads $words $i $checks) }
   if ($script:TextTools.ContainsKey($name)) { return (Test-TextToolReads $words $i $name) }
+  if ($script:PackageManagerNames -contains $name) { return (Test-PackageScriptReads $words $i) }
   return $false
+}
+
+# The folder the command being read runs in, for a package script's own text (set where each command is read).
+$script:RunDir = ''
+$script:PackageManagerNames = @('npm', 'pnpm', 'yarn', 'bun')
+# A script's text that is one simple command with nothing the guard would have to read apart.
+$script:PlainScriptRx = New-Regex '^[^;&|`$<>(){}\r\n]+$'
+
+# npm, pnpm, yarn or bun run <script> reads only when package.json in the folder names that script as one plain
+# command that is a reader with the arguments given after it (npm run lint -- "src/**" runs eslint . src/**), or names
+# no such script (nothing runs). --fix among the arguments writes. A package.json the guard cannot read keeps the
+# command a writer, and so does a test script: tests run code that a listed check covers (R9).
+function Test-PackageScriptReads($words, [int]$i) {
+  $rest = @(foreach ($x in (Get-WordsFrom $words ($i + 1))) { ConvertFrom-RuleText ([string]$x) })
+  $k = 0
+  while ($k -lt $rest.Count -and $rest[$k].StartsWith('-')) { $k++ }
+  if ($k -ge $rest.Count -or $rest[$k].ToLowerInvariant() -notin 'run', 'run-script', 'rum', 'urn') { return $false }
+  $k++
+  if ($k -ge $rest.Count -or $rest[$k] -match '^test(?::|$)') { return $false }
+  $script0 = $rest[$k]
+  $args2 = @(foreach ($x in (Get-WordsFrom $rest ($k + 1))) { if ($x -ne '--') { $x } })
+  foreach ($a in $args2) { if ($a -match '^--fix(?:-type)?(?:=|$)') { return $false } }
+  if (-not $script:RunDir) { return $false }
+  $pkg = Read-JsonFile (Join-Path $script:RunDir 'package.json')
+  if ($null -eq $pkg) { return $false }
+  $scripts = Get-Prop $pkg 'scripts'
+  $text = if ($scripts -is [System.Management.Automation.PSCustomObject]) { Get-Prop $scripts $script0 } else { $null }
+  if ($null -eq $text) { return $true }
+  if ($text -isnot [string] -or -not $script:PlainScriptRx.IsMatch($text)) { return $false }
+  $sw = @((Split-ShellWords $text) | ForEach-Object { $_.Trim('"', "'") }) + $args2
+  $j = Find-ProgramIndex $sw
+  if ($j -lt 0) { return $true }
+  $pn = Get-ProgramName ([string]$sw[$j])
+  if ($pn -in 'npx', 'pnpx', 'bunx' -and $j + 1 -lt $sw.Count) { $j++; $pn = Get-ProgramName ([string]$sw[$j]) }
+  if ($script:PackageManagerNames -contains $pn) { return $false }
+  return (Test-ReaderCall $sw $j $pn)
+}
+
+# A test runner's name or path filter is a pattern, not a file the command writes: npm, pnpm, yarn or bun test (or
+# run test*), and jest, vitest, mocha, ava and tap, given a word with a glob or regex character (--testNamePattern=
+# "guard.*", --filter "guard*", 'guard*'). Plain paths (--outputFile=lib/x.js) are judged as before.
+$script:TestRunnerNames = @('jest', 'vitest', 'mocha', 'ava', 'tap')
+$script:PatternWordRx = New-Regex '[*?\[\]^$|()+{}\\]'
+function Test-TestRunnerCall($words, [int]$i, [string]$name) {
+  if ($script:TestRunnerNames -contains $name) { return $true }
+  if ($script:PackageManagerNames -notcontains $name) { return $false }
+  $rest = @(foreach ($x in (Get-WordsFrom $words ($i + 1))) { [string]$x })
+  $k = 0
+  while ($k -lt $rest.Count -and $rest[$k].StartsWith('-')) { $k++ }
+  if ($k -ge $rest.Count) { return $false }
+  $sub = $rest[$k].ToLowerInvariant()
+  if ($sub -in 'run', 'run-script' -and $k + 1 -lt $rest.Count) { $sub = $rest[$k + 1].ToLowerInvariant() }
+  return ($sub -in 't', 'tst' -or $sub -match '^test(?::|$)' -or $script:TestRunnerNames -contains $sub)
 }
 
 # Programs that write the text they are given into files, or move files by name, and run none of it.
@@ -143,7 +197,9 @@ function Add-AnyArgWrites($out, $words, [int]$i, [string]$name, [string]$shell) 
   foreach ($a in $args2) { $s = [string]$a; if ($s.Length -ge 3 -and $s[0] -eq '-' -and $s[1] -ne '-') { Add-GluedValues $list $s } }
   # An archive or copy tool's folder the guard cannot read (tar -C "$(echo lib)") could be any folder (R1).
   $keepAny = Test-ArchiveWriter $name $args2
+  $runner = Test-TestRunnerCall $words $i $name
   foreach ($p in $list) {
+    if ($runner -and $p -and $script:PatternWordRx.IsMatch($p)) { continue }
     # A word with quotes, pipes or line breaks is text a program runs, not a path (bash -c 'git "push" ...').
     if (-not $p -or $seen.ContainsKey($p) -or ($p.Contains($script:ANY) -and -not $keepAny) -or $p.Length -gt 400 -or $p.IndexOfAny([char[]]"`r`n`t""<>|") -ge 0) { continue }
     if ($script:NotPathRx.IsMatch($p) -and $p -notmatch '^[A-Za-z]:[\\/]') { continue }
@@ -298,6 +354,8 @@ function Test-AnyArgNear($w, [string]$p, $rules, $ctx) {
 function Test-OnlyChecksBefore([string]$before, $ctx, [int]$depth = 0) {
   if ($depth -ge $script:NEST_MAX) { return $false }
   $checks = Get-ListedChecks $ctx
+  # Package scripts are looked up in the call's folder, unless the text changes folder first.
+  $script:RunDir = if ($before -notmatch '\b(?:cd|pushd|chdir|Set-Location|sl)\b' -and $ctx.Cwd) { [string]$ctx.Cwd } else { '' }
   $r = Read-ShellText $before 'bash'
   foreach ($p in $r.parts) {
     if ($p -is [string]) { continue }
