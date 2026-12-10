@@ -397,7 +397,8 @@ test('Stop types nothing into an orb that waits on a menu or a picker, and offer
   writeStatus(r, [sat()], { ask: { id: 'toolu_ask1', kind: 'picker' } }, { waiting: 'question', question: 'Deploy now?', options: ['Yes', 'No'] });
   assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: false, how: 'waiting', why: WAITING, offer: whole }, 'Enter would pick an answer');
   writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '' })], {}, { waiting: 'keys' });
-  assert.equal((await r.viewerCall('sat.stop', {}, await viewerFor(r, 'toolu_fg1'))).how, 'waiting', 'Esc would answer the menu too');
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, await viewerFor(r, 'toolu_fg1')), { ok: false, how: 'waiting', offer: whole,
+    why: 'The orb is waiting for an answer, so Stop cannot press Esc there now. Answer it in the orb, or stop the whole orb.' }, 'Esc would answer the menu too');
   writeStatus(r, [sat({ id: 'wf1', kind: 'workflow', taskId: 'wf1' }), sat({ id: 'toolu_in', bg: false, taskId: '', parent: 'wf1' })], {}, { waiting: 'keys' });
   const inner = await viewerFor(r, 'toolu_in');
   assert.equal((await r.viewerCall('sat.stop', { id: 'wf1' }, inner)).how, 'waiting', 'nor what its own Stop offered');
@@ -416,7 +417,7 @@ test('a question asked in words, with no picker, leaves Stop free to ask the orb
 
 const UNSENT = 'Words wait unsent in the orb\'s prompt, and Stop would send them with its own. Send or clear them in the orb, or stop the whole orb.';
 
-test('Stop types nothing while words wait unsent in the orb\'s prompt, since its Enter would send them too', async t => {
+test('Stop types nothing while words wait unsent in the orb\'s prompt: its Enter would send them too, and its Esc could go to them', async t => {
   const r = rig(t);
   const whole = [{ kind: 'orb', id: ORB_ID }];
   writeStatus(r, [sat()]);
@@ -431,7 +432,14 @@ test('Stop types nothing while words wait unsent in the orb\'s prompt, since its
   assert.equal(r.typed.length, 1);
   writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '' })]);
   await r.orbCall('sat.prompt', { unsent: true });
-  assert.equal((await r.viewerCall('sat.stop', {}, await viewerFor(r, 'toolu_fg1'))).how, 'interrupt', 'Esc sends nothing, so words waiting do not hold it back');
+  const fg = await viewerFor(r, 'toolu_fg1');
+  assert.deepEqual((await r.viewerCall('sat.view', {}, fg)).stop, { how: 'unsent', say: 'Words wait unsent in the orb\'s prompt, so Stop cannot press Esc there now.', offer: whole });
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, fg), { ok: false, how: 'unsent', offer: whole,
+    why: 'Words wait unsent in the orb\'s prompt, and Stop\'s Esc could go to them instead of the turn. Send or clear them in the orb, or stop the whole orb.' },
+  'an Esc could close a menu the words opened, or clear them, and leave the turn running');
+  assert.deepEqual(r.rec.term.writes, []);
+  await r.orbCall('sat.prompt', { unsent: false, sent: true });
+  assert.equal((await r.viewerCall('sat.stop', {}, fg)).how, 'interrupt', 'once they are sent or cleared, Stop presses Esc');
   assert.deepEqual(r.rec.term.writes, ['\x1b']);
 });
 
