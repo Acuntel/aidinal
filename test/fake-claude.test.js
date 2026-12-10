@@ -706,6 +706,76 @@ test('the terminal: Esc stops a running turn without a Stop, and Ctrl+C twice le
   assert.ok(events.filter(e => e === 'PreToolUse:Bash').length < 4);
 });
 
+// ---------- the window title (OSC 0), as Claude Code sets it ----------
+
+const MARK = '✳';
+// Every title an OSC 0, 1 or 2 sequence sets in a terminal's output, in order.
+const titlesIn = text => [...String(text).matchAll(/\x1b\][012];([^\x07\x1b]*)(?:\x07|\x1b\\)/g)].map(m => m[1]);
+
+test('the terminal names itself with OSC 0 as Claude Code does: its mark and Claude Code, then the topic of what was asked', TIMEOUT, async () => {
+  const sb = sandbox();
+  const t = terminal(sb);
+  await t.until(/> $/);
+  assert.deepEqual(titlesIn(t.stdout.text()), [`${MARK} Claude Code`], 'named before the first prompt');
+  t.type('Fix the login page. [bash]\r');
+  t.type('[bash]\r');                                   // no words of its own: the title stays
+  t.type('Fix the login page again\r');                 // the same topic is not set twice
+  t.type('Write the price notes for Tuesday\r');
+  await t.until(/Write the price notes for Tuesday\r\n\r\n> $/);
+  t.type('/exit\r');
+  assert.equal(await t.done, 0);
+  assert.deepEqual(titlesIn(t.stdout.text()), [`${MARK} Claude Code`, `${MARK} Fix the login page`, `${MARK} Write the price notes`]);
+  assert.ok(t.stdout.text().includes(`\x1b]0;${MARK} Fix the login page\x07`), 'OSC 0, ended with BEL');
+});
+
+test('no title in print mode, and none with CLAUDE_CODE_DISABLE_TERMINAL_TITLE set', TIMEOUT, async () => {
+  const sb = sandbox();
+  for (const format of ['text', 'json', 'stream-json']) {
+    const r = await runFake(['-p', 'Fix the login page [bash]', '--output-format', format, '--verbose'], sb);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(titlesIn(r.out), [], format);
+  }
+  const quiet = sandbox({ CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' });
+  const t = terminal(quiet);
+  await t.until(/> $/);
+  t.type('Fix the login page\r');
+  await t.until(/Fix the login page\r\n\r\n> $/);
+  t.type('/exit\r');
+  assert.equal(await t.done, 0);
+  assert.deepEqual(titlesIn(t.stdout.text()), []);
+});
+
+// The orb page's own rule for a title (orb.html fromTitle), read from the page, so the test follows the page.
+function pageFromTitle() {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8');
+  const src = /function fromTitle\(t\) \{[^\n]*\}/.exec(html);
+  assert.ok(src, 'orb.html has its fromTitle rule');
+  return new Function(`${src[0]}; return fromTitle;`)();
+}
+
+test('end to end in a real terminal: the shell keeps the fake\'s titles, drops the program title the console adds, and the orb names itself by the topic', TIMEOUT, () => {
+  const windows = require('../lib/windows');
+  const sb = sandbox();
+  const steps = [{ after: '> ', type: 'Fix the login page. [bash]\r' }, { after: 'Fake output of: npm test', type: '/exit\r' }];
+  const run = require('child_process').spawnSync(process.execPath, [path.join(FIX, 'pty-title.js')], {
+    input: JSON.stringify({ file: process.execPath, args: [FAKE], cwd: sb.work, env: sb.env, steps }), encoding: 'utf8', windowsHide: true, timeout: 80000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const out = JSON.parse(run.stdout);
+  assert.deepEqual([out.code, out.error], [0, ''], out.text);
+  const raw = titlesIn(out.text);
+  assert.ok(raw.includes(`${MARK} Claude Code`) && raw.includes(`${MARK} Fix the login page`), `the terminal showed the titles ${JSON.stringify(raw)}`);
+  // The shell's filter, fed the way the terminal's output arrives: in pieces, a title split between two of them.
+  const filter = windows.createTitleFilter();
+  const pieces = out.text.match(/[^]{1,7}/g) || [];
+  const shown = titlesIn(pieces.map(filter).join('') + filter(''));
+  assert.deepEqual(shown.filter(x => windows.isProgramTitle(x)), [], `a program title reached the page: ${JSON.stringify(shown)}`);
+  assert.deepEqual(shown.filter(x => x.startsWith(MARK)), [`${MARK} Claude Code`, `${MARK} Fix the login page`]);
+  if (process.platform === 'win32') assert.ok(raw.some(x => windows.isProgramTitle(x)), `the console named itself after its program: ${JSON.stringify(raw)}`);
+  const fromTitle = pageFromTitle();
+  assert.deepEqual(shown.map(fromTitle).filter(Boolean), ['Fix the login page'], 'Claude Code alone names nothing, and the topic names the orb');
+});
+
 test('the terminal: [crash] ends the session with its code and a closed input ends it normally', TIMEOUT, async () => {
   const sb = sandbox();
   const t = terminal(sb);
