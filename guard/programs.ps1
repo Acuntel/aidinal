@@ -148,14 +148,22 @@ function Read-PackageRunner($words, [int]$i, $rules) {
   if (-not $isRunner) { return $null }
   if ($script:Runners -notcontains $name) { $j++ }
   $nested = [System.Collections.ArrayList]::new()
+  # pnpm dlx -c (--shell-mode) runs its words as one shell text; npx and npm exec -c (--call) take the text as a value.
+  $pnpmShell = $false; $pnpm = $name -in 'pnpm', 'pnpx'
   while ($j -lt $words.Count -and ([string]$words[$j]).StartsWith('-')) {
-    $o = ([string]$words[$j]).ToLowerInvariant()
+    $w = [string]$words[$j]; $o = $w.ToLowerInvariant()
     if ($o -eq '--') { $j++; break }
+    if ($pnpm -and $o -cin '-c', '--shell-mode') { $pnpmShell = $true; $j++; continue }
     if ($o -cin '-c', '--call' -and $j + 1 -lt $words.Count) { [void]$nested.Add(@{ text = [string]$words[$j + 1]; shell = 'bash'; mode = 'full' }); $j += 2; continue }
+    if ($w -cmatch '^(?:--call=|-c)(?<v>[\s\S]+)$') { [void]$nested.Add(@{ text = $Matches['v']; shell = 'bash'; mode = 'full' }); $j++; continue }
     if ($o -cin '-p', '--package') { $j += 2; continue }
     $j++
   }
   $head = Get-WordsBefore $words $i
+  if ($pnpmShell) {
+    if ($j -lt $words.Count) { [void]$nested.Add(@{ text = ((Get-WordsFrom $words $j) -join ' '); shell = 'bash'; mode = 'full' }) }
+    return @{ words = $head; nested = @($nested) }
+  }
   if ($j -ge $words.Count) { return @{ words = $head; nested = @($nested) } }
   $tool = Resolve-PackageTool ([string]$words[$j]) $rules
   return @{ words = @($head + @($tool) + (Get-WordsFrom $words ($j + 1))); nested = @($nested) }
@@ -303,6 +311,7 @@ function Read-Program($words, [int]$i, [string]$shell, $rules) {
   # The values git runs (git config core.fsmonitor '...', git -c core.pager=..., --upload-pack=...): see guard/valuerun.ps1.
   if ($name -eq 'git') { return (Read-GitValues $words $i) }
   if ($name -in 'npm', 'pnpm') { $nv = Read-NpmScriptValues $words $i; if ($nv) { return $nv } }
+  if ($name -eq 'gh') { $gv = Read-GhValues $words $i; if ($gv) { return $gv } }
   if (-not $script:ReadPrograms.ContainsKey($name) -and -not $script:InterpreterRx.IsMatch($name) -and -not $script:ProcessStartRx.IsMatch([string]$words[$i])) { return $null }
   if ($shell -eq 'powershell') {
     if ($script:StartNames -contains $name) { return (Read-StartProcess $words $i) }

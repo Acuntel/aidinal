@@ -5,10 +5,18 @@
 # text, at and batch what they read on stdin, and Windows' start the command after its options.
 
 # git config keys whose value git runs as a command (an alias only when its value starts with !).
+# The list follows git help config on this PC (git 2.53): every key whose value is a command, a program or ! shell
+# text. submodule.<name>.update runs only a value that starts with !, as an alias does.
 $script:GitRunKeyRx = New-Regex ('^(?:core\.(?:fsmonitor|pager|editor|sshcommand|hookspath|askpass|gitproxy|alternaterefscommand)|diff\.external' +
   '|diff\..+\.(?:textconv|command)|filter\..+\.(?:clean|smudge|process)|merge\..+\.driver|credential(?:\..+)?\.helper|sequence\.editor' +
-  '|gpg(?:\..+)?\.program|pager\..+|alias\..+|uploadpack\.packobjectshook|interactive\.difffilter|(?:diff|merge)tool\..+\.cmd' +
+  '|gpg(?:\..+)?\.program|gpg\.ssh\.defaultkeycommand|pager\..+|alias\..+|uploadpack\.packobjectshook|interactive\.difffilter' +
+  '|(?:diff|merge)tool\..+\.(?:cmd|path)|man\..+\.(?:cmd|path)|browser\..+\.(?:cmd|path)|web\.browser|instaweb\.browser|guitool\..+\.cmd' +
+  '|trailer\..+\.(?:command|cmd)|gc\.recentobjectshook|submodule\..+\.update' +
   '|remote\..+\.(?:uploadpack|receivepack|proxy)|sendemail\..*(?:cmd|command)|init\.templatedir)$')
+# Keys that make git read config, a remote or a transport the guard has not read: include.path, includeIf.*.path,
+# url.*.insteadOf and pushInsteadOf, and protocol.ext.allow (the ext:: transport runs a command). protocol.allow asks
+# when it is always.
+$script:GitAskKeyRx = New-Regex '^(?:include\.path|includeif\..+\.path|url\..+\.(?:insteadof|pushinsteadof)|protocol\.ext\.allow)$'
 # git config's options that read nothing from the key and value words, and those that take a value of their own.
 $script:GitConfigReadRx = New-Regex '^(?:--get(?:-all|-regexp|-urlmatch|-color|-colorbool)?|--unset(?:-all)?|-l|--list|-e|--edit|--rename-section|--remove-section|get|list|unset|edit|rename-section|remove-section)$'
 $script:GitConfigValueOptions = @('-f', '--file', '--blob', '--type', '--default', '--comment', '--value')
@@ -39,10 +47,11 @@ function Get-GitKeyValueText([string]$kv) {
   $dot = $kv.IndexOf('.')
   if ($dot -lt 0 -or ($e -ge 0 -and $dot -gt $e)) { return $null }
   $key = if ($e -gt 0) { $kv.Substring(0, $e) } else { $kv }
+  $v = if ($e -ge 0) { $kv.Substring($e + 1) } else { '' }
+  if ($script:GitAskKeyRx.IsMatch($key) -or ($key -match '^protocol\.allow$' -and $v -match '^\s*always\s*$')) { return (New-ShellText $script:ANY $true) }
   if (-not $script:GitRunKeyRx.IsMatch($key)) { return $null }
   if ($e -lt 0) { return $null }
-  $v = $kv.Substring($e + 1)
-  if ($key -match '^alias\.' -and -not $v.TrimStart().StartsWith('!')) { return $null }
+  if ($key -match '^(?:alias\.|submodule\..+\.update$)' -and -not $v.TrimStart().StartsWith('!')) { return $null }
   return (New-GitValueText $v)
 }
 
@@ -84,7 +93,7 @@ function Read-GitValues($words, [int]$i) {
   if ($j -lt $words.Count) {
     $sub = ([string]$words[$j]).ToLowerInvariant()
     if ($sub -eq 'config') { Add-IfText $nested (Get-GitConfigText $words ($j + 1)) }
-    elseif ($sub -eq 'submodule' -and $j + 1 -lt $words.Count -and [string]$words[$j + 1] -eq 'foreach') { Add-IfText $nested (Get-RestText $words ($j + 2) $true) }
+    elseif ($sub -eq 'submodule' -and ($f = Find-SubmoduleForeach $words ($j + 1)) -ge 0) { Add-IfText $nested (Get-RestText $words ($f + 1) $true) }
     elseif ($sub -eq 'bisect' -and $j + 1 -lt $words.Count -and [string]$words[$j + 1] -eq 'run') { Add-IfText $nested (Get-RestText $words ($j + 2) $false) }
     else { Add-GitOptionTexts $nested $words ($j + 1) $sub }
   }
@@ -93,6 +102,87 @@ function Read-GitValues($words, [int]$i) {
 }
 
 function Add-IfText($list, $t) { if ($null -ne $t) { [void]$list.Add($t) } }
+
+# PowerShell's item commands on the env: drive set a variable as $env:NAME = does: New-Item, ni, Set-Item, si,
+# Set-Content, sc, Add-Content and ac, with env:NAME or Env:\NAME as -Path, -LiteralPath or the first word (or -Path
+# env: with -Name NAME), and the value as -Value or the next word. What the value runs is read (see Get-EnvValueNested).
+$script:PsEnvItemCommands = @('new-item', 'ni', 'set-item', 'si', 'set-content', 'sc', 'add-content', 'ac')
+$script:PsItemValueParams = @('path', 'literalpath', 'lp', 'pspath', 'value', 'name', 'itemtype', 'type', 'encoding', 'credential', 'filter', 'include', 'exclude', 'stream')
+$script:PsEnvPathRx = New-Regex '^env:[\\/]?(?<n>[A-Za-z_]\w*)?$'
+function Add-PsEnvItemTexts($rt, $words, [int]$i, [string]$name) {
+  if ($rt.shell -ne 'powershell' -or $script:PsEnvItemCommands -notcontains $name) { return }
+  $p = Read-PsItemArgs $words $i
+  if (-not $p.path) { return }
+  $m = $script:PsEnvPathRx.Match($p.path)
+  if (-not $m.Success) { return }
+  $n = if ($m.Groups['n'].Success) { $m.Groups['n'].Value } else { $p.name }
+  if (-not $n -or $null -eq $p.value) { return }
+  foreach ($t in (Get-EnvValueNested $n $p.value)) { [void]$rt.nested.Add($t + @{ cds = $rt.st.cds; lost = $rt.st.lost }) }
+}
+
+# An item command's -Path (or first word), -Name and -Value (or second word), each by any start of its name.
+function Read-PsItemArgs($words, [int]$i) {
+  $r = @{ path = $null; name = $null; value = $null }; $pos = [System.Collections.ArrayList]::new()
+  for ($j = $i + 1; $j -lt $words.Count; $j++) {
+    $w = ConvertFrom-RuleText ([string]$words[$j])
+    if ($w -notmatch '^-(?<p>[A-Za-z]+)(?::(?<v>.*))?$') { [void]$pos.Add($w); continue }
+    $pn = $Matches['p'].ToLowerInvariant(); $v = $Matches['v']
+    $full = $null; foreach ($k in $script:PsItemValueParams) { if ($k.StartsWith($pn)) { $full = $k; break } }
+    if (-not $full) { continue }
+    if ($null -eq $v -and $j + 1 -lt $words.Count) { $j++; $v = ConvertFrom-RuleText ([string]$words[$j]) }
+    if ($full -in 'path', 'literalpath', 'lp', 'pspath') { $r.path = $v } elseif ($full -eq 'value') { $r.value = $v } elseif ($full -eq 'name') { $r.name = $v }
+  }
+  if (-not $r.path -and $pos.Count -gt 0) { $r.path = $pos[0]; $pos.RemoveAt(0) }
+  if ($null -eq $r.value -and $pos.Count -gt 0) { $r.value = $pos[0] }
+  return $r
+}
+
+# A task the scheduler runs later, outside the guard (R1): schtasks /create (any case, / or -), Register-ScheduledTask,
+# New-ScheduledTaskAction and Set-ScheduledTask.
+$script:PsTaskCommands = @('register-scheduledtask', 'new-scheduledtaskaction', 'set-scheduledtask')
+function Test-SchedulesTask($words, [int]$i, [string]$name) {
+  if ($script:PsTaskCommands -contains $name) { return $true }
+  if ($name -ne 'schtasks') { return $false }
+  foreach ($w in (Get-WordsFrom $words ($i + 1))) { if ((ConvertFrom-RuleText ([string]$w)) -match '^[/-](?:create|change)$') { return $true } }
+  return $false
+}
+
+# gh config set browser, pager or editor <value>, and gh alias set --shell <name> <value> (or a value that starts
+# with !): gh runs the value through a shell later, read here in full mode (R2). gh alias import reads aliases from a
+# file the guard does not read. Returns a Read-Program step, or $null.
+$script:GhRunKeys = @('browser', 'pager', 'editor')
+function Read-GhValues($words, [int]$i) {
+  $plain = [System.Collections.ArrayList]::new(); $shellOpt = $false
+  for ($j = $i + 1; $j -lt $words.Count; $j++) {
+    $w = [string]$words[$j]
+    if ($w -cin '-s', '--shell') { $shellOpt = $true; continue }
+    if ($w -cin '-h', '--host', '-R', '--repo', '--clobber') { if ($w -cne '--clobber') { $j++ }; continue }
+    if ($w.StartsWith('-')) { continue }
+    [void]$plain.Add($w)
+  }
+  if ($plain.Count -lt 2) { return $null }
+  $a = ([string]$plain[0]).ToLowerInvariant(); $b = ([string]$plain[1]).ToLowerInvariant()
+  $t = $null
+  if ($a -eq 'config' -and $b -eq 'set' -and $plain.Count -ge 4 -and $script:GhRunKeys -contains ([string]$plain[2]).ToLowerInvariant()) { $t = [string]$plain[3] }
+  elseif ($a -eq 'alias' -and $b -eq 'import') { $t = $script:ANY }
+  elseif ($a -eq 'alias' -and $b -eq 'set' -and $plain.Count -ge 4) {
+    $v = [string]$plain[3]
+    if ($shellOpt) { $t = $v } elseif ($v.TrimStart().StartsWith('!')) { $t = $v.TrimStart().Substring(1) }
+  }
+  if ($null -eq $t) { return $null }
+  return @{ words = @($words); nested = @(New-ShellText $t $false); final = $true }
+}
+
+# Where foreach stands after git submodule's own options (-q, --quiet, --cached), or -1. foreach's own options
+# (--recursive) are skipped by Get-RestText.
+function Find-SubmoduleForeach($words, [int]$from) {
+  for ($j = $from; $j -lt $words.Count; $j++) {
+    $w = [string]$words[$j]
+    if ($w -eq 'foreach') { return $j }
+    if (-not $w.StartsWith('-')) { return -1 }
+  }
+  return -1
+}
 
 # npm pkg set scripts.<name>=<value> (and pnpm's) and npm set-script <name> <value>: the value is a script npm runs
 # through a shell, read here as such in full mode (R2). Returns a Read-Program step, or $null.
@@ -127,6 +217,16 @@ function Get-RestText($words, [int]$from, [bool]$joined) {
   return (New-ShellText $text $true)
 }
 
+# git takes any unique start of a long option (--open= is --open-files-in-pager, --upload-pac= is --upload-pack,
+# --exe= is --exec): a start of one of a subcommand's run options is read as that option.
+function Resolve-GitLongPrefix([string]$opt, [string]$sub) {
+  if ($script:GitRunOptions.ContainsKey($opt) -or $opt.Length -lt 4) { return $opt }
+  foreach ($k in $script:GitRunOptions.Keys) {
+    if ($k.StartsWith('--') -and $k.StartsWith($opt, [StringComparison]::Ordinal) -and $script:GitRunOptions[$k] -contains $sub) { return $k }
+  }
+  return $opt
+}
+
 # A git subcommand's options whose value git runs (see GitRunOptions): --opt=value, --opt value, -Ovalue, -O value.
 function Add-GitOptionTexts($nested, $words, [int]$from, [string]$sub) {
   for ($j = $from; $j -lt $words.Count; $j++) {
@@ -136,6 +236,7 @@ function Add-GitOptionTexts($nested, $words, [int]$from, [string]$sub) {
     if ($sub -eq 'clone' -and $w -cmatch '^--config=(?<v>.+)$') { Add-IfText $nested (Get-GitKeyValueText $Matches['v']); continue }
     $e = $w.IndexOf('=')
     $opt = if ($w.StartsWith('--') -and $e -gt 0) { $w.Substring(0, $e) } elseif ($w -cmatch '^-[a-zA-Z]$') { $w } elseif ($w -cmatch '^-[uxO].') { $w.Substring(0, 2) } else { $w }
+    if ($opt.StartsWith('--')) { $opt = Resolve-GitLongPrefix $opt $sub }
     if (-not $script:GitRunOptions.ContainsKey($opt) -or $script:GitRunOptions[$opt] -notcontains $sub) { continue }
     $value = if ($w.StartsWith('--') -and $e -gt 0) { $w.Substring($e + 1) } elseif ($w.Length -gt 2 -and -not $w.StartsWith('--')) { $w.Substring(2) } elseif ($j + 1 -lt $words.Count) { $j++; [string]$words[$j] } else { $null }
     if ($null -ne $value) { [void]$nested.Add((New-GitValueText $value)) }

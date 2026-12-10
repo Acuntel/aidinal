@@ -8,7 +8,7 @@
 $script:EnvCommandNames = @{}
 foreach ($script:n0 in @('GIT_SSH_COMMAND', 'GIT_SSH', 'GIT_EXTERNAL_DIFF', 'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'EDITOR', 'VISUAL', 'GIT_ASKPASS',
     'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_PAGER', 'PAGER', 'MANPAGER', 'PROMPT_COMMAND', 'PS0', 'PS1', 'PS2', 'PS4', 'LESSOPEN',
-    'LESSCLOSE', 'BROWSER', 'GH_BROWSER', 'GH_EDITOR', 'GH_PAGER')) { $script:EnvCommandNames[$script:n0] = $true }
+    'LESSCLOSE', 'BROWSER', 'GH_BROWSER', 'GH_EDITOR', 'GH_PAGER', 'GIT_ALLOW_PROTOCOL')) { $script:EnvCommandNames[$script:n0] = $true }
 # Variables an interpreter reads its own options from: node's NODE_OPTIONS (--import, --require, --loader), perl's
 # PERL5OPT (-M, -m) and ruby's RUBYOPT (-r) load code given there, as the same options on the command line do. perl's
 # PERL5DB is code itself, which perl -d runs (perl-code).
@@ -53,6 +53,8 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
 function Get-EnvValueNested([string]$name, [string]$value) {
   $n = $name.ToUpperInvariant()
   if (-not $value) { return , @() }
+  # GIT_ALLOW_PROTOCOL holding ext lets git's ext:: transport run a command the guard has not read.
+  if ($n -eq 'GIT_ALLOW_PROTOCOL') { if ($value -match '(?i)(?:^|:)ext(?::|$)' -or $value.Contains($script:ANY)) { return , @(@{ text = $script:ANY; shell = 'bash'; mode = 'full' }) }; return , @() }
   if ($script:EnvCommandNames.ContainsKey($n)) {
     $t = if ($n.StartsWith('LESS')) { $script:LessPipeRx.Replace($value, '') } else { $value }
     return , @(@{ text = $t; shell = 'bash'; mode = 'full' })
@@ -199,6 +201,8 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   $stdin = if ($i -ne 0 -or $rt.envScript -or $name -eq 'set' -or $script:ExportNames -contains $name) { Add-EnvTexts $rt $c $i $name $k } else { $null }
   $hereMoved = if ($c.nested.Count -gt 0 -or $c.stdin -or $stdin) { Add-RuleNested $rt $c $k $stdin } else { $false }
   if ($rt.redirAt.ContainsKey($k)) { Save-WroteText $rt $c $i $name $k }
+  if ($i -ge 0 -and $rt.shell -eq 'powershell') { Add-PsEnvItemTexts $rt $c.words $i $name }
+  if ($i -ge 0 -and (Test-SchedulesTask $c.words $i $name)) { $rt.unsure = $true }
   if ($name -eq 'sed') { Add-SedRuns $rt $c $i $k }
   if (-not $c.stdin -and -not $stdin -and ($rt.prev -or $rt.read.inputs.ContainsKey($k))) { Add-LooseStdin $rt $c $i $k }
   # What it writes to a pipe matters only when a pipe follows.
