@@ -175,8 +175,24 @@ function Add-PsCommand($st, $cmd, $scope) {
   Add-PsRedirects $st $cmd $k $scope
   # ForEach-Object -MemberName Delete calls a write method on each item it is given; a name it cannot read asks.
   $member = Get-PsMemberName $els $name $scope $st.ctx
-  if ($member -eq '?') { $st.unsure = $true }
-  elseif ($member) { [void](Add-PsPart $st @($script:PsItemWrites[$member], $script:ANY) $null $false) }
+  if ($null -eq $member) { return }
+  if ($member.name -eq '?') { $st.unsure = $true; return }
+  Add-PsItemWriteAt $st $member.name (Get-PsPipedItemPath $cmd $scope $st.ctx) $member.args 0
+}
+
+# The path the items piped into a command stand for: Get-Item x | % Delete is x, and any item of a pipeline that
+# starts with Get-Item or Get-ChildItem is a file object somewhere (ANY). $null when the items may be anything (a
+# string's Replace stays quiet).
+function Get-PsPipedItemPath($cmd, $scope, $ctx) {
+  $p = $cmd.Parent
+  if ($p -isnot $script:TPipeline -or $p.PipelineElements.Count -lt 2) { return $null }
+  $first = $p.PipelineElements[0]
+  if ($first -isnot $script:TCommand) { return $null }
+  $name = Get-PsCommandName ([string]$first.GetCommandName())
+  if ($script:PsItemGetters -notcontains $name) { return $null }
+  # Get-Item gives the one item it names; Get-ChildItem may give items anywhere below its folder (-Recurse).
+  if ($name -in 'get-item', 'gi' -and $p.PipelineElements.IndexOf($cmd) -eq 1) { $path = Get-PsGetterPath $first $scope $ctx; if ($null -ne $path) { return $path } }
+  return $script:ANY
 }
 
 # A command's words: its program, then each argument's values. Start-Process's -ArgumentList value is one word, as
@@ -234,32 +250,55 @@ function Test-PsScriptRun($cmd, [string]$prog) {
   return ($prog.IndexOfAny([char[]]'\/') -ge 0 -and $prog -notmatch '\.(?:exe|cmd|bat|com)$')
 }
 
-# The method ForEach-Object calls on each item (-MemberName Delete, % Delete, % $name): see Get-PsMethodWord.
+# The method ForEach-Object calls on each item (-MemberName Delete, % Delete, % $name, % Del*) and the arguments it
+# passes (-ArgumentList, or the words after the name): @{ name; args }, name being a write method or '?' (see
+# Get-PsMethodWord), or $null when it calls none of those.
 function Get-PsMemberName($els, [string]$name, $scope, $ctx) {
-  if ($name -notin 'foreach-object', '%', 'foreach') { return '' }
+  if ($name -notin 'foreach-object', '%', 'foreach') { return $null }
+  $word = ''; $found = $false; $argv = [System.Collections.ArrayList]::new()
   for ($i = 1; $i -lt $els.Count; $i++) {
     $el = $els[$i]
-    # The first word that is no parameter is -Process (a script block) or -MemberName (a name).
-    if ($el -isnot $script:TParam) { return (Get-PsMethodWord $el $scope $ctx) }
+    if ($el -isnot $script:TParam) {
+      # The first word that is no parameter is -Process (a script block) or -MemberName (a name); the rest are arguments.
+      if ($found) { [void]$argv.Add((Get-PsArgValues $el $scope $ctx)) } else { $word = Get-PsMethodWord $el $scope $ctx; $found = $true }
+      continue
+    }
     $p = $el.ParameterName.ToLowerInvariant()
     $v = $el.Argument
     if ($null -eq $v -and $script:PsForEachSwitches -notcontains $p -and $i + 1 -lt $els.Count -and $els[$i + 1] -isnot $script:TParam) { $i++; $v = $els[$i] }
-    if ($p.Length -gt 0 -and 'membername'.StartsWith($p)) { return (Get-PsMethodWord $v $scope $ctx) }
+    if ($p.Length -gt 0 -and 'membername'.StartsWith($p)) { $word = Get-PsMethodWord $v $scope $ctx; $found = $true }
+    elseif ($null -ne $v -and (Test-PsArgListParam $p)) { foreach ($x in (Get-PsArgValues $v $scope $ctx)) { [void]$argv.Add(@($x)) } }
   }
-  return ''
+  if (-not $word) { return $null }
+  return @{ name = $word; args = @($argv) }
 }
+
+# Method names whose call runs what the guard cannot read: invoking, reflection, script and command building.
+$script:PsUnreadMethodNames = @($script:PsInvokeNames) + @($script:PsReflectNames) + @($script:PsScriptApis) + @($script:PsCommandApis)
 
 # A method named by a word (ForEach-Object -MemberName, the ForEach method): a file object's write method, '?' for a
 # name the guard cannot read or one that invokes or reflects, or '' for any other (a property, a harmless method, a
-# script block, a type). A string's Replace and a stream's Open stay quiet here (see Add-PsItemWrite).
+# script block, a type). A name with *, ? or [ is the method it matches (PowerShell resolves it so): one write method,
+# or '?' when it matches several, or one that invokes or reflects. Whether a Replace or an Open writes depends on the
+# object (see Add-PsItemWriteAt).
 function Get-PsMethodWord($e, $scope, $ctx) {
   if ($null -eq $e -or $e -is $script:TTypeExpr -or (Test-PsBlockValue $e $scope)) { return '' }
   $vals = Get-PsValues $e $scope $ctx
   if ($vals.Count -ne 1 -or ([string]$vals[0]).Contains($script:ANY)) { return '?' }
   $n = ([string]$vals[0]).ToLowerInvariant()
-  if ($n -notin 'replace', 'open' -and $script:PsItemWrites.ContainsKey($n)) { return $n }
-  if ($script:PsInvokeNames -contains $n -or $script:PsReflectNames -contains $n) { return '?' }
+  if ($n.IndexOfAny([char[]]'*?[') -ge 0) { return (Get-PsWildMethod $n) }
+  if ($script:PsItemWrites.ContainsKey($n)) { return $n }
+  if ($script:PsUnreadMethodNames -contains $n) { return '?' }
   return ''
+}
+
+# The method a wildcard name calls, as Get-PsMethodWord reads it.
+function Get-PsWildMethod([string]$n) {
+  try { $wp = New-Object Management.Automation.WildcardPattern($n, [Management.Automation.WildcardOptions]::IgnoreCase) } catch { return '?' }
+  foreach ($x in $script:PsUnreadMethodNames) { if ($wp.IsMatch($x)) { return '?' } }
+  $hit = ''
+  foreach ($x in $script:PsItemWrites.Keys) { if ($wp.IsMatch($x)) { if ($hit) { return '?' }; $hit = $x } }
+  return $hit
 }
 
 # Whether an expression is a script block the walk reads where it stands: { ... }, a variable assigned one once, or
@@ -448,15 +487,47 @@ function Add-PsInstanceCall($st, $m, [string]$name, $scope) {
   if ($script:PsItemWrites.ContainsKey($name)) { Add-PsItemWrite $st $m $name $vals $scope 0 }
 }
 
-# A write method of a file object, as the cmdlet that writes the same path, with its destination (MoveTo, CopyTo,
-# Replace: the argument at $dest) after it. On an object the guard cannot place ($f.Delete() of a $f made elsewhere)
-# the path is any; Replace and Open count only on a file object, so a string's Replace and a stream's Open stay quiet.
+# A write method of a file object, as the cmdlet that writes the same path (see Add-PsItemWriteAt).
 function Add-PsItemWrite($st, $m, [string]$name, $vals, $scope, [int]$dest) {
-  $path = Get-PsItemPath $m.Expression $scope $st.ctx
-  if ($null -eq $path) { if ($name -in 'replace', 'open') { return }; $path = $script:ANY }
+  Add-PsItemWriteAt $st $name (Get-PsItemPath $m.Expression $scope $st.ctx) $vals $dest
+}
+
+# A write method called on an object that stands for $path, with its destination (MoveTo, CopyTo, Replace: the
+# argument at $dest on) after it. On an object the guard cannot place ($path $null: $f.Delete() of a $f made elsewhere)
+# the path is any, except for the two names a string or another object may have too: Replace writes only the paths
+# its arguments name (a string's Replace('a', 'b') names none), and Open writes when its mode truncates, creates or
+# appends, or opens for writing, or when the guard cannot read the mode.
+function Add-PsItemWriteAt($st, [string]$name, $path, $vals, [int]$dest) {
+  $rest = @(for ($k = $dest; $k -lt $vals.Count; $k++) { @($vals[$k]) -join ' ' })
+  if ($null -eq $path) {
+    if ($name -eq 'replace') { foreach ($t in $rest) { if ($script:PsPathLikeRx.IsMatch($t)) { [void](Add-PsPart $st @('set-content', $t) $null $false) } }; return }
+    if ($name -eq 'open' -and -not (Test-PsOpenWrites $rest)) { return }
+    $path = $script:ANY
+  }
   $words = @($script:PsItemWrites[$name], $path)
-  if ($name -in 'moveto', 'copyto', 'replace' -and $vals.Count -gt $dest) { $words = @($words) + @(@($vals[$dest]) -join ' ') }
-  [void](Add-PsPart $st $words $m $false)
+  if ($name -in 'moveto', 'copyto', 'replace' -and $rest.Count -gt 0) { $words = @($words) + @($rest[0]) }
+  [void](Add-PsPart $st $words $null $false)
+  # Replace's second argument is the backup it writes.
+  if ($name -eq 'replace' -and $rest.Count -gt 1 -and $rest[1]) { [void](Add-PsPart $st @('set-content', $rest[1]) $null $false) }
+}
+
+# A word that may be a file's path: letters or digits, and a dot or a slash, with nothing a plain path would not hold.
+$script:PsPathLikeRx = New-Regex '^(?=.*[A-Za-z0-9])(?=.*[./\\])(?:[A-Za-z]:)?[\w .~/\\-]+$'
+# FileMode values that create, truncate or append (by name, or as numbers 1, 2, 4, 5 and 6), and FileAccess values
+# that write (by name, or as numbers 2 and 3).
+$script:PsOpenWriteRx = New-Regex '^(?:\[?(?:System\.)?IO\.File(?:Mode|Access)\]::)?(?:create|createnew|truncate|append|openorcreate|\w*write\w*)$'
+$script:PsOpenModeNumbers = @('1', '2', '4', '5', '6')
+$script:PsOpenAccessNumbers = @('2', '3')
+
+# Whether an Open call's arguments (mode, access) write, or cannot be read.
+function Test-PsOpenWrites($rest) {
+  for ($k = 0; $k -lt $rest.Count; $k++) {
+    $s = ([string]$rest[$k]).Trim().Trim("'", '"')
+    if ($s.Contains($script:ANY) -or $script:PsOpenWriteRx.IsMatch($s)) { return $true }
+    $nums = if ($k -eq 0) { $script:PsOpenModeNumbers } else { $script:PsOpenAccessNumbers }
+    if ($nums -contains $s) { return $true }
+  }
+  return $false
 }
 
 # The ForEach method calls a method by name on each item (.ForEach('Delete'), .ForEach('MoveTo', 'x')): a write
