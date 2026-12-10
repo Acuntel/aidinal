@@ -11,8 +11,8 @@ $script:LOOP_WORDS_MAX = 16
 
 # Text tools that read only, with the test that tells when an option makes one write (see Test-TextToolReads).
 $script:TextTools = @{}
-foreach ($script:n0 in @('sort', 'uniq', 'cut', 'awk', 'gawk', 'mawk', 'nawk', 'nl', 'tac', 'od', 'xxd', 'strings', 'base64', 'column', 'comm',
-    'paste', 'fold', 'iconv', 'perl', 'eslint', 'prettier', 'tsc', 'get-unique', 'format-hex')) { $script:TextTools[$script:n0] = $true }
+foreach ($script:tt0 in @('sort', 'uniq', 'cut', 'awk', 'gawk', 'mawk', 'nawk', 'nl', 'tac', 'od', 'xxd', 'strings', 'base64', 'column', 'comm',
+    'paste', 'fold', 'iconv', 'perl', 'eslint', 'prettier', 'tsc', 'get-unique', 'format-hex')) { $script:TextTools[$script:tt0] = $true }
 $script:XxdValues = @('-c', '-cols', '-g', '-groupsize', '-l', '-len', '-s', '-seek', '-o', '-offset', '-n', '-name')
 $script:UniqValues = @('-f', '-s', '-w', '--skip-fields', '--skip-chars', '--check-chars')
 

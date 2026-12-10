@@ -35,6 +35,9 @@ function New-GitValueText([string]$value) {
 # The value of key=value given to git -c (or clone -c) when git runs it, or $null.
 function Get-GitKeyValueText([string]$kv) {
   $e = $kv.IndexOf('=')
+  # Every key git runs has a section and a name (core.pager): a word with no dot before its = is none.
+  $dot = $kv.IndexOf('.')
+  if ($dot -lt 0 -or ($e -ge 0 -and $dot -gt $e)) { return $null }
   $key = if ($e -gt 0) { $kv.Substring(0, $e) } else { $kv }
   if (-not $script:GitRunKeyRx.IsMatch($key)) { return $null }
   if ($e -lt 0) { return $null }
@@ -68,14 +71,15 @@ function Get-GitConfigText($words, [int]$from) {
 
 # The texts one git command runs from its words (see the top of this file). Returns a Read-Program step, or $null.
 function Read-GitValues($words, [int]$i) {
-  $nested = [System.Collections.ArrayList]::new(); $j = $i + 1
-  for (; $j -lt $words.Count; $j++) {
+  $nested = [System.Collections.ArrayList]::new(); $j = $i + 1; $n = $words.Count
+  for (; $j -lt $n; $j++) {
     $w = [string]$words[$j]
-    if ($w -ceq '-c' -and $j + 1 -lt $words.Count) { $j++; Add-IfText $nested (Get-GitKeyValueText ([string]$words[$j])); continue }
-    if ($w -ceq '--config-env' -and $j + 1 -lt $words.Count) { $j++; Add-IfText $nested (Get-GitConfigEnvText ([string]$words[$j])); continue }
-    if ($w -cmatch '^--config-env=(?<v>.+)$') { Add-IfText $nested (Get-GitConfigEnvText $Matches['v']); continue }
-    if ($script:GitOwnValueOptions -ccontains $w) { $j++; continue }
+    # git -c key=value (inline: a command may hold thousands of them). Every key git runs holds a dot.
+    if ($w -ceq '-c' -and $j + 1 -lt $n) { $j++; $kv = [string]$words[$j]; if ($kv.IndexOf('.') -ge 0) { Add-IfText $nested (Get-GitKeyValueText $kv) }; continue }
     if (-not $w.StartsWith('-')) { break }
+    if ($w -ceq '--config-env' -and $j + 1 -lt $n) { $j++; Add-IfText $nested (Get-GitConfigEnvText ([string]$words[$j])); continue }
+    if ($w -cmatch '^--config-env=(?<v>.+)$') { Add-IfText $nested (Get-GitConfigEnvText $Matches['v']); continue }
+    if ($script:GitOwnValueOptions -ccontains $w) { $j++ }
   }
   if ($j -lt $words.Count) {
     $sub = ([string]$words[$j]).ToLowerInvariant()
