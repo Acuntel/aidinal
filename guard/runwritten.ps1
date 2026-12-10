@@ -90,10 +90,13 @@ function Get-PsRunFiles($words, [int]$i, [string]$name) {
 }
 
 # Whether one simple command runs a file the command wrote (see the top of this file).
-function Test-RunsWritten($rt, $words, [int]$i, [string]$name) {
+function Test-RunsWritten($rt, $words, [int]$i, [string]$name, [int]$k = -1) {
   if ($rt.read.writes.Count + $rt.writes.Count -eq 0 -and -not ($null -ne $rt.ctx -and $rt.ctx['Written'])) { return $false }
   $written = Get-WrittenPaths $rt
   if ($written.Count -eq 0) { return $false }
+  # A shell or an interpreter that reads its code on stdin from a file the command wrote (bash < s.sh).
+  $in = if ($k -ge 0) { $rt.read.inputs[$k] } else { $null }
+  if ($in -and $in.kind -eq 'file' -and $in['path'] -and ($script:ShellNames -contains $name -or $script:RunScriptRx.IsMatch($name) -or $name -in 'cmd', 'powershell', 'pwsh', 'source') -and (Test-WrittenLeaf $written ([string]$in.path))) { return $true }
   foreach ($f in (Get-RunFiles $words $i $name $rt.shell)) { if ($f -and (Test-WrittenLeaf $written ([string]$f))) { return $true } }
   if ($script:PackageManagers -contains $name) { return (Test-WrittenLeaf $written 'package.json') }
   if ($name -in 'make', 'gmake', 'nmake') { return (Test-MakeWritten $written $words $i) }

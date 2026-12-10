@@ -430,7 +430,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
       if ($t -eq 'w' -and $raw -notmatch '^(?:\d+|-)$') { [void]$writes.Add(@{ path = (ConvertFrom-ShellWord $raw $shell $ctx); at = $parts.Count }) }
       elseif ($t -eq 'h') { [void]$docs.Add(@{ at = $parts.Count; delim = ($raw -replace '[''"\\]', ''); strip = ($text.Substring(0, $wd.Index) -match '<<-\s*$'); expand = ($raw.IndexOfAny([char[]]'''"\') -lt 0) }) }
       elseif ($t -eq 's') { $inputs[$parts.Count] = @{ text = (ConvertFrom-ShellWord $raw $shell $ctx); kind = 'text' } }
-      elseif ($t -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'file' } }
+      elseif ($t -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'file'; path = (ConvertFrom-ShellWord $raw $shell $ctx) } }
       continue
     }
     if ($words.Count -eq 0 -and $raw.Length -gt 0 -and ('''"@' + [char]0x2018 + [char]0x201C).Contains([string]$raw[0])) { $quoted[$parts.Count] = $true }

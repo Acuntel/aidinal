@@ -187,7 +187,7 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   $i = Find-ProgramIndex $c.words
   $name = if ($i -ge 0) { Get-ProgramName ([string]$c.words[$i]) } else { '' }
   # A file the command wrote, run in the same command, is code the guard has not read (R1).
-  if ($i -ge 0 -and (Test-RunsWritten $rt $c.words $i $name)) { $rt.unsure = $true }
+  if ($i -ge 0 -and (Test-RunsWritten $rt $c.words $i $name $k)) { $rt.unsure = $true }
   # The checks below run for every command, so each is tried only when a cheap look says it can matter.
   $joined = $c.words -join ' '
   if ($c.unsure -or $rt.wild -or $name -eq 'git' -or $joined.IndexOf($script:ANY) -ge 0 -or $script:AliasPrograms -contains $name -or $joined.IndexOfAny($script:GlobChars) -ge 0 -or
