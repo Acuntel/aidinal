@@ -30,7 +30,7 @@ function Get-CollapsedPath([string]$p) {
     }
   }
   if (-not $p.StartsWith('/') -or $p.StartsWith('//') -or ($p.IndexOf('/.') -lt 0)) { return $p }
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   foreach ($s in $p.Split('/')) { if ($s -eq '' -or $s -eq '.') { continue }; if ($s -eq '..') { if ($out.Count) { $out.RemoveAt($out.Count - 1) } } else { [void]$out.Add($s) } }
   $r = '/' + ($out -join '/')
   if ($p.EndsWith('/') -and $r -ne '/') { $r += '/' }
@@ -77,7 +77,7 @@ function Read-PathFrom([string]$base, [string]$p) {
 # them after \\?\.
 function Resolve-DevicePath([string]$q) {
   $parts = @($q.Replace('/', '\').Substring(4).Split('\') | Where-Object { $_ -ne '' -and $_ -ne '.' })
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   foreach ($s in $parts) { if ($s -eq '..') { if ($out.Count -gt 1) { $out.RemoveAt($out.Count - 1) } } else { [void]$out.Add($s) } }
   return ($q.Substring(0, 4).Replace('/', '\') + ($out -join '\'))
 }
@@ -165,7 +165,7 @@ function Use-PathHandle([string]$p, [scriptblock]$use) {
 function Get-FinalPath([string]$p) {
   return (Use-PathHandle $p {
       param($h)
-      $sb = New-Object Text.StringBuilder 32768
+      $sb = [System.Text.StringBuilder]::new(32768)
       $n = $script:PathApi::GetFinalPathNameByHandleW($h, $sb, [uint32]$sb.Capacity, 0)
       if ($n -eq 0 -or $n -ge $sb.Capacity) { return $null }
       return $sb.ToString()
@@ -195,7 +195,7 @@ function Get-DriveKind([string]$letter) {
   $l = $letter.ToUpperInvariant()
   if ($script:DriveKinds.ContainsKey($l)) { return $script:DriveKinds[$l] }
   Initialize-PathApi
-  $sb = New-Object Text.StringBuilder 1024
+  $sb = [System.Text.StringBuilder]::new(1024)
   $n = $script:PathApi::QueryDosDeviceW($l + ':', $sb, [uint32]$sb.Capacity)
   $target = $sb.ToString()
   $kind = if ($n -eq 0) { 'none' } elseif ($target -match '^\\Device\\(?:HarddiskVolume|CdRom|Floppy|Harddisk)') { 'volume' } else { 'other' }
@@ -211,7 +211,7 @@ function Get-ProtectedIds($rules, $ctx) {
     foreach ($g in $s.globs) {
       $level = @($s.base)
       foreach ($part in $g.Split('/')) {
-        $next = New-Object System.Collections.ArrayList
+        $next = [System.Collections.ArrayList]::new()
         foreach ($d in $level) {
           if (-not [IO.Directory]::Exists($d)) { continue }
           try { foreach ($e in [IO.Directory]::EnumerateFileSystemEntries($d)) { if ([IO.Path]::GetFileName($e) -like $part) { [void]$next.Add($e) } } } catch { $null = $_ }
@@ -239,7 +239,7 @@ function Test-LinkedProtected([string]$full, $rules, $ctx) {
 # exists, or $null when no part of it can be read.
 function Get-RealPath([string]$p, $ctx) {
   if ($ctx.Real.ContainsKey($p)) { return $ctx.Real[$p] }
-  $dir = $p; $rest = New-Object System.Collections.ArrayList; $real = $null
+  $dir = $p; $rest = [System.Collections.ArrayList]::new(); $real = $null
   for ($i = 0; $i -lt $script:REAL_DEPTH_MAX -and $dir; $i++) {
     $final = Get-FinalPath $dir
     if ($final) {
@@ -279,7 +279,7 @@ function Get-KnownFolders($rules, $ctx) {
 # @{ local; seen }: local is '' when none is, and seen says whether any folder on the way could be read at all.
 function Get-LocalSpelling([string]$p, $rules, $ctx) {
   $known = Get-KnownFolders $rules $ctx
-  $dir = $p; $rest = New-Object System.Collections.ArrayList; $seen = $false
+  $dir = $p; $rest = [System.Collections.ArrayList]::new(); $seen = $false
   for ($i = 0; $i -lt $script:REAL_DEPTH_MAX -and $dir; $i++) {
     $id = Get-FileId $dir
     if ($id -and $known.ContainsKey($id)) { return @{ local = ((@($known[$id]) + @($rest)) -join '\'); seen = $true } }
@@ -313,7 +313,7 @@ $script:SetsCache = @{}
 $script:SETS_CACHE_MAX = 500
 
 function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
-  $sets = New-Object System.Collections.ArrayList
+  $sets = [System.Collections.ArrayList]::new()
   $bases = @(, @($script:Root, $rules.Protected.root))
   foreach ($k in @(@('AIDINAL_DATA', 'data'), @('AIDINAL_ORB_DIR', 'orb'))) {
     $dir = Get-EnvValue $ctx $k[0]
@@ -336,7 +336,7 @@ function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
 # Test-CredentialsFolder.
 function Get-ConfigFolders($ctx) {
   $home0 = Get-EnvValue $ctx 'USERPROFILE'; if (-not $home0) { $home0 = Get-EnvValue $ctx 'HOME' }
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   $found = @()
   if ($home0) { $found += Resolve-PathFrom $ctx.Cwd ($home0.TrimEnd('\', '/') + '\.claude') }
   $cfg = Get-EnvValue $ctx 'CLAUDE_CONFIG_DIR'
@@ -417,7 +417,7 @@ function Test-TailProtected([string]$full, $rules) {
 # and its text after its last wildcard must end it (a * matches across folders, so every tail is tried after this).
 function Get-TailGlobs([string]$full, $rules) {
   if (-not $rules['TailGlobs']) {
-    $list = New-Object System.Collections.ArrayList
+    $list = [System.Collections.ArrayList]::new()
     foreach ($g in @($rules.Protected.root) + @($rules.Protected.data) + @($rules.Protected.orb) + @($rules.Protected.anywhere)) {
       $a = $g.IndexOfAny([char[]]'*?['); $z = $g.LastIndexOfAny([char[]]'*?]')
       [void]$list.Add(@{ glob = $g; pre = $(if ($a -lt 0) { $g } else { $g.Substring(0, $a) }); suf = $(if ($z -lt 0) { $g } else { $g.Substring($z + 1) }) })
@@ -425,7 +425,7 @@ function Get-TailGlobs([string]$full, $rules) {
     $rules['TailGlobs'] = $list.ToArray()
   }
   $p = $full.Replace('\', '/')
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   foreach ($t in $rules['TailGlobs']) {
     if ($p.EndsWith($t.suf, [StringComparison]::OrdinalIgnoreCase) -and $p.IndexOf($t.pre, [StringComparison]::OrdinalIgnoreCase) -ge 0) { [void]$out.Add($t.glob) }
   }
@@ -451,7 +451,7 @@ $script:SayCache = New-Object 'System.Collections.Generic.Dictionary[string,obje
 
 # The protected folders a path is in or holds, as one key.
 function Get-RelatedSetsKey([string]$full, $rules, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($s in (Get-ProtectedSets $rules $ctx $false)) {
     $b = [string]$s.full
     if ($b -and ($full.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -or $b.StartsWith($full, [StringComparison]::OrdinalIgnoreCase))) { [void]$sb.Append($b).Append('|') }

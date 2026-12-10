@@ -35,7 +35,7 @@ $script:StatementRx = New-Regex '\G(?:"[^"]*"|''[^'']*''|[^\n;&|)])*'
 # A statement's words as a shell reads them: quotes stay in each word; redirections (2>&1, > log, 2>$null)
 # drop out with their targets; a # that starts a word ends the statement.
 function Split-ShellWords([string]$s) {
-  $words = New-Object System.Collections.ArrayList; $target = $false
+  $words = [System.Collections.ArrayList]::new(); $target = $false
   foreach ($m in $script:ShellTokenRx.Matches($s)) {
     if ($m.Groups['hash'].Success) { break }
     if ($m.Groups['redir'].Success) { $target = $true; continue }
@@ -154,14 +154,14 @@ function Test-GitPointedElsewhere([string]$cmd, $ctx) {
 # ---------- deciding ----------
 
 # $writes (optional) are the writes of the command whose rule text this is, so a ship of the working folder after
-# one of them does not count as checked.
-function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null, [bool]$rule = $true) {
+# one of them does not count as checked; $gits are its git commands (see Find-Ships).
+function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null, [bool]$rule = $true, $gits = $null) {
   if ($rules.CommandsAny -and $rules.CommandsAny.IsMatch($text)) {
     foreach ($group in $rules.Commands) {
       foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return (New-Verdict 'ask' $group.why $group.say) } }
     }
   }
-  $ships = Find-Ships $text $rules $ctx $rule
+  $ships = Find-Ships $text $rules $ctx $rule $gits
   if ($ships.Count -eq 0) { return (New-Verdict 'allow' '' '') }
   return (Test-ShipGate $ships $text $ctx $remote $writes)
 }
@@ -258,13 +258,14 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   $full = $mode -eq 'full'
   $flat = Get-FlatCommand $cmd
   $read = Get-RuleText $cmd $shell $rules $ctx
-  $passes = New-Object System.Collections.ArrayList
+  $passes = [System.Collections.ArrayList]::new()
   $same = $read.text -ceq $flat
   [void]$passes.Add(@{ text = $flat; writes = $(if ($same) { $read.writes } else { $null }); rule = $same })
   if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null; rule = $false }) }
   if (-not $same) { [void]$passes.Add(@{ text = $read.text; writes = $read.writes; rule = $true }) }
   foreach ($p in $passes) {
-    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes $p.rule
+    $gits = if ($p.rule) { , $read.gits } else { $null }
+    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes $p.rule $gits
     if ($v.verdict -ne 'allow') { return $v }
   }
   if ($read.send) { return (New-Verdict 'ask' 'send' $rules.Code.connectSay) }
@@ -272,7 +273,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
     $v = Test-ShellWrites $read.writes $rules $ctx
     if ($v.verdict -ne 'allow') { return $v }
   }
-  $loose = New-Object System.Collections.ArrayList
+  $loose = [System.Collections.ArrayList]::new()
   foreach ($n in $read.nested) {
     if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
     if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx ([bool]$n['args']); if ($v) { return $v }; continue }

@@ -41,7 +41,7 @@ function Skip-Options($words, [int]$from, $values) {
 # ssh [options] host [command...]: the words after the host, joined with single spaces, run in the remote shell; with
 # no command it runs what it reads on stdin.
 function Read-Ssh($words, [int]$i) {
-  $j = $i + 1; $local = New-Object System.Collections.ArrayList
+  $j = $i + 1; $local = [System.Collections.ArrayList]::new()
   while ($j -lt $words.Count) {
     $w = [string]$words[$j]
     if ($w -eq '--') { $j++; break }
@@ -150,7 +150,7 @@ function Read-Sudo($words, [int]$i) {
 # runs through a shell once for each argument. With no command each argument is a command; with no ::: they come
 # from stdin. -S (--sshlogin) runs them on other computers, --workdir in another folder.
 function Read-Parallel($words, [int]$i) {
-  $cmd = New-Object System.Collections.ArrayList; $argv = New-Object System.Collections.ArrayList; $moved = $false; $inArgs = $false
+  $cmd = [System.Collections.ArrayList]::new(); $argv = [System.Collections.ArrayList]::new(); $moved = $false; $inArgs = $false
   for ($j = $i + 1; $j -lt $words.Count; $j++) {
     $w = [string]$words[$j]
     if ($w -match '^:::[:+]*$') { $inArgs = $true; continue }

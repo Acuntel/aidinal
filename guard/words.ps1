@@ -171,7 +171,7 @@ function ConvertFrom-PsEscape([string]$c) {
 }
 
 function ConvertFrom-BashWord([string]$raw, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($m in $script:BashPieceRx.Matches($raw)) {
     $g = $m.Groups
     if ($g['s'].Success) { [void]$sb.Append($g['s'].Value) }
@@ -192,7 +192,7 @@ function ConvertFrom-BashWord([string]$raw, $ctx) {
 }
 
 function ConvertFrom-PsDouble([string]$s, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($q in $script:PsDqRx.Matches($s)) {
     $h = $q.Groups
     if ($h['e'].Success) { [void]$sb.Append((ConvertFrom-PsEscape $h['e'].Value)) }
@@ -208,7 +208,7 @@ function ConvertFrom-PsWord([string]$raw, $ctx) {
   if ($here.Success) { $b = $here.Groups['b'].Value; if ($here.Groups['q'].Value -eq '"') { return (ConvertFrom-PsDouble $b $ctx) }; return $b }
   # @name passes a hashtable or array of arguments (splatting): text the guard cannot see.
   if ($null -ne $ctx -and $raw -match '^@[A-Za-z_]\w*$') { return $script:ANY }
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($m in $script:PsPieceRx.Matches($raw)) {
     $g = $m.Groups
     if ($g['s'].Success) { [void]$sb.Append([regex]::Replace($g['s'].Value, '[''\u2018\u2019\u201A\u201B]{2}', "'")) }
@@ -231,7 +231,7 @@ function Resolve-CmdVars([string]$s, $ctx) {
 }
 
 function ConvertFrom-CmdWord([string]$raw, $ctx) {
-  $sb = New-Object System.Text.StringBuilder
+  $sb = [System.Text.StringBuilder]::new()
   foreach ($m in $script:CmdPieceRx.Matches($raw)) {
     $g = $m.Groups
     if ($g['s'].Success) { [void]$sb.Append((Resolve-CmdVars $g['s'].Value $ctx)) }
@@ -275,7 +275,7 @@ $script:BRACE_MAX = 64
 
 # Where the first brace list of a word is ({a,b} or {1..3}, outside quotes and not ${): @{ open; close; items }, or $null.
 function Find-BraceList([string]$raw) {
-  $depth = 0; $open = -1; $cuts = New-Object System.Collections.ArrayList; $i = 0
+  $depth = 0; $open = -1; $cuts = [System.Collections.ArrayList]::new(); $i = 0
   while ($i -lt $raw.Length) {
     $c = $raw[$i]
     if ($c -eq '\') { $i += 2; continue }
@@ -289,7 +289,7 @@ function Find-BraceList([string]$raw) {
       if ($depth -eq 0) {
         $body = $raw.Substring($open + 1, $i - $open - 1)
         if ($cuts.Count -gt 0) {
-          $items = New-Object System.Collections.ArrayList; $from = $open + 1
+          $items = [System.Collections.ArrayList]::new(); $from = $open + 1
           foreach ($k in $cuts) { [void]$items.Add($raw.Substring($from, $k - $from)); $from = $k + 1 }
           [void]$items.Add($raw.Substring($from, $i - $from))
           return @{ open = $open; close = $i; items = @($items) }
@@ -311,7 +311,7 @@ function Get-BraceRange($r) {
   if (-not $isNum -and ($a.Length -ne 1 -or $b.Length -ne 1 -or $a -match '\d' -or $b -match '\d')) { return $null }
   $x = if ($isNum) { [long]$a } else { [int][char]$a }; $y = if ($isNum) { [long]$b } else { [int][char]$b }
   $dir = if ($y -ge $x) { 1 } else { -1 }
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   for ($v = $x; ($dir -gt 0 -and $v -le $y) -or ($dir -lt 0 -and $v -ge $y); $v += $dir * $step) {
     if ($out.Count -ge $script:BRACE_MAX) { [void]$out.Add($script:ANY); break }
     [void]$out.Add($(if ($isNum) { [string]$v } else { [string][char]$v }))
@@ -322,7 +322,7 @@ function Get-BraceRange($r) {
 # A raw bash word with its brace lists expanded, as raw words (at most BRACE_MAX). The words past the limit become
 # one word the guard cannot know (ANY), so a limit never hides what runs.
 function Expand-BashBraces([string]$raw) {
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   $todo = New-Object System.Collections.Queue
   $todo.Enqueue($raw); $over = $false
   while ($todo.Count -gt 0) {
@@ -354,7 +354,7 @@ function Get-InnerTexts([string]$raw, [string]$shell) {
 # The bodies of the heredocs waiting at a line break, read from $pos; returns the position after the last.
 function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
   foreach ($d in $docs) {
-    $lines = New-Object System.Collections.ArrayList
+    $lines = [System.Collections.ArrayList]::new()
     while ($pos -lt $text.Length) {
       $nl = $text.IndexOf("`n", $pos)
       $line = if ($nl -lt 0) { $text.Substring($pos) } else { $text.Substring($pos, $nl - $pos) }
@@ -379,10 +379,10 @@ function Read-HereDocs([string]$text, [int]$pos, $docs, $inputs) {
 function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
   if ($shell -eq 'powershell') { return (Read-PsText $text $ctx) }
   if ($shell -eq 'bash' -and $text.IndexOf('(') -ge 0) { $text = $script:ExtGlobRx.Replace($text, '*') }
-  $parts = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList
-  $writes = New-Object System.Collections.ArrayList; $inputs = @{}; $quoted = @{}; $psubs = @{}; $calls = @{}; $unsure = $false
-  $docs = New-Object System.Collections.ArrayList
-  $words = New-Object System.Collections.ArrayList; $target = ''
+  $parts = [System.Collections.ArrayList]::new(); $nested = [System.Collections.ArrayList]::new()
+  $writes = [System.Collections.ArrayList]::new(); $inputs = @{}; $quoted = @{}; $psubs = @{}; $calls = @{}; $unsure = $false
+  $docs = [System.Collections.ArrayList]::new()
+  $words = [System.Collections.ArrayList]::new(); $target = ''
   $special = $script:SpecialChars[$shell]; $rx = $script:TokenRx[$shell]; $pos = 0
   # Only a text with a ~ has a word that starts with one (read below for each word).
   $tilde = $null -ne $ctx -and $text.IndexOf('~') -ge 0
@@ -394,7 +394,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if ($g['cm'].Success) { continue }
     if ($g['op'].Success) {
       $op = $g['op'].Value
-      if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = New-Object System.Collections.ArrayList }
+      if ($words.Count -gt 0) { [void]$parts.Add(@($words)); $words = [System.Collections.ArrayList]::new() }
       [void]$parts.Add($op); $target = ''
       if ($docs.Count -gt 0 -and $op -match '\n') { $pos = Read-HereDocs $text $pos $docs $inputs }
       continue
@@ -407,7 +407,7 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
     if ($g['ps'].Success) {
       $inner = $g['ps'].Value.Substring(2, $g['ps'].Value.Length - 3)
       [void]$nested.Add(@{ text = $inner; shell = 'bash'; at = $parts.Count; mode = 'full' })
-      if (-not $psubs.ContainsKey($parts.Count)) { $psubs[$parts.Count] = New-Object System.Collections.ArrayList }
+      if (-not $psubs.ContainsKey($parts.Count)) { $psubs[$parts.Count] = [System.Collections.ArrayList]::new() }
       [void]$psubs[$parts.Count].Add($inner)
       if ($target -eq 'r') { $inputs[$parts.Count] = @{ text = $null; kind = 'psub'; source = $inner } }
       if ($target) { $target = ''; continue }

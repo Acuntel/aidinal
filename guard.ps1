@@ -45,7 +45,7 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # The guard's parts, loaded in this order (later parts use what earlier ones define). A part that is missing or
 # broken blocks the call: nothing can be decided without it.
-$script:Parts = @('util', 'rules', 'paths', 'words', 'psread', 'pswalk', 'programs', 'ruletext', 'inner', 'runners', 'writes', 'anywrite', 'capscan', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
+$script:Parts = @('util', 'rules', 'paths', 'words', 'psread', 'pswalk', 'programs', 'ruletext', 'inner', 'runners', 'writes', 'sed', 'anywrite', 'capscan', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
 try {
   foreach ($script:Part in $script:Parts) { . (Join-Path $PSScriptRoot ('guard/' + $script:Part + '.ps1')) }
 } catch {

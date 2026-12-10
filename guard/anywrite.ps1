@@ -51,7 +51,7 @@ function Test-FindReads($words, [int]$i, $checks) {
     $w = [string]$words[$k]
     if ($w -match '^-(?:delete|fprint\w*|fls)$') { return $false }
     if ($w -notin '-exec', '-execdir', '-ok', '-okdir') { continue }
-    $seg = New-Object System.Collections.ArrayList
+    $seg = [System.Collections.ArrayList]::new()
     for ($k++; $k -lt $words.Count -and [string]$words[$k] -notin ';', '+'; $k++) { [void]$seg.Add([string]$words[$k]) }
     if (-not (Test-ChecksCommand $seg $checks)) { return $false }
   }
@@ -99,7 +99,7 @@ function Add-AnyArgWrites($out, $words, [int]$i, [string]$name, [string]$shell) 
   # destination folder) does: the folder may hold protected items.
   $seen = @{}; foreach ($w in $out) { if ($w['reach'] -eq 'yes') { $seen[[string]$w.path] = $true } }
   $args2 = Get-WordsFrom $words $from
-  $list = New-Object System.Collections.ArrayList
+  $list = [System.Collections.ArrayList]::new()
   $list.AddRange((Get-PathWords $args2 $shell ($script:WinSwitchPrograms -contains $name -or $name -eq 'cmd')))
   # A value glued to a short option (tar -Clib, unzip -dlib, curl -sSolib/x, wget -Plib, 7z -oDIR): the rest of the
   # word after each letter of the option group may be the path.
@@ -134,7 +134,8 @@ $script:ArchiveWriters = @('unzip', '7z', '7za', '7zr', 'expand-archive', 'rsync
 $script:TarExtractRx = New-Object Text.RegularExpressions.Regex('^(?:-?[A-Za-wyz]*x[A-Za-z]*|--extract|--get)$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
 function Test-ArchiveWriter([string]$name, $args2) {
   if ($script:ArchiveWriters -contains $name) { return $true }
-  if ($name -ne 'tar') { return $false }
+  # Windows' own tar is bsdtar; gtar is GNU tar under its other name.
+  if ($name -notin 'tar', 'bsdtar', 'gtar') { return $false }
   foreach ($a in $args2) { if ($script:TarExtractRx.IsMatch([string]$a)) { return $true } }
   return $false
 }
@@ -165,7 +166,7 @@ function Test-OnlyChecksBefore([string]$before, $ctx, [int]$depth = 0) {
   $r = Read-ShellText $before 'bash'
   foreach ($p in $r.parts) {
     if ($p -is [string]) { continue }
-    $words = New-Object System.Collections.ArrayList
+    $words = [System.Collections.ArrayList]::new()
     foreach ($x in $p) { [void]$words.Add((ConvertFrom-RuleText ([string]$x))) }
     # A check or a build as listed, its redirections aside (npm test > log 2>&1).
     if (-not (Test-ChecksCommand $words $checks)) { return $false }

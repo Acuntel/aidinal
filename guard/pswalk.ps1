@@ -8,11 +8,26 @@ $script:PsFolderNames = @('set-location', 'sl', 'cd', 'chdir', 'push-location', 
 $script:PS_OFFSET_SPAN = 1048576
 $script:PS_NODE_SPAN = 131072
 $script:PsItemGetters = @('get-item', 'gi', 'get-childitem', 'gci', 'dir', 'ls', 'new-object')
+$script:PsChildGetters = @('get-childitem', 'gci', 'dir', 'ls')
+# Get-Item's and Get-ChildItem's parameters that take no value (any start of one), and ForEach-Object's.
+$script:PsGetterSwitches = @('force', 'recurse', 'name', 'directory', 'file', 'hidden', 'readonly', 'system', 'followsymlink', 'verbose', 'debug', 'usetransaction')
+$script:PsForEachSwitches = @('asjob', 'whatif', 'confirm', 'verbose', 'debug', 'usetransaction')
+# A command named with its module's name (Microsoft.PowerShell.Management\Remove-Item).
+$script:PsModuleNameRx = New-Regex '^[a-z][\w.]*\\(?<c>[a-z][\w-]*)$'
+
+# A command's name as the walk reads it: lower case, without a module's name before it.
+function Get-PsCommandName([string]$prog) {
+  $n = $prog.ToLowerInvariant()
+  if ($n.IndexOf('\') -lt 0) { return $n }
+  $m = $script:PsModuleNameRx.Match($n)
+  if ($m.Success) { return $m.Groups['c'].Value }
+  return $n
+}
 
 # The text read through PowerShell's parser. PowerShell 5.1 has no && and ||, so a text that holds them is read in
 # pieces between them, joined by them.
 function Read-PsText([string]$text, $ctx) {
-  $st = @{ parts = New-Object System.Collections.ArrayList; nested = New-Object System.Collections.ArrayList; writes = New-Object System.Collections.ArrayList
+  $st = @{ parts = [System.Collections.ArrayList]::new(); nested = [System.Collections.ArrayList]::new(); writes = [System.Collections.ArrayList]::new()
     inputs = @{}; quoted = @{}; psubs = @{}; calls = @{}; lost = @{}; unsure = $false; send = $false; ctx = $ctx; text = $text; at = @{}; pending = $null; seg = 0 }
   $tokens = $null; $errors = $null
   $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
@@ -47,7 +62,7 @@ function Add-PsScript($st, $ast, [string]$op) {
   $scope = New-PsScope $ast $st.ctx
   $all = $ast.FindAll($script:PsPick, $true)
   $blocks = @(foreach ($n in $all) { if ($n -is $script:TBlockExpr -or $n -is $script:TFunction) { $n.Extent } })
-  $picked = New-Object System.Collections.ArrayList; $keys = New-Object System.Collections.Generic.List[long]
+  $picked = [System.Collections.ArrayList]::new(); $keys = [System.Collections.Generic.List[long]]::new()
   foreach ($n in $all) {
     $e = $n.Extent; $inside = $false
     foreach ($b in $blocks) { if ($e.StartOffset -gt $b.StartOffset -and $e.EndOffset -le $b.EndOffset) { $inside = $true; break } }
@@ -116,7 +131,7 @@ function Add-PsBlock($st, $n) {
   $owner = $n.Parent
   $moved = $false
   if ($owner -is $script:TCommand) {
-    $name = ([string]$owner.GetCommandName()).ToLowerInvariant()
+    $name = Get-PsCommandName ([string]$owner.GetCommandName())
     if ($script:PsAwayRunners -contains $name) {
       $moved = $name -notin 'invoke-command', 'icm'
       foreach ($el in $owner.CommandElements) { if ($el -is $script:TParam -and $script:PsRemoteParams -contains $el.ParameterName.ToLowerInvariant()) { $moved = $true } }
@@ -147,7 +162,7 @@ function Add-PsCommand($st, $cmd, $scope) {
   if ($e0 -is $script:TBlockExpr) { return }
   $prog = if ($e0 -is $script:TStr) { [string]$e0.Value } else { $v = (Get-PsValues $e0 $scope $st.ctx); if ($v.Count -eq 1) { [string]$v[0] } else { $script:ANY } }
   $words = Get-PsCommandWords $st $els $prog $scope
-  $name = $prog.ToLowerInvariant()
+  $name = Get-PsCommandName $prog
   $pipe = Get-PsPipeIndex $cmd
   if ($pipe -gt 0 -and $script:PsFolderNames -contains $name -and $words.Count -eq 1) { [void]$words.Add($script:ANY) }
   # A write cmdlet fed by the pipeline (Get-Item x | Remove-Item) writes the paths it is given, which the guard cannot know.
@@ -158,15 +173,16 @@ function Add-PsCommand($st, $cmd, $scope) {
   # A function of the text, or a script run here (. ./x.ps1, & ./x.ps1), may change the folder.
   if ($scope.functions.ContainsKey($name) -or (Test-PsScriptRun $cmd $prog)) { $st.lost[$k] = $true }
   Add-PsRedirects $st $cmd $k $scope
-  # ForEach-Object -MemberName Delete calls a write method on each item it is given.
-  $member = Get-PsMemberName $els $name
-  if ($member) { [void](Add-PsPart $st @($script:PsItemWrites[$member], $script:ANY) $null $false) }
+  # ForEach-Object -MemberName Delete calls a write method on each item it is given; a name it cannot read asks.
+  $member = Get-PsMemberName $els $name $scope $st.ctx
+  if ($member -eq '?') { $st.unsure = $true }
+  elseif ($member) { [void](Add-PsPart $st @($script:PsItemWrites[$member], $script:ANY) $null $false) }
 }
 
 # A command's words: its program, then each argument's values. Start-Process's -ArgumentList value is one word, as
 # Start-Process joins its items with spaces ('-c', $s stays the value it is, never a parameter of its own).
 function Get-PsCommandWords($st, $els, [string]$prog, $scope) {
-  $words = New-Object System.Collections.ArrayList
+  $words = [System.Collections.ArrayList]::new()
   [void]$words.Add($prog)
   $isStart = $script:StartNames -contains (Get-ProgramName $prog)
   $tilde = $null -ne $st.ctx -and (Test-Assigned $st.ctx 'HOME')
@@ -218,22 +234,42 @@ function Test-PsScriptRun($cmd, [string]$prog) {
   return ($prog.IndexOfAny([char[]]'\/') -ge 0 -and $prog -notmatch '\.(?:exe|cmd|bat|com)$')
 }
 
-# The write method ForEach-Object calls on each item (-MemberName Delete, % Delete), or ''.
-function Get-PsMemberName($els, [string]$name) {
+# The method ForEach-Object calls on each item (-MemberName Delete, % Delete, % $name): see Get-PsMethodWord.
+function Get-PsMemberName($els, [string]$name, $scope, $ctx) {
   if ($name -notin 'foreach-object', '%', 'foreach') { return '' }
   for ($i = 1; $i -lt $els.Count; $i++) {
     $el = $els[$i]
-    $v = $null
-    if ($el -is $script:TParam) {
-      if (-not 'membername'.StartsWith($el.ParameterName.ToLowerInvariant())) { continue }
-      $v = if ($null -ne $el.Argument) { $el.Argument } elseif ($i + 1 -lt $els.Count) { $els[$i + 1] } else { $null }
-    } elseif ($el -is $script:TStr) { $v = $el }
-    if ($v -isnot $script:TStr) { return '' }
-    $m = ([string]$v.Value).ToLowerInvariant()
-    if ($m -ne 'replace' -and $script:PsItemWrites.ContainsKey($m)) { return $m }
-    return ''
+    # The first word that is no parameter is -Process (a script block) or -MemberName (a name).
+    if ($el -isnot $script:TParam) { return (Get-PsMethodWord $el $scope $ctx) }
+    $p = $el.ParameterName.ToLowerInvariant()
+    $v = $el.Argument
+    if ($null -eq $v -and $script:PsForEachSwitches -notcontains $p -and $i + 1 -lt $els.Count -and $els[$i + 1] -isnot $script:TParam) { $i++; $v = $els[$i] }
+    if ($p.Length -gt 0 -and 'membername'.StartsWith($p)) { return (Get-PsMethodWord $v $scope $ctx) }
   }
   return ''
+}
+
+# A method named by a word (ForEach-Object -MemberName, the ForEach method): a file object's write method, '?' for a
+# name the guard cannot read or one that invokes or reflects, or '' for any other (a property, a harmless method, a
+# script block, a type). A string's Replace and a stream's Open stay quiet here (see Add-PsItemWrite).
+function Get-PsMethodWord($e, $scope, $ctx) {
+  if ($null -eq $e -or $e -is $script:TTypeExpr -or (Test-PsBlockValue $e $scope)) { return '' }
+  $vals = Get-PsValues $e $scope $ctx
+  if ($vals.Count -ne 1 -or ([string]$vals[0]).Contains($script:ANY)) { return '?' }
+  $n = ([string]$vals[0]).ToLowerInvariant()
+  if ($n -notin 'replace', 'open' -and $script:PsItemWrites.ContainsKey($n)) { return $n }
+  if ($script:PsInvokeNames -contains $n -or $script:PsReflectNames -contains $n) { return '?' }
+  return ''
+}
+
+# Whether an expression is a script block the walk reads where it stands: { ... }, a variable assigned one once, or
+# [scriptblock]::Create(...) (judged on its own, see Add-PsScriptRun).
+function Test-PsBlockValue($e, $scope) {
+  if ($e -is $script:TParen) { $x = Get-PsInnerExpression $e; if ($null -ne $x) { $e = $x } }
+  if ($e -is $script:TBlockExpr) { return $true }
+  if ($e -is $script:TVar) { return $scope.blocks.ContainsKey((Get-PsVarKey $e.VariablePath.UserPath)) }
+  if ($e -isnot $script:TMember -or -not $e.Static -or $e.Expression -isnot $script:TTypeExpr) { return $false }
+  return ((Get-PsTypeClass (Get-PsTypeKeys $e.Expression.TypeName.FullName $scope)) -eq 'scriptblock')
 }
 
 # An argument's words: a parameter as -Name (with its value, -Name:value, or -Name: and each item of an array), a
@@ -257,7 +293,7 @@ function Get-PsArgValues($e, $scope, $ctx) {
   $vals = (Get-PsValues $e $scope $ctx)
   if ($vals.Count -eq 1 -and $vals[0] -eq $script:ANY -and $e -is $script:TParen) {
     $c = Get-PsOnlyCommand $e.Pipeline
-    if ($c -and ([string]$c.GetCommandName()) -eq 'Join-Path') {
+    if ($c -and (Get-PsCommandName ([string]$c.GetCommandName())) -eq 'join-path') {
       $parts = @(foreach ($x in @($c.CommandElements | Select-Object -Skip 1)) { if ($x -isnot $script:TParam) { (Get-PsValues $x $scope $ctx) -join ' ' } })
       if ($parts.Count -ge 2) { $vals = @(($parts | ForEach-Object { ([string]$_).TrimEnd('\', '/') }) -join '\') }
     }
@@ -347,7 +383,10 @@ function Add-PsMember($st, $m, $scope) {
     { $_ -in 'file', 'dir' } { Add-PsFileCall $st $m $name $vals }
     'net' { $st.send = $true }
     'unread' { $st.unsure = $true }
-    'env' { if ($script:PsEnvReads -notcontains $name) { $st.unsure = $true } }
+    'env' {
+      if ($name -eq 'setenvironmentvariable') { Add-PsEnvValue $st $vals; return }
+      if ($script:PsEnvReads -notcontains $name) { $st.unsure = $true }
+    }
     'scriptblock' { if ($name -eq 'create') { Add-PsScriptRun $st $m $vals } else { $st.unsure = $true } }
     'thread' { if ($name -ne 'sleep') { $st.unsure = $true } }
     'item' { }
@@ -358,7 +397,7 @@ function Add-PsMember($st, $m, $scope) {
 
 # A program start's words: the file, then its argument text split as Windows splits it (or each item of an array).
 function Add-PsStart($st, $m, $vals) {
-  $words = New-Object System.Collections.ArrayList
+  $words = [System.Collections.ArrayList]::new()
   $file = if ($vals.Count -gt 0 -and @($vals[0]).Count -eq 1) { [string]@($vals[0])[0] } else { $script:ANY }
   [void]$words.Add($file)
   if ($vals.Count -gt 1) {
@@ -395,42 +434,90 @@ function Add-PsScriptRun($st, $m, $vals) {
 }
 
 function Add-PsInstanceCall($st, $m, [string]$name, $scope) {
+  # Reflection (GetMethod, InvokeMember) on any object, and a method taken as an object and invoked ($f.Delete.Invoke(),
+  # $m.Invoke(...)), run what the guard cannot read; a script block's own Invoke runs text read where it stands.
+  if ($script:PsReflectNames -contains $name) { $st.unsure = $true; return }
+  if ($script:PsInvokeNames -contains $name) { if (-not (Test-PsBlockValue $m.Expression $scope)) { $st.unsure = $true }; return }
   $vals = @(foreach ($a in $m.Arguments) { , (Get-PsArgValues $a $scope $st.ctx) })
+  if ($name -eq 'foreach') { Add-PsForEachCall $st $m $vals $scope; return }
   if ($script:PsScriptApis -contains $name) { Add-PsScriptRun $st $m $vals; return }
   if ($script:PsCommandApis -contains $name) { $st.unsure = $true; return }
   if ($script:PsLocationApis -contains $name) { Set-PsLost $st; return }
   # A process object's Start() runs whatever its start info says.
   if ($name -eq 'start' -and $st.text.IndexOf('Process', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $st.unsure = $true; return }
-  if (-not $script:PsItemWrites.ContainsKey($name)) { return }
+  if ($script:PsItemWrites.ContainsKey($name)) { Add-PsItemWrite $st $m $name $vals $scope 0 }
+}
+
+# A write method of a file object, as the cmdlet that writes the same path, with its destination (MoveTo, CopyTo,
+# Replace: the argument at $dest) after it. On an object the guard cannot place ($f.Delete() of a $f made elsewhere)
+# the path is any; Replace and Open count only on a file object, so a string's Replace and a stream's Open stay quiet.
+function Add-PsItemWrite($st, $m, [string]$name, $vals, $scope, [int]$dest) {
   $path = Get-PsItemPath $m.Expression $scope $st.ctx
-  # A write method on an object the guard cannot place ($f.Delete() of a $f made elsewhere) writes a path it cannot
-  # know. Replace counts only on a file object, so a string's Replace stays quiet.
-  if ($null -eq $path) { if ($name -eq 'replace') { return }; $path = $script:ANY }
+  if ($null -eq $path) { if ($name -in 'replace', 'open') { return }; $path = $script:ANY }
   $words = @($script:PsItemWrites[$name], $path)
-  if ($name -in 'moveto', 'copyto', 'replace' -and $vals.Count -gt 0) { $words = @($words) + @(@($vals[0]) -join ' ') }
+  if ($name -in 'moveto', 'copyto', 'replace' -and $vals.Count -gt $dest) { $words = @($words) + @(@($vals[$dest]) -join ' ') }
   [void](Add-PsPart $st $words $m $false)
 }
 
-# The path a file object stands for, when the text makes it from a constant: (Get-Item x), [IO.FileInfo]::new('x'),
-# [IO.FileInfo]'x', ([IO.FileInfo]'x'), (New-Object IO.FileInfo x), or a variable assigned one of them once. $null
-# otherwise.
+# The ForEach method calls a method by name on each item (.ForEach('Delete'), .ForEach('MoveTo', 'x')): a write
+# method is that write; a name the guard cannot read, or one that invokes or reflects, asks.
+function Add-PsForEachCall($st, $m, $vals, $scope) {
+  if ($m.Arguments.Count -eq 0) { return }
+  $w = Get-PsMethodWord $m.Arguments[0] $scope $st.ctx
+  if ($w -eq '?') { $st.unsure = $true; return }
+  if ($w) { Add-PsItemWrite $st $m $w $vals $scope 1 }
+}
+
+# The path a file object stands for, when the text makes it from a constant: (Get-Item x), @(Get-Item x),
+# [IO.FileInfo]::new('x'), [IO.FileInfo]'x', ([IO.FileInfo]'x'), (New-Object IO.FileInfo x), or a variable assigned one
+# of them once. $null otherwise.
 function Get-PsItemPath($e, $scope, $ctx) {
   if ($e -is $script:TVar) { $k = Get-PsVarKey $e.VariablePath.UserPath; if ($scope.items.ContainsKey($k)) { return $scope.items[$k] }; return $null }
   if ($e -is $script:TConvert) { return ((Get-PsValues $e.Child $scope $ctx) -join ' ') }
   if ($e -is $script:TMember -and $e.Static -and $e.Arguments.Count -gt 0) { return ((Get-PsValues $e.Arguments[0] $scope $ctx) -join ' ') }
-  if ($e -isnot $script:TParen) { return $null }
+  if ($e -isnot $script:TParen -and $e -isnot $script:TArrExpr) { return $null }
   $inner = Get-PsInnerExpression $e
   if ($null -ne $inner) { return (Get-PsItemPath $inner $scope $ctx) }
-  return (Get-PsGetterPath (Get-PsOnlyCommand $e.Pipeline) $scope $ctx)
+  $pipe = $null
+  if ($e -is $script:TParen) { $pipe = $e.Pipeline } elseif ($e.SubExpression.Statements.Count -eq 1) { $pipe = $e.SubExpression.Statements[0] }
+  return (Get-PsGetterPath (Get-PsOnlyCommand $pipe) $scope $ctx)
 }
 
-# The path Get-Item, Get-ChildItem or New-Object IO.FileInfo is given as its last word that is no parameter, or $null.
+# The path a file object made by a command stands for: Get-Item's -Path, -LiteralPath or first word that is no
+# parameter; the same for Get-ChildItem, whose objects are what that folder holds (the folder stands for them;
+# -Filter, -Include and the like only pick among them, and no path is this folder); New-Object IO.FileInfo's last
+# word. $null when the command is none of these, or names no one path.
 function Get-PsGetterPath($c, $scope, $ctx) {
-  if (-not $c -or $script:PsItemGetters -notcontains ([string]$c.GetCommandName()).ToLowerInvariant()) { return $null }
-  $els = $c.CommandElements; $last = $null
-  for ($i = 1; $i -lt $els.Count; $i++) { if ($els[$i] -isnot $script:TParam) { $last = $els[$i] } }
-  if ($null -eq $last) { return $null }
-  return ((Get-PsValues $last $scope $ctx) -join ' ')
+  if (-not $c) { return $null }
+  $name = Get-PsCommandName ([string]$c.GetCommandName())
+  if ($script:PsItemGetters -notcontains $name) { return $null }
+  $els = $c.CommandElements
+  $path = $null
+  if ($name -eq 'new-object') { for ($i = 1; $i -lt $els.Count; $i++) { if ($els[$i] -isnot $script:TParam) { $path = $els[$i] } } }
+  else { $path = Get-PsPathArg $els }
+  if ($null -eq $path) { if ($script:PsChildGetters -contains $name) { return '.' }; return $null }
+  $vals = Get-PsValues $path $scope $ctx
+  if ($vals.Count -ne 1) { return $null }
+  return [string]$vals[0]
+}
+
+# Get-Item's or Get-ChildItem's path: -Path's or -LiteralPath's value, or the first word that is no parameter and no
+# parameter's value; $null when there is none.
+function Get-PsPathArg($els) {
+  $path = $null
+  for ($i = 1; $i -lt $els.Count; $i++) {
+    $el = $els[$i]
+    if ($el -isnot $script:TParam) { if ($null -eq $path) { $path = $el }; continue }
+    $n = $el.ParameterName.ToLowerInvariant(); $v = $el.Argument
+    if ($null -eq $v -and -not (Test-PsGetterSwitch $n) -and $i + 1 -lt $els.Count -and $els[$i + 1] -isnot $script:TParam) { $i++; $v = $els[$i] }
+    if ($null -ne $v -and ($n -in 'lp', 'pspath' -or 'path'.StartsWith($n) -or 'literalpath'.StartsWith($n))) { $path = $v }
+  }
+  return $path
+}
+
+function Test-PsGetterSwitch([string]$n) {
+  foreach ($s in $script:PsGetterSwitches) { if ($s.StartsWith($n)) { return $true } }
+  return $false
 }
 
 # A static member named without a call ([Diagnostics.Process]::Start, [IO.File]::WriteAllText): a method taken as an
@@ -452,16 +539,23 @@ function Add-PsStaticMember($st, $n, $scope) {
   $st.unsure = $true
 }
 
-# $env:GIT_SSH_COMMAND = '...' (and the other names a program runs as shell text, see EnvCommandNames): the value is
-# read as a nested bash text, as git runs it through sh.
+# $env:GIT_SSH_COMMAND = '...' (and the other names a program runs as shell text, see EnvCommandNames), and
+# $env:NODE_OPTIONS = '...' (see EnvCodeNames): what the value runs is read (see Get-EnvValueNested).
 function Add-PsEnvAssign($st, $n, $scope) {
   $l = $n.Left
   if ($l -isnot $script:TVar) { return }
   $path = [string]$l.VariablePath.UserPath
   if (-not $path.StartsWith('env:', [StringComparison]::OrdinalIgnoreCase)) { return }
-  if (-not $script:EnvCommandNames.ContainsKey($path.Substring(4).ToUpperInvariant())) { return }
+  $name = $path.Substring(4).ToUpperInvariant()
+  if (-not $script:EnvCommandNames.ContainsKey($name) -and -not $script:EnvCodeNames.ContainsKey($name)) { return }
   $el = $n.Right
   if ($el -is $script:TPipeline -and $el.PipelineElements.Count -eq 1) { $el = $el.PipelineElements[0] }
   $vals = if ($el -is $script:TCmdExpr) { Get-PsValues $el.Expression $scope $st.ctx } else { @($script:ANY) }
-  [void]$st.nested.Add(@{ text = (@($vals) -join ' '); shell = 'bash'; mode = 'full'; at = -1 })
+  foreach ($x in (Get-EnvValueNested $name (@($vals) -join ' '))) { [void]$st.nested.Add($x + @{ at = -1 }) }
+}
+
+# [Environment]::SetEnvironmentVariable('NAME', 'value'): read as $env:NAME = 'value' is (see Add-PsEnvAssign).
+function Add-PsEnvValue($st, $vals) {
+  if ($vals.Count -lt 2 -or @($vals[0]).Count -ne 1) { return }
+  foreach ($x in (Get-EnvValueNested ([string]@($vals[0])[0]) (@($vals[1]) -join ' '))) { [void]$st.nested.Add($x + @{ at = -1 }) }
 }

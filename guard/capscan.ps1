@@ -97,7 +97,7 @@ function Test-CodeScan([string]$code, [string]$lang, $rules, $ctx, [bool]$hasArg
 
 # The string literals of the code, with the escapes of a quote or a backslash taken off.
 function Get-CodeLiterals([string]$code) {
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   foreach ($m in $script:CodeLiteralRx.Matches($code)) {
     $g = if ($m.Groups[1].Success) { $m.Groups[1] } elseif ($m.Groups[2].Success) { $m.Groups[2] } else { $m.Groups[3] }
     [void]$out.Add(($g.Value -replace '\\([\\''"`])', '$1'))

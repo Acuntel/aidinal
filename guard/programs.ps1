@@ -147,7 +147,7 @@ function Read-PackageRunner($words, [int]$i, $rules) {
   $isRunner = ($script:Runners -contains $name) -or ($name -in 'pnpm', 'yarn' -and $next -eq 'dlx') -or ($name -eq 'npm' -and $next -in 'exec', 'x')
   if (-not $isRunner) { return $null }
   if ($script:Runners -notcontains $name) { $j++ }
-  $nested = New-Object System.Collections.ArrayList
+  $nested = [System.Collections.ArrayList]::new()
   while ($j -lt $words.Count -and ([string]$words[$j]).StartsWith('-')) {
     $o = ([string]$words[$j]).ToLowerInvariant()
     if ($o -eq '--') { $j++; break }
@@ -179,7 +179,7 @@ function Split-ArgvText([string]$s) {
 # Start-Process git -ArgumentList 'push origin main' (or an array of them) runs git push origin main. Returns
 # @{ words; moved }, where moved says -WorkingDirectory sends it to another folder.
 function Read-StartProcess($words, [int]$i) {
-  $named = @{}; $pos = New-Object System.Collections.ArrayList; $argv = New-Object System.Collections.ArrayList; $key = ''
+  $named = @{}; $pos = [System.Collections.ArrayList]::new(); $argv = [System.Collections.ArrayList]::new(); $key = ''
   foreach ($w in (Get-WordsFrom $words ($i + 1))) {
     $m = $script:StartParamRx.Match([string]$w)
     $p = if ($m.Success) { Get-StartParam $m.Groups['n'].Value } else { '' }
@@ -249,12 +249,12 @@ function Read-InvokeExpression($words, [int]$i) {
 
 # find ... -exec cmd {} \; (and -execdir, -ok, -okdir): each command runs as a command of its own.
 function Read-FindExec($words, [int]$i) {
-  $keep = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList; $j = $i + 1
+  $keep = [System.Collections.ArrayList]::new(); $nested = [System.Collections.ArrayList]::new(); $j = $i + 1
   [void]$keep.Add($words[$i])
   while ($j -lt $words.Count) {
     $w = [string]$words[$j]
     if ($w -in '-exec', '-execdir', '-ok', '-okdir') {
-      $seg = New-Object System.Collections.ArrayList; $j++
+      $seg = [System.Collections.ArrayList]::new(); $j++
       while ($j -lt $words.Count -and [string]$words[$j] -notin ';', '+') { [void]$seg.Add($words[$j]); $j++ }
       $j++
       if ($seg.Count -gt 0) { [void]$nested.Add(@{ text = (Join-QuotedWords $seg); shell = 'bash'; mode = 'full'; moved = ($w -like '*dir') }) }
@@ -271,7 +271,7 @@ function Read-FindExec($words, [int]$i) {
 # says the guard could not finish reading it, and stdin (@{ shell; mode }) says it runs what it reads on stdin.
 function Convert-SimpleCommand($words, [string]$shell, $rules) {
   $out = @{ words = @($words); nested = @(); moved = $false; unsure = $false; stdin = $null; taken = @() }
-  $nested = New-Object System.Collections.ArrayList; $done = $false; $taken = New-Object System.Collections.ArrayList
+  $nested = [System.Collections.ArrayList]::new(); $done = $false; $taken = [System.Collections.ArrayList]::new()
   for ($round = 0; $round -lt $script:CONVERT_MAX; $round++) {
     $i = Find-ProgramIndex $out.words
     if ($i -lt 0) { $done = $true; break }
@@ -400,7 +400,7 @@ function Test-UnsureWords($words, [string]$shell, $rules, [bool]$called, [bool]$
 # The first words of a tool's command that pick what it does: git's subcommand (past -c and -C values), a package
 # manager's subcommand and the script it runs, gh's or az's group and action.
 function Get-SubcommandWords($rest, [string]$name, [int]$count) {
-  $out = New-Object System.Collections.ArrayList; $skip = $false
+  $out = [System.Collections.ArrayList]::new(); $skip = $false
   foreach ($w in $rest) {
     $s = [string]$w
     if ($skip) { $skip = $false; continue }
@@ -450,7 +450,7 @@ function Get-OutputText($words, [bool]$quoted, $given, [string]$shell) {
 # printf FORMAT ARGS as text: each %s (or %b, %d, %q) takes the next word; \n, \t, \\ and %% as printf reads them.
 function Format-Printf($rest) {
   $fmt = [string]$rest[0]; $args2 = @($rest | Select-Object -Skip 1); $k = 0
-  $sb = New-Object System.Text.StringBuilder; $last = 0
+  $sb = [System.Text.StringBuilder]::new(); $last = 0
   foreach ($m in [regex]::Matches($fmt, '%[-#0 +]*\d*(?:\.\d+)?[sbdq]')) {
     [void]$sb.Append($fmt.Substring($last, $m.Index - $last))
     if ($k -lt $args2.Count) { [void]$sb.Append([string]$args2[$k]) }
@@ -468,7 +468,7 @@ function Get-StdinText($read, [int]$k, $prev, [string]$shell, $rules, $ctx) {
   if ($in -and $in.kind -eq 'psub') { return (Get-ProducedText $in.source $rules $ctx) }
   if ($in) { return @{ text = $null; unsure = $false } }
   if ($read.psubs.ContainsKey($k)) {
-    $texts = New-Object System.Collections.ArrayList
+    $texts = [System.Collections.ArrayList]::new()
     foreach ($s in $read.psubs[$k]) { $t = Get-ProducedText $s $rules $ctx; if ($t.unsure) { return $t }; [void]$texts.Add($t.text) }
     return @{ text = ($texts -join "`n"); unsure = $false }
   }

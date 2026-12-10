@@ -58,10 +58,17 @@ $script:PsFileWrites = @{ 'writealltext' = 'set-content'; 'writealllines' = 'set
   'delete' = 'remove-item'; 'copy' = 'copy-item'; 'move' = 'move-item'; 'replace' = 'set-content' }
 $script:PsEnvReads = @('getenvironmentvariable', 'getenvironmentvariables', 'getfolderpath', 'expandenvironmentvariables', 'getcommandlineargs',
   'getlogicaldrives', 'setenvironmentvariable', 'exit')
-# Methods of an object that write the file or folder it stands for (FileInfo, DirectoryInfo).
+# Methods of an object that write the file or folder it stands for (FileInfo, DirectoryInfo). Open writes in most of
+# its modes (Create, Truncate, Append, OpenOrCreate).
 $script:PsItemWrites = @{ 'delete' = 'remove-item'; 'moveto' = 'move-item'; 'copyto' = 'copy-item'; 'replace' = 'set-content'; 'create' = 'set-content'
   'createtext' = 'set-content'; 'appendtext' = 'set-content'; 'openwrite' = 'set-content'; 'createsubdirectory' = 'set-content'; 'encrypt' = 'set-content'
-  'decrypt' = 'set-content' }
+  'decrypt' = 'set-content'; 'open' = 'set-content' }
+# Reflection: a method or member found by name at run time (GetMethod('Start'), InvokeMember), on any object.
+$script:PsReflectNames = @('getmethod', 'getmethods', 'getmember', 'getmembers', 'invokemember', 'getconstructor', 'getconstructors', 'createdelegate',
+  'getruntimemethod', 'getruntimemethods', 'getdeclaredmethod', 'getdeclaredmethods', 'makegenericmethod', 'getproperty', 'getproperties', 'getfield',
+  'getfields', 'getinterface', 'getnestedtype')
+# Calls that run a method taken as an object ($f.Delete.Invoke(), [x]::Start.Invoke(...)) or a delegate.
+$script:PsInvokeNames = @('invoke', 'invokereturnasis', 'dynamicinvoke', 'begininvoke', 'invokewithcontext')
 $script:PsScriptApis = @('invokescript', 'newscriptblock', 'expandstring', 'addscript')
 $script:PsCommandApis = @('addcommand', 'addargument', 'addparameter', 'addparameters', 'addstatement')
 $script:PsLocationApis = @('setlocation', 'pushcurrentlocation', 'poplocation', 'setcurrentdirectory')
@@ -78,7 +85,7 @@ function Get-PsValues($e, $scope, $ctx) {
   if ($e -is $script:TExpStr) { return , @(ConvertFrom-PsWord $e.Extent.Text $ctx) }
   if ($e -is $script:TConst) { return , @([string]$e.Value) }
   if ($e -is $script:TVar) { return , (Get-PsVarValues $e $scope $ctx) }
-  if ($e -is $script:TArrLit) { $out = New-Object System.Collections.ArrayList; foreach ($x in $e.Elements) { $out.AddRange((Get-PsValues $x $scope $ctx)) }; return , @($out) }
+  if ($e -is $script:TArrLit) { $out = [System.Collections.ArrayList]::new(); foreach ($x in $e.Elements) { $out.AddRange((Get-PsValues $x $scope $ctx)) }; return , @($out) }
   if ($e -is $script:TConvert) { return , (Get-PsValues $e.Child $scope $ctx) }
   if ($e -is $script:TParen -or $e -is $script:TArrExpr) {
     $inner = Get-PsInnerExpression $e
@@ -132,10 +139,11 @@ function Get-PsSplatWords($v, $scope) {
   return , @($script:ANY)
 }
 
-# What this text assigns once to constants ($a = 'x', $a = @('x','y'), $h = @{ Path = 'x' }), its functions and its
-# using namespace lines. A name assigned more than once is not constant.
+# What this text assigns once to constants ($a = 'x', $a = @('x','y'), $h = @{ Path = 'x' }), to file objects
+# ($f = Get-Item x) and to script blocks ($sb = { ... }), its functions and its using namespace lines. A name assigned
+# more than once is not constant.
 function New-PsScope($ast, $ctx) {
-  $scope = @{ consts = @{}; hashes = @{}; items = @{}; functions = @{}; usings = New-Object System.Collections.ArrayList }
+  $scope = @{ consts = @{}; hashes = @{}; items = @{}; blocks = @{}; functions = @{}; usings = [System.Collections.ArrayList]::new() }
   foreach ($u in $ast.UsingStatements) { if ($u.Name) { [void]$scope.usings.Add((ConvertTo-PsTypeKey $u.Name.Value)) } }
   $seen = @{}
   $fixed = -not $script:PsVarSetRx.IsMatch($ast.Extent.Text)
@@ -152,11 +160,13 @@ function New-PsScope($ast, $ctx) {
     if ($n.Operator -ne 'Equals' -or $el -isnot $script:TCmdExpr -or $el.Redirections.Count -gt 0) { $seen[$name] = 99; continue }
     $expr = $el.Expression
     if ($expr -is $script:THash) { $scope.hashes[$name] = Get-PsHashWords $expr $scope $ctx; continue }
+    # A script block's text is read where it stands, so calling it ($sb.Invoke()) runs nothing the guard has not read.
+    if ($expr -is $script:TBlockExpr) { $scope.blocks[$name] = $true; continue }
     $vals = Get-PsValues $expr $scope $ctx
     if (($vals -join '').Contains($script:ANY)) { $seen[$name] = 99; continue }
     $scope.consts[$name] = $vals
   }
-  foreach ($k in $seen.Keys) { if ($seen[$k] -gt 1) { $scope.consts.Remove($k); $scope.hashes.Remove($k) } }
+  foreach ($k in $seen.Keys) { if ($seen[$k] -gt 1) { $scope.consts.Remove($k); $scope.hashes.Remove($k); $scope.blocks.Remove($k) } }
   # A file object assigned more than once, or set another way, stands for no one path.
   foreach ($k in @($scope.items.Keys)) { if (-not $fixed -or [int]$seen[$k] -gt 1) { $scope.items.Remove($k) } }
   return $scope
@@ -164,7 +174,7 @@ function New-PsScope($ast, $ctx) {
 
 # A hashtable of constants as the -Key value words a splat passes.
 function Get-PsHashWords($h, $scope, $ctx) {
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   foreach ($pair in $h.KeyValuePairs) {
     $k = (Get-PsValues $pair.Item1 $scope $ctx)
     $el = $pair.Item2
@@ -189,7 +199,7 @@ function ConvertTo-PsTypeKey([string]$name) {
 # The keys a type name may stand for here: as written, and under each using namespace of the text.
 function Get-PsTypeKeys([string]$name, $scope) {
   $k = ConvertTo-PsTypeKey $name
-  $keys = New-Object System.Collections.ArrayList
+  $keys = [System.Collections.ArrayList]::new()
   [void]$keys.Add($k)
   foreach ($ns in $scope.usings) { [void]$keys.Add($ns + '.' + $k) }
   return , @($keys)

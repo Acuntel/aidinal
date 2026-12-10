@@ -31,6 +31,11 @@ const WRITE_FORMS = {
   fileObject: '$f = Get-Item {root}/guard.ps1; $f.Delete()',
   pipeline: 'Get-Item {root}/guard.ps1 | Remove-Item',
   memberName: 'Get-Item {root}/guard.ps1 | ForEach-Object -MemberName Delete',
+  // The ForEach method, Open, a folder's children picked by -Filter, and a cmdlet named with its module.
+  forEachMethod: "(Get-Item {root}/guard.ps1).ForEach('Delete')",
+  openMethod: "$f = Get-Item {root}/guard.ps1; $f.Open('Truncate').Close()",
+  filteredChildren: '$f = Get-ChildItem -Path {root} -Filter guard.ps1; $f.Delete()',
+  moduleQualified: 'Get-Item {root}/guard.ps1 | Microsoft.PowerShell.Management\\Remove-Item',
 };
 
 const ROWS = [

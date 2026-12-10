@@ -52,7 +52,7 @@ function Get-PsOption([string]$w) {
 function Get-CodeNested([string]$text, [string]$lang = '', [bool]$hasArgs = $false) {
   $moved = $script:CodeChdirRx.IsMatch($text)
   $code = $script:CodeJoinRx.Replace($text, '')
-  $out = New-Object System.Collections.ArrayList
+  $out = [System.Collections.ArrayList]::new()
   # A program run with text built at run time could be any program: judged as a command the guard cannot read.
   if ($script:CodeRunRx.IsMatch($code) -and $script:CodeBuildRx.IsMatch($code)) { [void]$out.Add(@{ text = $script:ANY; shell = 'bash'; mode = 'full' }) }
   [void]$out.Add(@{ text = $code; shell = 'bash'; mode = 'code' })
@@ -69,7 +69,7 @@ function Get-CodeNested([string]$text, [string]$lang = '', [bool]$hasArgs = $fal
 
 # env [-i] [-u NAME] [-C DIR | --chdir DIR] [-S TEXT] [NAME=VALUE]... program: the program runs, in another folder after -C.
 function Read-Env($words, [int]$i) {
-  $j = $i + 1; $moved = $false; $keep = New-Object System.Collections.ArrayList; $nested = New-Object System.Collections.ArrayList
+  $j = $i + 1; $moved = $false; $keep = [System.Collections.ArrayList]::new(); $nested = [System.Collections.ArrayList]::new()
   while ($j -lt $words.Count) {
     $w = [string]$words[$j]
     if ($w -eq '--') { $j++; break }
@@ -176,16 +176,36 @@ $script:NodeLoadGluedRx = New-Object Text.RegularExpressions.Regex('^--(?:requir
 $script:PlainModuleRx = New-Regex '^(?!data:)[\w@./\\:~+-]+$'
 # php -B, -R and -E run code before, for and after each input line; -r runs it once.
 $script:PhpCodeOptions = @('-r', '-B', '-R', '-E')
+# Options one language takes a value after, besides the ones all share (InterpValueOptions): ruby -C DIR, php's ini
+# file (-c), extension (-z) and folder (-t). php -d is read on its own (see Get-PhpIniCode).
+$script:InterpLangValues = @{ ruby = @('-C'); php = @('-c', '-z', '-t') }
+# php -d auto_prepend_file=FILE (auto_append_file) runs FILE before (after) the code: a data: URL there is code.
+$script:PhpIniCodeRx = New-Regex '^\s*auto_(?:prepend|append)_file\s*=\s*(?<v>[\s\S]+)$'
 
 # The code one option of an interpreter loads, or $null when the word is no such option. $next is the word after it.
 function Get-LoadedCode([string]$w, [string]$next, [string]$lang) {
   if ($lang -eq 'perl') { $m = $script:PerlModuleRx.Match($w); if ($m.Success) { return @{ code = ('use ' + $m.Groups['v'].Value + ";`n"); used = 0 } }; return $null }
   if ($lang -eq 'ruby') { $m = $script:RubyModuleRx.Match($w); if ($m.Success) { return @{ code = ("require '" + $m.Groups['v'].Value + "';`n"); used = 0 } }; return $null }
+  if ($lang -eq 'php') {
+    if ($w -cnotmatch '^-d(?<v>[\s\S]*)$') { return $null }
+    $glued = $Matches['v']
+    return @{ code = (Get-PhpIniCode $(if ($glued) { $glued } else { $next })); used = $(if ($glued) { 0 } else { 1 }) }
+  }
   if ($lang -ne 'node') { return $null }
   $m = $script:NodeLoadGluedRx.Match($w)
   if ($m.Success) { return @{ code = (ConvertTo-LoadedCode $m.Groups['v'].Value); used = 0 } }
   if ($script:NodeLoadOptions -ccontains $w) { return @{ code = (ConvertTo-LoadedCode $next); used = 1 } }
   return $null
+}
+
+# The code a php -d setting loads (auto_prepend_file or auto_append_file given a data: URL), ANY when it cannot be
+# decoded, '' for any other setting (a file named there was there before the command, and is not read).
+function Get-PhpIniCode([string]$v) {
+  $m = $script:PhpIniCodeRx.Match($v)
+  if (-not $m.Success) { return '' }
+  $f = $m.Groups['v'].Value.Trim().Trim('"', "'")
+  if ($f -notmatch '^data:') { return '' }
+  return (ConvertTo-LoadedCode $f)
 }
 
 # A module node loads: require('name') for a plain name or path, the code of a data: URL, or ANY for code it cannot read.
@@ -198,6 +218,8 @@ function ConvertTo-LoadedCode([string]$v) {
 
 # The code word of a code option (-c code, -e code, -ecode, --eval=code), or $null when the word is none: @{ code; used }.
 function Get-CodeOption([string]$w, [string]$next, [bool]$isPython, [string]$lang, [bool]$hasNext) {
+  # php -r'code' (and -B, -R, -E): the code glued to its option.
+  if ($lang -eq 'php' -and $w -cmatch '^-[rBRE](?<v>[\s\S]+)$') { return @{ code = $Matches['v']; used = 0 } }
   $m = if ($isPython) { $script:PyCodeRx.Match($w) } elseif ($lang -eq 'php' -and $script:PhpCodeOptions -ccontains $w) { $script:CodeRx.Match('-e') } else { $script:CodeRx.Match($w) }
   if (-not $m.Success) { return $null }
   if ($m.Groups['v'].Success) { return @{ code = $m.Groups['v'].Value; used = 0 } }
@@ -212,7 +234,7 @@ function Get-CodeOption([string]$w, [string]$next, [bool]$isPython, [string]$lan
 function Read-InterpreterRun($words, [int]$i, [string]$name) {
   $isPython = $name.StartsWith('py')
   $lang = Get-CodeLang $name
-  $code = New-Object System.Text.StringBuilder; $taken = New-Object System.Collections.ArrayList; $found = $false; $unread = $false
+  $code = [System.Text.StringBuilder]::new(); $taken = [System.Collections.ArrayList]::new(); $found = $false; $unread = $false
   for ($j = $i + 1; $j -lt $words.Count; $j++) {
     $w = [string]$words[$j]; $has = $j + 1 -lt $words.Count
     $next = if ($has) { [string]$words[$j + 1] } else { '' }
@@ -225,14 +247,37 @@ function Read-InterpreterRun($words, [int]$i, [string]$name) {
     }
     $l = Get-LoadedCode $w $next $lang
     if ($l) { if ($l.code -eq $script:ANY) { $unread = $true } else { [void]$code.Append($l.code) }; $j += $l.used; continue }
-    if ($script:InterpValueOptions -ccontains $w) { if ($w -ceq '-m') { return $null }; $j++; continue }
+    if ($script:InterpValueOptions -ccontains $w -or ($script:InterpLangValues.ContainsKey($lang) -and $script:InterpLangValues[$lang] -ccontains $w)) {
+      if ($w -ceq '-m') { return $null }
+      $j++; continue
+    }
     if ($found -or -not $w.StartsWith('-') -or (Test-StdinScript $w)) { break }
   }
   if ($found) { return @{ words = $null; nested = (Get-CodeNested $code.ToString() $lang ($j -lt $words.Count)); taken = @($taken); unsure = $unread } }
-  if ($j -lt $words.Count -and -not (Test-StdinScript ([string]$words[$j]))) { if ($unread) { return @{ words = $null; nested = @(); unsure = $true } }; return $null }
+  if ($j -lt $words.Count -and -not (Test-StdinScript ([string]$words[$j]))) { return (Get-ScriptRun $words $j $lang $code $unread) }
   $r = New-CodeStdin $lang $code.ToString()
   $r['unsure'] = $unread
   return $r
+}
+
+# An interpreter given a script file, which is not read (see the threat model): the code its options load first (perl
+# -M, node --import, php -d auto_prepend_file) is judged all the same. When the word taken for the script may be the
+# value of an option the reader does not know (node --title x -e code), the guard cannot tell which runs. Python's and
+# perl's options are all known.
+function Get-ScriptRun($words, [int]$j, [string]$lang, $code, [bool]$unread) {
+  if ($unread -or ($lang -notin 'python', 'perl' -and (Test-CodeAfterValue $words $j $lang))) { return @{ words = $null; nested = @(); unsure = $true } }
+  if ($code.Length -eq 0) { return $null }
+  $list = Get-CodeNested $code.ToString() $lang
+  return @{ words = $null; nested = $list }
+}
+
+# Whether the word at $j follows an option that may take it as its value, and a code option comes after it.
+function Test-CodeAfterValue($words, [int]$j, [string]$lang) {
+  if ($j -lt 1) { return $false }
+  $prev = [string]$words[$j - 1]
+  if (-not $prev.StartsWith('-') -or $prev.Contains('=') -or $prev -eq '-' -or $prev -eq '--') { return $false }
+  for ($k = $j + 1; $k -lt $words.Count; $k++) { if (Get-CodeOption ([string]$words[$k]) 'x' $false $lang $true) { return $true } }
+  return $false
 }
 
 # An interpreter that runs the code it reads on stdin. Code it loads first (perl -M, node --import) is judged too.
@@ -246,7 +291,7 @@ function New-CodeStdin([string]$lang, [string]$loaded = '') {
 # (see Get-CodeNested). bun - , bun run - and deno run ... - run the code they read on stdin. Anything else (bun run
 # build, bun x, bun install, deno run file.ts) runs as written.
 function Read-JsRuntime($words, [int]$i, [string]$name) {
-  $code = New-Object System.Collections.ArrayList; $sub = ''; $stdin = $false
+  $code = [System.Collections.ArrayList]::new(); $sub = ''; $stdin = $false
   for ($j = $i + 1; $j -lt $words.Count; $j++) {
     $w = [string]$words[$j]
     if ($w -cin '-e', '--eval', '-p', '--print') { if ($j + 1 -lt $words.Count) { $j++; [void]$code.Add([string]$words[$j]) }; continue }

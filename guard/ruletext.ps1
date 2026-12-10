@@ -4,10 +4,13 @@
 # files it writes are kept as writes; the folder state follows each cd the guard can follow.
 
 # Variables whose value a program runs as shell text: git runs GIT_SSH_COMMAND, GIT_EXTERNAL_DIFF and the like
-# through sh, and an editor or pager is started the same way.
+# through sh, and an editor or pager (GIT_PAGER, then PAGER) is started the same way.
 $script:EnvCommandNames = @{}
 foreach ($script:n0 in @('GIT_SSH_COMMAND', 'GIT_SSH', 'GIT_EXTERNAL_DIFF', 'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'EDITOR', 'VISUAL', 'GIT_ASKPASS',
-    'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_PAGER')) { $script:EnvCommandNames[$script:n0] = $true }
+    'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_PAGER', 'PAGER', 'MANPAGER')) { $script:EnvCommandNames[$script:n0] = $true }
+# Variables an interpreter reads its own options from: node's NODE_OPTIONS (--import, --require, --loader) and perl's
+# PERL5OPT (-M, -m) load code given there, as the same options on the command line do.
+$script:EnvCodeNames = @{ 'NODE_OPTIONS' = 'node'; 'PERL5OPT' = 'perl' }
 # Variables that name a script a shell runs before its own text (bash's BASH_ENV, sh's ENV).
 $script:EnvScriptNames = @('BASH_ENV', 'ENV')
 # Commands that export the names they are given (export X=1, declare -x X=1).
@@ -36,16 +39,44 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   $text = $rt.sb.ToString()
   # A GIT_CONFIG_* name split by quotes (export GIT_CONFIG''_PARAMETERS=...) is whole once its quotes are gone.
   if ($text.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($text)) { $rt.unsure = $true }
-  return @{ text = $text; nested = @($rt.nested); writes = @($rt.writes); unsure = $rt.unsure; send = [bool]$read['send'] }
+  return @{ text = $text; nested = @($rt.nested); writes = @($rt.writes); unsure = $rt.unsure; send = [bool]$read['send']; gits = @($rt.gits) }
+}
+
+# The texts an environment value runs: a command a program runs through a shell (see EnvCommandNames), or the code an
+# interpreter loads from the options it reads there (see EnvCodeNames). A value the guard cannot read, or code it
+# cannot decode, is a command it cannot read (ANY). @() for any other name.
+function Get-EnvValueNested([string]$name, [string]$value) {
+  $n = $name.ToUpperInvariant()
+  if (-not $value) { return , @() }
+  if ($script:EnvCommandNames.ContainsKey($n)) { return , @(@{ text = $value; shell = 'bash'; mode = 'full' }) }
+  if (-not $script:EnvCodeNames.ContainsKey($n)) { return , @() }
+  $lang = $script:EnvCodeNames[$n]
+  $unread = @{ text = $script:ANY; shell = 'bash'; mode = 'full' }
+  if ($value.Contains($script:ANY)) { return , @($unread) }
+  # node reads NODE_OPTIONS with double quotes keeping a value whole; perl splits PERL5OPT at each space.
+  if ($lang -eq 'perl') { $words = @($value.Trim() -split '\s+') } else { $words = Split-ArgvText $value }
+  $code = [System.Text.StringBuilder]::new()
+  for ($j = 0; $j -lt $words.Count; $j++) {
+    $w = [string]$words[$j]
+    # PERL5OPT may leave out the - before a switch (Mstrict).
+    if ($lang -eq 'perl' -and -not $w.StartsWith('-')) { $w = '-' + $w }
+    $l = Get-LoadedCode $w $(if ($j + 1 -lt $words.Count) { [string]$words[$j + 1] } else { '' }) $lang
+    if (-not $l) { continue }
+    if ($l.code -eq $script:ANY) { return , @($unread) }
+    [void]$code.Append($l.code); $j += $l.used
+  }
+  if ($code.Length -eq 0) { return , @() }
+  $list = Get-CodeNested $code.ToString() $lang
+  return , $list
 }
 
 # What one reading of a text keeps as it goes: the rule text so far, nested texts, writes, the folder state and what
 # makes the whole text unsure.
 function New-RuleState([string]$cmd, [string]$shell, $rules, $ctx, $read) {
-  $rt = @{ cmd = $cmd; shell = $shell; rules = $rules; ctx = $ctx; read = $read; sb = New-Object System.Text.StringBuilder
-    nested = New-Object System.Collections.ArrayList; writes = New-Object System.Collections.ArrayList; looseCount = 0; drives = $false
-    prev = $null; after = $false; before = @{}; saved = New-Object System.Collections.Stack; envScript = ''; cfgAt = @{}
-    looseMode = ($null -ne $ctx -and [bool]$ctx['Loose']) }
+  $rt = @{ cmd = $cmd; shell = $shell; rules = $rules; ctx = $ctx; read = $read; sb = [System.Text.StringBuilder]::new()
+    nested = [System.Collections.ArrayList]::new(); writes = [System.Collections.ArrayList]::new(); looseCount = 0; drives = $false
+    prev = $null; after = $false; before = @{}; saved = [System.Collections.Stack]::new(); envScript = ''; cfgAt = @{}; cfgRedir = @{}
+    gits = [System.Collections.ArrayList]::new(); looseMode = ($null -ne $ctx -and [bool]$ctx['Loose']) }
   $rt.unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd)) -or
     ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd)) -or
     ($cmd.IndexOf('Action', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:LookupActionRx.IsMatch($cmd))
@@ -62,6 +93,9 @@ function New-RuleState([string]$cmd, [string]$shell, $rules, $ctx, $read) {
   $rt.cdpath = $cmd -match '\bCDPATH\s*=' -or ($null -ne $ctx -and ([bool]$ctx['CdPath'] -or [bool](Get-EnvValue $ctx 'CDPATH')))
   Set-RuleRemap $rt
   Set-ConfigPlaces $rt
+  # Text whose place the guard does not know (a PowerShell function or & { } block) that runs git config: the config
+  # may have changed from the start.
+  if ($rt.cfgAt.ContainsKey(-1)) { [void]$rt.gits.Add(@{ sub = 'config'; cfg = $true; ix = 0 }); [void]$rt.sb.Append($script:CONFIG_CHANGED) }
   return $rt
 }
 
@@ -77,10 +111,17 @@ function Set-RuleRemap($rt) {
 }
 
 # The commands after which git's config may have changed, as far as the text's own redirections and the texts its
-# words run ($( ), <( )) show: a redirection into a git config file, or git config run inside.
+# words run ($( ), <( )) show: a redirection into a git config file, or git config run inside. A relative file named
+# like one (config) is judged once the folder it is written from is known (see Add-RuleWrites).
 function Set-ConfigPlaces($rt) {
-  foreach ($r in $rt.read.writes) { $p = [string]$r.path; if ($p.IndexOf('config', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-GitConfigPath $p)) { $rt.cfgAt[$r.at] = $true } }
-  foreach ($n in $rt.read.nested) { $t = [string]$n.text; if ($t.IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-ConfigText $t)) { $rt.cfgAt[$n.at] = $true } }
+  foreach ($r in $rt.read.writes) {
+    $p = [string]$r.path
+    if ($p.IndexOf('config', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+    if (Test-GitConfigPath $p) { $rt.cfgAt[$r.at] = $true; continue }
+    if (-not $rt.cfgRedir.ContainsKey($r.at)) { $rt.cfgRedir[$r.at] = [System.Collections.ArrayList]::new() }
+    [void]$rt.cfgRedir[$r.at].Add($p)
+  }
+  foreach ($n in $rt.read.nested) { $t = [string]$n.text; if ($t.IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-ConfigText $t ([string]$n.shell) $rt.rules)) { $rt.cfgAt[$n.at] = $true } }
 }
 
 # Whether a path is one git reads config from (an unreadable folder before /config counts).
@@ -91,10 +132,44 @@ function Test-GitConfigPath([string]$path) {
   return $script:GitConfigFileRx.IsMatch($p)
 }
 
-# Whether text run inside a command runs git config, git remote or git branch -u (its quotes and escapes taken off).
-function Test-ConfigText([string]$text) {
+# A relative path whose last part is a git config file's name (config, config.worktree).
+$script:ConfigLeafRx = New-Regex '(?:^|/)config(?:\.worktree)?$'
+
+# Whether a write lands in a file git reads its config from: as written (.git/config, ~/.gitconfig), or once placed in
+# the folder the command writes from (cd .git && echo x >> config). A config file in a folder the guard did not
+# follow counts.
+function Test-GitConfigWrite([string]$path, $st, $ctx) {
+  if ($path.IndexOf('config', [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+  if (Test-GitConfigPath $path) { return $true }
+  $p = (ConvertFrom-RuleText $path).Trim().Replace('\', '/')
+  if (-not $script:ConfigLeafRx.IsMatch($p) -or $p -match '^(?:/|[A-Za-z]:|~)') { return $false }
+  if ($st.lost -or $null -eq $ctx) { return $true }
+  $base = Get-WriteBase $st.cds $ctx
+  $full = if ($base) { Resolve-PathFrom $base $p } else { $null }
+  if (-not $full) { return $true }
+  return $script:GitConfigFileRx.IsMatch($full.Replace('\', '/'))
+}
+
+# Whether text run inside a command runs git config, git remote or git branch -u. A quick look at the text with its
+# quotes and escapes taken off finds where it may; the words of each command whose program is git then say whether it
+# does, so a commit message that names git config is none. Text it feeds a shell on stdin, or that runs past NEST_MAX
+# levels, counts as it may.
+function Test-ConfigText([string]$text, [string]$shell, $rules, [int]$depth = 0) {
   if ($text.IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
-  return $script:GitConfigCmdRx.IsMatch(($text -replace '[''"\\`]', ''))
+  if (-not $script:GitConfigCmdRx.IsMatch(($text -replace '[''"\\`]', ''))) { return $false }
+  if ($depth -ge $script:NEST_MAX -or $shell -notin 'bash', 'powershell', 'cmd') { return $true }
+  $r = Read-ShellText $text $shell
+  if ($r.unsure) { return $true }
+  foreach ($p in $r.parts) {
+    if ($p -is [string]) { continue }
+    $c = Convert-SimpleCommand $p $shell $rules
+    if ($c.stdin -or $c.unsure) { return $true }
+    $i = Find-ProgramIndex $c.words
+    if ($i -ge 0 -and (Get-ProgramName ([string]$c.words[$i])) -eq 'git' -and (Get-GitCall $c.words $i).cfg) { return $true }
+    foreach ($n in $c.nested) { if (Test-ConfigText ([string]$n.text) ([string]$n.shell) $rules ($depth + 1)) { return $true } }
+  }
+  foreach ($n in $r.nested) { if (Test-ConfigText ([string]$n.text) ([string]$n.shell) $rules ($depth + 1)) { return $true } }
+  return $false
 }
 
 # An operator between commands. A bash subshell's folder changes end at its ).
@@ -118,33 +193,23 @@ function Add-RuleCommand($rt, $p, [int]$k) {
     ($rt.shell -eq 'powershell' -and $joined.IndexOf('Diagnostics.Process', [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
     if (Test-RuleUnsure $rt $c $k $name) { $rt.unsure = $true }
   }
-  $n0 = $rt.nested.Count
+  $n0 = $rt.nested.Count; $w0 = $rt.writes.Count
   $stdin = if ($i -ne 0 -or $rt.envScript -or $script:ExportNames -contains $name) { Add-EnvTexts $rt $c $i $name $k } else { $null }
   $hereMoved = if ($c.nested.Count -gt 0 -or $c.stdin -or $stdin) { Add-RuleNested $rt $c $k $stdin } else { $false }
+  if ($name -eq 'sed') { Add-SedRuns $rt $c $i $k }
   # What it writes to a pipe matters only when a pipe follows.
   $rt.prev = $null
   $parts = $rt.read.parts
   if ($k + 1 -lt $parts.Count -and $parts[$k + 1] -is [string] -and $parts[$k + 1] -eq '|') { $rt.prev = Get-OutputText $c.words ($rt.read.quoted.ContainsKey($k)) $rt.read.inputs[$k] $rt.shell }
   foreach ($w in $p) { if (([string]$w).IndexOfAny($script:LooseChars) -ge 0) { Add-LooseWords $rt $p $c; break } }
-  $ix = $rt.sb.Length
-  # What the command writes: the paths a known file tool writes, and every argument of any other writer.
-  $cfg = [bool]$rt.cfgAt[$k]
-  if ($name) {
-    foreach ($w in (Get-CommandWrites $c.words $rt.shell $i $name)) {
-      [void]$rt.writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $rt.drives; after = $rt.after })
-      if (([string]$w.path).IndexOf('config', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-GitConfigPath ([string]$w.path))) { $cfg = $true }
-    }
-  }
-  for ($x = $n0; $x -lt $rt.nested.Count -and -not $cfg; $x++) {
-    $n = $rt.nested[$x]
-    if ($n.mode -eq 'full' -and ([string]$n.text).IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-ConfigText ([string]$n.text))) { $cfg = $true }
-  }
+  $cfg = Add-RuleWrites $rt $c $i $name $k $n0 $w0
   $wasLost = $st.lost
   if ($hereMoved -or $rt.psLost -or $script:FolderPrograms.ContainsKey($name) -or ($rt.shell -eq 'bash' -and ($name -eq 'source' -or $i -gt 0))) { $wasLost = Update-RuleFolder $rt $c $i $name $k $hereMoved }
-  if ($cfg) { [void]$rt.sb.Append($script:CONFIG_CHANGED) }
+  if ($cfg) { [void]$rt.gits.Add(@{ sub = 'config'; cfg = $true; ix = $rt.sb.Length }); [void]$rt.sb.Append($script:CONFIG_CHANGED) }
   if ($c.moved -or ($rt.st.lost -and -not $wasLost)) { [void]$rt.sb.Append($script:UNFOLLOWED) }
   if ($c.moved) { $rt.after = $true }
   if ($script:DrivePrograms -contains $name) { $rt.drives = $true }
+  if ($name -eq 'git') { $g = Get-GitCall $c.words $i; $g['ix'] = $rt.sb.Length; [void]$rt.gits.Add($g) }
   # Each word as Format-RuleWord writes it (inline: this runs for every word of every command).
   $sb = $rt.sb; $sep = ''
   foreach ($w in $c.words) {
@@ -152,6 +217,41 @@ function Add-RuleCommand($rt, $p, [int]$k) {
     if ($s -eq '') { $s = [string][char]0xE100 } elseif ($script:RuleCharRx.IsMatch($s)) { $s = $script:RuleCharRx.Replace($s, $script:RuleCharEval) }
     [void]$sb.Append($sep).Append($s); $sep = ' '
   }
+}
+
+# What one command writes (the paths a known file tool writes, and every argument of any other writer), each placed
+# in the folder state before it. Returns whether git's config may have changed after it: a write by the command or
+# its redirections into a git config file, or git config run in text it runs.
+function Add-RuleWrites($rt, $c, [int]$i, [string]$name, [int]$k, [int]$n0, [int]$w0) {
+  $st = $rt.st; $ix = $rt.sb.Length
+  if ($name) {
+    foreach ($w in (Get-CommandWrites $c.words $rt.shell $i $name)) {
+      [void]$rt.writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $rt.drives; after = $rt.after })
+    }
+  }
+  if ($rt.cfgAt[$k]) { return $true }
+  $place = if ($c.moved) { @{ cds = $st.cds; lost = $true } } else { $st }
+  if ($rt.cfgRedir.ContainsKey($k)) { foreach ($q in $rt.cfgRedir[$k]) { if (Test-GitConfigWrite ([string]$q) $place $rt.ctx) { return $true } } }
+  for ($x = $w0; $x -lt $rt.writes.Count; $x++) {
+    $q = [string]$rt.writes[$x].path
+    if ($q.IndexOf('config', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-GitConfigWrite $q $place $rt.ctx)) { return $true }
+  }
+  for ($x = $n0; $x -lt $rt.nested.Count; $x++) {
+    $n = $rt.nested[$x]
+    if ($n.mode -eq 'full' -and ([string]$n.text).IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-ConfigText ([string]$n.text) ([string]$n.shell) $rt.rules)) { return $true }
+  }
+  return $false
+}
+
+# git as the program of one command (see Find-Ships): its subcommand, and whether it changes the config a push reads
+# (git config, git remote, git branch --set-upstream-to or -u).
+$script:SetUpstreamRx = New-Object Text.RegularExpressions.Regex('^(?:--set-upstream-to|--set-upstream)(?:=|$)|^-[a-zA-Z]*u',
+  [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
+function Get-GitCall($words, [int]$i) {
+  $sub = ([string](Get-GitSubcommand $words ($i + 1))).ToLowerInvariant()
+  $cfg = $sub -in 'config', 'remote'
+  if ($sub -eq 'branch') { foreach ($w in $words) { if ($script:SetUpstreamRx.IsMatch([string]$w)) { $cfg = $true; break } } }
+  return @{ sub = $sub; cfg = $cfg }
 }
 
 # The characters that make a word one a loose reading may need (see Add-LooseWords).
@@ -179,7 +279,7 @@ function Test-RuleUnsure($rt, $c, [int]$k, [string]$name) {
 function Add-RuleNested($rt, $c, [int]$k, $envStdin) {
   $st = $rt.st; $hereMoved = $false
   foreach ($n in $c.nested) {
-    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']); args = $n['args'] })
+    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']); args = $n['args']; lang = $n['lang'] })
     if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules }
     if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true }
   }
@@ -208,7 +308,10 @@ function Add-EnvTexts($rt, $c, [int]$i, [string]$name, [int]$k) {
     $w = [string]$c.words[$x]; $e = $w.IndexOf('=')
     if ($e -le 0 -or -not $script:AssignRx.IsMatch($w)) { continue }
     $n = $w.Substring(0, $e).ToUpperInvariant(); $v = $w.Substring($e + 1)
-    if ($script:EnvCommandNames.ContainsKey($n) -and $v) { [void]$rt.nested.Add(@{ text = $v; shell = 'bash'; mode = 'full'; cds = $rt.st.cds; lost = $rt.st.lost }); continue }
+    if ($script:EnvCommandNames.ContainsKey($n) -or $script:EnvCodeNames.ContainsKey($n)) {
+      foreach ($t in (Get-EnvValueNested $n $v)) { [void]$rt.nested.Add($t + @{ cds = $rt.st.cds; lost = $rt.st.lost }) }
+      continue
+    }
     if ($script:EnvScriptNames -contains $n) { if ($script:ExportNames -contains $name) { $rt.envScript = $v } else { $script0 = $v } }
   }
   if (-not $script0) { $script0 = $rt.envScript }
@@ -288,7 +391,7 @@ function Add-RuleTail($rt) {
   }
   foreach ($n in $rt.read.nested) {
     $b = if ($rt.before.ContainsKey($n.at)) { $rt.before[$n.at] } else { @{ cds = $st.cds; lost = $st.lost; ix = $rt.sb.Length } }
-    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = ($b.lost -or [bool]$n['moved']) })
+    [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = ($b.lost -or [bool]$n['moved']); lang = $n['lang']; args = $n['args'] })
     if ($rt.mayShip) { Add-NestedHint $rt.writes $n $b $rt.rules }
   }
 }
@@ -327,7 +430,7 @@ function Test-TextWrites([string]$text, [string]$shell, $rules, [int]$depth) {
   if ($depth -ge $script:NEST_MAX) { return $true }
   $r = Read-ShellText $text $shell
   foreach ($w in $r.writes) { if (-not $script:NullDeviceRx.IsMatch(([string]$w.path).Trim())) { return $true } }
-  $inner = New-Object System.Collections.ArrayList
+  $inner = [System.Collections.ArrayList]::new()
   foreach ($p in $r.parts) {
     if ($p -is [string]) { continue }
     $c = Convert-SimpleCommand $p $shell $rules
