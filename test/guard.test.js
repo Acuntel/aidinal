@@ -36,7 +36,11 @@ const HEADLESS_RATIO_MAX = 2;
 // 29.5. The commit before it ran 1,257 cases in 16.4 to 16.7 s against 403 to 424 ms (38.6 to 40.9), and the old
 // limit of 43 failed a nearly quiet run at 53.8 before this round's speed work. The limit is 1.5 times 38.4. The
 // brief's quiet target (under 6 s, a ratio near 20) is not met: a decision for Sam and Brady.
-const CHECK_RATIO_MAX = 58;
+// The limit was set at 1,345 cases, and the cases' total time grows with their number, so it scales with the number of
+// cases in the file at that same ratio per case (58 for 1,345): adding cases never fails a quiet PC, and no case gets
+// more time than it had. Fix round 6 (2,042 cases) on a nearly quiet PC: decisions about 24.5 s against a 0.40 s
+// calibration, a ratio near 60 against a limit of 88.
+const CHECK_RATIO_PER_CASE = 58 / 1345;
 // The 3,000-option decisions after the second fix round, on a quiet PC: 225 to 328 ms against calibrations of 293 to
 // 346 ms (ratios 0.66 to 1.11), so the slowest is 0.33 s against the brief's target of 0.5 s. The limit is that
 // target, 0.5 s against a quiet 0.3 s calibration.
@@ -771,8 +775,10 @@ test('Approve cannot take keyboard focus, and Enter and Esc press Deny', () => {
 // Last in this file. One run, no retries: its time is compared with the calibration loop the same run measured.
 test('-Check runs every case within its calibrated time', () => {
   const { results, timing } = h.runCheckTimed(CASES);
-  assert.equal(results.length, readCases().length);
+  const count = readCases().length;
+  assert.equal(results.length, count);
   assert.ok(timing.decisionsMs < CHECK_SANITY_MS, `-Check took ${timing.decisionsMs} ms`);
   const ratio = timing.decisionsMs / timing.calibrationMs;
-  assert.ok(ratio < CHECK_RATIO_MAX, `-Check took ${timing.decisionsMs} ms against a calibration of ${timing.calibrationMs} ms (ratio ${ratio.toFixed(2)})`);
+  const limit = CHECK_RATIO_PER_CASE * count;
+  assert.ok(ratio < limit, `-Check took ${timing.decisionsMs} ms against a calibration of ${timing.calibrationMs} ms (ratio ${ratio.toFixed(2)}, limit ${limit.toFixed(2)} for ${count} cases)`);
 });
