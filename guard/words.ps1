@@ -24,6 +24,9 @@ $script:TokenRx = @{
 $script:SpecialChars = @{ bash = [char[]]('''"\$`'); powershell = [char[]]('''"`$@' + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + [char]0x201C + [char]0x201D + [char]0x201E)
   cmd = [char[]]'"^%!' }
 $script:InnerChars = [char[]]'$`'
+# A bash word with none of these but double quotes, or none of these but single quotes, needs only its quotes taken off.
+$script:DqOnlyChars = [char[]]'''\$`'
+$script:SqOnlyChars = [char[]]'"\$`'
 # Text run by the command itself in bash: $( ... ) and `...`.
 $script:InnerRx = @{
   bash = New-Regex ('\$\((?<t>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`(?<t>(?:[^`\\]|\\[\s\S])*)`')
@@ -94,6 +97,8 @@ $script:TopRx = New-Regex '^git\s+rev-parse\s+--show-toplevel$'
 function Resolve-SafeCommand([string]$inner, $ctx) {
   if ($script:PwdRx.IsMatch($inner)) { return '.' }
   if ($script:MktempRx.IsMatch($inner)) {
+    # TMPDIR set by the command itself moves where mktemp makes its folder.
+    if (Test-Assigned $ctx 'TMPDIR') { return $null }
     $tmp = Get-EnvValue $ctx 'TMPDIR'; if (-not $tmp) { $tmp = [IO.Path]::GetTempPath() }
     return ($tmp.TrimEnd('\', '/') + '/tmp.' + [guid]::NewGuid().ToString('N').Substring(0, 10))
   }
@@ -429,6 +434,9 @@ function Read-ShellText([string]$text, [string]$shell, $ctx = $null) {
       foreach ($b in (Expand-BashBraces $raw)) { $v = ConvertFrom-ShellWord $b $shell $ctx; if ($v -ne '' -or $b -match '[''"]') { [void]$words.Add($v) } }
       continue
     }
+    # A bash word whose only specials are double quotes (k="v 1") or only single quotes is its text without them.
+    if ($shell -eq 'bash' -and $raw.IndexOf('{') -lt 0 -and $raw.IndexOfAny($script:DqOnlyChars) -lt 0) { [void]$words.Add($raw.Replace('"', '')); continue }
+    if ($shell -eq 'bash' -and $raw.IndexOf('{') -lt 0 -and $raw.IndexOfAny($script:SqOnlyChars) -lt 0) { [void]$words.Add($raw.Replace("'", '')); continue }
     [void]$words.Add((ConvertFrom-ShellWord $raw $shell $ctx))
   }
   if ($docs.Count -gt 0) { foreach ($d in $docs) { $inputs[$d.at] = @{ text = ''; kind = 'text' } } }

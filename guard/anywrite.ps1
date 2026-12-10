@@ -19,23 +19,52 @@ $script:GuardTestRx = New-Regex '^-(?:Check|Words|Sample)$'
 # A word that names no path: a URL, git's src:dst, a name=value, an option, or a word with :: or a leading :
 # (perl's LWP::Simple, parallel's :::).
 $script:NotPathRx = New-Regex '^[a-z][a-z0-9+.-]*://|^[^\\/:]+:[^\\/]|^[\w.-]+=|^-|::|^:'
-# A statement of a text, as R9 reads it: a redirection such as 2>&1 or &> stays inside it.
-$script:CheckStatementRx = New-Regex '\G(?:"[^"]*"|''[^'']*''|[<>]&|&>|[^\n;&|)])*'
-# How many words of a statement R9 reads to name its program (a listed check is never longer).
-$script:CHECK_WORDS_MAX = 16
 # Builds that may run before a folder ship under the checks gate.
 $script:BuildRx = New-Regex '^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+run\s+build|(?:npx\s+|pnpx\s+|bunx\s+)?(?:tsc\b.*|vite\s+build|next\s+build))\s*$'
 
-# Whether a simple command reads only, or writes no file.
-function Test-ReaderCall($words, [int]$i, [string]$name) {
+# Whether a simple command reads only, or writes no file. $checks (R9) are the listed checks, which a command find
+# runs may be too.
+function Test-ReaderCall($words, [int]$i, [string]$name, $checks = $null) {
   if ($script:ReaderPrograms.ContainsKey($name) -or $script:FolderPrograms.ContainsKey($name)) { return $true }
   if ($script:ReaderVerbRx.IsMatch($name)) { return $true }
   if ($name -eq 'git') { $sub = Get-GitSubcommand $words ($i + 1); return ($script:GitReaders -contains $sub) }
-  if ($name -in 'node', 'nodejs') { return (@(Get-WordsFrom $words ($i + 1) | Where-Object { [string]$_ -in '--check', '-c', '--test' }).Count -gt 0) }
+  if ($name -in 'node', 'nodejs') { return (Test-NodeCheckRun $words $i) }
   if ($name -in 'powershell', 'pwsh') { return (Test-GuardTestRun $words $i) }
-  # find only lists, unless it deletes or prints into a file (what -exec runs is judged as its own command).
-  if ($name -eq 'find') { return (@(Get-WordsFrom $words ($i + 1) | Where-Object { [string]$_ -match '^-(?:delete|fprint\w*|fls)$' }).Count -eq 0) }
+  if ($name -eq 'find') { return (Test-FindReads $words $i $checks) }
   return $false
+}
+
+# node --check or --test among node's own options, before any script or code.
+function Test-NodeCheckRun($words, [int]$i) {
+  for ($k = $i + 1; $k -lt $words.Count; $k++) {
+    $w = [string]$words[$k]
+    if (-not $w.StartsWith('-')) { return $false }
+    if ($w -cin '--check', '-c', '--test') { return $true }
+  }
+  return $false
+}
+
+# find only lists, unless it deletes or prints into a file, or a command it runs (-exec, -execdir, -ok, -okdir) is
+# no reader, listed check or build.
+function Test-FindReads($words, [int]$i, $checks) {
+  for ($k = $i + 1; $k -lt $words.Count; $k++) {
+    $w = [string]$words[$k]
+    if ($w -match '^-(?:delete|fprint\w*|fls)$') { return $false }
+    if ($w -notin '-exec', '-execdir', '-ok', '-okdir') { continue }
+    $seg = New-Object System.Collections.ArrayList
+    for ($k++; $k -lt $words.Count -and [string]$words[$k] -notin ';', '+'; $k++) { [void]$seg.Add([string]$words[$k]) }
+    if (-not (Test-ChecksCommand $seg $checks)) { return $false }
+  }
+  return $true
+}
+
+# Whether one simple command's words are a reader, a listed check or a build (R9), or only names.
+function Test-ChecksCommand($words, $checks) {
+  $j = Find-ProgramIndex $words
+  if ($j -lt 0) { return $true }
+  $norm = ($words -join ' ').ToLowerInvariant()
+  if ($null -ne $checks -and ($checks -contains $norm -or $script:BuildRx.IsMatch($norm))) { return $true }
+  return (Test-ReaderCall $words $j (Get-ProgramName ([string]$words[$j])) $checks)
 }
 
 # git's subcommand after its own options (-C dir, -c name=value, --no-pager), or ''.
@@ -66,18 +95,48 @@ function Test-GuardTestRun($words, [int]$i) {
 function Add-AnyArgWrites($out, $words, [int]$i, [string]$name, [string]$shell) {
   $from = $i + 1
   if ($name -eq 'git') { $sub = Get-GitSubcommand $words $from; $at = [Array]::IndexOf([object[]]@($words), $sub, $from); if ($at -ge 0) { $from = $at + 1 } }
-  $seen = @{}; foreach ($w in $out) { $seen[[string]$w.path] = $true }
+  # A path the exact reading already writes into (rm -r x) needs no second look; one it writes only by name (cp's
+  # destination folder) does: the folder may hold protected items.
+  $seen = @{}; foreach ($w in $out) { if ($w['reach'] -eq 'yes') { $seen[[string]$w.path] = $true } }
   $args2 = Get-WordsFrom $words $from
-  $list = Get-PathWords $args2 $shell ($script:WinSwitchPrograms -contains $name -or $name -eq 'cmd')
-  # 7z x -oDIR: the folder is inside the option.
-  if ($name -match '^7z[ar]?$') { $list = @($list) + @(foreach ($a in $args2) { if ([string]$a -cmatch '^-o(?<v>.+)$') { $Matches['v'] } }) }
+  $list = New-Object System.Collections.ArrayList
+  $list.AddRange((Get-PathWords $args2 $shell ($script:WinSwitchPrograms -contains $name -or $name -eq 'cmd')))
+  # A value glued to a short option (tar -Clib, unzip -dlib, curl -sSolib/x, wget -Plib, 7z -oDIR): the rest of the
+  # word after each letter of the option group may be the path.
+  foreach ($a in $args2) { $s = [string]$a; if ($s.Length -ge 3 -and $s[0] -eq '-' -and $s[1] -ne '-') { Add-GluedValues $list $s } }
+  # An archive or copy tool's folder the guard cannot read (tar -C "$(echo lib)") could be any folder (R1).
+  $keepAny = Test-ArchiveWriter $name $args2
   foreach ($p in $list) {
     # A word with quotes, pipes or line breaks is text a program runs, not a path (bash -c 'git "push" ...').
-    if (-not $p -or $seen.ContainsKey($p) -or $p.Contains($script:ANY) -or $p.Length -gt 400 -or $p.IndexOfAny([char[]]"`r`n`t""<>|") -ge 0) { continue }
+    if (-not $p -or $seen.ContainsKey($p) -or ($p.Contains($script:ANY) -and -not $keepAny) -or $p.Length -gt 400 -or $p.IndexOfAny([char[]]"`r`n`t""<>|") -ge 0) { continue }
     if ($script:NotPathRx.IsMatch($p) -and $p -notmatch '^[A-Za-z]:[\\/]') { continue }
     $seen[$p] = $true
     [void]$out.Add(@{ path = $p; reach = 'yes'; literal = $false; any = $true })
   }
+}
+
+# How many letters of a short-option group are tried as the start of a glued value.
+$script:GLUED_MAX = 8
+
+# The values a short-option group may hold glued after one of its letters (-sSolib/x: Solib/x, olib/x, lib/x, ...).
+function Add-GluedValues($list, [string]$s) {
+  if ($s.Length -lt 3 -or $s[0] -ne '-' -or -not [char]::IsLetter($s[1])) { return }
+  $end = [Math]::Min($s.Length, 2 + $script:GLUED_MAX)
+  for ($q = 2; $q -lt $end; $q++) {
+    if (-not [char]::IsLetter($s[$q - 1])) { return }
+    [void]$list.Add($s.Substring($q))
+  }
+}
+
+# The programs R7 names that unpack or copy into a folder: tar when it extracts, unzip, 7z, Expand-Archive, rsync,
+# robocopy and xcopy.
+$script:ArchiveWriters = @('unzip', '7z', '7za', '7zr', 'expand-archive', 'rsync', 'robocopy', 'xcopy')
+$script:TarExtractRx = New-Object Text.RegularExpressions.Regex('^(?:-?[A-Za-wyz]*x[A-Za-z]*|--extract|--get)$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
+function Test-ArchiveWriter([string]$name, $args2) {
+  if ($script:ArchiveWriters -contains $name) { return $true }
+  if ($name -ne 'tar') { return $false }
+  foreach ($a in $args2) { if ($script:TarExtractRx.IsMatch([string]$a)) { return $true } }
+  return $false
 }
 
 # Whether an argument write (see Add-AnyArgWrites) needs a full look: its name could be protected, it climbs or is
@@ -98,28 +157,20 @@ function Test-AnyArgNear($w, [string]$p, $rules, $ctx) {
 }
 
 # R9: whether every command before a folder ship in the same text is a reader, a listed check (AIDINAL_CHECKS),
-# a build, a folder change or only names.
-function Test-OnlyChecksBefore([string]$before, $ctx) {
+# a build, a folder change or only names: each simple command, every word of it read, and each command run inside
+# one ($( ), backticks, <( ), >( )), NEST_MAX levels down at most.
+function Test-OnlyChecksBefore([string]$before, $ctx, [int]$depth = 0) {
+  if ($depth -ge $script:NEST_MAX) { return $false }
   $checks = Get-ListedChecks $ctx
-  $pos = 0
-  while ($pos -lt $before.Length) {
-    $m = $script:CheckStatementRx.Match($before, $pos)
-    $pos = $m.Index + [Math]::Max($m.Length, 0) + 1
-    $stmt = (ConvertFrom-RuleText $m.Value).Trim().TrimStart('(', '{', '!').Trim()
-    if (-not $stmt) { continue }
-    $raw = Split-ShellWords $stmt
-    if ($raw.Count -eq 0) { continue }
-    # Only the first words name the program; a long statement's other words matter to a few programs only.
-    $n = if ($raw.Count -le $script:CHECK_WORDS_MAX) { $raw.Count } else { $script:CHECK_WORDS_MAX }
-    $words = @(for ($k = 0; $k -lt $n; $k++) { ConvertFrom-RuleText ([string]$raw[$k] -replace '["'']', '') })
+  $r = Read-ShellText $before 'bash'
+  foreach ($p in $r.parts) {
+    if ($p -is [string]) { continue }
+    $words = New-Object System.Collections.ArrayList
+    foreach ($x in $p) { [void]$words.Add((ConvertFrom-RuleText ([string]$x))) }
     # A check or a build as listed, its redirections aside (npm test > log 2>&1).
-    $norm = ($words -join ' ').ToLowerInvariant()
-    if ($raw.Count -le $script:CHECK_WORDS_MAX -and ($checks -contains $norm -or $script:BuildRx.IsMatch($norm))) { continue }
-    $i = Find-ProgramIndex $words
-    if ($i -ge 0 -and $raw.Count -gt $n -and [string]$words[$i] -match '^(?:git|node|nodejs|find|powershell|pwsh)(?:\.exe)?$') { $words = @(foreach ($x in $raw) { ConvertFrom-RuleText ([string]$x -replace '["'']', '') }) }
-    if ($i -lt 0) { continue }
-    if (-not (Test-ReaderCall $words $i (Get-ProgramName ([string]$words[$i])))) { return $false }
+    if (-not (Test-ChecksCommand $words $checks)) { return $false }
   }
+  foreach ($n in $r.nested) { if (-not (Test-OnlyChecksBefore ([string]$n.text) $ctx ($depth + 1))) { return $false } }
   return $true
 }
 

@@ -100,7 +100,9 @@ function Write-CaseFiles($case, $envTable) {
   }
 }
 
-function Invoke-CheckCase([string]$line, $rules, $places) {
+# One case: its line read, its files written and its call decided. $sw (optional) times the decision alone, not the
+# case's own setup (reading its JSON, writing its files), so the timing tests measure the guard.
+function Invoke-CheckCase([string]$line, $rules, $places, $sw = $null) {
   $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'aidinal-guard-check-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
   $orb = [IO.Path]::Combine($tmp, 'orb')
   try {
@@ -108,11 +110,17 @@ function Invoke-CheckCase([string]$line, $rules, $places) {
     if ($null -eq $case) { return (New-Verdict 'block' 'unreadable' '') }
     $envTable = Get-CaseEnv $case $orb
     Write-CaseFiles $case $envTable
+    if ($sw) { $sw.Start() }
     $ctx = New-Context $envTable ([string](Get-Str $case 'cwd'))
     # One -Check run reads one unchanging repo, so what git says is kept across its cases.
     $ctx.Git = $places['git']
-    return (Get-Decision $case $rules $ctx)
-  } finally { if ([IO.Directory]::Exists($tmp)) { try { [IO.Directory]::Delete($tmp, $true) } catch { $null = $_ } } }
+    $d = Get-Decision $case $rules $ctx
+    if ($sw) { $sw.Stop() }
+    return $d
+  } finally {
+    if ($sw -and $sw.IsRunning) { $sw.Stop() }
+    if ([IO.Directory]::Exists($tmp)) { try { [IO.Directory]::Delete($tmp, $true) } catch { $null = $_ } }
+  }
 }
 
 # ---------- the computer's own speed, for the timing tests ----------
@@ -146,8 +154,8 @@ function Measure-Calibration([int]$rounds = $script:CALIBRATION_ROUNDS) {
 $script:CALIBRATION_SLICES = 20
 
 # Prints {"verdict","why"} for each case line, then {"calibrationMs","decisionsMs"}: the largest of the calibration
-# runs (before the cases, after them, and the slices spread between them, summed) and the cases' own time. Never
-# shows a window, never approves, never logs.
+# runs (before the cases, after them, and the slices spread between them, summed) and the decisions' own time (each
+# case's setup aside). Never shows a window, never approves, never logs.
 function Invoke-CheckFile([string]$file) {
   $script:Mode = 'check'
   $rules = Read-Rules
@@ -163,7 +171,7 @@ function Invoke-CheckFile([string]$file) {
     if ($k % $every -eq 0) { $spread += Measure-Calibration $sliceRounds; $slices++ }
     $line = $lines[$k]
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
-    $sw.Start(); $d = Invoke-CheckCase $line $rules $places; $sw.Stop()
+    $d = Invoke-CheckCase $line $rules $places $sw
     # The same line ConvertTo-Json -Compress writes (both values are plain words), without its cost for each case.
     [void]$out.Add('{"verdict":"' + (ConvertTo-JsonInner ([string]$d.verdict)) + '","why":"' + (ConvertTo-JsonInner ([string]$d.why)) + '"}')
   }

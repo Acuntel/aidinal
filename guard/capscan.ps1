@@ -14,7 +14,7 @@ $script:CodeMarks = @{
   }
   node = @{
     start = '\bchild_process\b|\bexec(?:Sync|File|FileSync)?\s*\(|\bspawn(?:Sync)?\b|\bfork\s*\(|\bprocess\s*\.\s*(?:binding|dlopen|_linkedBinding)\b|\bworker_threads\b|\bDeno\s*\.\s*(?:run|Command)\b|\bBun\s*\.\s*(?:spawn\w*|\$)'
-    follow = '\bFunction\s*\(|\bnew\s+Function\b|\bvm\b|\brequire\s*\(\s*[^''"`\s)]|\bimport\s*\(\s*[^''"`\s)]|\bglobal(?:This)?\s*\[\s*[^''"`\s\]]|\beval\s*\(|\bprocess\s*\.\s*mainModule\b|\bmodule\s*\.\s*constructor\b'
+    follow = '\bFunction\s*\(|\bnew\s+Function\b|\bvm\b|\brequire\s*\(\s*(?!(?<q1>[''"`])[^''"`]*\k<q1>\s*\))|\bimport\s*\(\s*(?!(?<q2>[''"`])[^''"`]*\k<q2>\s*\))|\bglobal(?:This)?\s*\[\s*(?!(?<q3>[''"`])[^''"`]*\k<q3>\s*\])|\beval\s*\(|\bprocess\s*\.\s*mainModule\b|\bmodule\s*\.\s*constructor\b'
     connect = '(?:require\s*\(|from\s+|import\s*\(?)\s*[''"`](?:node:)?(?:http2?|https|net|tls|dgram|dns|undici|axios|node-fetch|got|ws)[''"`]|\bfetch\s*\(|\bWebSocket\b|\bXMLHttpRequest\b|\bundici\b|\bDeno\s*\.\s*(?:connect\w*|listen\w*)\b'
     write = '\b(?:writeFile|appendFile|copyFile|cpSync|cp|rename|rm|rmSync|rmdir|unlink|symlink|link|mkdir|truncate|chmod|utimes|createWriteStream|open)(?:Sync)?\s*\(|\bfs\s*\.\s*promises\b|\bDeno\s*\.\s*(?:write\w*|remove|rename|mkdir|create|copyFile)\b|\bBun\s*\.\s*write\b'
   }
@@ -73,7 +73,12 @@ function Get-CodeLang([string]$name) {
 }
 
 # The verdict for one piece of code in one language ('' scans with every language's markers), or $null to pass.
-function Test-CodeScan([string]$code, [string]$lang, $rules, $ctx) {
+# Code that reads its own command-line arguments: what follows the code on the command line is then text it may run.
+$script:CodeArgvRx = New-Regex '\bprocess\s*\.\s*argv\b|\bsys\s*\.\s*argv\b|\bARGV\b|\$argv\b|\bBun\s*\.\s*argv\b|\bDeno\s*\.\s*args\b'
+
+# $hasArgs says arguments follow the code on the command line (node -e "..." "git push"): code that starts a program
+# and reads them could run them.
+function Test-CodeScan([string]$code, [string]$lang, $rules, $ctx, [bool]$hasArgs = $false) {
   $marks = if ($script:CodeMarks.ContainsKey($lang)) { @($script:CodeMarks[$lang]) } else { @($script:CodeMarks.Values) }
   $has = @{ start = $false; follow = $false; connect = $false; write = $false }
   foreach ($m in $marks) { foreach ($k in @('start', 'follow', 'connect', 'write')) { if (-not $has[$k] -and $m[$k].IsMatch($code)) { $has[$k] = $true } } }
@@ -82,7 +87,9 @@ function Test-CodeScan([string]$code, [string]$lang, $rules, $ctx) {
   $lits = Get-CodeLiterals $code
   $decodes = $script:CodeDecodeRx.IsMatch($code)
   if ($has.start -or $has.follow) {
-    if ($decodes -or $script:CodeBuildRx2.IsMatch($code) -or (Test-ShipLiterals $lits $rules)) { return (New-UnsureVerdict $rules $ctx $rules.Code.unreadSay) }
+    if ($decodes -or $script:CodeBuildRx2.IsMatch($code) -or (Test-ShipLiterals $lits $rules) -or ($hasArgs -and $script:CodeArgvRx.IsMatch($code))) {
+      return (New-UnsureVerdict $rules $ctx $rules.Code.unreadSay)
+    }
   }
   if ($has.write -and ($decodes -or (Test-ProtectedLiterals $lits $rules $ctx))) { return (New-Verdict 'ask' 'protected' $rules.Protected.say) }
   return $null

@@ -14,9 +14,12 @@ const S = require('./fixtures/guard/scripts');
 const { PUSH, WORD_TABLE, OLD_PATTERNS, CONNECTOR_WORDS } = require('./fixtures/guard/words');
 const { tableCases } = require('./fixtures/guard/pstable');
 const { QUIET, quietCases } = require('./fixtures/guard/quiet');
+const { registerStaticTests } = require('./fixtures/guard/static');
 
 const { ROOT, GUARD, RULES, CASES, OWNER, OWNER_ID, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
-const HEADLESS_LIMIT_MS = 5000;
+// A headless run against a run that loads the guard and runs the calibration loop (see baselineRunMs): 0.67 to 0.92
+// on the build PC under load in the P19b fix round (runs of 1.2 to 1.5 s), so a little over 2 times headroom.
+const HEADLESS_RATIO_MAX = 2;
 // Timing is measured against the computer's own speed (see Measure-Calibration in guard/check.ps1): the guard's time
 // divided by a calibration loop's time, both taken in the same process. Load, slower cores and an Arm PC slow both
 // alike, so the ratio holds where a fixed limit would not. The limits are the build PC's ratios (an i3-1215U) with
@@ -24,10 +27,14 @@ const HEADLESS_LIMIT_MS = 5000;
 // Build PC, step 1 of P19b: -Check 8567 ms against 361 ms (24); the 3,000-option decision 930 ms against 425 ms (2.2).
 // End of P19b, 1,132 cases (the PC was never quiet: other builds shared it): ratios 25.8 to 32.1, typically 29, so
 // 1.5 times 29.
+// P19b fix round, 1,257 cases, -Check timing each decision alone (never quiet either: calibration 0.86 to 1.85 s
+// against about 0.3 s quiet): ratios 20.4 to 37.6, decisions 26.6 to 36.2 s. The quiet target (about 20) is not
+// shown, so this stays a regression limit.
 const CHECK_RATIO_MAX = 43;
-const DECISION_RATIO_MAX = 3.3;
+// The 3,000-option decisions after the fix round: ratios 0.44 to 0.88 under the same load. The limit is the brief's
+// target, 0.5 s against a quiet 0.3 s calibration.
+const DECISION_RATIO_MAX = 1.6;
 const CHECK_SANITY_MS = 60000;
-const FILE_LINES_MAX = 800;
 const EM_DASH = '—';
 const DOT = '·';
 
@@ -50,6 +57,9 @@ test.before(h.preflight);
 
 test('-Check runs every case in one PowerShell start and prints one expected verdict per case', () => {
   const cases = readCases();
+  // One line is broken on purpose (a case for unreadable input); any other line that does not parse is a case lost.
+  const broken = fs.readFileSync(CASES, 'utf8').split(/\r?\n/).filter(l => l.trim()).filter(l => { try { JSON.parse(l); return false; } catch { return true; } });
+  assert.deepEqual(broken, ['{"tool_name": not json']);
   const results = runCheck(CASES);
   assert.equal(results.length, cases.length, 'one verdict line per case');
   const wrong = [];
@@ -156,12 +166,23 @@ test('an allowed call exits 0 quickly and says nothing', () => {
   assert.equal(r.out + r.err, '');
 });
 
-test('HEADLESS blocks a send within 5 s, names the owner, and logs no command text', () => {
+// A whole run that loads the guard and runs the calibration loop, timed from here: a headless run is measured
+// against the larger of one just before it and one just after.
+function baselineRunMs() {
+  const started = Date.now();
+  const r = runHarness(S.CALIBRATE_HARNESS, []);
+  assert.equal(r.code, 0, r.err);
+  return Date.now() - started;
+}
+
+test('HEADLESS blocks a send within its calibrated time, names the owner, and logs no command text', () => {
   const data = tempDir('data');
   try {
+    const before = baselineRunMs();
     const r = runGuard({ input: JSON.stringify(SEND_CALL), env: { AIDINAL_DATA: data, AIDINAL_OWNER: OWNER_ID, AIDINAL_OWNER_NAME: OWNER } });
+    const base = Math.max(before, baselineRunMs());
     assert.equal(r.code, 2);
-    assert.ok(r.ms < HEADLESS_LIMIT_MS, `took ${r.ms} ms`);
+    assert.ok(r.ms / base < HEADLESS_RATIO_MAX, `took ${r.ms} ms against a baseline run of ${base} ms`);
     assert.ok(r.err.startsWith(`${OWNER} has not approved this`), r.err);
     assert.ok(isSentence(r.err), r.err);
     const log = fs.readFileSync(path.join(data, 'guard-log.txt'), 'utf8').trim().split(/\r?\n/);
@@ -251,16 +272,7 @@ test('a missing part of the guard blocks even a harmless call with a sentence', 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('guard.ps1, every part under guard/, and this test with its fixtures stay under 800 lines', () => {
-  const parts = fs.readdirSync(path.join(ROOT, 'guard')).map(f => `guard/${f}`);
-  const fixtures = fs.readdirSync(path.join(__dirname, 'fixtures', 'guard')).filter(f => f.endsWith('.js')).map(f => `test/fixtures/guard/${f}`);
-  assert.ok(parts.length > 5, parts.join(', '));
-  assert.ok(fixtures.length >= 3, fixtures.join(', '));
-  for (const f of ['guard.ps1', ...parts, 'test/guard.test.js', ...fixtures]) {
-    const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).length;
-    assert.ok(lines < FILE_LINES_MAX, `${f} has ${lines} lines`);
-  }
-});
+registerStaticTests(test, { ROOT, RULES, fixturesDir: path.join(__dirname, 'fixtures', 'guard') });
 
 test('FORCE_ERROR=build makes the window step throw: exit 2, no window, leases revoked', () => {
   const data = tempDir('data');
@@ -604,7 +616,7 @@ test('a hard link to a protected file is protected too, as a Write and as a shel
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a push that git config sends to main asks, and a push of the branch to its own name passes', () => {
+test('a push that git config or an alias chain sends to main asks, and a push of the branch to its own name passes', () => {
   const dir = tempDir('pushcfg');
   try {
     // git checkout -b fix origin/main sets the first up: under push.default=upstream, fix goes to main.
@@ -614,11 +626,16 @@ test('a push that git config sends to main asks, and a push of the branch to its
     // A stored push refspec maps fix to main for a push with no refspec and for git push origin fix alike.
     const stored = h.makeRepo(path.join(dir, 'stored'));
     for (const [k, v] of [['remote.origin.url', 'https://example.com/site.git'], ['remote.origin.push', 'refs/heads/fix:refs/heads/main']]) h.git(stored, ['config', k, v]);
+    // git expands an alias that names another alias: a runs b, which pushes; s runs t, which runs status.
+    const chain = h.makeRepo(path.join(dir, 'chain'));
+    for (const [k, v] of [['remote.origin.url', 'https://example.com/site.git'], ['alias.a', 'b'], ['alias.b', 'push origin main'], ['alias.s', 't'],
+      ['alias.t', 'status'], ['alias.loop', 'loop']]) h.git(chain, ['config', k, v]);
     const env = { AIDINAL_SHIP_GATE: 'ask' };
     const plan = [[upstream, 'git push', 'ask'], [upstream, 'git push origin', 'ask'], [upstream, 'git push origin fix', 'ask'],
       [upstream, 'git push origin HEAD', 'allow'], [upstream, 'git push origin fix:fix', 'allow'],
       [stored, 'git push', 'ask'], [stored, 'git push origin', 'ask'], [stored, 'git push origin fix', 'ask'],
-      [stored, 'git push origin fix:fix', 'allow'], [stored, 'git push origin HEAD:refs/heads/fix', 'allow']];
+      [stored, 'git push origin fix:fix', 'allow'], [stored, 'git push origin HEAD:refs/heads/fix', 'allow'],
+      [chain, 'git a', 'ask'], [chain, 'git loop', 'ask'], [chain, 'git s', 'allow']];
     const got = checkCases(dir, plan.map(([cwd, command]) => ({ tool_name: 'Bash', tool_input: { command }, cwd, env })));
     const wrong = plan.filter((p, i) => got[i].verdict !== p[2]).map(([cwd, command, want]) => `${path.basename(cwd)}: ${command} should ${want}`);
     assert.deepEqual(wrong, []);
@@ -754,14 +771,6 @@ test('Approve cannot take keyboard focus, and Enter and Esc press Deny', () => {
   assert.equal(report.parts.approve.tabStop, false);
   assert.equal(report.parts.deny.isDefault, true);
   assert.equal(report.parts.deny.isCancel, true);
-});
-
-test('the rules file copy holds no em dash or exclamation mark', () => {
-  const text = fs.readFileSync(RULES, 'utf8');
-  assert.ok(!text.includes(EM_DASH));
-  const says = [...text.matchAll(/"say":\s*"([^"]*)"/g)].map(m => m[1]);
-  assert.ok(says.length > 10);
-  for (const s of says) assert.ok(!/!/.test(s) && /^[a-z]/.test(s), s);
 });
 
 // Last in this file. One run, no retries: its time is compared with the calibration loop the same run measured.

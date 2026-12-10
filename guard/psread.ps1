@@ -44,7 +44,8 @@ $script:PsAccelerators = @{ 'math' = 'math'; 'string' = 'string'; 'char' = 'char
 $script:PsQuietTypes = @{}
 foreach ($script:t0 in @('math', 'string', 'char', 'convert', 'datetime', 'datetimeoffset', 'timespan', 'guid', 'text.encoding', 'text.regularexpressions.regex',
     'io.path', 'bitconverter', 'version', 'uri', 'diagnostics.stopwatch', 'linq.enumerable', 'console', 'text.stringbuilder', 'array', 'int16', 'int32',
-    'int64', 'uint16', 'uint32', 'uint64', 'double', 'single', 'decimal', 'boolean', 'byte')) { $script:PsQuietTypes[$script:t0] = $true }
+    'int64', 'uint16', 'uint32', 'uint64', 'double', 'single', 'decimal', 'boolean', 'byte', 'object', 'psobject', 'pscustomobject',
+    'management.automation.psobject', 'management.automation.pscustomobject')) { $script:PsQuietTypes[$script:t0] = $true }
 $script:PsFileReads = @('readalltext', 'readalllines', 'readallbytes', 'readlines', 'exists', 'getattributes', 'getcreationtime', 'getcreationtimeutc',
   'getlastwritetime', 'getlastwritetimeutc', 'getlastaccesstime', 'getlastaccesstimeutc', 'openread', 'opentext', 'getfiles', 'getdirectories',
   'getfilesystementries', 'enumeratefiles', 'enumeratedirectories', 'enumeratefilesystementries', 'getcurrentdirectory', 'getparent',
@@ -134,7 +135,7 @@ function Get-PsSplatWords($v, $scope) {
 # What this text assigns once to constants ($a = 'x', $a = @('x','y'), $h = @{ Path = 'x' }), its functions and its
 # using namespace lines. A name assigned more than once is not constant.
 function New-PsScope($ast, $ctx) {
-  $scope = @{ consts = @{}; hashes = @{}; functions = @{}; usings = New-Object System.Collections.ArrayList }
+  $scope = @{ consts = @{}; hashes = @{}; items = @{}; functions = @{}; usings = New-Object System.Collections.ArrayList }
   foreach ($u in $ast.UsingStatements) { if ($u.Name) { [void]$scope.usings.Add((ConvertTo-PsTypeKey $u.Name.Value)) } }
   $seen = @{}
   $fixed = -not $script:PsVarSetRx.IsMatch($ast.Extent.Text)
@@ -146,6 +147,8 @@ function New-PsScope($ast, $ctx) {
     $seen[$name] = 1 + [int]$seen[$name]
     $el = $n.Right
     if ($el -is $script:TPipeline -and $el.PipelineElements.Count -eq 1) { $el = $el.PipelineElements[0] }
+    # $f = Get-Item x: a file object that stands for x (see Get-PsItemPath).
+    if ($n.Operator -eq 'Equals' -and $el -is $script:TCommand) { $p = Get-PsGetterPath $el $scope $ctx; if ($null -ne $p) { $scope.items[$name] = $p; continue } }
     if ($n.Operator -ne 'Equals' -or $el -isnot $script:TCmdExpr -or $el.Redirections.Count -gt 0) { $seen[$name] = 99; continue }
     $expr = $el.Expression
     if ($expr -is $script:THash) { $scope.hashes[$name] = Get-PsHashWords $expr $scope $ctx; continue }
@@ -154,6 +157,8 @@ function New-PsScope($ast, $ctx) {
     $scope.consts[$name] = $vals
   }
   foreach ($k in $seen.Keys) { if ($seen[$k] -gt 1) { $scope.consts.Remove($k); $scope.hashes.Remove($k) } }
+  # A file object assigned more than once, or set another way, stands for no one path.
+  foreach ($k in @($scope.items.Keys)) { if (-not $fixed -or [int]$seen[$k] -gt 1) { $scope.items.Remove($k) } }
   return $scope
 }
 

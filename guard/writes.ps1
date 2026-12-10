@@ -30,7 +30,6 @@ $script:LinkTypeRx = New-Regex '^(?:HardLink|SymbolicLink|Junction)$'
 $script:UrlRx = New-Regex '^[a-z][a-z0-9+.-]*://'
 # PowerShell takes an en dash, an em dash or a horizontal bar before a parameter name as well as a hyphen.
 $script:PsParamRx = New-Regex '^[-\u2013\u2014\u2015](?<n>[A-Za-z][\w-]*)(?<c>:(?<v>[\s\S]*))?$'
-$script:PsDashRx = New-Regex '^[\u2013\u2014\u2015]'
 $script:PsCommonValues = @('erroraction', 'warningaction', 'informationaction', 'errorvariable', 'warningvariable', 'informationvariable', 'outvariable',
   'outbuffer', 'pipelinevariable', 'credential')
 $script:PsCommonSwitches = @('verbose', 'debug', 'whatif', 'confirm', 'usetransaction')
@@ -38,22 +37,21 @@ $script:PsCommonSwitches = @('verbose', 'debug', 'whatif', 'confirm', 'usetransa
 $script:WinSwitchPrograms = @('xcopy', 'robocopy', 'attrib', 'fsutil', 'mklink')
 $script:WinSwitchRx = New-Regex '^/{1,2}[a-z?][\w?-]*(?::[\s\S]*)?$'
 
-# Whether a word is an option rather than a path.
-function Test-OptionWord([string]$w, [string]$shell, [bool]$win = $false) {
-  if ($w.StartsWith('-') -or $script:PsDashRx.IsMatch($w)) { return $true }
-  if ($win) { return $script:WinSwitchRx.IsMatch($w) }
-  return ($shell -eq 'cmd' -and $w -match '^/[a-z?]{1,3}(?::.*)?$')
-}
-
 # The words after the program that are not options, and the values given inside options (--x=path, -Path:path, of=path).
+# An option starts with a hyphen (or PowerShell's en dash, em dash or horizontal bar), or is a Windows program's /x
+# switch, or cmd's /x.
 function Get-PathWords($args2, [string]$shell, [bool]$win = $false) {
   $out = New-Object System.Collections.ArrayList
+  $cmdShell = $shell -eq 'cmd'
+  # Inline: this runs for every word of every command that may write.
   foreach ($w in $args2) {
     $s = [string]$w
     if ($s -eq '') { continue }
-    $m = $script:OptValueRx.Match($s)
-    if ($m.Success) { [void]$out.Add($m.Groups['v'].Value); continue }
-    if (-not (Test-OptionWord $s $shell $win)) { [void]$out.Add($s) }
+    $c0 = [int]$s[0]
+    if ($c0 -eq 45 -or $s.StartsWith('of=')) { $m = $script:OptValueRx.Match($s); if ($m.Success) { [void]$out.Add($m.Groups['v'].Value); continue } }
+    if ($c0 -eq 45 -or ($c0 -ge 0x2013 -and $c0 -le 0x2015)) { continue }
+    if ($win) { if ($script:WinSwitchRx.IsMatch($s)) { continue } } elseif ($cmdShell -and $s -match '^/[a-z?]{1,3}(?::.*)?$') { continue }
+    [void]$out.Add($s)
   }
   return , @($out)
 }
@@ -182,6 +180,8 @@ function Add-CurlWrites($out, $args2) {
     if ($w -cmatch '^--output-dir=(?<v>.+)$') { $dir = $Matches['v']; continue }
     if (($w -ceq '--output' -or $w -cmatch '^-[a-zA-Z]*o$') -and $k + 1 -lt $args2.Count) { Add-Write $out ([string]$args2[$k + 1]) $false $false; $k++; continue }
     if ($w -cmatch '^--output=(?<v>.+)$') { Add-Write $out $Matches['v'] $false $false; continue }
+    # -oFILE, and -sSoFILE: the rest of a short-option group after o is the file.
+    if ($w -cmatch '^-[a-zA-Z]*o(?<v>.+)$' -and -not $w.StartsWith('--')) { Add-Write $out $Matches['v'] $false $false; continue }
     if ($w -cin '--remote-name', '--remote-name-all' -or $w -cmatch '^-[a-zA-Z]*O[a-zA-Z]*$') { $remote = $true; continue }
     if ($script:UrlRx.IsMatch($w)) { [void]$urls.Add($w) }
   }
@@ -193,9 +193,11 @@ function Add-CurlWrites($out, $args2) {
 }
 
 # The files a download writes (see OutOptionRx).
-function Get-OutWords($args2) {
+function Get-OutWords($args2, [bool]$wget = $false) {
   $out = New-Object System.Collections.ArrayList
   for ($k = 0; $k -lt $args2.Count; $k++) {
+    # wget -OFILE: the value inside the option (wget -PDIR is read by Add-AnyArgWrites as a folder written into).
+    if ($wget -and [string]$args2[$k] -cmatch '^-O(?<v>.+)$') { [void]$out.Add($Matches['v']); continue }
     $m = $script:OutOptionRx.Match([string]$args2[$k])
     if (-not $m.Success) { continue }
     if ($m.Groups['v'].Success) { [void]$out.Add($m.Groups['v'].Value) } elseif ($k + 1 -lt $args2.Count) { [void]$out.Add([string]$args2[$k + 1]) }
@@ -206,18 +208,48 @@ function Get-OutWords($args2) {
 # The paths one simple command writes, each as @{ path; reach; literal }: reach is 'yes' when the command also
 # changes what the path holds if it is a folder (rm -r, a move, a recursive copy), 'new' when it does only if the
 # path is not a folder yet (a move's destination); literal says the path has no wildcard.
-function Get-CommandWrites($words, [string]$shell) {
+function Get-CommandWrites($words, [string]$shell, [int]$i = -2, [string]$name = '') {
   $out = New-Object System.Collections.ArrayList
-  $i = Find-ProgramIndex $words
+  if ($i -eq -2) { $i = Find-ProgramIndex $words }
   if ($i -lt 0) { return , @() }
-  $name = Get-ProgramName ([string]$words[$i])
+  if (-not $name) { $name = Get-ProgramName ([string]$words[$i]) }
   Add-KnownWrites $out $words $i $name $shell
-  # A program the guard does not know, and git, curl and the downloaders beyond what they are read for, are judged on
-  # every argument (see guard/anywrite.ps1). A known file tool is read exactly: cp's sources and sed without -i
-  # only read.
+  # Every program that can write is judged on every argument too (R7, see guard/anywrite.ps1), the known file tools
+  # (cp, install, mv) beside their exact reading. sed writes only with -i or a w command.
   $kind = $script:WritePrograms[$name]
-  if ((-not $kind -or $kind -in 'git', 'curl', 'out') -and -not (Test-ReaderCall $words $i $name)) { Add-AnyArgWrites $out $words $i $name $shell }
+  if ($kind -eq 'sed' -and $out.Count -eq 0) { return , @() }
+  if (-not (Test-ReaderCall $words $i $name)) { Add-AnyArgWrites $out $words $i $name $shell }
   return , @($out)
+}
+
+# sed's w and W commands and the w flag of s write the file they name (to the end of the line): w lib/x,
+# 1,5w out.txt, s/a/b/w log.
+$script:SedWriteRx = New-Regex '(?:^|[;\n{}!$\d/\s])[wW][ \t]+(?<f>[^\n]+)'
+
+# The scripts a sed command runs: each -e (--expression) value, or else its first word that is no option. A script
+# read from a file (-f) is not read.
+function Get-SedScripts($args2) {
+  $out = New-Object System.Collections.ArrayList; $given = $false; $first = ''
+  for ($k = 0; $k -lt $args2.Count; $k++) {
+    $w = [string]$args2[$k]
+    if ($w -cmatch '^--expression=(?<v>[\s\S]*)$') { [void]$out.Add($Matches['v']); $given = $true; continue }
+    if ($w -cmatch '^-[a-zA-Z]*e(?<v>[\s\S]*)$' -and -not $w.StartsWith('--')) {
+      if ($Matches['v']) { [void]$out.Add($Matches['v']) } elseif ($k + 1 -lt $args2.Count) { $k++; [void]$out.Add([string]$args2[$k]) }
+      $given = $true; continue
+    }
+    if ($w -ceq '--expression' -and $k + 1 -lt $args2.Count) { $k++; [void]$out.Add([string]$args2[$k]); $given = $true; continue }
+    if ($w -cin '-f', '--file', '-l', '--line-length') { $k++; continue }
+    if ($w.StartsWith('-') -or $first) { continue }
+    $first = $w
+  }
+  if (-not $given -and $first) { [void]$out.Add($first) }
+  return , @($out)
+}
+
+# What sed writes: the files it edits with -i, and the files its w commands name.
+function Add-SedWrites($out, $args2, $paths) {
+  if (@(foreach ($a in $args2) { if ([string]$a -cmatch '^(?:-[a-zA-Z]*i|--in-place)') { $a } }).Count -gt 0) { foreach ($p in $paths) { Add-Write $out $p $false $false } }
+  foreach ($s in (Get-SedScripts $args2)) { foreach ($m in $script:SedWriteRx.Matches($s)) { Add-Write $out $m.Groups['f'].Value.Trim() $false $false } }
 }
 
 # The paths a program the guard knows writes, read as that program reads its words.
@@ -239,10 +271,10 @@ function Add-KnownWrites($out, $words, [int]$i, [string]$name, [string]$shell) {
       if ($paths.Count -ge 2) { $dir = [IO.Path]::GetDirectoryName($paths[0].Replace('/', '\')); foreach ($p in $paths[1..($paths.Count - 1)]) { if ($dir) { Add-Write $out (Join-Path $dir $p) $false $false } } }
     }
     'newitem' { Add-NewItemWrites $out $args2 $paths }
-    'sed' { if (@($args2 | Where-Object { [string]$_ -cmatch '^(?:-[a-zA-Z]*i|--in-place)' }).Count -gt 0) { foreach ($p in $paths) { Add-Write $out $p $false $false } } }
+    'sed' { Add-SedWrites $out $args2 $paths }
     'dd' { foreach ($a in $args2) { if (([string]$a).StartsWith('of=')) { Add-Write $out ([string]$a).Substring(3) $false $false } } }
     'curl' { Add-CurlWrites $out $args2 }
-    'out' { foreach ($p in (Get-OutWords $args2)) { Add-Write $out $p $false $false } }
+    'out' { foreach ($p in (Get-OutWords $args2 ($name -eq 'wget'))) { Add-Write $out $p $false $false } }
     'fsutil' { if ($paths.Count -ge 4 -and $paths[0] -eq 'hardlink' -and $paths[1] -eq 'create') { Add-Write $out $paths[2] $false $false; Add-Write $out $paths[3] $false $false } }
   }
 }
@@ -457,7 +489,8 @@ function Test-UnplacedProtected($w, [string]$p, $rules, $ctx) {
   $leaf = $parts[$parts.Count - 1].ToLowerInvariant()
   if ($leaf -in '.', '..') { return ($w['reach'] -eq 'yes') }
   $known = Get-ProtectedNames $rules $ctx
-  if ($leaf.IndexOfAny([char[]]'*?[') -ge 0) { foreach ($n in $known.names.Keys) { if ($n -like $leaf) { return $true } }; return $false }
+  # A pattern PowerShell cannot read (byte[]) matches nothing, as the shell's own wildcard reading fails on it.
+  if ($leaf.IndexOfAny([char[]]'*?[') -ge 0) { try { foreach ($n in $known.names.Keys) { if ($n -like $leaf) { return $true } } } catch { return $false }; return $false }
   if ($known.names.ContainsKey($leaf)) { return $true }
   foreach ($pat in $known.patterns) { if ($leaf -like $pat) { return $true } }
   return $false
@@ -468,25 +501,35 @@ function Test-UnplacedProtected($w, [string]$p, $rules, $ctx) {
 # keeps each wildcard last part but * (hook-*.js), which a new file's name may match.
 function Get-ProtectedNames($rules, $ctx) {
   if ($ctx.Real.ContainsKey('|names')) { return $ctx.Real['|names'] }
-  # One run of the guard reads the same folders for each decision (-Check runs many): read them once per run.
-  $key = (@(foreach ($s in (Get-ProtectedSets $rules $ctx $false)) { $s.base }) -join '|')
-  if ($script:NamesCache.ContainsKey($key)) { $ctx.Real['|names'] = $script:NamesCache[$key]; return $ctx.Real['|names'] }
   $names = @{}; $patterns = New-Object System.Collections.ArrayList
   $sets = New-Object System.Collections.ArrayList
   $sets.AddRange((Get-ProtectedSets $rules $ctx $false)); [void]$sets.Add(@{ base = ''; globs = $rules.Protected.anywhere })
   foreach ($s in $sets) {
-    foreach ($g in $s.globs) {
-      $gp = $g.ToLowerInvariant().Split('/')
-      for ($k = 0; $k -lt $gp.Count - 1; $k++) { if ($gp[$k].IndexOfAny([char[]]'*?[') -lt 0) { $names[$gp[$k]] = $true } }
-      $last = $gp[$gp.Count - 1]
-      if ($last.IndexOfAny([char[]]'*?[') -lt 0) { $names[$last] = $true; continue }
-      if ($last -ne '*') { [void]$patterns.Add($last) }
-      Add-ProtectedEntries $names $s.base ($gp[0..($gp.Count - 2)] -join '/') $last ($gp.Count -gt 1)
-    }
+    $one = Get-SetNames $s
+    foreach ($n in $one.names.Keys) { $names[$n] = $true }
+    foreach ($p in $one.patterns) { if (-not $patterns.Contains($p)) { [void]$patterns.Add($p) } }
   }
   $ctx.Real['|names'] = @{ names = $names; patterns = @($patterns) }
-  $script:NamesCache[$key] = $ctx.Real['|names']
   return $ctx.Real['|names']
+}
+
+# The names one protected folder's patterns give (see Get-ProtectedNames). One run of the guard reads the same
+# folders for each decision (-Check runs many): each folder is read once per run.
+function Get-SetNames($s) {
+  $key = [string]$s.base + [char]0 + (@($s.globs) -join '|')
+  if ($script:NamesCache.ContainsKey($key)) { return $script:NamesCache[$key] }
+  $names = @{}; $patterns = New-Object System.Collections.ArrayList
+  foreach ($g in $s.globs) {
+    $gp = $g.ToLowerInvariant().Split('/')
+    for ($k = 0; $k -lt $gp.Count - 1; $k++) { if ($gp[$k].IndexOfAny([char[]]'*?[') -lt 0) { $names[$gp[$k]] = $true } }
+    $last = $gp[$gp.Count - 1]
+    if ($last.IndexOfAny([char[]]'*?[') -lt 0) { $names[$last] = $true; continue }
+    if ($last -ne '*') { [void]$patterns.Add($last) }
+    Add-ProtectedEntries $names $s.base ($gp[0..($gp.Count - 2)] -join '/') $last ($gp.Count -gt 1)
+  }
+  if ($script:NamesCache.Count -ge $script:SETS_CACHE_MAX) { $script:NamesCache.Clear() }
+  $script:NamesCache[$key] = @{ names = $names; patterns = @($patterns) }
+  return $script:NamesCache[$key]
 }
 
 # The names of the entries a wildcard matches in one protected folder, when that folder's path has no wildcard.

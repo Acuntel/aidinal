@@ -115,18 +115,53 @@ function Test-UnplacedCd([string]$cmd, [int]$index) {
 
 # cd (or pushd) to the top of the repo, as Resolve-SafeCommand reads it.
 $script:TopCdRx = New-Regex '(?:^|[\s;&|({])(?:cd|pushd)\s+"?\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)"?(?=[\s;&|)}]|$)'
+# What a text sets in the context it is read in: the names it assigns (at the top; nested text that sets a name the
+# guard cannot read adds *), CDPATH, whether it is loose text, and whether cd "$(git rev-parse --show-toplevel)" is
+# followed: only when no other folder change comes in the text, and nothing in it points git elsewhere (a GIT_* name,
+# HOME, XDG_CONFIG_HOME, a name the guard cannot read, git -c, git config).
+function Set-CommandContext([string]$cmd, $ctx, [int]$depth, [string]$mode) {
+  if ($depth -eq 0) {
+    $plain = $cmd -replace '[''"\\`^]', ''
+    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain) -or $ctx.Assigned.ContainsKey('*')
+  } else {
+    $a0 = $ctx['Assigned']
+    if (-not ($a0 -and $a0.ContainsKey('*')) -and (Test-AnyAssign $cmd)) {
+      $a = if ($a0) { $a0.Clone() } else { @{} }
+      $a['*'] = $true; $ctx['Assigned'] = $a; $ctx['CdPath'] = $true
+    }
+  }
+  $ctx['Loose'] = $mode -eq 'loose'
+  $ctx['TopOk'] = $cmd.IndexOf('show-toplevel') -ge 0 -and $script:FolderWordRx.Matches($cmd).Count -eq $script:TopCdRx.Matches($cmd).Count -and
+    -not (Test-GitPointedElsewhere $cmd $ctx)
+}
+
+# git given config on its command line, or git config run, anywhere in a text.
+$script:GitAnyConfigRx = New-Regex '\bgit(?:\.exe)?["'']?\s+(?:[^\n;&|]*\s)?(?:-c|--config-env)(?:[\s=]|$)|\bgit(?:\.exe)?["'']?\s+(?:[^\n;&|]*\s)?config\b'
+
+# Whether a text may point git at another repository or config than the folder's own: it sets a GIT_* name, HOME,
+# XDG_CONFIG_HOME or a name the guard cannot read, or runs git -c or git config.
+function Test-GitPointedElsewhere([string]$cmd, $ctx) {
+  $a = $ctx['Assigned']
+  if ($a) {
+    foreach ($k in $a.Keys) {
+      $n = ([string]$k -replace '^env:', '').ToUpperInvariant()
+      if ($n -eq '*' -or $n.StartsWith('GIT_') -or $n -eq 'HOME' -or $n -eq 'XDG_CONFIG_HOME') { return $true }
+    }
+  }
+  return $script:GitAnyConfigRx.IsMatch($cmd)
+}
 
 # ---------- deciding ----------
 
 # $writes (optional) are the writes of the command whose rule text this is, so a ship of the working folder after
 # one of them does not count as checked.
-function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null) {
+function Test-CommandText([string]$text, $rules, $ctx, [bool]$remote, $writes = $null, [bool]$rule = $true) {
   if ($rules.CommandsAny -and $rules.CommandsAny.IsMatch($text)) {
     foreach ($group in $rules.Commands) {
       foreach ($rx in $group.regex) { if ($rx.IsMatch($text)) { return (New-Verdict 'ask' $group.why $group.say) } }
     }
   }
-  $ships = Find-Ships $text $rules $ctx
+  $ships = Find-Ships $text $rules $ctx $rule
   if ($ships.Count -eq 0) { return (New-Verdict 'allow' '' '') }
   return (Test-ShipGate $ships $text $ctx $remote $writes)
 }
@@ -218,29 +253,18 @@ function Get-NestedContext($ctx, $n) {
 # (interpreter code) and loose (an argument that holds a command's text), which are judged only for what they
 # would send, spend or ship.
 function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [string]$shell = 'bash', [int]$depth = 0, [string]$mode = 'full') {
-  if ($depth -eq 0) {
-    $plain = $cmd -replace '[''"\\`^]', ''
-    $ctx['Assigned'] = Get-AssignedNames $cmd $plain; $ctx['CdPath'] = $script:CdPathRx.IsMatch($plain) -or $ctx.Assigned.ContainsKey('*')
-  } else {
-    # Nested text (bash -c '...') starts its own commands, which may set a name the guard cannot read.
-    $a0 = $ctx['Assigned']
-    if (-not ($a0 -and $a0.ContainsKey('*')) -and (Test-AnyAssign $cmd)) {
-      $a = if ($a0) { $a0.Clone() } else { @{} }
-      $a['*'] = $true; $ctx['Assigned'] = $a; $ctx['CdPath'] = $true
-    }
-  }
   if (-not $mode) { $mode = 'full' }
+  Set-CommandContext $cmd $ctx $depth $mode
   $full = $mode -eq 'full'
-  # cd "$(git rev-parse --show-toplevel)" is followed only when no other folder change comes in the text.
-  $ctx['TopOk'] = $cmd.IndexOf('show-toplevel') -ge 0 -and $script:FolderWordRx.Matches($cmd).Count -eq $script:TopCdRx.Matches($cmd).Count
   $flat = Get-FlatCommand $cmd
   $read = Get-RuleText $cmd $shell $rules $ctx
   $passes = New-Object System.Collections.ArrayList
-  [void]$passes.Add(@{ text = $flat; writes = $(if ($read.text -ceq $flat) { $read.writes } else { $null }) })
-  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null }) }
-  if ($read.text -cne $flat) { [void]$passes.Add(@{ text = $read.text; writes = $read.writes }) }
+  $same = $read.text -ceq $flat
+  [void]$passes.Add(@{ text = $flat; writes = $(if ($same) { $read.writes } else { $null }); rule = $same })
+  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null; rule = $false }) }
+  if (-not $same) { [void]$passes.Add(@{ text = $read.text; writes = $read.writes; rule = $true }) }
   foreach ($p in $passes) {
-    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes
+    $v = Test-CommandText $p.text $rules $ctx $remote $p.writes $p.rule
     if ($v.verdict -ne 'allow') { return $v }
   }
   if ($read.send) { return (New-Verdict 'ask' 'send' $rules.Code.connectSay) }
@@ -251,7 +275,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   $loose = New-Object System.Collections.ArrayList
   foreach ($n in $read.nested) {
     if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
-    if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx; if ($v) { return $v }; continue }
+    if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx ([bool]$n['args']); if ($v) { return $v }; continue }
     if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
     $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
     if ($v.verdict -ne 'allow') { return $v }

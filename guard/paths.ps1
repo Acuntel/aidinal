@@ -297,9 +297,20 @@ function Get-LocalSpelling([string]$p, $rules, $ctx) {
 # The folders the protected lists are read from, each with its globs, by the spellings the guard can see.
 function Get-ProtectedSets($rules, $ctx, [bool]$withReal) {
   $key = '|sets' + $withReal
-  if (-not $ctx.Real.ContainsKey($key)) { $ctx.Real[$key] = Read-ProtectedSets $rules $ctx $withReal }
+  if ($ctx.Real.ContainsKey($key)) { return , $ctx.Real[$key] }
+  # One run of the guard (-Check judges many calls) reads the same folders for calls with the same places: they are
+  # read once per run.
+  $run = ($withReal, $ctx.Cwd, (Get-EnvValue $ctx 'AIDINAL_DATA'), (Get-EnvValue $ctx 'AIDINAL_ORB_DIR'), (Get-EnvValue $ctx 'USERPROFILE'),
+    (Get-EnvValue $ctx 'HOME'), (Get-EnvValue $ctx 'CLAUDE_CONFIG_DIR')) -join [char]0
+  if (-not $script:SetsCache.ContainsKey($run)) {
+    if ($script:SetsCache.Count -ge $script:SETS_CACHE_MAX) { $script:SetsCache.Clear() }
+    $script:SetsCache[$run] = Read-ProtectedSets $rules $ctx $withReal
+  }
+  $ctx.Real[$key] = $script:SetsCache[$run]
   return , $ctx.Real[$key]
 }
+$script:SetsCache = @{}
+$script:SETS_CACHE_MAX = 500
 
 function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
   $sets = New-Object System.Collections.ArrayList
@@ -308,7 +319,7 @@ function Read-ProtectedSets($rules, $ctx, [bool]$withReal) {
     $dir = Get-EnvValue $ctx $k[0]
     if ($dir) { $bases += , @((Resolve-PathFrom $ctx.Cwd $dir), $rules.Protected[$k[1]]) }
   }
-  if ($rules.Protected.config.Count -gt 0) { foreach ($d in (Get-ConfigFolders $ctx)) { $bases += , @($d, $rules.Protected.config, $rules.Protected.anywhereSay) } }
+  if ($rules.Protected.config.Count -gt 0) { foreach ($d in (Get-RunConfigFolders $ctx)) { $bases += , @($d, $rules.Protected.config, $rules.Protected.anywhereSay) } }
   foreach ($b in $bases) {
     if (-not $b[0]) { continue }
     $say = if ($b.Count -gt 2) { $b[2] } else { '' }
@@ -338,6 +349,17 @@ function Get-ConfigFolders($ctx) {
   return , $out.ToArray()
 }
 
+# The config folders, read once per run for the same home, config folder and data folder (-Check judges many calls).
+function Get-RunConfigFolders($ctx) {
+  $key = ($ctx.Cwd, (Get-EnvValue $ctx 'USERPROFILE'), (Get-EnvValue $ctx 'HOME'), (Get-EnvValue $ctx 'CLAUDE_CONFIG_DIR'), (Get-EnvValue $ctx 'AIDINAL_DATA')) -join [char]0
+  if (-not $script:ConfigFoldersCache.ContainsKey($key)) {
+    if ($script:ConfigFoldersCache.Count -ge $script:SETS_CACHE_MAX) { $script:ConfigFoldersCache.Clear() }
+    $script:ConfigFoldersCache[$key] = Get-ConfigFolders $ctx
+  }
+  return , $script:ConfigFoldersCache[$key]
+}
+$script:ConfigFoldersCache = @{}
+
 # The account slots root: accounts.slotsDir in <AIDINAL_DATA>/config.json, or <home>/.claude-accounts when that is
 # empty or cannot be read.
 function Get-SlotsRoot($ctx, [string]$home0) {
@@ -356,7 +378,9 @@ function Get-SlotsRoot($ctx, [string]$home0) {
 function Test-CredentialsFolder([string]$full, $rules) {
   if ($rules.Protected.config.Count -eq 0) { return $false }
   $leaf = [IO.Path]::GetFileName($full)
-  if (-not ($rules.Protected.config | Where-Object { $leaf -like $_ })) { return $false }
+  $hit = $false
+  foreach ($g in $rules.Protected.config) { if ($leaf -like $g) { $hit = $true; break } }
+  if (-not $hit) { return $false }
   $dir = [IO.Path]::GetDirectoryName($full)
   return ($dir -and [IO.File]::Exists((Join-Path $dir '.credentials.json')))
 }
@@ -380,7 +404,8 @@ function Find-ProtectedSay([string]$full, $sets, $rules) {
 # that no file says where it is.
 function Test-TailProtected([string]$full, $rules) {
   $parts = $full.Replace('\', '/').Split([char[]]'/', [StringSplitOptions]::RemoveEmptyEntries)
-  $globs = @($rules.Protected.root) + @($rules.Protected.data) + @($rules.Protected.orb) + @($rules.Protected.anywhere)
+  $globs = Get-TailGlobs $full $rules
+  if ($globs.Count -eq 0) { return $false }
   for ($k = 1; $k -le $parts.Count; $k++) {
     $tail = ($parts[($parts.Count - $k)..($parts.Count - 1)]) -join '/'
     foreach ($g in $globs) { if ($tail -like $g) { return $true } }
@@ -388,11 +413,53 @@ function Test-TailProtected([string]$full, $rules) {
   return $false
 }
 
+# The protected patterns a path's tails may match: each pattern's text before its first wildcard must be in the path
+# and its text after its last wildcard must end it (a * matches across folders, so every tail is tried after this).
+function Get-TailGlobs([string]$full, $rules) {
+  if (-not $rules['TailGlobs']) {
+    $list = New-Object System.Collections.ArrayList
+    foreach ($g in @($rules.Protected.root) + @($rules.Protected.data) + @($rules.Protected.orb) + @($rules.Protected.anywhere)) {
+      $a = $g.IndexOfAny([char[]]'*?['); $z = $g.LastIndexOfAny([char[]]'*?]')
+      [void]$list.Add(@{ glob = $g; pre = $(if ($a -lt 0) { $g } else { $g.Substring(0, $a) }); suf = $(if ($z -lt 0) { $g } else { $g.Substring($z + 1) }) })
+    }
+    $rules['TailGlobs'] = $list.ToArray()
+  }
+  $p = $full.Replace('\', '/')
+  $out = New-Object System.Collections.ArrayList
+  foreach ($t in $rules['TailGlobs']) {
+    if ($p.EndsWith($t.suf, [StringComparison]::OrdinalIgnoreCase) -and $p.IndexOf($t.pre, [StringComparison]::OrdinalIgnoreCase) -ge 0) { [void]$out.Add($t.glob) }
+  }
+  return , $out
+}
+
 # What the orb wants to do when it writes a protected file, or $null: one of Aidinal's own files (beside the
 # guard), a file the guard relies on to allow a call (in AIDINAL_DATA or the orb's folder), or, anywhere, a
 # Claude Code settings file, whose env and hooks can turn the gates off. Every spelling of the path counts, and a
 # share or device path that cannot be mapped to a folder here counts when its last parts could name one.
 function Get-ProtectedSay([string]$full, $rules, $ctx) {
+  # The answer for one path is read once per run (as links and folders are, see LinkSeen), for the protected folders
+  # that hold it or that it holds: a decision with other folders elsewhere (another orb's) gets the same answer.
+  $key = $full + [char]0 + (Get-RelatedSetsKey $full $rules $ctx)
+  $hit = $null
+  if ($script:SayCache.TryGetValue($key, [ref]$hit)) { return $hit }
+  $say = Read-ProtectedSay $full $rules $ctx
+  if ($script:SayCache.Count -ge $script:RESOLVED_MAX) { $script:SayCache.Clear() }
+  $script:SayCache[$key] = $say
+  return $say
+}
+$script:SayCache = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+
+# The protected folders a path is in or holds, as one key.
+function Get-RelatedSetsKey([string]$full, $rules, $ctx) {
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($s in (Get-ProtectedSets $rules $ctx $false)) {
+    $b = [string]$s.full
+    if ($b -and ($full.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -or $b.StartsWith($full, [StringComparison]::OrdinalIgnoreCase))) { [void]$sb.Append($b).Append('|') }
+  }
+  return $sb.ToString()
+}
+
+function Read-ProtectedSay([string]$full, $rules, $ctx) {
   $say = Find-ProtectedSay $full (Get-ProtectedSets $rules $ctx $false) $rules
   if ($say) { return $say }
   if (Test-CredentialsFolder $full $rules) { return $rules.Protected.anywhereSay }

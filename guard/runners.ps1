@@ -41,17 +41,34 @@ function Skip-Options($words, [int]$from, $values) {
 # ssh [options] host [command...]: the words after the host, joined with single spaces, run in the remote shell; with
 # no command it runs what it reads on stdin.
 function Read-Ssh($words, [int]$i) {
-  $j = $i + 1
+  $j = $i + 1; $local = New-Object System.Collections.ArrayList
   while ($j -lt $words.Count) {
     $w = [string]$words[$j]
     if ($w -eq '--') { $j++; break }
     if (-not $w.StartsWith('-') -or $w -eq '-') { break }
     $last = $w.Substring($w.Length - 1)
-    $j += $(if ($w -cmatch '^-[a-zA-Z]+$' -and $script:SshValueLetters.Contains($last)) { 2 } else { 1 })
+    $takes = $w -cmatch '^-[a-zA-Z]+$' -and $script:SshValueLetters.Contains($last)
+    # -o 'ProxyCommand=...' (or -oProxyCommand=...): a command ssh runs through a shell of its own.
+    $opt = if ($w -ceq '-o' -and $j + 1 -lt $words.Count) { [string]$words[$j + 1] } elseif ($w -cmatch '^-o(?<v>.+)$') { $Matches['v'] } else { '' }
+    $m = $script:SshCommandOptionRx.Match($opt)
+    if ($m.Success) { [void]$local.Add((New-ShellText $m.Groups['v'].Value ($m.Groups['n'].Value -ieq 'RemoteCommand'))) }
+    $j += $(if ($takes) { 2 } else { 1 })
   }
   $j++
-  if ($j -ge $words.Count) { return (New-StdinShell $true) }
-  return @{ words = $null; nested = @(New-ShellText ((Get-WordsFrom $words $j) -join ' ') $true); moved = $false }
+  if ($j -ge $words.Count) { $r = New-StdinShell $true; $r.nested = @($local); return $r }
+  return @{ words = $null; nested = @(@($local) + @(New-ShellText ((Get-WordsFrom $words $j) -join ' ') $true)); moved = $false }
+}
+
+# ssh's options whose value is a command: ProxyCommand, LocalCommand and KnownHostsCommand run here, RemoteCommand there.
+$script:SshCommandOptionRx = New-Regex '^\s*(?<n>ProxyCommand|LocalCommand|KnownHostsCommand|RemoteCommand)\s*(?:=|\s)\s*(?<v>[\s\S]+)$'
+
+# trap 'text' SIGNAL...: bash runs the text when the signal comes (EXIT: when the shell ends), in whatever folder the
+# shell is in by then. With -p, -l or no text it runs nothing.
+function Read-Trap($words, [int]$i) {
+  $j = $i + 1
+  if ($j -lt $words.Count -and [string]$words[$j] -eq '--') { $j++ }
+  if ($j -ge $words.Count -or ([string]$words[$j]).StartsWith('-')) { return $null }
+  return @{ words = $null; nested = @(New-ShellText ([string]$words[$j]) $true) }
 }
 
 # wsl runs its words through the Linux user's shell, joined with spaces, unless -e or --exec runs them as they are.

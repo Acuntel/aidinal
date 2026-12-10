@@ -180,17 +180,27 @@ $cmds = @(
   @('PowerShell', ('git ' + ((1..3000 | ForEach-Object { "-c 'k" + $_ + "=v " + $_ + "'" }) -join ' ') + ' push origin main'))
 )
 $null = Get-Decision ([pscustomobject]@{ tool_name = 'Bash'; tool_input = [pscustomobject]@{ command = 'git "push" origin main' } }) $rules $ctx
-# The computer's own speed now, before and after (see Measure-Calibration): the test compares each decision with it.
-$cal = Measure-Calibration
+# The computer's own speed just before and just after each decision (see Measure-Calibration), the larger of the
+# two: load that comes and goes during one decision slows its own calibration too.
 $results = foreach ($c in $cmds) {
   $call = [pscustomobject]@{ tool_name = $c[0]; tool_input = [pscustomobject]@{ command = $c[1] } }
+  $before = Measure-Calibration
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $d = Get-Decision $call $rules $ctx
   $sw.Stop()
-  [ordered]@{ verdict = $d.verdict; why = $d.why; ms = [long]$sw.ElapsedMilliseconds }
+  $after = Measure-Calibration
+  [ordered]@{ verdict = $d.verdict; why = $d.why; ms = [long]$sw.ElapsedMilliseconds; calibrationMs = [Math]::Max($before, $after) }
 }
-$cal = [Math]::Max($cal, (Measure-Calibration))
-foreach ($r in $results) { $r['calibrationMs'] = $cal; [Console]::Out.WriteLine((ConvertTo-Json -InputObject $r -Compress)) }
+foreach ($r in $results) { [Console]::Out.WriteLine((ConvertTo-Json -InputObject $r -Compress)) }
+`;
+
+// Loads the guard's functions and runs the calibration loop once, as a headless hook run loads them: its whole run's
+// time is what a headless decision is measured against.
+const CALIBRATE_HARNESS = String.raw`param([string]$Guard)
+$env:AIDINAL_GUARD_HEADLESS = '1'
+. $Guard
+$rules = Read-Rules
+[Console]::Out.WriteLine((Measure-Calibration))
 `;
 
 // Reads the id and start stamp of the process that started this one, as -Check does for {ppid}, $Reads times while
@@ -208,5 +218,5 @@ try {
 
 module.exports = {
   HOOK_HARNESS, PARTS_HARNESS, BOX_HARNESS, LATE_HARNESS, BUSY_HARNESS, SPELLING_HARNESS,
-  TREE_HARNESS, LONG_HARNESS, PARENT_HARNESS,
+  TREE_HARNESS, LONG_HARNESS, PARENT_HARNESS, CALIBRATE_HARNESS,
 };

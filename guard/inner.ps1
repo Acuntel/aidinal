@@ -49,7 +49,7 @@ function Get-PsOption([string]$w) {
 # 'origin','main']) reads as git push origin main, a=['git','push']; run(a+['origin','main']) as git push ... origin
 # main), both for what they would send, spend or ship; and each quoted string in it, as a command of its own, in a
 # folder the guard cannot follow when the code changes folder.
-function Get-CodeNested([string]$text, [string]$lang = '') {
+function Get-CodeNested([string]$text, [string]$lang = '', [bool]$hasArgs = $false) {
   $moved = $script:CodeChdirRx.IsMatch($text)
   $code = $script:CodeJoinRx.Replace($text, '')
   $out = New-Object System.Collections.ArrayList
@@ -63,7 +63,7 @@ function Get-CodeNested([string]$text, [string]$lang = '') {
   }
   # Last, so a send or spend the passes above name keeps its own reason: the capability scan reads the code as it is
   # written (see guard/capscan.ps1).
-  [void]$out.Add(@{ text = $text; shell = 'bash'; mode = 'scan'; lang = $lang })
+  [void]$out.Add(@{ text = $text; shell = 'bash'; mode = 'scan'; lang = $lang; args = $hasArgs })
   return , @($out)
 }
 
@@ -142,12 +142,14 @@ function Read-PowerShellRun($words, [int]$i) {
     if ($o -eq 'command') {
       $text = Join-RestWords $words ($j + 1)
       if ($text.Trim() -eq '-' -or -not $text.Trim()) { return @{ words = $null; nested = @(); moved = $moved; stdin = $stdin } }
-      return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full' }); moved = $moved }
+      # Text built at run time (-c $s, -c "$(echo git) push") is text the guard cannot read.
+      return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full' }); moved = $moved; unsure = $text.Contains($script:ANY) }
     }
     if ($o -eq 'encodedcommand') {
-      $text = if ($j + 1 -lt $words.Count) { ConvertFrom-EncodedCommand ([string]$words[$j + 1]) } else { $null }
-      $nested = if ($text) { @(@{ text = $text; shell = 'powershell'; mode = 'full' }) } else { @() }
-      return @{ words = $null; nested = $nested; moved = $moved }
+      $raw = if ($j + 1 -lt $words.Count) { [string]$words[$j + 1] } else { '' }
+      $text = if ($raw -and -not $raw.Contains($script:ANY)) { ConvertFrom-EncodedCommand $raw } else { $null }
+      if (-not $text) { return @{ words = $null; nested = @(); moved = $moved; unsure = $true } }
+      return @{ words = $null; nested = @(@{ text = $text; shell = 'powershell'; mode = 'full' }); moved = $moved; unsure = $text.Contains($script:ANY) }
     }
     if ($o -eq 'file') {
       if ($j + 1 -lt $words.Count -and [string]$words[$j + 1] -eq '-') { return @{ words = $null; nested = @(); moved = $moved; stdin = $stdin } }
@@ -157,44 +159,108 @@ function Read-PowerShellRun($words, [int]$i) {
     if ($script:PsValueOptions -contains $o) { $j++; continue }
     if ($o) { continue }
     if ([string]$words[$j] -eq '-') { return @{ words = $null; nested = @(); moved = $moved; stdin = $stdin } }
-    return @{ words = $null; nested = @(@{ text = (Join-RestWords $words $j); shell = 'powershell'; mode = 'full' }); moved = $moved }
+    $rest = Join-RestWords $words $j
+    return @{ words = $null; nested = @(@{ text = $rest; shell = 'powershell'; mode = 'full' }); moved = $moved; unsure = $rest.Contains($script:ANY) }
   }
   return @{ words = $null; nested = @(); moved = $moved; stdin = $stdin }
 }
 
-# The modules an interpreter loads before the code (perl -MLWP::Simple, ruby -rnet/http, node -r x), written as the
-# code that would load them, so the capability scan reads them with the code.
-$script:ModuleOptionRx = New-Regex '^-(?:M-?|m)(?<v>[\w:./@-]+)|^-r(?<v>[\w:./@-]+)$'
-function Get-ModuleCode($words, [int]$i, [int]$j, [string]$lang) {
-  $out = ''
-  for ($k = $i + 1; $k -lt $j; $k++) {
-    $w = [string]$words[$k]
-    $v = if (($w -ceq '-r' -or $w -ceq '--require') -and $k + 1 -lt $j) { [string]$words[$k + 1] } else { $m = $script:ModuleOptionRx.Match($w); if ($m.Success -and $lang -ne 'python') { $m.Groups['v'].Value } else { '' } }
-    if (-not $v) { continue }
-    $out += $(if ($lang -eq 'perl') { "use $v;`n" } else { "require '$v';`n" })
-  }
-  return $out
+# Code an interpreter loads with an option before its own code, written as code the capability scan reads with it:
+# perl -M and -m (the whole value: -Mstrict;system(...) runs as use strict;system(...)), ruby -r, and node's -r,
+# --require, --import, --loader and --experimental-loader. A value that is a plain module name or path loads that
+# module; any other value (a data: URL) is code itself, and one the guard cannot decode (base64) is unread code.
+$script:PerlModuleRx = New-Regex '^-(?:M-?|m)(?<v>[\s\S]+)$'
+$script:RubyModuleRx = New-Object Text.RegularExpressions.Regex('^-r(?<v>[\w:./@-]+)$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
+$script:NodeLoadOptions = @('-r', '--require', '--import', '--loader', '--experimental-loader')
+$script:NodeLoadGluedRx = New-Object Text.RegularExpressions.Regex('^--(?:require|import|loader|experimental-loader)=(?<v>[\s\S]*)$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
+$script:PlainModuleRx = New-Regex '^(?!data:)[\w@./\\:~+-]+$'
+# php -B, -R and -E run code before, for and after each input line; -r runs it once.
+$script:PhpCodeOptions = @('-r', '-B', '-R', '-E')
+
+# The code one option of an interpreter loads, or $null when the word is no such option. $next is the word after it.
+function Get-LoadedCode([string]$w, [string]$next, [string]$lang) {
+  if ($lang -eq 'perl') { $m = $script:PerlModuleRx.Match($w); if ($m.Success) { return @{ code = ('use ' + $m.Groups['v'].Value + ";`n"); used = 0 } }; return $null }
+  if ($lang -eq 'ruby') { $m = $script:RubyModuleRx.Match($w); if ($m.Success) { return @{ code = ("require '" + $m.Groups['v'].Value + "';`n"); used = 0 } }; return $null }
+  if ($lang -ne 'node') { return $null }
+  $m = $script:NodeLoadGluedRx.Match($w)
+  if ($m.Success) { return @{ code = (ConvertTo-LoadedCode $m.Groups['v'].Value); used = 0 } }
+  if ($script:NodeLoadOptions -ccontains $w) { return @{ code = (ConvertTo-LoadedCode $next); used = 1 } }
+  return $null
 }
 
-# python -c code (-Ic, -c"code"), node -e or -p code (--eval=code), perl -e code (-ne, -e'code'), ruby -e code: the
-# code is judged (see Get-CodeNested). With - or no script at all, the interpreter runs the code it reads on stdin.
+# A module node loads: require('name') for a plain name or path, the code of a data: URL, or ANY for code it cannot read.
+function ConvertTo-LoadedCode([string]$v) {
+  if ($script:PlainModuleRx.IsMatch($v)) { return "require('$v');`n" }
+  if ($v -match '^data:[^,]*;base64,') { return $script:ANY }
+  if ($v -match '^data:[^,]*,(?<c>[\s\S]*)$') { try { return [Uri]::UnescapeDataString($Matches['c']) + "`n" } catch { return $script:ANY } }
+  return $v + "`n"
+}
+
+# The code word of a code option (-c code, -e code, -ecode, --eval=code), or $null when the word is none: @{ code; used }.
+function Get-CodeOption([string]$w, [string]$next, [bool]$isPython, [string]$lang, [bool]$hasNext) {
+  $m = if ($isPython) { $script:PyCodeRx.Match($w) } elseif ($lang -eq 'php' -and $script:PhpCodeOptions -ccontains $w) { $script:CodeRx.Match('-e') } else { $script:CodeRx.Match($w) }
+  if (-not $m.Success) { return $null }
+  if ($m.Groups['v'].Success) { return @{ code = $m.Groups['v'].Value; used = 0 } }
+  if (-not $hasNext) { return @{ code = $null; used = 0 } }
+  return @{ code = $next; used = 1 }
+}
+
+# python -c code (-Ic, -c"code"), node -e or -p code (--eval=code), perl -e code (-ne, -e'code', more than one),
+# ruby -e code, php -r, -B, -R and -E: every piece of code the options give is judged together (see Get-CodeNested),
+# with the code loaded by -M, -r or --import. Words after the code are its arguments. With - or no script at all,
+# the interpreter runs the code it reads on stdin; with a script file, it runs that file, which is not read.
 function Read-InterpreterRun($words, [int]$i, [string]$name) {
   $isPython = $name.StartsWith('py')
   $lang = Get-CodeLang $name
-  $stdin = @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code'; lang = $lang } }
+  $code = New-Object System.Text.StringBuilder; $taken = New-Object System.Collections.ArrayList; $found = $false; $unread = $false
+  for ($j = $i + 1; $j -lt $words.Count; $j++) {
+    $w = [string]$words[$j]; $has = $j + 1 -lt $words.Count
+    $next = if ($has) { [string]$words[$j + 1] } else { '' }
+    $o = Get-CodeOption $w $next $isPython $lang $has
+    if ($o) {
+      if ($null -eq $o.code) { return $null }
+      [void]$code.Append($o.code).Append("`n"); [void]$taken.Add($o.code); $found = $true; $j += $o.used
+      if ($isPython) { $j++; break }
+      continue
+    }
+    $l = Get-LoadedCode $w $next $lang
+    if ($l) { if ($l.code -eq $script:ANY) { $unread = $true } else { [void]$code.Append($l.code) }; $j += $l.used; continue }
+    if ($script:InterpValueOptions -ccontains $w) { if ($w -ceq '-m') { return $null }; $j++; continue }
+    if ($found -or -not $w.StartsWith('-') -or (Test-StdinScript $w)) { break }
+  }
+  if ($found) { return @{ words = $null; nested = (Get-CodeNested $code.ToString() $lang ($j -lt $words.Count)); taken = @($taken); unsure = $unread } }
+  if ($j -lt $words.Count -and -not (Test-StdinScript ([string]$words[$j]))) { if ($unread) { return @{ words = $null; nested = @(); unsure = $true } }; return $null }
+  $r = New-CodeStdin $lang $code.ToString()
+  $r['unsure'] = $unread
+  return $r
+}
+
+# An interpreter that runs the code it reads on stdin. Code it loads first (perl -M, node --import) is judged too.
+function New-CodeStdin([string]$lang, [string]$loaded = '') {
+  $r = @{ words = $null; nested = @(); stdin = @{ shell = 'bash'; mode = 'code'; lang = $lang } }
+  if ($loaded) { $r.nested = (Get-CodeNested $loaded $lang) }
+  return $r
+}
+
+# bun -e, --eval, -p or --print CODE, and deno eval [-p] CODE or deno repl --eval CODE: the code runs as node's does
+# (see Get-CodeNested). bun - , bun run - and deno run ... - run the code they read on stdin. Anything else (bun run
+# build, bun x, bun install, deno run file.ts) runs as written.
+function Read-JsRuntime($words, [int]$i, [string]$name) {
+  $code = New-Object System.Collections.ArrayList; $sub = ''; $stdin = $false
   for ($j = $i + 1; $j -lt $words.Count; $j++) {
     $w = [string]$words[$j]
-    $m = if ($isPython) { $script:PyCodeRx.Match($w) } elseif ($lang -eq 'php' -and $w -ceq '-r') { $script:CodeRx.Match('-e') } else { $script:CodeRx.Match($w) }
-    if ($m.Success) {
-      $code = if ($m.Groups['v'].Success) { $m.Groups['v'].Value } elseif ($j + 1 -lt $words.Count) { [string]$words[$j + 1] } else { $null }
-      if ($null -eq $code) { return $null }
-      return @{ words = $null; nested = (Get-CodeNested ((Get-ModuleCode $words $i $j $lang) + $code) $lang) }
-    }
-    if ($script:InterpValueOptions -ccontains $w) { if ($w -ceq '-m') { return $null }; $j++; continue }
-    if (Test-StdinScript $w) { return $stdin }
-    if (-not $w.StartsWith('-')) { return $null }
+    if ($w -cin '-e', '--eval', '-p', '--print') { if ($j + 1 -lt $words.Count) { $j++; [void]$code.Add([string]$words[$j]) }; continue }
+    if ($w -cmatch '^--(?:eval|print)=(?<v>[\s\S]*)$') { [void]$code.Add($Matches['v']); continue }
+    if ($w -eq '-') { $stdin = $true; continue }
+    if ($w.StartsWith('-')) { continue }
+    if (-not $sub) { $sub = $w.ToLowerInvariant(); if ($name -eq 'bun' -and $sub -ne 'run') { break }; continue }
+    # deno eval CODE: every word after eval that is no option is read as its code.
+    if ($name -eq 'deno' -and $sub -eq 'eval') { [void]$code.Add($w); continue }
+    if ($name -eq 'bun' -or $sub -ne 'run') { break }
   }
-  return $stdin
+  if ($code.Count -gt 0) { return @{ words = $null; nested = (Get-CodeNested ($code -join "`n") 'node'); taken = @($code) } }
+  if ($stdin) { return (New-CodeStdin 'node') }
+  return $null
 }
 
 # A shell or an interpreter given text to run, read by its kind; $null for any other program.
