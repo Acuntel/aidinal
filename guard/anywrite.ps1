@@ -113,6 +113,50 @@ function Add-AnyArgWrites($out, $words, [int]$i, [string]$name, [string]$shell) 
     $seen[$p] = $true
     [void]$out.Add(@{ path = $p; reach = 'yes'; literal = $false; any = $true })
   }
+  # An extractor given no folder unpacks into the working folder, placed like any other write.
+  if (Test-ExtractsHere $name $args2) { [void]$out.Add(@{ path = '.'; reach = 'yes'; literal = $false; any = $true }) }
+}
+
+# Whether an archive tool unpacks into the folder it runs in: tar (bsdtar, gtar) extracting with no -C or --directory,
+# unzip with no -d (and not only listing, testing or printing), 7z x or e with no -o, jar x with no -C or --dir, cpio
+# -i with no -D, ar x with no --output, and Expand-Archive with no destination.
+function Test-ExtractsHere([string]$name, $args2) {
+  $a = @(foreach ($x in $args2) { [string]$x })
+  switch -Regex ($name) {
+    '^(?:tar|bsdtar|gtar)$' { return ((Test-ArchiveWriter $name $a) -and -not (Test-AnyWord $a '^(?:-C.*|--directory(?:=.*)?)$')) }
+    '^unzip$' { return (-not (Test-AnyWord $a '^-(?:d.*|[a-zA-Z]*[ltpvcZ][a-zA-Z]*)$')) }
+    '^7z[ar]?$' { return ((Get-FirstPlainWord $a) -in 'x', 'e' -and -not (Test-AnyWord $a '^-o.+$')) }
+    '^jar$' { return ((Get-FirstPlainWord $a -dashed) -match '^(?:-?[a-wyz]*x[a-z]*|--extract)$' -and -not (Test-AnyWord $a '^(?:-C|--dir(?:=.*)?)$')) }
+    '^cpio$' { return ((Test-AnyWord $a '^(?:-[a-zA-Z]*i[a-zA-Z]*|--extract)$') -and -not (Test-AnyWord $a '^(?:-D.*|--directory(?:=.*)?)$')) }
+    '^ar$' { return ((Get-FirstPlainWord $a -dashed) -match '^-?[a-wyz]*x[a-z]*$' -and -not (Test-AnyWord $a '^--output(?:=.*)?$')) }
+    '^expand-archive$' { return (Test-ExpandHere $a) }
+  }
+  return $false
+}
+
+# Whether any word matches a pattern (case counts: tar -C is not -c).
+function Test-AnyWord($a, [string]$pattern) {
+  foreach ($x in $a) { if ($x -cmatch $pattern) { return $true } }
+  return $false
+}
+
+# The first word that is no option (with -dashed, the first word at all: jar -xf, ar -x).
+function Get-FirstPlainWord($a, [switch]$dashed) {
+  foreach ($x in $a) { if ($dashed -or -not $x.StartsWith('-')) { return $x } }
+  return ''
+}
+
+# Expand-Archive x.zip with no -DestinationPath (any start of it) and no second word that is no parameter.
+function Test-ExpandHere($a) {
+  $plain = 0
+  for ($k = 0; $k -lt $a.Count; $k++) {
+    $x = $a[$k]
+    if ($x -match '^-d') { return $false }
+    if ($x -match '^-(?:p(?:a(?:t(?:h)?)?)?|l[a-z]*)$') { $k++; $plain++; continue }
+    if ($x.StartsWith('-')) { continue }
+    $plain++
+  }
+  return ($plain -le 1)
 }
 
 # How many letters of a short-option group are tried as the start of a glued value.
