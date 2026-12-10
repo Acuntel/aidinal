@@ -165,6 +165,30 @@ test('a message put back is never lost, even with a full queue behind it', t => 
   assert.equal(again.enqueue('person', 'One more.'), null, 'a new message still waits for room');
 });
 
+test('a message a stop with no warning cut, last in the chat with no answer, waits again at the head of the queue at the next start', t => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'hub.json');
+  const c = chat.createChat({ file, now: clock() });
+  c.add('person', 'Hello.');
+  c.add('main', 'Hi.');
+  const went = c.take(c.enqueue('phone', 'Plan the week.').id);
+  c.enqueue('person', 'Then the tests.');
+  // Windows ends the app while that turn runs, with no quit: the file stays as it was.
+  const again = chat.createChat({ file });
+  assert.deepEqual(again.list().map(m => [m.id, m.who, m.text, m.queued]),
+    [[1, 'person', 'Hello.', false], [2, 'main', 'Hi.', false], [went.id, 'phone', 'Plan the week.', true], [went.id + 1, 'person', 'Then the tests.', true]]);
+  assert.equal(again.next().id, went.id, 'it goes again first');
+  // Once it has its answer, nothing goes again at the next start.
+  again.take(went.id);
+  again.add('main', 'Planned.');
+  assert.deepEqual(chat.createChat({ file }).list().map(m => [m.text, m.queued]),
+    [['Hello.', false], ['Hi.', false], ['Plan the week.', false], ['Planned.', false], ['Then the tests.', true]]);
+  // An old file's last message is history, never sent again.
+  const old = path.join(dir, 'old.json');
+  fs.writeFileSync(old, JSON.stringify({ session: SESSION, feed: [{ kind: 'hub', text: 'Hello.' }, { kind: 'you', text: 'An old question.' }] }));
+  assert.deepEqual(chat.createChat({ file: old }).list().map(m => [m.text, m.queued]), [['Hello.', false], ['An old question.', false]]);
+});
+
 // ---------- claude -p, streamed ----------
 
 test('the main orb streams its answer: --output-format stream-json with --verbose, once', () => {
@@ -532,4 +556,24 @@ test('the brief says for every model whether it can start now, needs a download 
   assert.ok(lines.every(l => l.length <= 100), 'each line is short, so all ten always fit');
   assert.deepEqual(pick.briefLines([{ id: 'x', connected: false, download: true }, 'y', null]), ['- x (x): a download first, so propose it.']);
   assert.deepEqual(pick.briefLines(null), []);
+});
+
+test('every model fits the least room the brief can leave its Models now section, even when none can start for the longest reason', () => {
+  // hub.js gives the owner 300 characters, the orbs on this computer 1,100 and the teammates 600, before the models;
+  // here one section takes all 2,000 of them.
+  const BEFORE = 300 + 1100 + 600;
+  const before = { title: 'Before', lines: ['x'.repeat(BEFORE - '## Before\n'.length - 1)], max: BEFORE };
+  const reasons = { claude: 'The signed-in Claude account needs one first start in Terminal.', local: 'Ollama is not running, so the local models are off.' };
+  const states = [
+    MODELS.map(m => ({ ...m, connected: false, download: false, why: reasons[m.kind] })),
+    MODELS.map(m => ({ ...m, connected: false, download: m.kind === 'local', why: m.kind === 'claude' ? reasons.claude : '' })),
+    MODELS.map(m => ({ ...m, connected: true })),
+  ];
+  for (const list of states) {
+    const lines = pick.briefLines(list);
+    const text = chat.briefText([before, { title: 'Models now', lines, max: 1000 }]);
+    assert.equal(text.indexOf('## Models now\n'), '<orbs>\n'.length + BEFORE, 'the section before took all it may');
+    const section = text.slice(text.indexOf('## Models now\n'), text.indexOf('</orbs>'));
+    assert.equal(section, `## Models now\n${lines.map(l => `${l}\n`).join('')}`, `every model is there, whole, in ${section.length} characters`);
+  }
 });

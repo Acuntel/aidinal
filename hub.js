@@ -524,6 +524,9 @@ module.exports = function startHub(S) {
     Promise.resolve(win.loadURL(S.url('/hub'))).catch(e => { if (!/ERR_ABORTED/.test(String(e && e.message))) tellOnce(S, `The main orb could not load its page (${why(e)}).`); });
     win.once('ready-to-show', () => { if (!SMOKE && live()) win.showInactive(); });
     win.on('closed', () => { if (hub.win === win) hub.win = null; });
+    // Windows restarting, shutting down or signing out ends the app without its quit; the main orb stops as it would
+    // for one, so a waiting message never starts then and every message stays in hub.json for the next start.
+    win.on('session-end', () => stopForQuit());
     hub.ready = true;
     drain();
     return win;

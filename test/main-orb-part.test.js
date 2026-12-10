@@ -89,21 +89,25 @@ test('chat gives the last limit messages, 50 by default and at most 200, with ex
   assert.deepEqual(page.chat.map(m => m.text), hub.chat().map(m => m.text));
 });
 
-test('the queue survives a restart: what waited goes once the main orb is shown again', async t => {
+const lastLine = c => c.input.slice(c.input.lastIndexOf('\n') + 1);
+
+test('the queue survives a restart with no quit, and the message whose turn it cut goes again first', async t => {
   const dir = tempDir(t);
   const one = startMain(t, { dir }, () => {});
   one.hub.say('Started.', { from: 'person' });
   await until(() => one.hub.state().busy, 'the turn');
   one.hub.say('Waiting through a restart.', { from: 'phone' });
+  // Windows ends the app while the turn runs (the power goes, or it ends Aidinal before telling it): no quit runs.
   const two = startMain(t, { dir, shown: false }, answering('Here now.'));
-  assert.deepEqual(two.hub.chat().map(m => [m.text, m.queued]), [['Started.', false], ['Waiting through a restart.', true]]);
+  assert.deepEqual(two.hub.chat().map(m => [m.text, m.queued]), [['Started.', true], ['Waiting through a restart.', true]]);
   const early = two.hub.say('Before the window.', { from: 'person' });
   assert.equal(early.queued, true, 'nothing goes before the main orb is shown, when the rules and hooks are written');
   assert.equal(two.children.length, 0);
   two.hub.show();
-  await until(() => two.children.length === 2 && !two.hub.state().busy && two.hub.chat().length === 5, 'the waiting messages');
-  assert.match(two.children[0].input, /Waiting through a restart\.$/);
-  assert.match(two.children[1].input, /Before the window\.$/);
+  await until(() => two.children.length === 3 && !two.hub.state().busy && two.hub.chat().length === 6, 'the waiting messages');
+  assert.deepEqual(two.children.map(lastLine), ['Started.', 'Waiting through a restart.', 'Before the window.']);
+  assert.deepEqual(two.hub.chat().map(m => [m.who, m.text]), [['person', 'Started.'], ['main', 'Here now.'], ['phone', 'Waiting through a restart.'], ['main', 'Here now.'],
+    ['person', 'Before the window.'], ['main', 'Here now.']]);
 });
 
 // ---------- one turn: claude -p, streamed, on the main orb's account ----------
@@ -340,6 +344,25 @@ test('a quit while the main orb works starts nothing more, and keeps its message
   const two = startMain(t, { dir }, answering('Done.'));
   await until(() => two.children.length === 3 && !two.hub.state().busy && two.hub.chat().length === 6, 'the three jobs after the restart');
   assert.deepEqual(two.children.map(c => c.input.slice(c.input.lastIndexOf('\n') + 1)), ['First job.', 'Second job.', 'Third job.']);
+});
+
+test('Windows ending the session stops the main orb as a quit does, though Aidinal\'s own quit never runs then', async t => {
+  const dir = tempDir(t);
+  const one = startMain(t, { dir }, () => {});
+  one.hub.say('First job.', { from: 'person' });
+  await until(() => one.hub.state().busy && one.children.length === 1, 'the turn');
+  one.hub.say('Second job.', { from: 'phone' });
+  // A restart, a shutdown or a sign-out: only the main orb's window hears the session end.
+  one.hub.window().emit('session-end');
+  assert.equal(one.children[0].killed, true, 'the running turn is stopped');
+  await until(() => !one.hub.state().busy, 'the cut turn to end');
+  await settled();
+  assert.equal(one.children.length, 1, 'the waiting message did not start while Windows ends the session');
+  assert.equal(one.hub.chat().some(m => m.who === 'main'), false, 'the cut turn got no made-up answer');
+  assert.deepEqual(disk(dir).queue.map(q => q.text), ['First job.', 'Second job.'], 'hub.json keeps both, the cut one first');
+  const two = startMain(t, { dir }, answering('Done.'));
+  await until(() => two.children.length === 2 && !two.hub.state().busy && two.hub.chat().length === 4, 'both jobs after the restart');
+  assert.deepEqual(two.children.map(lastLine), ['First job.', 'Second job.']);
 });
 
 // The accounts part as the main orb meets it: Pat's own Main and Second, and Brady's pooled account, which is on only
@@ -986,6 +1009,14 @@ test('every model reaches the main orb\'s brief by its id, with 40 orbs and team
   assert.equal((await reaches('everything connected')).match(/: can start now\./g).length, 10);
   up = false;
   assert.match(await reaches('Ollama off'), /- qwen36 \(Qwen 35B\): cannot start now\. Ollama is not running/);
+  // The longest lines: an account signed in that needs its first start, and Ollama off, with a longer name and
+  // workspace. The logic test pins that they fit even when the sections before them take all they may.
+  const space = 'lincoln-park-restoration-team-of-chicago';
+  S.config = configLib.validate({ ...S.config, person: { ...S.config.person, name: 'Patricia Montgomery' }, space,
+    workspaces: [{ id: space, remote: '', branch: 'mailbox', show: 'mine', sync: true }] }).config;
+  S.accounts = { ...S.accounts, menu: () => [{ id: 'pat-2', provider: 'claude', on: true, signedIn: true, slot: 'account-2' }] };
+  const longest = await reaches('a first start needed and Ollama off');
+  assert.match(longest, /- fable \(Fable\): cannot start now\. The signed-in Claude account needs one first start in Terminal\./);
 });
 
 // ---------- hubctl.js, through a stand-in server ----------
