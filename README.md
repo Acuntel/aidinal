@@ -1,38 +1,352 @@
 # Aidinal
 
-Model orbs that live on the desktop. Each orb is a real terminal session (Claude Code, Codex or a local model), and one "Updates" orb in the middle runs the others and reports in plain English.
+Model orbs that live on the desktop. Each orb is a real terminal running the real Claude Code (or a local model), drawn as a drop of water: Plain shows what it is doing in words, Terminal shows Claude Code itself. One main orb in the middle, Updates, holds a short Needs you list and a chat that runs the others in plain English. Nothing is sent to a person and no money is spent until someone presses Approve.
 
-Windows on Arm64 and x64, Electron. The launchers and the watchdog find their own folder, so the repo can live anywhere.
+Windows 10 or 11, on Arm64 and x64, with Electron. The launchers and the watchdog find their own folder, so the repo can live anywhere.
+
+## Install
+
+You need Claude Code 2.1.329 or later, Node, and Windows PowerShell. Install Git for Windows too, so orbs can run Bash commands.
+
+```
+npm install
+npm run doctor
+```
+
+`npm run doctor` reads this computer and says, one line each, whether orbs can start: Claude Code and its version, Node, PowerShell, Git Bash, the work folder, the guard and every part it loads, the hook, the status line, the settings files orbs load, the terminal part and the work folder's trust. It changes nothing.
 
 ## Run
 
 ```
-npm install
 npx electron .
 ```
 
-`aidinal.vbs` starts it without a console window. `watchdog.vbs` runs `watchdog.ps1` with no window; `powershell -NoProfile -File watchdog.ps1 -Plan` prints what the watchdog would do, as JSON, and starts nothing.
+`aidinal.vbs` starts it without a console window, and `aidinal-quiet.vbs` starts it in the background with the orbs that were open. `watchdog.vbs` runs `watchdog.ps1` every five minutes with no window; `powershell -NoProfile -File watchdog.ps1 -Plan` prints what the watchdog would do, as JSON, and starts nothing.
+
+Settings and Commands are in the tray menu. This computer's own settings are in `%APPDATA%\aidinal\config.json`, and orbs work in the Claude folder in your home folder unless Settings names another.
+
+## Test
+
+```
+npm test
+npm run cover
+npm run smoke
+npm run smoke:real -- --no-prompt
+powershell -NoProfile -ExecutionPolicy Bypass -File guard.ps1 -Check test/fixtures/guard/cases.jsonl
+```
+
+`npm test` runs every `node --test` file in `test/`. `npm run cover` runs them again and fails below 80 percent of the lines in `lib/`. `npm run smoke` is the hidden self-check: the whole app runs with the fake Claude Code in temp folders, and no window is shown, nothing is typed on screen and nothing is sent. `npm run smoke:real -- --no-prompt` runs the same check with the real Claude Code started in a temp folder and never given a prompt, so nothing is spent. The guard's check prints its verdict for each case and opens nothing. Pages are drawn hidden for people to look at with `npx electron tools/render/harness.js <screen> --out <folder>`.
+
+## The phone
+
+The phone page shows your orbs, Needs you and the chat with your main orb. It is reached only inside your own tailnet, and approving a send or a spend stays on the computer.
+
+1. Install Tailscale on this computer and on the phone, sign both in to the same tailnet, and turn on HTTPS certificates for the tailnet.
+2. In Settings, turn on Phone page. Aidinal listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If Tailscale needs something first, Aidinal says what, once.
+3. Open that address on the phone and choose Add to Home Screen.
+4. In Settings, press Pair a phone and type the six-digit code in the app on the phone. Each phone gets its own token and can be removed on its own.
+
+Turning the phone page off stops the listener but leaves Tailscale's serve entry in place. Remove it by hand with:
+
+```
+tailscale serve --https=8443 off
+```
 
 ## Map
 
+### The app
+
 | File | What it is |
 |---|---|
-| `main.js`, `preload.js` | Electron app: picker, orb windows, tray |
-| `orb.html` | One orb: glass rim, real terminal inside (node-pty + xterm) |
-| `hub.js`, `hub.html`, `hub.md`, `hubctl.js` | The Updates orb and its controls |
-| `server.js`, `app.html` | Picker page, model status, usage, transcription |
-| `hook.js`, `settings.json`, `style.md` | Claude Code hooks: orb state and the shared team board |
-| `guard.ps1` | Approve/Deny window for anything that sends or spends |
-| `accounts.ps1` | Account slots |
-| `box/` | Ticket runner, judge and scorecard for local models |
-| `models.json` | The models an orb can run |
-| `aidinal.vbs`, `aidinal-quiet.vbs` | Start the app from the folder they are in, in front or in the background |
-| `watchdog.vbs`, `watchdog.ps1` | Every five minutes: keeps the app and Ollama up, starts the students, leaves a heartbeat |
-| `lib/copy.js` | The copy rules for words a model wrote, applied when they are shown |
-| `tools/scrub-fixture.js` | Turns a real hook input or transcript record into a test fixture with made-up values |
-| `docs/notes-format.md` | The format of saved notes, which live in a private repo |
-| `context/` | A pointer to Brady's saved notes in the private memory repo |
-| `setup/` | Terminal tabs, tab keeper, dictation helpers and PC helpers |
+| `main.js` | The desktop shell: the picker, each orb's window and its Claude Code, the tray, the start gate, and the ctx that parts add to. |
+| `preload.js` | The only way a page reaches the shell: call and on for the doors, and the orb's and the picker's own channels. |
+| `server.js` | The loopback server on 127.0.0.1: the pages, their state and events, the routes parts add, and the word feed. |
+| `hook.js` | What Claude Code runs from its hooks inside an orb, one step word at a time; lib/hook-run.js does the work. |
+| `hub.js` | The main orb, Updates: its Needs you list and its chat, run one message at a time on its own account. |
+| `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
+| `orb.html` | One orb: a small water drop at rest, and opened, a ring of the same water around Plain and the real terminal. |
+| `hub.html` | The main orb's page: Needs you and the chat inside its water ring. |
+| `app.html` | The picker: every model as a water drop, with what it is good at. |
+| `viewer.html` | The read-only viewer: a helper's Plain and Terminal, a teammate's orb and its card, and Suggest. |
+| `settings.html` | The settings page and the Commands list. |
+| `phone.html` | The phone page, built at phone width. |
+| `style.md` | The rules every orb reads, filled in at each start into a generated rules file. |
+| `hub.md` | The rules the main orb reads, filled in the same way. |
+| `models.json` | The models an orb can run, with each one's colour, kind, cost, what it is good at and its usage limit keys. |
+| `shortcuts.json` | Every key and gesture, which drive the orb's own keys, the key helper and the Commands list. |
+| `guard.ps1` | The Approve guard, a PreToolUse hook: a send, a spend, a ship, driving the screen or a change to Aidinal's own files waits for the person's Approve. |
+| `guard/` | The guard's parts, which guard.ps1 loads in this order: util, rules, paths, words, programs, inner, writes, commands, ships, drive, connectors, say, log, window and check. |
+| `guard-rules.json` | What the guard judges: the programs that send, spend and ship, the connectors, the screen and browser tools, and the files it protects. |
+| `accounts.ps1` | Sign-in slots: each account signed in once, in its own folder, for CLAUDE_CONFIG_DIR. |
+| `aidinal.vbs` | Starts Aidinal from the folder it is in. |
+| `aidinal-quiet.vbs` | Starts Aidinal in the background with the orbs that were open; the watchdog runs this. |
+| `watchdog.vbs` | Runs watchdog.ps1 with no window. |
+| `watchdog.ps1` | Every five minutes: keeps the app and Ollama up, starts the students when tickets wait, and leaves a heartbeat. |
+| `package.json` | The npm scripts (test, cover, smoke, smoke:real and doctor) and the packages the app needs. |
+| `package-lock.json` | The exact package versions npm installs. |
+| `.gitignore` | What git leaves out: node_modules, and what the app and the box write while they run. |
+| `README.md` | This file. |
+| `aidinal.ico` | The app's icon, in the tray and on its windows. |
+| `icon.svg` | The icon the pages show. |
+| `aidinal-logo.png` | The logo. |
+| `aidinal-logo.svg` | The logo, drawn as a vector. |
+| `voice-orb-mock.html` | Brady's approved mock of the orb's feel; lib/water.js is ported from it, and test/water-parity.test.js runs it whole. |
+| `water-terminal-mock.html` | Brady's water orb mock, where the drop came from. A design reference: its links point at a server page that no longer exists. |
+| `water-terminal-preview.png` | A picture of the water orb mock. |
+| `orb-terminal-mock.html` | The earlier orb terminal mock, kept as a design reference, with the same old links. |
+| `orb-terminal-preview.png` | A picture of the earlier mock. |
+| `logo-mocks.html` | Logo studies. |
+| `logo-orb.html` | The orb logo study. |
+
+### lib/
+
+| File | What it is |
+|---|---|
+| `lib/` | The app's logic, in small modules with tests. A module whose first line is `// page-safe` is also served to pages. |
+| `lib/account-switch.js` | The next account for an orb whose account ran out, always for the same model, and how its chat comes along. |
+| `lib/accounts.js` | Accounts as sign-in slots: the menu of yours and pooled ones, with their tags. |
+| `lib/atomic.js` | Files that never end half written: JSON written through a temp file and a rename, and capped logs. |
+| `lib/auth.js` | The checks every request to a loopback listener passes: its Host, no other site's Origin, the token and the body size. |
+| `lib/bg-output.js` | Where a shell's command and output are kept, and where a background task's output file is. |
+| `lib/board.js` | The team board, board.json, with one writer. |
+| `lib/config.js` | This computer's own settings, config.json, with a default and a check for every key. |
+| `lib/context-block.js` | The small capped block every orb is given about the other orbs and its main orb. |
+| `lib/copy.js` | The copy rules for words a model wrote, applied where they are shown: no em dashes, no exclamation marks, no emoji. |
+| `lib/doctor.js` | The start gate, and `npm run doctor`: what orbs need on this computer, each in one sentence. |
+| `lib/doors.js` | The doors between pages and the shell: named, open only to the window kinds they list, and capped at 64 KB. |
+| `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
+| `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
+| `lib/hook-prewrite.js` | The gates before a write and before a prompt: Aidinal's own files wait for the guard, and another orb's work is held. |
+| `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
+| `lib/hook-settings.js` | Claude Code's hook settings for orbs, generated at each start in exec form from where the app is. |
+| `lib/hub-chat.js` | The main orb's chat and its queue in hub.json, and one streamed turn of Claude Code. |
+| `lib/launch.js` | The program, arguments, folder and clean environment an orb or the main orb starts with. |
+| `lib/live-panel.js` | Live on screen: when an orb becomes a small panel in a corner while its agent drives the screen. |
+| `lib/mailbox.js` | The mailbox in a workspace's private repo: each computer writes only its own folder and only public keys. |
+| `lib/model-pick.js` | Which model a new orb runs, picked from what each model is good at among the connected ones. |
+| `lib/needs.js` | The Needs you list, saved to needs.json. |
+| `lib/notes.js` | Saved notes in the private repo, one file per note, as docs/notes-format.md describes. |
+| `lib/orb-keys.js` | What a key press in an orb does, from the shortcuts file and the dictation program's keys. |
+| `lib/orb-name.js` | An orb's name, project then current idea, and when it changes. |
+| `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
+| `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
+| `lib/paths.js` | The tools and folders Aidinal needs, found on whatever computer it runs on. |
+| `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
+| `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes. |
+| `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Aidinal was last seen. |
+| `lib/place.js` | Where an orb's window goes in each of its modes. |
+| `lib/plain-model.js` | An orb's Plain face, built from its status and its meter. |
+| `lib/redact.js` | Keeps secrets, paths and code out of anything that leaves the computer. |
+| `lib/routes.js` | The loopback server's route table. |
+| `lib/rules-file.js` | The rules files, style.md and hub.md, filled in from their placeholders. |
+| `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
+| `lib/satellite-model.js` | Every satellite as a water drop around its orb: its words, its colour and where it sits. |
+| `lib/settings-model.js` | The settings page's data, in sections that parts add. |
+| `lib/shortcuts.js` | The shortcuts file, and the key helper it writes for AutoHotkey. |
+| `lib/slots.js` | Keeps the person's own Claude Code setup in every sign-in slot. |
+| `lib/status.js` | An orb's hook lines folded into the status it publishes: its main agent, satellites, plan and state. |
+| `lib/statusline.js` | Claude Code's status line command: saves the model, tokens, cost and limits to meter.json. |
+| `lib/step-words.js` | A tool call in plain words, from its name and the description the model gave it. |
+| `lib/stop-now.js` | Whether a helper's Stop may type into its orb now: never while it waits on a menu or words wait unsent. |
+| `lib/stop-plan.js` | How one helper is stopped through the orb's own Claude Code, or why it cannot be stopped alone. |
+| `lib/suggest.js` | A teammate's suggestion, from their Suggest box to the owner's Needs you as From the teammate. |
+| `lib/tail.js` | Reads only the new lines of a growing file. |
+| `lib/tailscale.js` | Publishes the phone listener in the person's tailnet with `tailscale serve`, never with funnel. |
+| `lib/task-notes.js` | The task notes Claude Code writes in a session when a background task reports. |
+| `lib/touching.js` | What an orb touches: a project and paths inside it, the same on every computer. |
+| `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has. |
+| `lib/transcript-text.js` | A sub-agent's transcript as read-only terminal lines. |
+| `lib/usage.js` | Usage per model, from what Claude Code already reports. |
+| `lib/water-loop.js` | When an orb's frame loop runs, and the one step down it may take when frames are slow. |
+| `lib/water.js` | Brady's water drop, ported expression for expression from his mock. |
+| `lib/windows.js` | The one window factory: every window starts hidden, has no menu bar, and is never named after a program. |
+| `lib/word-feed.js` | The main process's side of the word feed: each heard word moves the orb's water once. |
+| `lib/word-schedule.js` | When each word pushes the water, so the skin moves the way speech sounds. |
+| `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
+
+### parts/
+
+| File | What it is |
+|---|---|
+| `parts/` | Parts add to the app through ctx instead of editing main.js, and start in name order. |
+| `parts/.gitkeep` | Keeps the folder in git. |
+| `parts/20-status.js` | The status part: every orb's status, its satellites, Needs you lines, the board and the context block. |
+| `parts/30-accounts.js` | Each orb's account, usage per model, and the offer of the next account when one runs out. |
+| `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
+| `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, and teammates' orbs with Suggest and Start mine. |
+| `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
+| `parts/60-phone.js` | The phone: its listener, its place in the tailnet, and pairing. |
+| `parts/70-settings.js` | The settings page, its sections and the keys. |
+| `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
+| `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
+
+### web/
+
+| File | What it is |
+|---|---|
+| `web/` | Scripts and files the pages load. |
+| `web/phone.js` | The phone page, drawn from the state its route gives. |
+| `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away. |
+| `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
+| `web/phone-icon-180.png` | The phone's home screen icon. |
+| `web/plain.js` | An orb's Plain face, drawn from data. |
+| `web/satellites.js` | A button over each satellite drop, so it can be clicked and found by a screen reader. |
+| `web/settings.js` | The settings page and the Commands list, drawn from data. |
+| `web/viewer.js` | The viewer, the orb's account menu and the Live panel, drawn from data. |
+
+### Tests and checks
+
+| File | What it is |
+|---|---|
+| `test/` | The `node --test` files, one or more per module, named after what they test. |
+| `test/account-switch.test.js` | The next account for the same model, and the chat carried over. |
+| `test/accounts-part.test.js` | The accounts part and accounts.ps1. |
+| `test/accounts-slots.test.js` | The account menu, its tags, and the slot folders. |
+| `test/atomic-config.test.js` | Files that never end half written, and the per-computer config. |
+| `test/board.test.js` | The team board. |
+| `test/context-overlap.test.js` | The context block, and who else touches what an orb changes. |
+| `test/copy.test.js` | Every string the app shows keeps the copy rule. |
+| `test/doctor.test.js` | The start gate and npm run doctor. |
+| `test/fake-claude.test.js` | The fake Claude Code: its hooks, tool calls, files and terminal titles. |
+| `test/finish.test.js` | The fonts and the state colours every surface shares. |
+| `test/git-sync.test.js` | The workspace repo kept in step. |
+| `test/guard.test.js` | The Approve guard, run without a window. |
+| `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
+| `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
+| `test/hook-settings.test.js` | The generated hook settings. |
+| `test/hub-page.test.js` | The main orb's page draws its chat in order. |
+| `test/launch.hub-fake.js` | Loads hub.js under plain Node for launch.test.js. |
+| `test/launch.spawn-check.js` | Runs one program in a real terminal for launch.test.js. |
+| `test/launch.test.js` | How an orb and the main orb start. |
+| `test/launchers.test.js` | The launchers find their own folder, and the watchdog's -Plan only looks. |
+| `test/live-panel.test.js` | Live on screen. |
+| `test/mailbox-suggest.test.js` | The mailbox and suggestions between teammates. |
+| `test/main-orb-logic.test.js` | The main orb's chat, queue, brief and model picking, without Electron. |
+| `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
+| `test/main-orb-part.test.js` | The main orb in the shell. |
+| `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
+| `test/needs.test.js` | The Needs you list. |
+| `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
+| `test/no-user-paths.test.js` | No user folder path in any tracked file. |
+| `test/paths.test.js` | Tools and folders found on any computer. |
+| `test/phone-offline.test.js` | The phone when the computer cannot be reached. |
+| `test/phone-server.test.js` | The phone's listener, its part and its page. |
+| `test/place-windows.test.js` | Where windows go, and the window factory. |
+| `test/plain-copy.test.js` | The copy rules for words a model wrote. |
+| `test/plain-model.test.js` | An orb's Plain face. |
+| `test/preload.test.js` | Every channel preload.js uses is one main.js handles or sends. |
+| `test/readme-map.test.js` | This map names every tracked file and nothing else. |
+| `test/routes-auth.test.js` | The checks every request passes, and the route table. |
+| `test/rules-file.test.js` | The rules files filled in. |
+| `test/satellite-model.test.js` | Satellites as water drops. |
+| `test/satellite-tools.test.js` | Satellites in the status, their transcripts, and how one is stopped. |
+| `test/seams.test.js` | Parts, doors, events, and main.js started under plain Node. |
+| `test/server.test.js` | The loopback server. |
+| `test/settings.test.js` | The settings page and its part. |
+| `test/shortcuts-keys.test.js` | The shortcuts file and the orb's keys. |
+| `test/smoke-runner.test.js` | The hidden self-check's runner and launcher, without Electron. |
+| `test/sources.test.js` | New lines of a file, task notes, and satellites from a session's files. |
+| `test/status-part.test.js` | The status part. |
+| `test/status.test.js` | An orb's status. |
+| `test/statusline.test.js` | The status line command. |
+| `test/step-words-redact.test.js` | Steps in plain words, and nothing private leaving the computer. |
+| `test/stop-now.test.js` | A helper's Stop never types into an orb that waits. |
+| `test/sync-part.test.js` | The workspace part. |
+| `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
+| `test/touching-name.test.js` | What an orb touches, and its name. |
+| `test/transcribe.test.js` | Holding an orb with the mouse to talk. |
+| `test/tree-cross.test.js` | A check's working folder fingerprint, the same from the hook and the guard. |
+| `test/usage.test.js` | Usage per model. |
+| `test/viewer-page.test.js` | The viewer's drawing, the account menu and the Live panel. |
+| `test/viewer-part.test.js` | The viewer part. |
+| `test/views-part.test.js` | The orb face's part and its drawing. |
+| `test/water-loop.test.js` | The water's frame loop. |
+| `test/water-parity.test.js` | The water drop against Brady's own mock code. |
+| `test/water.test.js` | The water drop on its own. |
+| `test/word-feed.test.js` | The word feed. |
+| `test/workspace-notes.test.js` | The workspace file and saved notes. |
+| `test/fixtures/` | What the tests read: made-up hook inputs, settings, repos, status files and stand-ins, in a folder for each test or topic. |
+| `test-support/` | Stand-ins the tests share. |
+| `test-support/fake-ctx.js` | A stand-in for the shell's ctx, to test a part under plain Node. |
+| `test-support/fake-electron.js` | A stand-in for Electron that draws nothing, for the self-check runner's tests. |
+| `test-support/mock-dom.js` | Runs Brady's mock code in a vm, so the water tests compare against the mocks themselves. |
+| `smoke/` | The hidden self-check, which `npm run smoke` starts. |
+| `smoke/index.js` | The runner: each step in name order, every window checked at each step's end, and smoke.json written. |
+| `smoke/steps/` | The steps, each one part of the app in the running app. |
+| `smoke/steps/00-picker-orb.js` | The picker, a picked orb with Claude Code running, its name, pin, fold and close. |
+| `smoke/steps/05-doors.js` | The doors from a real page. |
+| `smoke/steps/15-hooks.js` | The hook settings orbs start with. |
+| `smoke/steps/20-status.js` | The status part with the fake Claude Code. |
+| `smoke/steps/22-satellites.js` | Satellites from what the fake Claude Code wrote. |
+| `smoke/steps/30-plain.js` | The orb's Plain face, its terminal and its links. |
+| `smoke/steps/32-words.js` | Words move the orb's water. |
+| `smoke/steps/36-viewer.js` | The viewer window and its Stop. |
+| `smoke/steps/40-accounts.js` | Accounts on made-up sign-in slots. |
+| `smoke/steps/45-overlap.js` | Two orbs on one file: the second is held. |
+| `smoke/steps/50-peer.js` | A teammate's orbs through a made-up workspace repo. |
+| `smoke/steps/60-phone.js` | The phone's routes, paired as the installed app pairs. |
+| `smoke/steps/70-settings.js` | The settings page. |
+| `smoke/steps/75-live.js` | Live on screen. |
+| `smoke/steps/90-hub.js` | The main orb. |
+| `tools/` | Tools for tests and checks, run by hand or by the scripts. |
+| `tools/smoke.js` | Starts the hidden self-check with temp folders for everything the app touches. |
+| `tools/fake-claude.js` | A stand-in for Claude Code that plays markers as tool calls, runs hooks as written and never calls a model. |
+| `tools/capture-hooks.js` | Captures real hook inputs, scrubbed, to become test fixtures. |
+| `tools/scrub-fixture.js` | Replaces user paths, ids, emails and tokens in a captured input with made-up values. |
+| `tools/feed-check.js` | Checks a dictation engine against the word feed without Aidinal running. |
+| `tools/resume-probe.js` | Checks by hand whether a chat resumes across two sign-in slots. |
+| `tools/render/` | Draws the pages in hidden windows, for people to look at. |
+| `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
+| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |
+| `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the picker asking before a download. |
+| `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the picker's drops and Brady's own mock, and a bench of 300 frames. |
+| `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
+| `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
+| `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |
+| `tools/render/screens/viewer.js` | The viewer: a helper's Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
+
+### Around the app
+
+| File | What it is |
+|---|---|
+| `box/` | Brady's ticket runner for local models: finders, a runner, a script judge, a scorecard and his answers. |
+| `box/decide.js` | Brady's Yes, No or Mock on each finished ticket. |
+| `box/find.js` | Finders that write real problems as tickets, by script. |
+| `box/judge.js` | The judge, a script and never a model. |
+| `box/lib.js` | Shared pieces of the box. |
+| `box/models.js` | Local model upkeep, by replay score. |
+| `box/replay.js` | Replay tests built from a repo's own history. |
+| `box/run.js` | Runs one ticket on its own branch and puts the result on the scorecard. |
+| `box/student.js` | A local model doing one ticket, writing only the files it names. |
+| `box/words.json` | Dictation fixes: what was heard and what was meant. |
+| `docs/` | Formats documented in public. |
+| `docs/notes-format.md` | The format of a saved note. |
+| `docs/word-feed.md` | The word feed a dictation engine posts to. |
+| `context/` | Where Brady's saved notes went: the private memory repo. |
+| `context/README.md` | Says where Brady's saved notes moved, and where the format of a note is described. |
+| `setup/` | Brady's PC setup around the app: terminal tabs, the tab keeper, dictation helpers and PC helpers. |
+| `setup/README.md` | What is in setup and where each piece lives on the PC. |
+| `setup/pc/` | Dictation helpers and shortcuts for AutoHotkey, and PC helpers that read keys without printing them. |
+| `setup/pc/asc.ps1` | A helper for the App Store Connect API: it reads its key from the PC without printing it, and changes nothing unless told it may. |
+| `setup/pc/dictation-repaste.ahk` | A double tap of the period key pastes the last dictation again, wherever the cursor is. |
+| `setup/pc/double-slash.ahk` | A double tap of the slash key in the terminal clears what is typed at the prompt. |
+| `setup/pc/pin-taskbar.ps1` | Pins the taskbar layout for the person signed in, with one admin prompt, and restarts Explorer. |
+| `setup/pc/save-keys.ps1` | Saves Brady's AWS and Apple keys where the agents on the PC find them, typed in a terminal and never in a chat. |
+| `setup/pc/shortcuts.ahk` | Two-key shortcuts for AutoHotkey: copy or paste, a new terminal window, and a screenshot. |
+| `setup/pc/update-terminal-ai.ps1` | Updates Claude Code and the Codex CLI to their latest stable release before a new tab starts either one. |
+| `setup/tabkeep/` | The tab keeper: brings back lost terminal tabs. |
+| `setup/tabkeep/daemon.ps1` | The tab keeper's hidden watcher: notes which tabs are alive and which conversation each has open, and keeps the lost ones. |
+| `setup/tabkeep/lib.ps1` | The code the watcher and restart share. |
+| `setup/tabkeep/restore.ps1` | Restart: reopens the lost tabs in the same folder, with the same AI tool and the same conversation. |
+| `setup/tabkeep/shell.ps1` | Loaded in every terminal tab: keeps a small file with the tab's folder and the command it is running. |
+| `setup/terminal/` | The terminal profile and its AI shortcuts. |
+| `setup/terminal/profile.ps1` | The PowerShell profile: the c, ch, g, q, qc, o and e shortcuts, the ai menu, and a colour for each model's tab. |
+| `walkthrough/` | A walkthrough page with its pictures. |
+| `walkthrough/board.png` | The full team board page, with orbs, the board list and a conversation. |
+| `walkthrough/live.png` | The orb terminal with ten model orbs and a conversation panel. |
+| `walkthrough/logo.png` | The Aidinal logo beside its name. |
+| `walkthrough/sample.png` | The sample view: lines between orbs, and the handoff inspector with a note from one model to another. |
+| `walkthrough/walkthrough.html` | What Aidinal is now, step by step. |
 
 ## Rules
 

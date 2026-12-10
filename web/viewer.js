@@ -337,7 +337,7 @@
   function livePanel(state) {
     const s = isObj(state) ? state : {}, t = liveText(s);
     return `<canvas class="lglass" id="liveGlass" aria-hidden="true"></canvas><div class="ltext"><b class="lname">${esc(t.name)}</b>`
-      + `<span class="lmeta">${esc([WORDS.liveOn, str(s.model)].filter(Boolean).join(' · '))}</span><span class="ldoing">${esc(t.doing)}</span></div>`
+      + `<span class="lmeta num">${esc([WORDS.liveOn, str(s.model)].filter(Boolean).join(' · '))}</span><span class="ldoing">${esc(t.doing)}</span></div>`
       + `<button type="button" class="lstop" data-act="live-stop" title="Press Esc in this orb, which stops its turn">${esc(WORDS.stop)}</button>`;
   }
 

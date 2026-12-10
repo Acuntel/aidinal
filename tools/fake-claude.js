@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 // A stand-in for claude.exe, for tests and the hidden self-check. It plays markers in a prompt ([bash], [agent],
-// [workflow 3] ...) as the tool calls Claude Code would make, runs a settings file's hooks as written, and writes Claude
-// Code's own file layouts. It never calls a model, never uses the network, and refuses the real <home>/.claude.
+// [workflow 3] ...) as the tool calls Claude Code would make, runs a settings file's hooks as written, writes Claude
+// Code's own file layouts and terminal titles, never calls a model or the network, and refuses the real <home>/.claude.
 const fs = require('fs'); const os = require('os'); const path = require('path'); const crypto = require('crypto'); const { spawn } = require('child_process');
 const VERSION = '2.1.339'; const OLD_VERSION = '2.1.329'; const DEFAULT_MODEL = 'claude-opus-5-5';
 const ALIASES = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
 const DEFAULT_STEP_MS = 150; const DEFAULT_HOOK_TIMEOUT_S = 600; const STATUS_TIMEOUT_S = 10; const MOVED_AFTER_MS = 300000;
-const MONITOR_TIMEOUT_MS = 600000; const SHELL_LINES = 3; const CTRL_C_WINDOW_MS = 2000; const EXIT_REAL_HOME = 3;
+const MONITOR_TIMEOUT_MS = 600000; const SHELL_LINES = 3; const CTRL_C_WINDOW_MS = 2000; const EXIT_REAL_HOME = 3; const TITLE_MARK = '\u2733'; const TITLE_WORDS = 4;
 const SOURCES = ['user', 'project', 'local']; const FORMATS = ['text', 'json', 'stream-json'];
 const BLOCKING = new Set(['PreToolUse', 'UserPromptSubmit', 'Stop', 'SubagentStop', 'TaskCreated', 'TaskCompleted']);
 const TASK_TYPES = { shell: 'local_bash', monitor: 'local_bash', agent: 'local_agent', workflow: 'local_workflow' };
@@ -29,8 +29,7 @@ const BOOL_FLAGS = {
 };
 
 // ---------- small helpers ----------
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms)); const B62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-const B36 = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms)); const B62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; const B36 = B62.slice(26);
 const pick = (n, chars) => Array.from(crypto.randomBytes(n), b => chars[b % chars.length]).join('');
 const hex = n => crypto.randomBytes(Math.ceil(n / 2)).toString('hex').slice(0, n);
 const ids = {
@@ -445,14 +444,10 @@ const PLAYERS = {
 
 // ---------- background work: shells and monitors are real child processes; agents and workflows run in here ----------
 // A task's clock starts when the turn that started it ends, so its hooks and notes always come after that turn's Stop.
-const WRITER = [
-  "const fs = require('fs');",
-  'const [file, secs, count] = process.argv.slice(1);',
+const WRITER = ["const fs = require('fs'); const [file, secs, count] = process.argv.slice(1);",
   'const total = Math.max(1, Number(count)); const every = (Number(secs) * 1000) / (total + 1); let n = 0;',
   "const tick = () => { n += 1; const line = 'line ' + n + ' of ' + total; fs.appendFileSync(file, line + '\\n'); process.stdout.write(line + '\\n');",
-  '  if (n < total) setTimeout(tick, every); else setTimeout(() => process.exit(0), every); };',
-  'setTimeout(tick, every);',
-].join('\n');
+  '  if (n < total) setTimeout(tick, every); else setTimeout(() => process.exit(0), every); }; setTimeout(tick, every);'].join('\n');
 function addTask(ctx, spec) {
   const output = path.join(ctx.tmpRoot, 'claude', ctx.tmpKey, ctx.session.id, 'tasks', `${spec.id}.output`);
   const task = { ...spec, output, status: 'pending', child: null }; writeFile(ctx, output, ''); ctx.tasks.push(task);
@@ -561,7 +556,7 @@ async function runTurn(ctx, prompt) {
   if (ups.block) { say(ctx, ups.reason); return finishResult(ctx, ups.reason, true); }
   record(ctx, ctx.main, { type: 'user', message: { role: 'user', content: prompt } });
   ups.context.forEach(c => record(ctx, ctx.main, { type: 'attachment', attachment: { type: 'hook_additional_context', content: [c], hookName: 'UserPromptSubmit', hookEvent: 'UserPromptSubmit' } }));
-  const { markers, text } = parseMarkers(prompt);
+  const { markers, text } = parseMarkers(prompt); retitle(ctx, topicOf(text));
   for (const m of markers) { if (turn.aborted || turn.failure) break; await pace(ctx); await PLAYERS[m.name](ctx, turn, ctx.main, m.args); }
   const reply = [text.replace(/\\n/g, '\n'), ...turn.notes].filter(Boolean).join('\n');
   return endTurn(ctx, turn, reply || 'Done.');
@@ -659,6 +654,10 @@ async function printMode(ctx, words) {
 }
 
 // ---------- the terminal: typed prompts, pickers, queued prompts, slash commands and keys ----------
+// Claude Code names its terminal with OSC 0: its mark and Claude Code, then a model's few words for the topic of a prompt,
+// here the prompt's own first words. Only in the terminal, and not with CLAUDE_CODE_DISABLE_TERMINAL_TITLE set.
+const topicOf = text => String(text || '').split('\n')[0].split(/\s+/).filter(Boolean).slice(0, TITLE_WORDS).join(' ').replace(/[\s.,;:!?]+$/, '');
+function retitle(ctx, topic) { if (ctx.term && topic && ctx.term.title !== topic && !envGet(ctx.env, 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE')) { ctx.term.title = topic; ctx.stdout.write(`\x1b]0;${TITLE_MARK} ${topic}\x07`); } }
 const CONTROL_NAMES = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [String.fromCharCode(i + 1), `Ctrl+${String.fromCharCode(65 + i)}`]));
 function settlePicker(ctx, at) { const p = ctx.term.picker; ctx.term.picker = null; p.resolve(at); }
 function pickerKey(ctx, key) {
@@ -758,7 +757,7 @@ async function interactiveMode(ctx, first) {
     if (ctx.stdin.isTTY && ctx.stdin.setRawMode) ctx.stdin.setRawMode(false);
     if (ctx.stdin.pause) ctx.stdin.pause();
   };
-  t.fail = e => { t.detach(); t.resolveExit(crashed(ctx, e)); }; ctx.stdout.write(`Claude Code ${ctx.version} (fake)\r\n${ctx.cwd}\r\n\x1b[?2004h`);
+  t.fail = e => { t.detach(); t.resolveExit(crashed(ctx, e)); }; ctx.stdout.write(`Claude Code ${ctx.version} (fake)\r\n${ctx.cwd}\r\n\x1b[?2004h`); retitle(ctx, 'Claude Code');
   await sessionStart(ctx, ctx.session.source);
   if (ctx.stdin.isTTY && ctx.stdin.setRawMode) ctx.stdin.setRawMode(true);
   if (ctx.stdin.setEncoding) ctx.stdin.setEncoding('utf8');

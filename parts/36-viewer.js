@@ -5,18 +5,19 @@
 // output file or an agent's transcript, tailed from an offset while it runs, a foreground shell's output once it ends,
 // and a shell's exact command (shown nowhere else). Raw output reaches the page as text and colours only. Its Stop goes
 // through the orb's own Claude Code (lib/stop-plan.js): a queued TaskStop message, or Esc with its sentence, or why it
-// cannot and what can be stopped instead; while the orb waits on a menu or a picker nothing is typed, since the keys
-// would answer it, and no message goes while words wait unsent in its prompt (sat.prompt), since its Enter would send
-// them too. Stopping the whole orb asks first, then ends Claude Code's whole process tree (taskkill /T) and
-// offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column while the workspace shows
-// Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start mine; only their public view
-// ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go to what is behind it when its
-// page says so (viewer.through). people.colors gives an orb page each person's dot colour for its account menu. Every
-// door answers only the window it opened, and nothing a door sees is logged.
+// cannot and what can be stopped instead. Nothing is typed while the orb waits on a menu or a picker, since the keys
+// would answer it, or while words wait unsent in its prompt (sat.prompt), since a message's Enter would send them too
+// and an Esc could go to them (lib/stop-now.js). Stopping the whole orb asks first, then ends Claude Code's whole
+// process tree (taskkill /T) and offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column
+// while the workspace shows Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start
+// mine; only their public view ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go
+// to what is behind it when its page says so (viewer.through). people.colors gives an orb page each person's dot
+// colour for its account menu. Every door answers only the window it opened, and nothing a door sees is logged.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const stopPlan = require('../lib/stop-plan.js');
+const stopNow = require('../lib/stop-now.js');
 const bgOutput = require('../lib/bg-output.js');
 const transcript = require('../lib/transcript-text.js');
 const satModel = require('../lib/satellite-model.js');
@@ -54,12 +55,7 @@ const SAY = Object.freeze({
   afterEnd: 'The output shows here when the command finishes.',
   noOutput: 'This helper has not written anything to show yet.',
   workflow: 'A workflow has no terminal of its own. Each of its agents has one.',
-  askOrb: 'Stop asks the orb to end this background task and leave the rest running.',
   asked: 'The orb was asked to stop it. Claude Code reads the message as soon as it can.',
-  waitingNow: 'The orb is waiting for an answer, so Stop cannot ask it now.',
-  waiting: 'The orb is waiting for an answer, so Stop cannot ask it now. Answer it in the orb, or stop the whole orb.',
-  unsentNow: 'Words wait unsent in the orb\'s prompt, so Stop cannot ask it now.',
-  unsent: 'Words wait unsent in the orb\'s prompt, and Stop would send them with its own. Send or clear them in the orb, or stop the whole orb.',
   promptHow: 'Say whether words wait unsent in the orb\'s prompt: true or false.',
   notRunning: 'Claude Code is not running in this orb, so there was nothing to stop.',
   stopOrbAsk: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.',
@@ -214,27 +210,6 @@ function stepOf(step) {
 const relFiles = touching => list(isObj(touching) ? touching.files : []).filter(f => typeof f === 'string' && f && !path.isAbsolute(f) && !/^[a-z]:/i.test(f)).slice(0, 30);
 const modelEntry = (state, id) => list(isObj(state.ctx.cfg) ? state.ctx.cfg.models : []).find(m => isObj(m) && m.id === id) || null;
 
-// The orb's Claude Code waits on a menu: a permission or another dialog that asks for keys, or a picker
-// (AskUserQuestion). Words typed then, Enter or Esc would answer it for the person, and a digit could pick an option.
-// A question asked in words at the end of a turn is no menu: its prompt takes words as any prompt does.
-function waitsOnMenu(status) {
-  if (!isObj(status)) return false;
-  if (status.waiting === 'keys') return true;
-  const ask = isObj(status.local) && isObj(status.local.ask) ? status.local.ask : {};
-  return status.waiting === 'question' && (list(status.options).length > 0 || ask.kind === 'picker');
-}
-
-// How to stop a helper now: lib/stop-plan.js's plan, unless it would type into an orb that waits on a menu, or send
-// words that wait unsent in its prompt along with the TaskStop message.
-function planFor(sat, status, unsent) {
-  const plan = stopPlan.planStop(sat, status), whole = [{ kind: 'orb', id: str(status.id) }];
-  if ((plan.how === 'ask-orb' || plan.how === 'interrupt') && waitsOnMenu(status)) return { how: 'waiting', text: SAY.waiting, offer: whole };
-  return plan.how === 'ask-orb' && unsent ? { how: 'unsent', text: SAY.unsent, offer: whole } : plan;
-}
-
-const PREVIEW = Object.freeze({ 'ask-orb': SAY.askOrb, waiting: SAY.waitingNow, unsent: SAY.unsentNow });
-const previewOf = plan => ({ how: plan.how, say: PREVIEW[plan.how] || plan.text, offer: plan.offer });
-
 function terminalKind(sat) {
   if (sat.kind === 'workflow') return 'none';
   if (sat.kind === 'agent') return 'transcript';
@@ -254,7 +229,7 @@ function viewSat(state, caller) {
     done: list(sat.done).filter(x => typeof x === 'string' && x).slice(-8), touching: relFiles(sat.touching),
     orb: { name: str(status.name) || str(rec.name) || str(orbModel.name), model: str(orbModel.name) },
     color: satModel.glassFor(sat, modelEntry(state, str(orbModel.id)), state.ctx.cfg), glow: v.running ? 'working' : v.state === 'failed' ? 'failed' : '',
-    stop: previewOf(planFor(sat, status, holdsUnsent(state, rec))), terminal: terminalKind(sat),
+    stop: stopNow.previewOf(stopNow.planFor(sat, status, holdsUnsent(state, rec))), terminal: terminalKind(sat),
   };
 }
 
@@ -447,7 +422,7 @@ function stopSat(state, payload, caller) {
   if (f.error) return { error: f.error };
   const sat = stopTarget(f, payload);
   if (!sat) return { ok: false, why: SAY.notOffered };
-  const plan = planFor(sat, f.status, holdsUnsent(state, f.rec));
+  const plan = stopNow.planFor(sat, f.status, holdsUnsent(state, f.rec));
   if (plan.how === 'ask-orb') {
     // With no Claude Code running there is no one to ask, and the words must not wait for its next start.
     if (!termOf(f.rec)) return { ok: false, why: SAY.notRunning };

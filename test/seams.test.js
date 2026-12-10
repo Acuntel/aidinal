@@ -263,8 +263,8 @@ test('preload gives pages call and on: call goes to the door channel, on hears o
   assert.equal(listeners.filter(l => l.channel === 'evt').length, 0);
   assert.throws(() => api.on('Not A Name', () => {}), /^Error: on needs an event name and a function\.$/);
   assert.throws(() => api.on('look'), /on needs an event name and a function\./);
-  // Every door pages had before is still there.
-  for (const name of ['pick', 'move', 'settle', 'mode', 'close', 'termStart', 'termWrite', 'onTermData', 'route', 'title', 'onHub', 'hubGo']) assert.equal(typeof api[name], 'function', name);
+  // Every door the orb and picker pages had before is still there (the old Updates orb's are gone: test/preload.test.js).
+  for (const name of ['pick', 'move', 'settle', 'mode', 'close', 'termStart', 'termWrite', 'onTermData', 'route', 'title']) assert.equal(typeof api[name], 'function', name);
 });
 
 // ---------- the fake shell context ----------

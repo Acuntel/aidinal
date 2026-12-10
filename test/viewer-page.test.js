@@ -181,7 +181,8 @@ test('each account\'s dot is its owner, in that person\'s colour: on the pill, a
 test('the Live panel draws the orb\'s name, Live on screen with its model, what it is doing and Stop', () => {
   const html = VIEW.livePanel({ name: 'Calendar: sync <button>', model: 'Opus', doing: 'Clicking Save on the settings page.' });
   assert.match(html, /Calendar: sync &lt;button&gt;/);
-  assert.match(html, /Live on screen · Opus/);
+  assert.match(html, /<span class="lmeta num">Live on screen · Opus<\/span>/, 'a measurement line, in Consolas as the Live board draws it');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8'), /\.lmeta\.num \{ font:10\.5px\/1\.3 Consolas,monospace;/);
   assert.match(html, /Clicking Save on the settings page\./);
   assert.match(html, /data-act="live-stop"[^>]*>Stop</);
   assert.match(VIEW.livePanel({}), /It is working on the screen\./);

@@ -2,6 +2,7 @@
 // lib/doctor.js: the start gate. Orbs are refused with one sentence when something they need is missing.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
 
 const doctor = require('../lib/doctor');
@@ -12,7 +13,18 @@ const ROOT = path.join('D:', 'apps', 'aidinal');
 const WORK = path.join('D:', 'work');
 const HOME = path.join('C:', 'Users', 'pat');
 const TOOLS = { claude: path.join('D:', 'bin', 'claude.exe'), claudeVersion: '2.1.339', node: path.join('D:', 'node', 'node.exe'), powershell: path.join('D:', 'ps', 'powershell.exe'), gitBash: path.join('D:', 'git', 'bin', 'bash.exe') };
-const PRESENT = new Set([path.join(ROOT, 'guard.ps1'), path.join(ROOT, 'hook.js')]);
+// A made-up guard.ps1 that loads three parts, the way the real one lists them.
+const PARTS = ['util', 'rules', 'window'];
+const guardText = names => `# The guard's parts, loaded in this order.\n$script:Parts = @(${names.map(n => `'${n}'`).join(', ')})\nforeach ($script:Part in $script:Parts) { . (Join-Path $PSScriptRoot ('guard/' + $script:Part + '.ps1')) }\n`;
+const partFile = name => path.join(ROOT, 'guard', `${name}.ps1`);
+const STATUS_LINE = path.join(ROOT, 'lib', 'statusline.js');
+const PRESENT = new Set([path.join(ROOT, 'guard.ps1'), path.join(ROOT, 'hook.js'), STATUS_LINE, ...PARTS.map(partFile)]);
+const without = (...gone) => p => PRESENT.has(p) && !gone.includes(p);
+// A stand-in for reading guard.ps1: the made-up text, or a missing file.
+const guardReader = (text = guardText(PARTS)) => file => {
+  if (path.normalize(file) === path.join(ROOT, 'guard.ps1')) return text;
+  throw new Error('ENOENT: no such file');
+};
 const slashKey = p => p.replace(/\\/g, '/');
 const TRUSTED = { projects: { [slashKey(WORK)]: { hasTrustDialogAccepted: true } } };
 const USER_SETTINGS = path.join(HOME, '.claude', 'settings.json');
@@ -33,27 +45,30 @@ function settingsFiles(table = {}) {
 function run(over = {}) {
   return doctor.check({
     root: ROOT, tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' },
-    exists: p => PRESENT.has(p), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED,
+    exists: p => PRESENT.has(p), readText: guardReader(), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED,
     readJson: settingsFiles(), home: HOME, userSettings: true,
     ...over,
   });
 }
 const byId = (results, id) => results.find(r => r.id === id);
+const allOf = (results, id) => results.filter(r => r.id === id);
 
 test('a ready computer passes every check and orbs can start', () => {
   const results = run();
-  assert.deepEqual(results.map(r => r.id), ['claude', 'node', 'powershell', 'gitbash', 'workdir', 'guard', 'hook', 'hooks', 'pty', 'trust']);
+  assert.deepEqual(results.map(r => r.id), ['claude', 'node', 'powershell', 'gitbash', 'workdir', 'guard', 'guardparts', 'hook', 'statusline', 'hooks', 'pty', 'trust']);
   for (const r of results) assert.equal(r.ok, true, r.say);
   assert.equal(doctor.canStartOrbs(results), true);
   assert.equal(doctor.refusal(results), '');
   assert.match(byId(results, 'claude').say, /2\.1\.339/);
   assert.match(byId(results, 'pty').say, /node-pty win32-x64/);
+  assert.equal(byId(results, 'guardparts').say, 'The guard\'s 3 parts are in the app folder.');
+  assert.equal(byId(results, 'statusline').say, `The status line file ${path.join('lib', 'statusline.js')} is in the app folder.`);
 });
 
 test('orbs are refused without guard.ps1, hook.js, Node, PowerShell, Claude Code or a usable work folder', () => {
   const cases = {
-    guard: { exists: p => p.endsWith('hook.js') },
-    hook: { exists: p => p.endsWith('guard.ps1') },
+    guard: { exists: without(path.join(ROOT, 'guard.ps1')) },
+    hook: { exists: without(path.join(ROOT, 'hook.js')) },
     node: { tools: { ...TOOLS, node: '' } },
     powershell: { tools: { ...TOOLS, powershell: '' } },
     claude: { tools: { ...TOOLS, claude: '', claudeVersion: '' } },
@@ -118,8 +133,70 @@ test('trust: projects[workdir].hasTrustDialogAccepted, a trusted parent, and a n
 });
 
 test('every sentence the doctor says ends with a period', () => {
-  const variants = [run(), run({ tools: {} , exists: () => false, loadPty: () => { throw new Error('x'); }, claudeJson: {} }), run({ tools: { ...TOOLS, claudeVersion: '1.0.0' } })];
-  for (const results of variants) for (const r of results) assert.match(r.say, /\.$/, r.say);
+  const variants = [run(), run({ tools: {} , exists: () => false, loadPty: () => { throw new Error('x'); }, claudeJson: {} }), run({ tools: { ...TOOLS, claudeVersion: '1.0.0' } }),
+    run({ exists: without(partFile('rules'), STATUS_LINE) }), run({ readText: guardReader('no list here') })];
+  for (const results of variants) for (const r of results) assert.match(r.say, /^[A-Z][^]*\.$/, r.say);
+});
+
+// ---------- the guard's parts and the status line ----------
+
+test('every guard part guard.ps1 lists is checked, with one sentence for each missing one', () => {
+  const results = run({ exists: without(partFile('rules'), partFile('window')) });
+  const parts = allOf(results, 'guardparts');
+  assert.deepEqual(parts.map(r => [r.ok, r.required]), [[false, true], [false, true]]);
+  assert.equal(parts[0].say, `The guard part ${path.join('guard', 'rules.ps1')} is missing from ${ROOT}, so the guard cannot run and orbs cannot start.`);
+  assert.equal(parts[1].say, `The guard part ${path.join('guard', 'window.ps1')} is missing from ${ROOT}, so the guard cannot run and orbs cannot start.`);
+  assert.equal(doctor.canStartOrbs(results), false);
+  assert.equal(doctor.refusal(results), parts[0].say);
+  assert.equal(byId(run({ exists: without(partFile('util')) }), 'guardparts').say, `The guard part ${path.join('guard', 'util.ps1')} is missing from ${ROOT}, so the guard cannot run and orbs cannot start.`);
+});
+
+test('the parts come from guard.ps1 itself: a part it gains is checked, and a list that cannot be read refuses orbs', () => {
+  const gained = run({ readText: guardReader(guardText([...PARTS, 'sed'])) });
+  assert.deepEqual(allOf(gained, 'guardparts').map(r => r.say), [`The guard part ${path.join('guard', 'sed.ps1')} is missing from ${ROOT}, so the guard cannot run and orbs cannot start.`]);
+  assert.equal(byId(run({ readText: guardReader(guardText(['util'])) }), 'guardparts').say, 'The guard\'s one part is in the app folder.');
+  const unreadable = 'Aidinal could not read the list of parts in the guard file guard.ps1, so orbs cannot start.';
+  const broken = ['# no list at all\n', '$script:Parts = @()\n', '$script:Parts = @(\'util\', $extra)\n', '$script:Parts = @(\'..\\\\x\')\n', "$script:Parts = @('a b')\n"];
+  for (const text of broken) {
+    const results = run({ readText: guardReader(text) });
+    assert.deepEqual(allOf(results, 'guardparts').map(r => [r.ok, r.required, r.say]), [[false, true, unreadable]], text);
+    assert.equal(doctor.canStartOrbs(results), false, text);
+  }
+  const throws = run({ readText: () => { throw new Error('EACCES: permission denied'); } });
+  assert.equal(byId(throws, 'guardparts').say, unreadable);
+  // guard.ps1 itself missing: its own line says so, and the parts are not looked for.
+  const noGuard = run({ exists: without(path.join(ROOT, 'guard.ps1')), readText: () => { throw new Error('should not be read'); } });
+  assert.equal(byId(noGuard, 'guardparts'), undefined);
+  assert.match(doctor.refusal(noGuard), /guard\.ps1 is missing/);
+});
+
+test('guardParts reads the list the way guard.ps1 writes it, on one line or several, with either quote', () => {
+  // The guard follow-up's list, as it loads its parts: the doctor takes it from the file, never from a copy.
+  const followUp = ['util', 'rules', 'paths', 'words', 'psread', 'pswalk', 'programs', 'ruletext', 'inner', 'runners', 'writes', 'sed', 'anywrite', 'capscan', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check'];
+  assert.deepEqual(doctor.guardParts(guardText(followUp)), followUp);
+  assert.deepEqual(doctor.guardParts('$Script:Parts=@(\n  "util",\n  \'rules\'\n)'), ['util', 'rules']);
+  for (const bad of [null, '', '$script:Parts = @()', '$script:Parts = @(\'util\' + \'x\')', '$Parts = @(\'util\')']) assert.equal(doctor.guardParts(bad), null, String(bad));
+});
+
+test('the real guard.ps1 names its parts, every one is in the repo, and the real app folder passes both checks', () => {
+  const root = path.join(__dirname, '..');
+  const names = doctor.guardParts(fs.readFileSync(path.join(root, 'guard.ps1'), 'utf8'));
+  assert.ok(Array.isArray(names) && names.length >= 10, `guard.ps1 lists ${JSON.stringify(names)}`);
+  for (const name of names) assert.ok(fs.existsSync(path.join(root, 'guard', `${name}.ps1`)), `guard/${name}.ps1 is in the repo`);
+  const results = doctor.check({ tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' }, loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED,
+    readJson: settingsFiles(), home: HOME, userSettings: true });
+  for (const id of ['guard', 'guardparts', 'hook', 'statusline']) assert.equal(byId(results, id).ok, true, byId(results, id).say);
+  assert.equal(byId(results, 'guardparts').say, `The guard's ${names.length} parts are in the app folder.`);
+});
+
+test('lib/statusline.js missing is a notice that names what orbs lose, and it is not looked for when the status line is off', () => {
+  const results = run({ exists: without(STATUS_LINE) });
+  const line = byId(results, 'statusline');
+  assert.deepEqual([line.ok, line.required], [false, false]);
+  assert.equal(line.say, `The status line file ${path.join('lib', 'statusline.js')} is missing from ${ROOT}, so orbs cannot show their tokens, cost or usage limits.`);
+  assert.equal(doctor.canStartOrbs(results), true);
+  assert.equal(byId(run({ statusLine: false, exists: without(STATUS_LINE) }), 'statusline'), undefined);
+  assert.equal(byId(run({ statusLine: true }), 'statusline').ok, true);
 });
 
 test('noticeHooks finds claude-notify.mjs and returns CLAUDE_NOTIFY_DRY=1', () => {
@@ -169,28 +246,43 @@ test('the command line prints one line per check and exits 0 when orbs can start
   const lines = [];
   const code = doctor.cli({
     write: l => lines.push(l), root: ROOT, tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' },
-    exists: p => PRESENT.has(p), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: { projects: {} },
+    exists: p => PRESENT.has(p), readText: guardReader(), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: { projects: {} },
     readJson: settingsFiles(), home: HOME, userSettings: true,
   });
   assert.equal(code, 0);
-  assert.equal(lines.filter(l => l.startsWith('OK ')).length, 9);
+  assert.equal(lines.filter(l => l.startsWith('OK ')).length, 11);
   assert.equal(lines.filter(l => l.startsWith('Notice ')).length, 1);
   assert.match(lines.find(l => l.startsWith('Notice ')), /not trusted/);
   assert.match(lines[lines.length - 1], /Orbs can start on this computer\./);
   const blocked = [];
-  assert.equal(doctor.cli({ write: l => blocked.push(l), root: ROOT, tools: { ...TOOLS, claude: '' }, workdir: { dir: WORK, problem: '' }, exists: () => true, loadPty: () => ({ dir: 'x/win32-x64' }), claudeJson: TRUSTED, readJson: settingsFiles(), home: HOME, userSettings: true }), 1);
+  assert.equal(doctor.cli({ write: l => blocked.push(l), root: ROOT, tools: { ...TOOLS, claude: '' }, workdir: { dir: WORK, problem: '' }, exists: () => true, readText: guardReader(), loadPty: () => ({ dir: 'x/win32-x64' }), claudeJson: TRUSTED, readJson: settingsFiles(), home: HOME, userSettings: true }), 1);
   assert.ok(blocked.some(l => l.startsWith('Blocked ')));
+});
+
+test('the command line names each missing guard part as Blocked, a missing status line as a Notice, and skips it when turned off', () => {
+  const lines = [];
+  const deps = { root: ROOT, tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' }, readText: guardReader(), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }),
+    claudeJson: TRUSTED, readJson: settingsFiles(), home: HOME, userSettings: true };
+  assert.equal(doctor.cli({ ...deps, write: l => lines.push(l), exists: without(partFile('rules'), STATUS_LINE) }), 1);
+  assert.deepEqual(lines.filter(l => /guard part|status line/.test(l)), [
+    `Blocked The guard part ${path.join('guard', 'rules.ps1')} is missing from ${ROOT}, so the guard cannot run and orbs cannot start.`,
+    `Notice The status line file ${path.join('lib', 'statusline.js')} is missing from ${ROOT}, so orbs cannot show their tokens, cost or usage limits.`,
+  ]);
+  const off = [];
+  assert.equal(doctor.cli({ ...deps, statusLine: false, write: l => off.push(l), exists: without(STATUS_LINE) }), 0);
+  assert.equal(off.some(l => /status line/.test(l)), false);
 });
 
 test('the command line refuses when a settings file turns the hooks off', () => {
   const lines = [];
   const code = doctor.cli({
     write: l => lines.push(l), root: ROOT, tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' },
-    exists: p => PRESENT.has(p), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED,
+    exists: p => PRESENT.has(p), readText: guardReader(), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED,
     readJson: settingsFiles({ [LOCAL_SETTINGS]: { disableAllHooks: true } }), home: HOME, userSettings: true,
   });
   assert.equal(code, 1);
   assert.ok(lines.some(l => l.startsWith('Blocked ') && l.includes('disableAllHooks')));
+  assert.equal(lines.filter(l => l.startsWith('Blocked ')).length, 1, lines.join('\n'));
 });
 
 // ---------- hooks turned off by a settings file the orbs load ----------
@@ -324,5 +416,5 @@ test('the app gate adds one Blocked line for each program or file the generated 
 });
 
 function gateDeps() {
-  return { root: ROOT, tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' }, loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED, readJson: settingsFiles(), home: HOME, userSettings: true };
+  return { root: ROOT, tools: TOOLS, workdir: { dir: WORK, created: false, problem: '' }, readText: guardReader(), loadPty: () => ({ dir: '../prebuilds/win32-x64/' }), claudeJson: TRUSTED, readJson: settingsFiles(), home: HOME, userSettings: true };
 }
