@@ -280,7 +280,7 @@ function Add-RuleNested($rt, $c, [int]$k, $envStdin) {
   $st = $rt.st; $hereMoved = $false
   foreach ($n in $c.nested) {
     [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $st.cds; lost = ($st.lost -or [bool]$n['moved']); args = $n['args']; lang = $n['lang'] })
-    if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules }
+    if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules $rt.ctx }
     if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true }
   }
   $how = if ($c.stdin) { $c.stdin } else { $envStdin }
@@ -291,7 +291,7 @@ function Add-RuleNested($rt, $c, [int]$k, $envStdin) {
   foreach ($n in (Get-StdinNested $src.text $how)) {
     if ($n['here'] -and $script:FolderWordRx.IsMatch($n.text)) { $hereMoved = $true }
     [void]$rt.nested.Add($n + @{ cds = $st.cds; lost = ($st.lost -or [bool]$n['moved'] -or $c.moved) })
-    if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules }
+    if ($rt.mayShip) { Add-NestedHint $rt.writes $n $rt.before[$k] $rt.rules $rt.ctx }
   }
   return $hereMoved
 }
@@ -392,7 +392,7 @@ function Add-RuleTail($rt) {
   foreach ($n in $rt.read.nested) {
     $b = if ($rt.before.ContainsKey($n.at)) { $rt.before[$n.at] } else { @{ cds = $st.cds; lost = $st.lost; ix = $rt.sb.Length } }
     [void]$rt.nested.Add(@{ text = $n.text; shell = $n.shell; mode = $n.mode; cds = $b.cds; lost = ($b.lost -or [bool]$n['moved']); lang = $n['lang']; args = $n['args'] })
-    if ($rt.mayShip) { Add-NestedHint $rt.writes $n $b $rt.rules }
+    if ($rt.mayShip) { Add-NestedHint $rt.writes $n $b $rt.rules $rt.ctx }
   }
 }
 
@@ -416,11 +416,14 @@ function Add-LooseWords($rt, $words, $c) {
   }
 }
 
-# When text a command runs inside ($( ), eval, a heredoc fed to bash) writes a file, a hint goes with the command's
-# writes: no path to judge as protected (that is the nested text's own reading), but a ship after it in the same
-# command does not publish the folder that was checked (see Test-WritesBefore).
-function Add-NestedHint($writes, $n, $b, $rules) {
-  if ($n.mode -ne 'full' -or -not (Test-TextWrites $n.text $n.shell $rules 0)) { return }
+# When text a command runs inside ($( ), eval, a heredoc fed to bash) writes a file, or runs anything but a reader,
+# a listed check or a build (R9), a hint goes with the command's writes: no path to judge as protected (that is the
+# nested text's own reading), but a ship after it in the same command does not publish the folder that was checked
+# (see Test-WritesBefore).
+function Add-NestedHint($writes, $n, $b, $rules, $ctx = $null) {
+  if ($n.mode -ne 'full') { return }
+  $only = $null -ne $ctx -and $n.shell -eq 'bash' -and (Test-OnlyChecksBefore ([string]$n.text) $ctx)
+  if ($only -and -not (Test-TextWrites $n.text $n.shell $rules 0)) { return }
   [void]$writes.Add(@{ path = $script:ANY; hint = $true; reach = $false; literal = $false; cds = $b.cds; lost = $b.lost; ix = $b.ix; drives = $false; after = $false })
 }
 

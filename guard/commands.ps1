@@ -245,6 +245,23 @@ function Get-NestedContext($ctx, $n) {
   return $c
 }
 
+# The texts a command's rules are matched on. Shell text is judged on its rule text alone: the words of the simple
+# commands the reader understands, where a quoted argument, a heredoc body fed to a program that does not run it, a
+# commit message, a grep pattern and a comment are data, each one word that no pattern reads across. The raw text is
+# read too only where the reader is unsure (R1 asks there anyway; the raw text gives the sentence), and for
+# interpreter code (code mode), whose copy has no shell words.
+function Get-CommandPasses([string]$cmd, $read, [string]$mode) {
+  $ruleOnly = @{ text = $read.text; writes = $read.writes; rule = $true }
+  if ($mode -ne 'code' -and -not $read.unsure) { return , @($ruleOnly) }
+  $flat = Get-FlatCommand $cmd
+  $passes = [System.Collections.ArrayList]::new()
+  $same = $read.text -ceq $flat
+  [void]$passes.Add(@{ text = $flat; writes = $(if ($same) { $read.writes } else { $null }); rule = $same })
+  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null; rule = $false }) }
+  if (-not $same) { [void]$passes.Add($ruleOnly) }
+  return , @($passes)
+}
+
 # A command is read three ways, and any one can ask: with each continued line as spaces (PowerShell reads a `
 # line break as a space), with it removed (Bash joins a word split by \ and a line break), and as its shell reads
 # its words (see Get-RuleText). A write to a protected path asks. The texts its words run inside ($( ), bash -c and
@@ -256,29 +273,25 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   if (-not $mode) { $mode = 'full' }
   Set-CommandContext $cmd $ctx $depth $mode
   $full = $mode -eq 'full'
-  $flat = Get-FlatCommand $cmd
   $read = Get-RuleText $cmd $shell $rules $ctx
-  $passes = [System.Collections.ArrayList]::new()
-  $same = $read.text -ceq $flat
-  [void]$passes.Add(@{ text = $flat; writes = $(if ($same) { $read.writes } else { $null }); rule = $same })
-  if ($flat -cne $cmd) { [void]$passes.Add(@{ text = ($cmd -replace '[\\`]\r?\n', ''); writes = $null; rule = $false }) }
-  if (-not $same) { [void]$passes.Add(@{ text = $read.text; writes = $read.writes; rule = $true }) }
-  foreach ($p in $passes) {
+  foreach ($p in (Get-CommandPasses $cmd $read $mode)) {
     $gits = if ($p.rule) { , $read.gits } else { $null }
     $v = Test-CommandText $p.text $rules $ctx $remote $p.writes $p.rule $gits
     if ($v.verdict -ne 'allow') { return $v }
   }
   if ($read.send) { return (New-Verdict 'ask' 'send' $rules.Code.connectSay) }
-  if ($full -and $read.writes.Count -gt 0) {
-    $v = Test-ShellWrites $read.writes $rules $ctx
-    if ($v.verdict -ne 'allow') { return $v }
-  }
+  # The shell text a command runs is judged before its writes, as the raw text once was: a push inside it reads as the
+  # ship it is, whatever else the command's arguments name.
   $loose = [System.Collections.ArrayList]::new()
   foreach ($n in $read.nested) {
     if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
     if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx ([bool]$n['args']); if ($v) { return $v }; continue }
     if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
     $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
+    if ($v.verdict -ne 'allow') { return $v }
+  }
+  if ($full -and $read.writes.Count -gt 0) {
+    $v = Test-ShellWrites $read.writes $rules $ctx
     if ($v.verdict -ne 'allow') { return $v }
   }
   # Unsure always asks, in full and loose mode alike (code mode is no shell text; the capability scan reads it).
