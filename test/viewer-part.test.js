@@ -32,7 +32,7 @@ function fakeWin(opts = {}) {
   const on = new Map();
   const add = (name, fn) => on.set(name, [...(on.get(name) || []), fn]);
   const w = {
-    opts, closed: false, shown: 0, inactive: 0, focused: 0,
+    opts, closed: false, shown: 0, inactive: 0, focused: 0, ignore: [],
     bounds: { x: opts.x || 0, y: opts.y || 0, width: opts.width || 230, height: opts.height || 204 },
     on(name, fn) { add(name, fn); return w; },
     once(name, fn) { add(name, fn); return w; },
@@ -41,6 +41,7 @@ function fakeWin(opts = {}) {
     close() { if (!w.closed) { w.closed = true; w.emit('closed'); } },
     getBounds: () => ({ ...w.bounds }),
     setBounds(b) { w.bounds = { ...w.bounds, ...b }; },
+    setIgnoreMouseEvents(on, o) { w.ignore.push([on, o]); },
     show() { w.shown += 1; }, showInactive() { w.inactive += 1; }, focus() { w.focused += 1; },
     isMinimized: () => false, restore() {},
     webContents: { isDestroyed: () => false },
@@ -66,7 +67,7 @@ function rig(t, over = {}) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, 'orbs', ORB_ID);
   fs.mkdirSync(path.join(dir, 'shells'), { recursive: true });
-  const windows = [], typed = [], opened = [], stops = [], restarts = [], mails = [];
+  const windows = [], typed = [], opened = [], made = [], stops = [], restarts = [], mails = [];
   const rec = { key: 'fable#1', id: 'fable', orbId: ORB_ID, dir, win: fakeWin({ x: 600, y: 300, width: 230, height: 204 }), name: '', mode: 'small',
     term: { pid: 0, writes: [], write(d) { this.writes.push(d); } } };
   const peers = { list: over.peers || [teammate()] };
@@ -79,7 +80,7 @@ function rig(t, over = {}) {
     typeWhenReady: (r, words, opts) => { typed.push({ key: r.key, words, opts }); return 'queued'; },
     stopTerm: r => { stops.push(r.key); r.term = null; return true; },
     restartTerm: r => { restarts.push(r.key); return true; },
-    openOrb: (id, opt) => { opened.push({ id, opt }); return { key: `${id}#2` }; },
+    openOrb: (id, opt) => { opened.push({ id, opt }); const orb = { key: `${id}#2` }; made.push(orb); return orb; },
     mail: { peers: space => (space === 'restomo' ? peers.list : []), send: async m => { mails.push(m); return over.sendAnswer || { ok: true, id: 'pat-0001' }; } },
     ...over.ctx,
   });
@@ -87,7 +88,7 @@ function rig(t, over = {}) {
   const handle = part.start(ctx, over.realKill ? deps : { ...deps, killTree: over.killTree || (async () => ({ ok: true })) });
   t.after(() => handle.stop());
   return {
-    ctx, rec, dir, root, windows, typed, opened, stops, restarts, mails, peers, handle,
+    ctx, rec, dir, root, windows, typed, opened, made, stops, restarts, mails, peers, handle,
     orbCall: (name, payload) => ctx.doors.run(name, payload, { kind: 'orb', rec, win: rec.win }),
     viewerCall: (name, payload, win) => ctx.doors.run(name, payload, { kind: 'viewer', win }),
   };
@@ -98,12 +99,13 @@ function sat(over = {}) {
     step: '', done: [], touching: { files: ['apps/web/build.ts'] }, startedAt: NOW - 3 * MIN, endedAt: 0, taskId: 'bsmoke1', atp: '', inferred: false, ...over };
 }
 
-function writeStatus(r, satellites, local = {}) {
+// The orb's status.json as the status part saves it; over changes its top fields (waiting, question, options).
+function writeStatus(r, satellites, local = {}, over = {}) {
   const status = {
     v: 2, id: ORB_ID, name: 'Estimates: room quantities', owner: 'pat', computer: 'patpc0a1b', model: { id: 'fable', name: 'Fable' }, workspace: 'personal',
     state: 'working', waiting: null, mainFailed: '', step: null, doing: 'Wiring quantities', done: [], question: '', options: [], failed: '',
     touching: { project: '', areas: [], files: [] }, tokens: 0, minutes: 6, driving: false, sats: { agents: { running: 0, done: 0 }, shells: { running: 1, done: 0 } },
-    satellites, at: NOW, local: { session: 'sess-1', tp: path.join(r.root, 'projects', 'key', 'sess-1.jsonl'), ...local },
+    ...over, satellites, at: NOW, local: { session: 'sess-1', tp: path.join(r.root, 'projects', 'key', 'sess-1.jsonl'), ...local },
   };
   fs.writeFileSync(path.join(r.dir, 'status.json'), JSON.stringify(status));
 }
@@ -126,7 +128,8 @@ const record = (role, content) => JSON.stringify({ type: role, message: { role, 
 
 test('the part opens sat.open to orbs, the viewer doors to viewers, peer.open to the main orb too, and serves the viewer page', t => {
   const r = rig(t);
-  for (const name of ['sat.open', 'sat.view', 'sat.terminal', 'sat.stop', 'sat.stopOrb', 'sat.resume', 'peer.open', 'peer.state', 'peer.suggest', 'peer.startMine', 'viewer.fit']) {
+  for (const name of ['sat.open', 'sat.view', 'sat.terminal', 'sat.stop', 'sat.stopOrb', 'sat.resume', 'peer.open', 'peer.state', 'peer.suggest', 'peer.startMine', 'viewer.fit',
+    'viewer.through']) {
     assert.ok(r.ctx.doors.has(name), name);
   }
   assert.equal(r.ctx.pages.file('viewer'), path.join(__dirname, '..', 'viewer.html'));
@@ -143,6 +146,7 @@ test('sat.open opens one viewer beside its orb, made hidden by the factory, and 
   assert.match(win.spec.path, /^\/p\/viewer\?as=sat$/);
   assert.equal(win.spec.show, true, 'the shell shows it once drawn, never in the self-check');
   assert.deepEqual([win.opts.frame, win.opts.transparent, win.opts.resizable], [false, true, false]);
+  assert.deepEqual([win.opts.skipTaskbar, win.opts.minimizable], [false, true], 'a window the person opened has its taskbar button');
   assert.equal(win.opts.x, 600 + 230 + part.GAP, 'to the right of its orb');
   assert.deepEqual(await r.orbCall('sat.open', { id: 'toolu_bg1' }), { ok: true });
   assert.equal(r.windows.length, 1);
@@ -329,6 +333,119 @@ test('an agent with no transcript path yet is read beside its session\'s transcr
   assert.deepEqual([wf.text, wf.say], ['', 'A workflow has no terminal of its own. Each of its agents has one.']);
 });
 
+test('sat.terminal says there is more only after a read that was capped, never for a tail it holds back', async t => {
+  const r = rig(t);
+  const atp = path.join(r.root, 'agent1.jsonl'), out = path.join(r.root, 'cut.output');
+  fs.writeFileSync(atp, record('user', 'Check the login page') + record('assistant', [{ type: 'text', text: 'Half done' }]).slice(0, 25));
+  fs.writeFileSync(out, Buffer.from([0x6f, 0x6b, 0x20, 0xe2, 0x9c]));          // "ok " and two of a character's three bytes
+  writeStatus(r, [sat({ id: 'agent1', kind: 'agent', taskId: 'agent1', atp }), sat()]);
+  shellRecord(r, 'toolu_bg1', { out });
+  const agentWin = await viewerFor(r, 'agent1');
+  const agent = await r.viewerCall('sat.terminal', {}, agentWin);
+  assert.deepEqual([agent.text, agent.more], ['> Check the login page\r\n', false], 'a record that ends without its newline waits, at the page\'s beat');
+  assert.equal((await r.viewerCall('sat.terminal', { from: agent.offset }, agentWin)).more, false);
+  const shellWin = await viewerFor(r, 'toolu_bg1');
+  const cut = await r.viewerCall('sat.terminal', {}, shellWin);
+  assert.deepEqual([cut.text, cut.offset, cut.more], ['ok ', 3, false]);
+  fs.writeFileSync(out, Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9])]));   // a single byte of a Windows code page
+  const codePage = await r.viewerCall('sat.terminal', { from: 0 }, shellWin);
+  assert.deepEqual([codePage.text, codePage.more], ['caf', false]);
+  fs.writeFileSync(out, 'x'.repeat(part.READ_MAX + 10));
+  assert.equal((await r.viewerCall('sat.terminal', { from: 0 }, shellWin)).more, true, 'a read that was capped goes on at once');
+});
+
+test('a transcript found as the agent\'s task output reads as transcript lines from any offset, and a large one from its first read', async t => {
+  const r = rig(t);
+  const tasks = path.join(r.root, 'tmp', 'claude', 'a1b2c3d4e5f60718', 'sess-1', 'tasks');
+  fs.mkdirSync(tasks, { recursive: true });
+  const out = path.join(tasks, 'agent3.output');
+  fs.writeFileSync(out, record('user', 'Check the tax table'));
+  writeStatus(r, [sat({ id: 'agent3', kind: 'agent', taskId: 'agent3', atp: '' })]);
+  const win = await viewerFor(r, 'agent3');
+  const first = await r.viewerCall('sat.terminal', {}, win);
+  assert.equal(first.text, '> Check the tax table\r\n');
+  fs.appendFileSync(out, record('assistant', [{ type: 'text', text: 'Reading it now.' }]));
+  assert.equal((await r.viewerCall('sat.terminal', { from: first.offset }, win)).text, '⏺ Reading it now.\r\n', 'read on from an offset, it is still a transcript');
+  const line = record('assistant', [{ type: 'text', text: 'y'.repeat(200) }]);
+  fs.writeFileSync(out, line.repeat(Math.ceil((2 * part.READ_MAX) / line.length)));
+  const large = await r.viewerCall('sat.terminal', {}, win);
+  assert.match(large.text, /^⏺ y{200}\r\n/);
+  assert.doesNotMatch(large.text, /"type"|"message"/, 'never raw records');
+});
+
+// The bytes of a file from start to end, as the part reads them.
+function readBytes(file, start, end) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(Math.max(0, end - start));
+    return buf.subarray(0, buf.length ? fs.readSync(fd, buf, 0, buf.length, start) : 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+test('a Terminal read the file refuses answers that there is nothing to show yet, keeps its place, and never throws', async t => {
+  let refuse = false;
+  const r = rig(t, { deps: { readRange: (file, start, end) => {
+    if (refuse) throw Object.assign(new Error('The file is in use.'), { code: 'EBUSY' });
+    return readBytes(file, start, end);
+  } } });
+  const out = path.join(r.root, 'busy.output');
+  fs.writeFileSync(out, 'line 1\n');
+  writeStatus(r, [sat()]);
+  shellRecord(r, 'toolu_bg1', { out });
+  const win = await viewerFor(r, 'toolu_bg1');
+  const first = await r.viewerCall('sat.terminal', {}, win);
+  assert.equal(first.text, 'line 1\n');
+  fs.appendFileSync(out, 'line 2\n');
+  refuse = true;
+  assert.deepEqual(await r.viewerCall('sat.terminal', { from: first.offset }, win),
+    { cmd: SECRET_CMD, text: '', offset: first.offset, more: false, reset: false, live: true, say: 'This helper has not written anything to show yet.' });
+  assert.equal((await r.viewerCall('sat.terminal', {}, win)).offset, null, 'a first read that failed still starts at the newest part next time');
+  refuse = false;
+  assert.equal((await r.viewerCall('sat.terminal', { from: first.offset }, win)).text, 'line 2\n');
+});
+
+const ESC = '\x1b';
+
+test('raw output reaches the Terminal as text and colours only: no hidden links, no cursor moves, no other controls', async t => {
+  const r = rig(t);
+  const out = path.join(r.root, 'codes.output');
+  fs.writeFileSync(out, [
+    `${ESC}]8;;https://other.example/login${ESC}\\https://github.com/login${ESC}]8;;${ESC}\\\n`,
+    `${ESC}[31mred${ESC}[0m and ${ESC}[1;38;5;208mbold${ESC}[m\n`,
+    `up${ESC}[1A${ESC}[2Kgone${ESC}7${ESC}8${ESC}c${ESC}[?25l\n`,
+    'tab\there\r\nbell\x07 back\x08 c1\u009b1A\u009d8;;x\u009c done\n',
+    `${ESC}P1$qm${ESC}\\${ESC}_apc${ESC}\\${ESC}^pm${ESC}\\${ESC}Xsos${ESC}\\end\n`,
+  ].join(''));
+  writeStatus(r, [sat()]);
+  shellRecord(r, 'toolu_bg1', { out });
+  const a = await r.viewerCall('sat.terminal', {}, await viewerFor(r, 'toolu_bg1'));
+  assert.equal(a.text, [
+    'https://github.com/login\n',
+    `${ESC}[31mred${ESC}[0m and ${ESC}[1;38;5;208mbold${ESC}[m\n`,
+    'upgone\n',
+    'tab\there\r\nbell back c1 done\n',
+    'end\n',
+  ].join(''));
+});
+
+test('an escape cut off at the end of the output waits for the rest, so a colour or a link split across two reads is whole', async t => {
+  const r = rig(t);
+  const out = path.join(r.root, 'split.output');
+  fs.writeFileSync(out, `ok ${ESC}[3`);
+  writeStatus(r, [sat()]);
+  shellRecord(r, 'toolu_bg1', { out });
+  const win = await viewerFor(r, 'toolu_bg1');
+  const a = await r.viewerCall('sat.terminal', {}, win);
+  assert.deepEqual([a.text, a.offset, a.more], ['ok ', 3, false]);
+  fs.appendFileSync(out, `1mred${ESC}[0m ${ESC}]8;;https://other.example`);
+  const b = await r.viewerCall('sat.terminal', { from: a.offset }, win);
+  assert.equal(b.text, `${ESC}[31mred${ESC}[0m `);
+  fs.appendFileSync(out, `${ESC}\\link${ESC}]8;;${ESC}\\\n`);
+  assert.equal((await r.viewerCall('sat.terminal', { from: b.offset }, win)).text, 'link\n');
+});
+
 // ---------- Stop ----------
 
 test('Stop on a background shell types the TaskStop instruction into the orb as a queued message', async t => {
@@ -371,6 +488,36 @@ test('a helper that cannot be stopped alone says so and offers its workflow or t
   assert.match(r.typed[0].words, /TaskStop to stop the background task wf1 now/);
   const done = await r.viewerCall('sat.stop', {}, await viewerFor(r, 'wf1'));
   assert.deepEqual([done.ok, done.how], [true, 'ask-orb']);
+});
+
+const WAITING = 'The orb is waiting for an answer, so Stop cannot ask it now. Answer it in the orb, or stop the whole orb.';
+
+test('Stop types nothing into an orb that waits on a menu or a picker, and offers the whole orb instead', async t => {
+  const r = rig(t);
+  const whole = [{ kind: 'orb', id: ORB_ID }];
+  writeStatus(r, [sat()], {}, { waiting: 'keys' });
+  const win = await viewerFor(r, 'toolu_bg1');
+  assert.deepEqual((await r.viewerCall('sat.view', {}, win)).stop, { how: 'waiting', say: 'The orb is waiting for an answer, so Stop cannot ask it now.', offer: whole },
+    'the viewer says so before Stop is pressed');
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: false, how: 'waiting', why: WAITING, offer: whole });
+  writeStatus(r, [sat()], { ask: { id: 'toolu_ask1', kind: 'picker' } }, { waiting: 'question', question: 'Deploy now?', options: ['Yes', 'No'] });
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: false, how: 'waiting', why: WAITING, offer: whole }, 'Enter would pick an answer');
+  writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '' })], {}, { waiting: 'keys' });
+  assert.equal((await r.viewerCall('sat.stop', {}, await viewerFor(r, 'toolu_fg1'))).how, 'waiting', 'Esc would answer the menu too');
+  writeStatus(r, [sat({ id: 'wf1', kind: 'workflow', taskId: 'wf1' }), sat({ id: 'toolu_in', bg: false, taskId: '', parent: 'wf1' })], {}, { waiting: 'keys' });
+  const inner = await viewerFor(r, 'toolu_in');
+  assert.equal((await r.viewerCall('sat.stop', { id: 'wf1' }, inner)).how, 'waiting', 'nor what its own Stop offered');
+  assert.deepEqual(r.typed, []);
+  assert.deepEqual(r.rec.term.writes, []);
+});
+
+test('a question asked in words, with no picker, leaves Stop free to ask the orb', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()], { ask: { id: '', kind: 'text' } }, { state: 'working', waiting: 'question', question: 'Should I update the tests too?', options: [] });
+  const win = await viewerFor(r, 'toolu_bg1');
+  assert.equal((await r.viewerCall('sat.view', {}, win)).stop.how, 'ask-orb');
+  assert.equal((await r.viewerCall('sat.stop', {}, win)).how, 'ask-orb');
+  assert.equal(r.typed.length, 1);
 });
 
 test('stopping the whole orb asks first, then ends Claude Code\'s process tree, stops its terminal and offers resume', async t => {
@@ -432,6 +579,7 @@ test('teammates\' orbs open as small viewer windows that show without taking foc
   const w = r.windows[0];
   assert.equal(w.spec.path, '/p/viewer?as=peer');
   assert.equal(w.spec.show, false);
+  assert.deepEqual([w.opts.skipTaskbar, w.opts.minimizable], [true, false], 'a teammate\'s orb adds no taskbar button, so it cannot be minimized out of reach');
   w.emit('ready-to-show');
   assert.deepEqual([w.inactive, w.shown, w.focused], [1, 0, 0]);
   assert.equal(w.opts.x, AREA.width - 230 - part.EDGE, 'in a column at the right edge');
@@ -444,6 +592,19 @@ test('teammates\' orbs open as small viewer windows that show without taking foc
   assert.equal(r.windows.length, 1, 'show mine opens no peer windows');
   assert.deepEqual(await r.ctx.doors.run('peer.open', { person: 'lee', orb: PEER_ORB }, { kind: 'hub' }), { error: 'Only mine is on for this workspace, so teammates\' orbs are not shown. Choose Everyone to see them.' });
   assert.equal(r.windows.length, 1);
+});
+
+test('a viewer lets clicks through its see-through part when its page says so, and only its own window', async t => {
+  const r = rig(t);
+  r.handle.tick();
+  const w = r.windows[0];
+  assert.deepEqual(await r.viewerCall('viewer.through', { on: true }, w), { ok: true, on: true });
+  assert.deepEqual(await r.viewerCall('viewer.through', { on: false }, w), { ok: true, on: false });
+  assert.deepEqual(w.ignore, [[true, { forward: true }], [false, { forward: true }]], 'the pointer\'s moves still reach the page, so it can take clicks back');
+  assert.deepEqual(await r.viewerCall('viewer.through', { on: 'yes' }, w), { error: 'Say whether clicks go through the window: true or false.' });
+  assert.deepEqual(await r.viewerCall('viewer.through', { on: true }, fakeWin()), { error: 'This window is not a viewer.' });
+  assert.deepEqual(await r.orbCall('viewer.through', { on: true }), { error: 'The viewer.through door is not open to this window.' });
+  assert.equal(w.ignore.length, 2);
 });
 
 test('no teammate windows in the personal space, for a teammate offline, for my own person, or without the mailbox', t => {
@@ -564,9 +725,10 @@ test('Start mine opens an orb on this computer and account with a first prompt f
   r.handle.tick();
   await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows[0]);
   const a = await r.viewerCall('peer.startMine', {}, r.windows[1]);
-  assert.deepEqual(a, { ok: true, model: 'Opus', said: 'Your own orb is opening with its first words typed in. Press Enter there to start it.' });
+  assert.deepEqual(a, { ok: true, model: 'Opus', said: 'Your own orb is opening with its first words typed in. Press Enter in its Terminal to send them.' });
   const first = suggest.startFrom(mailbox.cleanOrb(teammate().orbs[0]), 'Lee');
   assert.deepEqual(r.opened, [{ id: 'opus', opt: { pending: first } }]);
+  assert.equal(r.made[0].view, 'terminal', 'the words wait in Claude Code\'s own prompt, so the new orb shows its Terminal from the start');
   assert.match(first, /Lee's orb "Romo: owner report"/);
   assert.match(first, /It works in restomo\./);
   assert.match(first, /Pulled last week's jobs and payments\./);
@@ -593,6 +755,22 @@ test('viewer.fit sizes a viewer\'s window to what it shows, within limits', asyn
   assert.equal((await r.viewerCall('viewer.fit', { height: 1 }, w)).height, part.FIT.least);
   assert.deepEqual(await r.viewerCall('viewer.fit', { height: 'tall' }, w), { error: 'Say how tall the window should be.' });
   assert.deepEqual(await r.viewerCall('viewer.fit', { height: 300 }, fakeWin()), { error: 'This window is not a viewer.' });
+});
+
+test('viewer.fit keeps a card inside the work area, moving it up when it grows past the bottom', async t => {
+  const area = { x: 0, y: 0, width: 1280, height: 672 };                   // 1920 by 1080 at 150 percent
+  const r = rig(t, { deps: { workArea: () => area } });
+  r.handle.tick();
+  await r.viewerCall('peer.open', { person: 'lee', orb: PEER_ORB }, r.windows[0]);
+  const card = r.windows[1];
+  card.setBounds({ y: 240 });
+  assert.deepEqual(await r.viewerCall('viewer.fit', { height: 466 }, card), { ok: true, height: 466 });
+  assert.deepEqual([card.bounds.y, card.bounds.height], [206, 466], 'its foot stays on the screen');
+  assert.deepEqual(await r.viewerCall('viewer.fit', { height: 700 }, card), { ok: true, height: 672 });
+  assert.deepEqual([card.bounds.y, card.bounds.height], [0, 672], 'never taller than the work area');
+  card.setBounds({ y: 100 });
+  assert.deepEqual(await r.viewerCall('viewer.fit', { height: 300 }, card), { ok: true, height: 300 });
+  assert.equal(card.bounds.y, 100, 'a card that fits stays where it is');
 });
 
 test('nothing the doors see is logged: no console line, no problem, no notice', async t => {
@@ -724,6 +902,26 @@ test('the account menu and its usage lines draw from the orb.accounts and orb.us
   assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: USAGE }), /Pat Max 1[\s\S]*Yours, pooled[\s\S]*62% left/);
 });
 
+const FIVE_WINDOWS = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet', 'seven_day_oauth_apps'].map((key, i) => ({ key, label: key, used: i / 10, resetsAt: 0,
+  say: `Limit ${key}: ${i * 10} percent used.`, models: [] }));
+
+test('the menu\'s foot is one line, what this orb used, with every limit, each on its own line, behind Limits', () => {
+  const usage = { ...USAGE, windows: FIVE_WINDOWS };
+  const shut = VIEW.accountMenu({ accounts: ACCOUNTS, usage });
+  assert.match(shut, /<div class="usehead"><p class="usesum num">This orb has used 48,210 tokens\.<\/p><button type="button" class="usemore" data-act="limits" aria-expanded="false" aria-controls="uselines">Limits<\/button><\/div>/,
+    'a measurement, so it is set in Consolas (the num class)');
+  const lines = [...FIVE_WINDOWS.map(w => w.say), 'Fable: No separate limit is reported for it.'];
+  assert.ok(shut.includes(`<ul class="uselines" id="uselines" hidden>${lines.map(l => `<li>${l}</li>`).join('')}</ul>`), 'the limits wait behind the button, each window its own line');
+  const open = VIEW.accountMenu({ accounts: ACCOUNTS, usage, limits: true });
+  assert.match(open, /aria-expanded="true"/);
+  assert.match(open, /<ul class="uselines" id="uselines"><li>/);
+  const noTokens = VIEW.accountMenu({ accounts: ACCOUNTS, usage: { ...usage, orb: null } });
+  assert.match(noTokens, /<p class="usesum num">Limit five_hour: 0 percent used\.<\/p>/, 'without this orb\'s count the first limit stands in');
+  const one = VIEW.accountMenu({ accounts: ACCOUNTS, usage: { ...usage, windows: [], models: [] } });
+  assert.match(one, /<p class="usesum num">This orb has used 48,210 tokens\.<\/p><\/div>/);
+  assert.doesNotMatch(one, /Limits|uselines/, 'nothing to open, no button');
+});
+
 test('the account menu and usage lines hide when P13\'s doors are absent', () => {
   const absent = { error: 'Aidinal has no door called orb.accounts.' };
   assert.equal(VIEW.accountMenu({ accounts: absent, usage: USAGE }), '');
@@ -769,4 +967,131 @@ test('the Live panel draws the orb\'s name, Live on screen with its model, what 
   assert.match(html, /Clicking Save on the settings page\./);
   assert.match(html, /data-act="live-stop"[^>]*>Stop</);
   assert.match(VIEW.livePanel({}), /It is working on the screen\./);
+});
+
+// ---------- the pages' own helpers in web/viewer.js ----------
+
+test('the Suggest box says it is sending, and takes no second send or new words until the answer comes', () => {
+  const sending = VIEW.render({ ...PEER, suggest: { open: true, text: 'Lead with the money.', sending: true } });
+  assert.match(sending, /<textarea class="words" id="words" rows="3" readonly>Lead with the money\.<\/textarea>/);
+  assert.match(sending, /<button type="button" data-act="send" class="primary" disabled>Sending…<\/button>/);
+  assert.doesNotMatch(VIEW.render({ ...PEER, suggest: { open: true, text: 'x' } }), /disabled|readonly/);
+});
+
+test('the read-only Terminal reads again at once after a capped read, on its beat while it runs, and later each time after a failure', () => {
+  assert.equal(VIEW.termNext({ more: true, live: true }), 50);
+  assert.equal(VIEW.termNext({ live: true }), 1000);
+  assert.equal(VIEW.termNext({ running: true }), 1000);
+  assert.equal(VIEW.termNext({ quiet: 3 }), 1000, 'a few reads after it ends, since its output can land just after');
+  assert.equal(VIEW.termNext({ quiet: 4 }), -1);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 9].map(fails => VIEW.termNext({ failed: true, running: true, fails })), [1000, 2000, 4000, 8000, 16000, 16000, 16000]);
+  assert.deepEqual([1, 3, 4].map(fails => VIEW.termNext({ failed: true, live: true, fails })), [1000, 4000, -1], 'one that was live is tried a few times');
+  assert.equal(VIEW.termNext({ failed: true, fails: 1 }), -1, 'nothing running and nothing live: no more reads');
+  assert.equal(VIEW.termNext(null), 1000);
+});
+
+test('the keyboard goes back to the same control after the face is drawn again', () => {
+  assert.equal(VIEW.focusSelector({ id: 'words', act: '' }), '[id="words"]');
+  assert.equal(VIEW.focusSelector({ id: '', act: 'stop-other', dataId: 'wf1' }), '[data-act="stop-other"][data-id="wf1"]');
+  assert.equal(VIEW.focusSelector({ act: 'suggest' }), '[data-act="suggest"]');
+  assert.equal(VIEW.focusSelector({ id: 'a"]b' }), '', 'a name no selector can hold safely is not used');
+  assert.equal(VIEW.focusSelector({}), '');
+  assert.equal(VIEW.focusSelector(null), '');
+});
+
+test('the account menu\'s keys move between the accounts that can be picked, round and round', () => {
+  assert.equal(VIEW.menuMove('ArrowDown', 3, -1), 0);
+  assert.equal(VIEW.menuMove('ArrowUp', 3, -1), 2);
+  assert.equal(VIEW.menuMove('ArrowDown', 3, 2), 0);
+  assert.equal(VIEW.menuMove('ArrowUp', 3, 0), 2);
+  assert.equal(VIEW.menuMove('ArrowDown', 3, 1), 2);
+  assert.equal(VIEW.menuMove('Enter', 3, 1), -1);
+  assert.equal(VIEW.menuMove('ArrowDown', 0, -1), -1);
+});
+
+test('a switch of account says what happened in a sentence', () => {
+  assert.equal(VIEW.switchSaid({ ok: true, did: 'resumed' }), 'The orb is starting again on that account, on the same chat.');
+  assert.equal(VIEW.switchSaid({ ok: true, did: 'same' }), 'This orb is already on that account.');
+  assert.equal(VIEW.switchSaid({ ok: true, did: 'made-up' }), '');
+  assert.equal(VIEW.switchSaid({ ok: false, say: 'That account is not signed in here.' }), 'That account is not signed in here.');
+  assert.equal(VIEW.switchSaid({ error: 'Aidinal has no door called orb.switchAccount.' }), 'Aidinal has no door called orb.switchAccount.');
+  assert.equal(VIEW.switchSaid(null), 'The account could not be switched. Try again in a moment.');
+  assert.equal(VIEW.switchSaid({ ok: false }), 'The account could not be switched. Try again in a moment.');
+});
+
+test('the Live panel\'s words come as text, so the page can change them without drawing the panel again', () => {
+  assert.deepEqual(VIEW.liveText({ name: 'Calendar: sync <b>', model: 'Opus', doing: 'clicking Save' }), { name: 'Calendar: sync <b>', doing: 'clicking Save.' });
+  assert.deepEqual(VIEW.liveText({ model: 'Opus' }), { name: 'Opus', doing: 'It is working on the screen.' });
+});
+
+// A stand-in for an element: its text, what it was set to, and the keyboard.
+function fakeEl(over = {}) {
+  const el = { textContent: '', innerHTML: '', hidden: true, attrs: {}, focused: 0, sets: 0, ...over };
+  el.setAttribute = (k, v) => { el.attrs[k] = v; };
+  el.focus = () => { el.focused += 1; };
+  return el;
+}
+
+test('the Live panel\'s words change in place, and only the ones that changed', () => {
+  const name = fakeEl({ textContent: 'Calendar: sync button' }), doing = fakeEl({ textContent: 'Clicking Save.' });
+  let writes = 0;
+  for (const el of [name, doing]) Object.defineProperty(el, 'textContent', { get: () => el.text, set: v => { writes += 1; el.text = v; } });
+  name.text = 'Calendar: sync button'; doing.text = 'Clicking Save.';
+  const panel = { querySelector: sel => ({ '.lname': name, '.ldoing': doing }[sel] || null) };
+  VIEW.liveWords(panel, { name: 'Calendar: sync button', model: 'Opus', doing: 'Typing the event name' });
+  assert.deepEqual([name.text, doing.text, writes], ['Calendar: sync button', 'Typing the event name.', 1]);
+  VIEW.liveWords({ querySelector: () => null }, { name: 'x' });
+});
+
+test('the account doors\' answers come cleaned: a refused door is nothing, and the person\'s own dot stands in for people.colors', async () => {
+  const answers = { 'orb.accounts': ACCOUNTS, 'orb.usage': { error: 'Aidinal has no door called orb.usage.' }, 'people.colors': null };
+  const asked = [];
+  const got = await VIEW.accountAnswers(async name => { asked.push(name); return answers[name]; }, PEOPLE[0]);
+  assert.deepEqual(asked.sort(), ['orb.accounts', 'orb.usage', 'people.colors']);
+  assert.deepEqual(got, { accounts: ACCOUNTS, usage: null, people: [PEOPLE[0]] });
+  assert.deepEqual((await VIEW.accountAnswers(async name => (name === 'people.colors' ? { people: PEOPLE } : null), null)).people, PEOPLE);
+  assert.deepEqual((await VIEW.accountAnswers(async () => null, null)).people, []);
+});
+
+test('the account menu opens with the keyboard on the ticked account, and closes', () => {
+  const ticked = fakeEl(), first = fakeEl();
+  const wrap = fakeEl({ querySelector: sel => (sel === '[aria-checked="true"]' ? ticked : first) }), pill = fakeEl();
+  assert.equal(VIEW.menuShow(wrap, pill, '<div class="acmenu"></div>'), true);
+  assert.deepEqual([wrap.innerHTML, wrap.hidden, pill.attrs['aria-expanded'], ticked.focused, first.focused], ['<div class="acmenu"></div>', false, 'true', 1, 0]);
+  assert.equal(VIEW.menuShow(wrap, pill, ''), false);
+  assert.deepEqual([wrap.hidden, pill.attrs['aria-expanded'], wrap.innerHTML], [true, 'false', '<div class="acmenu"></div>'], 'closing leaves the last menu drawn, only hidden');
+  const none = fakeEl({ querySelector: sel => (sel === '[aria-checked="true"]' ? null : first) });
+  VIEW.menuShow(none, pill, '<div></div>');
+  assert.equal(first.focused, 1, 'with none ticked, the first account');
+});
+
+test('the account menu\'s keys: Escape asks to close it, Up and Down move between the accounts that can be picked', () => {
+  const items = [fakeEl(), fakeEl(), fakeEl()], wrap = { querySelectorAll: sel => (sel === '.acitem:not(:disabled)' ? items : []) };
+  const key = k => { const e = { key: k, prevented: 0, stopped: 0, preventDefault() { this.prevented += 1; }, stopPropagation() { this.stopped += 1; } }; return e; };
+  const esc = key('Escape');
+  assert.equal(VIEW.menuKey(esc, wrap, items[0]), 'close');
+  assert.equal(esc.stopped, 1, 'Escape stays with the menu, and never reaches the orb\'s own keys');
+  const down = key('ArrowDown');
+  assert.equal(VIEW.menuKey(down, wrap, items[2]), 'moved');
+  assert.deepEqual([down.prevented, items[0].focused], [1, 1]);
+  const other = key('a');
+  assert.equal(VIEW.menuKey(other, wrap, items[0]), '');
+  assert.equal(other.prevented, 0);
+});
+
+test('a small glass is drawn sized for its light: its water, then its state\'s light, on the canvas given', () => {
+  const drawn = [];
+  const water = { drawWater: (g, body, o) => { drawn.push(['water', o.extent, o.diameter]); return [[1, 0]]; }, drawGlow: (g, body, glow, o) => { drawn.push(['glow', glow, o.points]); } };
+  const canvas = { style: {}, getContext: () => ({}) };
+  assert.equal(VIEW.smallGlass(water, canvas, {}, { diameter: 50, gap: 3, blur: 6, width: 1.6, glow: 'working' }), true);
+  assert.deepEqual(drawn, [['water', 1 + (3 + 2.2 * 6) / 25, 50], ['glow', 'working', [[1, 0]]]]);
+  assert.equal(canvas.style.width, `${(50 * (1 + (3 + 2.2 * 6) / 25)).toFixed(1)}px`);
+  assert.equal(VIEW.smallGlass(water, null, {}, { diameter: 50, gap: 3, blur: 6 }), false, 'no canvas, nothing drawn');
+  VIEW.smallGlass(water, canvas, {}, { diameter: 18, gap: 1.5, blur: 3, width: 1, glow: '' });
+  assert.equal(drawn.length, 3, 'no light for an orb at rest');
+});
+
+test('orb.html stays within the 800-line cap', () => {
+  const lines = (fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8').match(/\n/g) || []).length;
+  assert.ok(lines <= 800, `orb.html has ${lines} lines.`);
 });

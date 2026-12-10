@@ -135,6 +135,9 @@
   .suggest .words { display:block; width:100%; min-height:76px; resize:none; padding:10px 12px; border-radius:12px; border:1px solid #3b5346; background:rgba(0,0,0,.28);
                     color:#eef2ed; caret-color:#c2efd0; font:13.5px/1.4 "Segoe UI",sans-serif; user-select:text; -webkit-user-select:text; }
   .suggest .words::placeholder { color:#7d9188; }
+  /* while a suggestion is on its way: the words held, and Send waiting */
+  .suggest .words[readonly] { color:#b8c8bf; }
+  .acts button:disabled { cursor:default; opacity:.7; }
   .suggest .acts { justify-content:flex-end; margin-top:12px; }
   .suggest .acts .hint { margin-right:auto; font-size:11.5px; color:#8fa59a; }
   .sent { margin-top:13px; padding-top:10px; border-top:1px solid #2a3a33; }
@@ -150,54 +153,103 @@
 <script src="/x/xterm.js"></script>
 <script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
+<script src="/x/water-loop.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/viewer.js"></script>
 <script>
-const Q = new URLSearchParams(location.search), AS = ['sat', 'peer', 'card'].includes(Q.get('as')) ? Q.get('as') : 'sat', shell = window.aidinal;
-const $ = s => document.querySelector(s), VIEW = window.AidinalViewerPage, WATER = window.AidinalWater;
+const T = '__TOKEN__', Q = new URLSearchParams(location.search), AS = ['sat', 'peer', 'card'].includes(Q.get('as')) ? Q.get('as') : 'sat', shell = window.aidinal;
+const $ = s => document.querySelector(s), VIEW = window.AidinalViewerPage, WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
-const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, TERM_MS = 1000, DIAMETER = { sat: 440, peer: 116 }, DONE_MOST = 8;
-let st = { as: AS, tab: 'plain', stop: null }, term = null, fit = null, offset = null, termTimer = 0, look = WATER.readLook({}), busy = false;
+const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, DIAMETER = { sat: 440, peer: 116 }, DONE_MOST = 8, HEX = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac';
+let st = { as: AS, tab: 'plain', stop: null }, term = null, fit = null, offset = null, termTimer = 0, busy = false;
 document.body.classList.add('as-' + AS);
 if (Q.has('test')) document.body.classList.add('test');
 
-/* ---------- the water: drawn still, in the helper's or the teammate's own glass, with its state's light ---------- */
-const pen = $('#water').getContext('2d'), still = WATER.waterBody();
-function drawWater(color, glow) {
-  const d = DIAMETER[AS] || DIAMETER.sat, open = AS === 'sat';
-  const view = WATER.orbView({ open, look, diameter: d, side: Math.min(innerWidth, innerHeight) });
-  document.body.style.setProperty('--d', d + 'px'); document.body.style.setProperty('--x', String(view.extent));
-  const o = { ...view, diameter: d, dpr: Math.min(devicePixelRatio || 1, 2), phase: 0, index: 0, color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#9fb4ac', paused: true, angles: WATER.makeAngles(96) };
-  const points = WATER.drawWater(pen, still, o);
-  if (glow) WATER.drawGlow(pen, still, glow, { ...o, points });
-}
+/* ---------- the water: Brady's drop from lib/water.js, in the helper's or the teammate's own glass, with its state's
+   light. As an orb's does, it moves while it works, and is still otherwise, while hidden, or with reduced motion. ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), pen = $('#water').getContext('2d'), angles = new Map();
+let look = WATER.readLook({}), reduce = 'system', drop = WATER.waterBody(), glass = { color: '', glow: '' }, view = null;
+let phase = 0, stamp = 0, frameId = 0, level = 0, counters = {};
+const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
 const glowOf = s => (s === 'working' ? 'working' : ['question', 'keys', 'failed'].includes(s) ? 'needs' : '');
+const drawsGlass = () => AS !== 'card' || Boolean(document.getElementById('miniGlass'));   // a card's only glass is in its Suggest box
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), working: glass.glow === 'working' && drawsGlass(), energy: WATER.energy(drop) });
+function sizeGlass() {
+  const d = DIAMETER[AS] || DIAMETER.sat;
+  view = WATER.orbView({ open: AS === 'sat', look, diameter: d, side: Math.min(innerWidth, innerHeight) });
+  document.body.style.setProperty('--d', d + 'px'); document.body.style.setProperty('--x', String(view.extent));
+}
+// Nothing is drawn until the first answer gives the glass its colour.
+function drawWater() {
+  if (AS === 'card' || !glass.color) return;
+  const lv = LOOP.LEVELS[level], o = { ...view, diameter: DIAMETER[AS] || DIAMETER.sat, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color,
+    paused: still(), angles: anglesFor(lv.samples) };
+  const points = WATER.drawWater(pen, drop, o);
+  if (glass.glow) WATER.drawGlow(pen, drop, glass.glow, { ...o, points });
+}
 // The teammate's orb in the Suggest box: a small drop of its own glass with its state's light.
 const MINI = 18;
 function drawMini() {
-  const c = $('#miniGlass');
-  if (!c || !st.orb) return;
-  const gap = 1.5, blur = 3, extent = 1 + (gap + 2.2 * blur) / (MINI / 2);
-  c.style.width = c.style.height = (MINI * extent).toFixed(1) + 'px';
-  const g = c.getContext('2d'), body = WATER.waterBody(), glow = glowOf(st.orb.state);
-  const o = { diameter: MINI, dpr: Math.min(devicePixelRatio || 1, 2), phase: 0, index: 0, color: /^#[0-9a-f]{6}$/i.test(st.color) ? st.color : '#9fb4ac', paused: true, angles: WATER.makeAngles(48), extent };
-  const points = WATER.drawWater(g, body, o);
-  if (glow) WATER.drawGlow(g, body, glow, { ...o, points, gap, blur, width: 1 });
+  if (st.orb && glass.color) VIEW.smallGlass(WATER, $('#miniGlass'), drop, { diameter: MINI, gap: 1.5, blur: 3, width: 1, glow: glass.glow, color: glass.color, phase,
+    index: 0, paused: still(), angles: anglesFor(48), dpr: Math.min(devicePixelRatio || 1, 2) });
 }
+function frame(now) {
+  const began = performance.now();
+  let dt = stamp ? Math.max(0, Math.min(2, (now - stamp) / 16.667)) : 1; stamp = now; phase += dt / 60;
+  while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0 }, s, { jiggle: look.jiggle }); dt -= s; }
+  drawWater(); drawMini();
+  const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
+  if (next.log) console.warn(next.log);
+  frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
+}
+// The loop runs only while something moves, and stops by itself.
+function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
+// A new glass or light is drawn at once, and moves while it works.
+function setGlass(color, glow) {
+  const next = { color: HEX.test(color) ? color : NO_COLOR, glow: glow || '' };
+  if (next.color === glass.color && next.glow === glass.glow) return;
+  glass = next; drawWater(); drawMini(); run();
+}
+// The look from the settings: Jiggle, the open depth, and reduce motion (on, off, or as Windows says).
+function applyLook(l) {
+  const o = l && typeof l === 'object' ? l : {};
+  look = WATER.readLook({ look: o }); reduce = ['on', 'off'].includes(o.reduceMotion) ? o.reduceMotion : 'system';
+  sizeGlass(); drawWater(); drawMini(); run();
+}
+document.addEventListener('visibilitychange', run);
+calm.addEventListener('change', () => { drawWater(); drawMini(); run(); });
+sizeGlass();
 
-/* ---------- drawing: Plain shows the newest done lines that fit, as the orb's does ---------- */
+/* ---------- drawing: Plain shows the newest done lines that fit, as the orb's does. A face that comes out the same is
+   left as it is, so a selection, the keyboard's place and a click in progress all outlast an answer that changed
+   nothing; a face drawn again gives the keyboard back to the same control. ---------- */
+let drawn = '';
 function paint() {
-  const keep = $('#words'), typed = keep ? keep.value : null, focused = keep && document.activeElement === keep;
-  if (st.suggest && typed !== null) st.suggest = { ...st.suggest, text: typed };
-  if (AS === 'sat') {
-    let shown = DONE_MOST;
-    $('#face').innerHTML = VIEW.render({ ...st, doneShown: shown });
-    for (let el = $('#plain'); el && shown > 0 && el.scrollHeight > el.clientHeight + 1; el = $('#plain')) $('#face').innerHTML = VIEW.render({ ...st, doneShown: --shown });
-    placeTerm();
-  } else $('#view').innerHTML = VIEW.render(st);
-  if (focused && $('#words')) { const w = $('#words'); w.focus(); w.selectionStart = w.selectionEnd = w.value.length; }
-  drawMini();
+  const words = $('#words');
+  if (st.suggest && words) st.suggest = { ...st.suggest, text: words.value };
+  const box = AS === 'sat' ? $('#face') : $('#view'), html = VIEW.render(AS === 'sat' ? { ...st, doneShown: DONE_MOST } : st);
+  if (html !== drawn) {
+    const was = focusOf(box);
+    drawn = html; box.innerHTML = html;
+    if (AS === 'sat') fitDone();
+    refocus(box, was);
+  }
+  if (AS === 'sat') placeTerm();
+  drawMini(); run();
   if (AS === 'card') fitCard();
+}
+function fitDone() { for (let n = DONE_MOST, el = $('#plain'); el && n > 0 && el.scrollHeight > el.clientHeight + 1; el = $('#plain')) $('#face').innerHTML = VIEW.render({ ...st, doneShown: --n }); }
+function focusOf(box) {
+  const el = document.activeElement;
+  if (!el || !box.contains(el)) return null;
+  return { sel: VIEW.focusSelector({ id: el.id, act: el.dataset.act, dataId: el.dataset.id }), start: el.selectionStart, end: el.selectionEnd };
+}
+function refocus(box, was) {
+  const el = was && was.sel ? box.querySelector(was.sel) : null;
+  if (!el) return;
+  el.focus();
+  if (typeof was.start === 'number' && typeof el.setSelectionRange === 'function') el.setSelectionRange(was.start, was.end);
 }
 let fitted = 0;
 function fitCard() {
@@ -205,7 +257,7 @@ function fitCard() {
   if (h && h !== fitted) { fitted = h; call('viewer.fit', { height: h }); }
 }
 
-/* ---------- a helper's read-only Terminal ---------- */
+/* ---------- a helper's read-only Terminal: one read at a time, each from where the last one ended ---------- */
 let screenBox = null;
 function makeTerm() {
   term = new Terminal({ fontFamily: 'Consolas, monospace', fontSize: 11, lineHeight: 1.1, disableStdin: true, convertEol: true, cursorBlink: false, scrollback: 6000, allowTransparency: true,
@@ -215,31 +267,38 @@ function makeTerm() {
   fit = new FitAddon.FitAddon(); term.loadAddon(fit);
   screenBox = document.createElement('div'); screenBox.className = 'screen'; screenBox.id = 'screen';
 }
-// The face is drawn again on every change, so the terminal's box is kept aside and put back in it.
+// The face can be drawn again, so the terminal's box is kept aside and put back in it.
 function placeTerm() {
   if (st.tab !== 'terminal' || !st.sat || st.sat.error) { if (screenBox) screenBox.remove(); return; }
   if (!term) makeTerm();
+  if (screenBox.parentNode === $('#face')) return;
   $('#face').append(screenBox);
   if (!term.element) term.open(screenBox);
   requestAnimationFrame(() => { try { fit.fit(); } catch { /* not laid out yet */ } });
 }
 const clean = t => String(t).replace(/[\x00-\x1f\x7f]/g, ' ');
-// A few reads go on after the helper ends, since its output file can land just after its status says done.
-const LAST_READS = 3;
-let readsAfterEnd = 0;
+// A read that answers after a later one began writes nothing (the later one writes), so a read never writes twice. A
+// read that failed is tried again, later each time, while the helper runs (VIEW.termNext).
+let termSeq = 0, termFails = 0, termQuiet = 0, termLive = false, headed = false;
 async function readTerm() {
   clearTimeout(termTimer);
   if (st.tab !== 'terminal' || !term) return;
-  const a = await call('sat.terminal', offset === null ? {} : { from: offset });
-  if (!a || a.error) return;
-  if (offset === null && a.cmd) term.write('\x1b[2m$ ' + clean(a.cmd) + '\x1b[0m\r\n');
+  const seq = ++termSeq, a = await call('sat.terminal', offset === null ? {} : { from: offset });
+  if (seq !== termSeq) return;
+  const failed = !a || Boolean(a.error), running = Boolean(st.sat && st.sat.running);
+  if (!failed) { writeTerm(a); termLive = a.live === true; termQuiet = running || a.text ? 0 : termQuiet + 1; }
+  termFails = failed ? termFails + 1 : 0;
+  const ms = VIEW.termNext({ failed, more: !failed && a.more === true, live: termLive, running, fails: termFails, quiet: termQuiet });
+  if (ms >= 0) termTimer = setTimeout(readTerm, ms);
+}
+// The command once, dimmed, then the output as it comes; a file that got shorter starts again on a new line.
+function writeTerm(a) {
+  if (!headed && a.cmd) term.write('\x1b[2m$ ' + clean(a.cmd) + '\x1b[0m\r\n');
   if (a.reset) term.write('\r\n');
   if (a.text) term.write(a.text);
-  if (offset === null && !a.text && a.say) term.write('\x1b[2m' + clean(a.say) + '\x1b[0m\r\n');
-  offset = a.offset;
-  const running = Boolean(st.sat && st.sat.running);
-  readsAfterEnd = running || a.text ? 0 : readsAfterEnd + 1;
-  if (a.live || a.more || running || readsAfterEnd <= LAST_READS) termTimer = setTimeout(readTerm, a.more ? 50 : TERM_MS);
+  if (!headed && !a.text && a.say) term.write('\x1b[2m' + clean(a.say) + '\x1b[0m\r\n');
+  headed = true;
+  if (Number.isInteger(a.offset)) offset = a.offset;
 }
 function showTab(tab) {
   st.tab = tab === 'terminal' ? 'terminal' : 'plain';
@@ -247,7 +306,7 @@ function showTab(tab) {
   if (st.tab === 'terminal') readTerm();
 }
 
-/* ---------- what each button does ---------- */
+/* ---------- what each button does, one at a time ---------- */
 const stopOf = a => (!a ? null : a.error ? { why: a.error, offer: [] } : a.ask ? { ask: a.ask } : a.ok ? { said: a.said, offer: a.offer || [] } : { why: a.why, offer: a.offer || [] });
 async function stopWith(name, payload) { st.stop = stopOf(await call(name, payload)); paint(); }
 async function act(name, el) {
@@ -267,11 +326,15 @@ async function act(name, el) {
     else if (name === 'start-mine') { const a = await call('peer.startMine'); st = { ...st, said: a && a.ok ? a.said : '', why: a ? a.why || a.error || '' : '' }; paint(); }
   } finally { busy = false; }
 }
+// A suggestion goes once: while it is on its way Send waits and the box holds its words; they go once it is sent.
 async function send() {
   const text = $('#words') ? $('#words').value : '';
-  const a = await call('peer.suggest', { text });
-  if (a && a.ok) { st.suggest = { open: true, text: '', why: '', said: a.said }; if ($('#words')) $('#words').value = ''; await load(); }
-  else { st.suggest = { ...st.suggest, text, why: a ? a.why || a.error || '' : '', said: '' }; paint(); }
+  st.suggest = { ...st.suggest, text, sending: true, why: '', said: '' }; paint();
+  const a = await call('peer.suggest', { text }), ok = Boolean(a && a.ok);
+  if (ok && $('#words')) $('#words').value = '';
+  st.suggest = ok ? { open: true, text: '', why: '', said: a.said } : { ...st.suggest, sending: false, why: a ? a.why || a.error || '' : '', said: '' };
+  if (ok) await load();
+  paint();
 }
 document.addEventListener('click', e => {
   const tab = e.target.closest('[role="tab"]');
@@ -289,24 +352,36 @@ if (AS === 'peer') {
 }
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape' && AS !== 'peer') { if (st.stop) { st.stop = null; paint(); } else if (st.suggest) { st.suggest = null; paint(); } else window.close(); }
-  if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.id === 'words') { e.preventDefault(); send(); }
+  // Enter sends through the same guard as a click; a held Enter, or one that ends a word an input method is making, does not.
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target && e.target.id === 'words') { e.preventDefault(); if (!e.repeat) act('send'); }
   if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't') && AS === 'sat') { e.preventDefault(); showTab(st.tab === 'terminal' ? 'plain' : 'terminal'); }
 });
+// The window is see-through around its glass, its name and its card: there, clicks go to whatever is behind it.
+const SLOP = 10;
+const inBox = (el, x, y) => { const r = el && el.getBoundingClientRect(); return Boolean(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+function onGlass(x, y) {
+  if (AS === 'card') return [...document.querySelectorAll('.card, .gone')].some(el => inBox(el, x, y));
+  const r = $('#blob').getBoundingClientRect();
+  return Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) <= r.width / 2 + SLOP || (AS === 'peer' && inBox($('.tag > span'), x, y));
+}
+if (shell) {
+  let out = false;
+  window.addEventListener('mousemove', e => { const o = !onGlass(e.clientX, e.clientY); if (o !== out && !e.buttons) { out = o; call('viewer.through', { on: o }); } });
+}
 
 /* ---------- what it shows, asked again now and then ---------- */
 async function load() {
   if (AS === 'sat') {
     const v = await call('sat.view');
     if (!v) return;
-    const was = st.sat;
     st.sat = v;
-    if (!was || was.color !== v.color || was.glow !== v.glow) drawWater(v.color, v.glow);
+    setGlass(v.color, v.glow);                     // a helper no longer on the map has the plain glass, and no light
   } else {
     const p = await call('peer.state');
     if (!p) return;
-    const keep = { tab: st.tab, suggest: st.suggest, said: st.said, why: st.why, hint: st.hint }, glass = [st.color, st.orb && st.orb.state].join();
+    const keep = { tab: st.tab, suggest: st.suggest, said: st.said, why: st.why, hint: st.hint };
     st = { ...p, as: AS, ...keep };
-    if ([st.color, st.orb && st.orb.state].join() !== glass) drawWater(p.color, p.orb ? glowOf(p.orb.state) : '');
+    setGlass(p.color, p.orb ? glowOf(p.orb.state) : '');
     if (AS === 'peer' && st.orb) $('#blob').setAttribute('aria-label', (st.person ? st.person.name + '\'s orb' : 'A teammate\'s orb') + (st.orb.name ? ', ' + st.orb.name : '') + '. Open it to see what it is doing.');
   }
   if (!(st.suggest && document.activeElement === $('#words'))) paint();
@@ -321,7 +396,9 @@ async function loadHint() {
   if (st.suggest && document.activeElement !== $('#words')) paint();
 }
 if (AS === 'card') loadHint();
-if (shell && shell.on) shell.on('look', l => { look = WATER.readLook({ look: l }); if (st.sat) drawWater(st.sat.color, st.sat.glow); else if (st.orb) drawWater(st.color, glowOf(st.orb.state)); });
+// The look as the page opens comes with the app's state; a change in the settings comes as the look event.
+fetch('/api/state', { headers: { 'x-aidinal': T } }).then(r => (r.ok ? r.json() : null)).then(s => { if (s && s.look) applyLook(s.look); }).catch(() => {});
+if (shell && shell.on) shell.on('look', applyLook);
 window.__viewer = { state: () => st, load, readTerm, showTab };
 loop();
 </script>

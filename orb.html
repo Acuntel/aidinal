@@ -113,29 +113,28 @@
   .acct .chip { flex:none; color:#b4c9bc; }
   .acct .left.num { flex:none; font-family:Consolas,monospace; font-size:10.5px; color:#9fb4ac; }
   .acct .chev { flex:none; width:5px; height:5px; margin:0 1px 3px 2px; border:solid #9fb4ac; border-width:0 1.3px 1.3px 0; transform:rotate(45deg); }
-  /* the menu floats over the glass as the board draws it: from just under Plain and Terminal down over the meter and
-     the pill, its own accounts scrolling and the usage lines kept at its foot. Its top follows the face (4.5% in, the
-     views 15.6% of the face down) plus the views' own 26 px and a 6 px gap; its foot stays above the talk line. It
-     lives in the glass, not the face, so the face's circle does not cut its corners. */
-  .acwrap { position:absolute; left:50%; bottom:calc(11.3% + 18px); transform:translateX(-50%); width:63%; max-width:460px; max-height:calc(70% - 50px);
+  /* the menu floats over the glass as the board draws it: over the meter and the pill, every account whole and one
+     usage line at its foot, the limits behind Limits. Its foot stays above the talk line. It reaches up as far as just
+     under the name and its buttons (the face 4.5% in, the caps 8% of the face down, their 24 px and a 6 px gap); on the
+     smallest orbs that covers Plain and Terminal, which step aside (menu-over). It lives in the glass, not the face, so
+     the face's circle does not cut its corners. */
+  .acwrap { position:absolute; left:50%; bottom:calc(11.3% + 18px); transform:translateX(-50%); width:63%; max-width:460px; max-height:calc(76.9% - 48px);
             display:flex; cursor:default; }
-  body.small .acwrap { display:none; }
-  .acmenu { flex:1; min-height:0; display:flex; flex-direction:column; padding:9px 7px 8px; border-radius:14px; border:1px solid #2f4239; background:#0b100f;
+  body.small .acwrap { display:none; } body.menu-over .views { visibility:hidden; }
+  .acmenu { flex:1; min-height:0; display:flex; flex-direction:column; padding:7px 6px 6px; border-radius:14px; border:1px solid #2f4239; background:#0b100f;
             box-shadow:0 14px 32px rgba(0,0,0,.55); }
   /* a thin dark thumb with no arrows; the standard scrollbar properties would bring the browser's arrows back */
   .aclist { flex:0 1 auto; min-height:0; overflow-y:auto; }
-  .aclist::-webkit-scrollbar { width:6px; }
-  .aclist::-webkit-scrollbar-track { background:transparent; }
-  .aclist::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
-  .aclist::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
-  .aclist::-webkit-scrollbar-button { display:none; height:0; }
-  .acmenu h4 { margin:2px 10px 4px; font-size:11.5px; font-weight:600; color:#8fa59a; }
-  .acmenu .acitem + h4 { margin-top:10px; }
+  .aclist::-webkit-scrollbar { width:6px; } .aclist::-webkit-scrollbar-track { background:transparent; } .aclist::-webkit-scrollbar-button { display:none; height:0; }
+  .aclist::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; } .aclist::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
+  .acmenu h4 { margin:1px 10px 3px; font-size:11.5px; font-weight:600; color:#8fa59a; }
+  .acmenu .acitem + h4 { margin-top:7px; }
   .acitem { display:grid; grid-template-columns:12px auto minmax(0, auto) 1fr auto; grid-template-rows:auto auto; align-items:center; column-gap:8px; row-gap:1px;
-            width:100%; padding:6px 10px 7px; border-radius:10px; text-align:left; }
+            width:100%; padding:5px 10px 6px; border-radius:10px; text-align:left; }
   .acitem:hover:not(:disabled) { background:rgba(255,255,255,.045); }
   .acitem[aria-checked="true"] { background:rgba(194,239,208,.065); }
-  .acitem:disabled { cursor:default; opacity:.5; }
+  /* an account that cannot be picked here is dimmed, but its line saying what to do keeps its full colour */
+  .acitem:disabled { cursor:default; } .acitem:disabled > :not(.asay) { opacity:.5; }
   .acitem .tick { grid-column:1; justify-self:center; width:4.5px; height:9px; margin-top:-3px; border:solid transparent; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
   .acitem[aria-checked="true"] .tick { border-color:#eef2ed; }
   .acitem .aname { grid-column:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:12.5px; color:#eef2ed; }
@@ -145,9 +144,12 @@
   .acitem .left.num { grid-column:5; font-family:Consolas,monospace; font-size:11px; color:#d5e0d9; }
   .acitem .asay { grid-column:2 / -1; grid-row:2; font-size:11.5px; line-height:1.35; color:#8fa59a; }
   .acitem[aria-checked="true"] .asay { color:#c2efd0; }
-  .acfoot { flex:none; margin:7px 3px 0; padding:8px 8px 0; border-top:1px solid #2a3a33; }
-  .uselines { margin:0; padding:0; list-style:none; font-size:11px; line-height:1.35; color:#8fa59a; }
-  .uselines li { margin:0 0 2px; }
+  /* the foot, as the board draws it: what this orb used, a measurement, beside Limits, which opens every limit's line */
+  .acfoot { flex:none; margin:5px 3px 0; padding:6px 2px 0 7px; border-top:1px solid #2a3a33; }
+  .usehead { display:flex; align-items:center; gap:8px; } .usehead .usesum.num { flex:1; min-width:0; margin:0; font:10.5px/1.3 Consolas,monospace; color:#b8c8bf; }
+  .usemore { flex:none; padding:2px 10px 3px; border-radius:10px; border:1px solid #3b5346; font-size:11px; color:#d5e0d9; }
+  .usemore:hover, .usemore[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.05); }
+  .uselines { margin:6px 0 0; padding:0; list-style:none; font-size:11px; line-height:1.35; color:#8fa59a; } .uselines li { margin:0 0 2px; }
   .acfoot .said { margin:6px 0 2px; font-size:11.5px; color:#eef2ed; }
 
   /* Live on screen: while the orb's agent drives the screen, the window is a small panel in a corner, above other
@@ -246,22 +248,24 @@ function sizeWater(d) {
   draw();
 }
 function draw() {
-  if (!M) return;
+  if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
   const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o), lim = isOpen ? 0 : diameter * TRAIL;
   WATER.drawGlow(pen, drop, listening ? 'listening' : state, { ...o, points });
   const moved = `translate3d(${clamp(drop.x, -lim, lim).toFixed(1)}px,${clamp(drop.y, -lim, lim).toFixed(1)}px,0)`;
   water.style.transform = moved; satLayer.style.transform = moved;
 }
-// The loop runs only while something moves, and stops by itself once the water and the drops are still.
-const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: state === 'working', moving: sats.moving, energy: WATER.energy(drop) });
+// The loop runs only while something moves, and stops by itself once the water and the drops are still. The Live panel
+// is always drawn working, and its glass moves.
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: state === 'working' || Boolean(live), moving: sats.moving,
+  energy: WATER.energy(drop) });
 function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
 function frame(now) {
   const began = performance.now(), opts = { jiggle: look.jiggle };
   let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; phase += dt / 60;
   const step = dt;
   while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0, dragging: held }, s, opts); dt -= s; }
-  draw(); stepSats(step);
+  if (live) liveGlass(); else { draw(); stepSats(step); }
   const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
   if (next.log) console.warn(next.log);
   frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
@@ -704,87 +708,62 @@ $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker()
 /* ---------- the account: the accounts part's doors give the account this orb uses, the menu and the usage lines.
    A switch is the accounts part's to make (it restarts the orb and resumes once); this only asks for it. ---------- */
 const VIEWER = window.AidinalViewerPage, ACCOUNT_MS = 60000;
-const SWITCHED = Object.freeze({ same: 'This orb is already on that account.', set: 'This orb uses that account the next time Claude Code starts.',
-  resumed: 'The orb is starting again on that account, on the same chat.', fresh: 'The orb is starting again on that account, on a new chat.',
-  refused: 'The orb could not start again on that account. Try again in a moment.', failed: 'The account could not be switched. Try again in a moment.' });
-let acct = { accounts: null, usage: null, people: [], said: '' }, acctTimer = 0, me = null;
-const answered = a => (a && typeof a === 'object' && !a.error ? a : null);
+let acct = { accounts: null, usage: null, people: [], said: '', limits: false }, acctTimer = 0, me = null;
 const menuOpen = () => !$('#acwrap').hidden;
-// Each account's dot is its owner: the viewer part names every person's colour; without it, at least this person's own.
-const peopleOf = a => (a && Array.isArray(a.people) ? a.people : me ? [me] : []);
+// The doors' answers, each account's dot its owner's colour, asked again every minute while the orb is open.
 async function loadAccount() {
   clearTimeout(acctTimer);
-  if (M && M.kind !== 'local') {
-    const [accounts, usage, people] = await Promise.all([call('orb.accounts'), call('orb.usage'), call('people.colors')]);
-    acct = { ...acct, accounts: answered(accounts), usage: answered(usage), people: peopleOf(answered(people)) };
-    acctTimer = setTimeout(() => { if (isOpen) loadAccount(); }, ACCOUNT_MS);
-  }
+  if (M && M.kind !== 'local') { acct = { ...acct, ...(await VIEWER.accountAnswers(call, me)) }; acctTimer = setTimeout(() => { if (isOpen) loadAccount(); }, ACCOUNT_MS); }
   paintAccount();
 }
 function paintAccount() {
   const pill = $('#acct'), html = M && M.kind !== 'local' ? VIEWER.accountPill(acct) : '';
   const had = document.body.classList.contains('has-account');
   pill.innerHTML = html; pill.hidden = !html; document.body.classList.toggle('has-account', Boolean(html));
-  if (!html) closeMenu(); else if (menuOpen()) $('#acwrap').innerHTML = VIEWER.accountMenu(acct);
+  if (!html) setMenu(false); else if (menuOpen()) { $('#acwrap').innerHTML = VIEWER.accountMenu(acct); menuOver(); }
   if (had !== Boolean(html) && isOpen) drawPlain();
 }
-function openMenu() {
-  const html = VIEWER.accountMenu(acct);
-  if (!html) return;
-  $('#acwrap').innerHTML = html; $('#acwrap').hidden = false; $('#acct').setAttribute('aria-expanded', 'true'); document.body.classList.add('account-menu');
-  const on = $('#acwrap [aria-checked="true"]') || $('#acwrap .acitem');
-  if (on) on.focus();
-}
-function closeMenu() {
-  $('#acwrap').hidden = true; $('#acct').setAttribute('aria-expanded', 'false'); document.body.classList.remove('account-menu');
-  acct = { ...acct, said: '' };
-}
-$('#acct').onclick = () => { if (menuOpen()) closeMenu(); else { openMenu(); loadAccount(); } };
+// Open, the menu shows the accounts with the keyboard on the ticked one; closed, it forgets what a switch said.
+function setMenu(open) { if (!VIEWER.menuShow($('#acwrap'), $('#acct'), open ? VIEWER.accountMenu(acct) : '')) acct = { ...acct, said: '' }; menuOver(); }
+// A menu taller than the room under Plain and Terminal covers them, and they step aside while it does.
+function menuOver() { document.body.classList.toggle('menu-over', menuOpen() && $('#acwrap').getBoundingClientRect().top < $('.views').getBoundingClientRect().bottom); }
+$('#acct').onclick = () => { if (menuOpen()) setMenu(false); else { setMenu(true); loadAccount(); } };
 $('#acwrap').addEventListener('click', async e => {
+  if (e.target.closest('[data-act="limits"]')) { acct = { ...acct, limits: !acct.limits }; paintAccount(); $('#acwrap [data-act="limits"]').focus(); return; }
   const b = e.target.closest('[data-account]');
   if (!b || b.disabled) return;
-  if (b.getAttribute('aria-checked') === 'true') { closeMenu(); $('#acct').focus(); return; }
-  const a = await call('orb.switchAccount', { account: b.dataset.account });
-  acct = { ...acct, said: !a ? SWITCHED.failed : a.error || (a.ok ? SWITCHED[a.did] || '' : a.say || SWITCHED.failed) };
+  if (b.getAttribute('aria-checked') === 'true') { setMenu(false); $('#acct').focus(); return; }
+  acct = { ...acct, said: VIEWER.switchSaid(await call('orb.switchAccount', { account: b.dataset.account })) };
   await loadAccount();
 });
 // As a menu: Escape closes it, and Up and Down move between the accounts that can be picked.
-$('#acwrap').addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); $('#acct').focus(); return; }
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const items = [...$('#acwrap').querySelectorAll('.acitem:not(:disabled)')], at = items.indexOf(document.activeElement), down = e.key === 'ArrowDown';
-  if (!items.length) return;
-  e.preventDefault();
-  items[at < 0 ? (down ? 0 : items.length - 1) : (at + (down ? 1 : items.length - 1)) % items.length].focus();
-});
-document.addEventListener('pointerdown', e => { if (menuOpen() && !e.target.closest('#acwrap, #acct')) closeMenu(); }, true);
+$('#acwrap').addEventListener('keydown', e => { if (VIEWER.menuKey(e, $('#acwrap'), document.activeElement) === 'close') { setMenu(false); $('#acct').focus(); } });
+document.addEventListener('pointerdown', e => { if (menuOpen() && !e.target.closest('#acwrap, #acct')) setMenu(false); }, true);
 if (shell && shell.on) shell.on('account', () => loadAccount());
 
 /* ---------- Live on screen: the shell's layout event makes the orb a panel in a corner while its agent drives the
-   screen, and gives it back its own mode after. The panel's Stop presses Esc in the orb. ---------- */
+   screen, and gives it back its own mode after. The panel is drawn once; a status changes only its words, so its Stop
+   is never pulled from under a press, and its glass moves in the orb's own water loop. Stop presses Esc in the orb. ---------- */
 const PANEL = Object.freeze({ width: 300, height: 96, glass: 50 });
 const panelSized = () => Math.abs(innerWidth - PANEL.width) <= 2 && Math.abs(innerHeight - PANEL.height) <= 2;
+const liveNow = () => ({ name: topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : '') || M.name, model: M.name,
+  doing: orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '' });
+const liveGlass = () => VIEWER.smallGlass(WATER, $('#liveGlass'), drop, { diameter: PANEL.glass, gap: 3, blur: 6, width: 1.6, glow: 'working', color: M.rgb, phase, index,
+  paused: still(), angles: anglesFor(96), dpr: Math.min(devicePixelRatio || 1, 2) });
 function paintLive() {
   if (!live || !M) return;
-  const named = topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : '');
-  const doing = orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '';
-  $('#live').innerHTML = VIEWER.livePanel({ name: named || M.name, model: M.name, doing });
-  const c = $('#liveGlass'), r = PANEL.glass / 2, gap = 3, blur = 6, extent = 1 + (gap + 2.2 * blur) / r;
-  c.style.width = c.style.height = (PANEL.glass * extent).toFixed(1) + 'px';
-  const g = c.getContext('2d'), body0 = WATER.waterBody();
-  const o = { diameter: PANEL.glass, dpr: Math.min(devicePixelRatio || 1, 2), phase, index, color: M.rgb, paused: true, angles: anglesFor(96), extent };
-  WATER.drawGlow(g, body0, 'working', { ...o, points: WATER.drawWater(g, body0, o), gap, blur, width: 1.6 });
+  if ($('#liveGlass')) VIEWER.liveWords($('#live'), liveNow()); else { $('#live').innerHTML = VIEWER.livePanel(liveNow()); liveGlass(); }
 }
 function onLayout(p) {
   if (p && typeof p === 'object' && p.mode === 'live') {
     live = { tool: typeof p.tool === 'string' ? p.tool : '' };
-    closeMenu(); document.body.classList.add('live'); paintLive();
+    setMenu(false); document.body.classList.add('live'); paintLive(); run();
     if (shell) shell.through(false);
     return;
   }
   if (live) { endLive(); refit(); }
 }
-function endLive() { live = null; document.body.classList.remove('live'); $('#live').innerHTML = ''; run(); }
+function endLive() { live = null; document.body.classList.remove('live'); $('#live').innerHTML = ''; draw(); run(); }
 $('#live').addEventListener('click', async e => {
   if (!e.target.closest('[data-act="live-stop"]')) return;
   const a = await call('live.stop');

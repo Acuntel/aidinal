@@ -3,13 +3,15 @@
 // read-only cases. A satellite's drop opens its viewer beside its orb, with the same two views as an orb: Plain (what it
 // was asked, its step, what it has done, how long it ran, what it touches) and a read-only Terminal: a background shell's
 // output file or an agent's transcript, tailed from an offset while it runs, a foreground shell's output once it ends,
-// and a shell's exact command (shown nowhere else). Its Stop goes through the orb's own Claude Code (lib/stop-plan.js):
-// a queued TaskStop message, or Esc with its sentence, or why it cannot and what can be stopped instead; stopping the
-// whole orb asks first, then ends Claude Code's whole process tree (taskkill /T) and offers to resume. Teammates' orbs
-// (ctx.mail, P15) show as small windows in a column while the workspace shows Everyone, and open a card in Plain only
-// with Suggest and Start mine; only their public view ever reaches a page, and Only mine opens none. people.colors
-// gives an orb page each person's dot colour for its account menu. Every door answers only the window it opened, and
-// nothing a door sees is logged.
+// and a shell's exact command (shown nowhere else). Raw output reaches the page as text and colours only. Its Stop goes
+// through the orb's own Claude Code (lib/stop-plan.js): a queued TaskStop message, or Esc with its sentence, or why it
+// cannot and what can be stopped instead; while the orb waits on a menu or a picker nothing is typed, since the keys
+// would answer it. Stopping the whole orb asks first, then ends Claude Code's whole process tree (taskkill /T) and
+// offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column while the workspace shows
+// Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start mine; only their public view
+// ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go to what is behind it when its
+// page says so (viewer.through). people.colors gives an orb page each person's dot colour for its account menu. Every
+// door answers only the window it opened, and nothing a door sees is logged.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -34,6 +36,7 @@ const FIT = Object.freeze({ least: 160, most: 720 });
 const GAP = 8;                    // px between a viewer and the window it opened beside
 const EDGE = 16;                  // px between the teammates' column and the screen's edge
 const READ_MAX = 48 * 1024;       // bytes one Terminal read takes at most; the first read takes the newest
+const ESC_TAIL = 512;             // bytes from the end within which an escape not finished yet waits for its next read
 const STATUS_READS = 3;           // tries at status.json, at once, while the status part replaces it
 const PEER_MS = 3000;             // how often the teammates' orbs on the screen are matched to the mailbox
 const PEER_WINDOWS = 24;
@@ -51,6 +54,8 @@ const SAY = Object.freeze({
   workflow: 'A workflow has no terminal of its own. Each of its agents has one.',
   askOrb: 'Stop asks the orb to end this background task and leave the rest running.',
   asked: 'The orb was asked to stop it. Claude Code reads the message as soon as it can.',
+  waitingNow: 'The orb is waiting for an answer, so Stop cannot ask it now.',
+  waiting: 'The orb is waiting for an answer, so Stop cannot ask it now. Answer it in the orb, or stop the whole orb.',
   notRunning: 'Claude Code is not running in this orb, so there was nothing to stop.',
   stopOrbAsk: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.',
   stopped: 'The orb stopped, with everything it started. Resume starts it again on the same chat.',
@@ -70,9 +75,10 @@ const SAY = Object.freeze({
   notSent: 'The suggestion could not be sent. Try again in a moment.',
   nothingToStart: 'That orb has nothing public to start from yet.',
   noModel: 'This computer has no model to start an orb with.',
-  startMine: 'Your own orb is opening with its first words typed in. Press Enter there to start it.',
+  startMine: 'Your own orb is opening with its first words typed in. Press Enter in its Terminal to send them.',
   notViewer: 'This window is not a viewer.',
   howTall: 'Say how tall the window should be.',
+  throughHow: 'Say whether clicks go through the window: true or false.',
 });
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -116,13 +122,15 @@ function bringUp(state, win) {
   win.focus();
 }
 
-function viewerOpts(bounds, title) {
+// A teammate's orb at rest adds no taskbar button (a column of them would add one each), so it cannot be minimized out
+// of reach either; a helper's viewer and a card are windows the person opened, and keep theirs.
+function viewerOpts(bounds, quiet) {
   return { ...bounds, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, maximizable: false,
-    minimizable: true, fullscreenable: false, skipTaskbar: false, title };
+    minimizable: !quiet, fullscreenable: false, skipTaskbar: quiet, title: 'Aidinal' };
 }
 
 function openViewer(state, as, bounds, target, show) {
-  const win = state.ctx.openWindow({ kind: KIND, path: `/p/${PAGE}?as=${as}`, opts: viewerOpts(bounds, 'Aidinal'), show });
+  const win = state.ctx.openWindow({ kind: KIND, path: `/p/${PAGE}?as=${as}`, opts: viewerOpts(bounds, as === 'peer'), show });
   register(state, win, target);
   return win;
 }
@@ -201,8 +209,26 @@ function stepOf(step) {
 const relFiles = touching => list(isObj(touching) ? touching.files : []).filter(f => typeof f === 'string' && f && !path.isAbsolute(f) && !/^[a-z]:/i.test(f)).slice(0, 30);
 const modelEntry = (state, id) => list(isObj(state.ctx.cfg) ? state.ctx.cfg.models : []).find(m => isObj(m) && m.id === id) || null;
 
+// The orb's Claude Code waits on a menu: a permission or another dialog that asks for keys, or a picker
+// (AskUserQuestion). Words typed then, Enter or Esc would answer it for the person, and a digit could pick an option.
+// A question asked in words at the end of a turn is no menu: its prompt takes words as any prompt does.
+function waitsOnMenu(status) {
+  if (!isObj(status)) return false;
+  if (status.waiting === 'keys') return true;
+  const ask = isObj(status.local) && isObj(status.local.ask) ? status.local.ask : {};
+  return status.waiting === 'question' && (list(status.options).length > 0 || ask.kind === 'picker');
+}
+
+// How to stop a helper now: lib/stop-plan.js's plan, unless it would type into an orb that waits on a menu.
+function planFor(sat, status) {
+  const plan = stopPlan.planStop(sat, status);
+  if ((plan.how !== 'ask-orb' && plan.how !== 'interrupt') || !waitsOnMenu(status)) return plan;
+  return { how: 'waiting', text: SAY.waiting, offer: [{ kind: 'orb', id: str(status.id) }] };
+}
+
 function previewOf(plan) {
   if (plan.how === 'ask-orb') return { how: plan.how, say: SAY.askOrb, offer: [] };
+  if (plan.how === 'waiting') return { how: plan.how, say: SAY.waitingNow, offer: plan.offer };
   return { how: plan.how, say: plan.text, offer: plan.offer };
 }
 
@@ -225,7 +251,7 @@ function viewSat(state, caller) {
     done: list(sat.done).filter(x => typeof x === 'string' && x).slice(-8), touching: relFiles(sat.touching),
     orb: { name: str(status.name) || str(rec.name) || str(orbModel.name), model: str(orbModel.name) },
     color: satModel.glassFor(sat, modelEntry(state, str(orbModel.id)), state.ctx.cfg), glow: v.running ? 'working' : v.state === 'failed' ? 'failed' : '',
-    stop: previewOf(stopPlan.planStop(sat, status)), terminal: terminalKind(sat),
+    stop: previewOf(planFor(sat, status)), terminal: terminalKind(sat),
   };
 }
 
@@ -282,11 +308,41 @@ function cutTail(buf) {
   return 0;
 }
 
+// What raw output may tell the viewer's terminal: its text, tab, CR and LF, and SGR colours (ESC [ ... m). Dropped:
+// OSC, DCS, SOS, PM and APC strings (a link that shows one address and opens another is one), every other CSI sequence
+// (a cursor move could rewrite the command line above), every other escape, and every other C0 or C1 control, as
+// lib/transcript-text.js drops them from transcripts. Command output and fetched pages decide these bytes.
+const TERM_CODES = new RegExp([
+  '(?:\\u001b[\\]PX^_]|[\\u0090\\u0098\\u009d-\\u009f])[^\\u0007\\u001b\\u009c]*(?:\\u0007|\\u001b\\\\|\\u009c)?',
+  '(?:\\u001b\\[|\\u009b)[0-?]*[ -/]*[@-~]', '\\u001b[ -/]*[0-~]?', '[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]',
+].join('|'), 'g');
+const SGR = /^\u001b\[[0-9;:]*m$/;
+const plainOutput = text => text.replace(TERM_CODES, code => (SGR.test(code) ? code : ''));
+const STRING_KINDS = new Set([0x5d, 0x50, 0x58, 0x5e, 0x5f]);   // ] P X ^ _ after ESC: OSC, DCS, SOS, PM, APC
+
+// Whether the escape at buf[at] is all there: a CSI to its final byte, a string to BEL or ST (an ESC \ would be a later
+// escape), any other to its final byte.
+function escapeEnds(buf, at) {
+  const kind = buf[at + 1];
+  if (kind === undefined) return false;
+  const rest = buf.subarray(at + 2);
+  if (kind === 0x5b) return rest.some(b => b >= 0x40 && b <= 0x7e);
+  if (STRING_KINDS.has(kind)) return rest.some((b, i) => b === 0x07 || (b === 0x9c && (i > 0 ? rest[i - 1] : kind) === 0xc2));
+  return buf.subarray(at + 1).some(b => b >= 0x30 && b <= 0x7e);
+}
+
+// Where an escape that is not finished starts near the end of buf, so it waits for its next bytes and reaches the page
+// whole, or buf.length when there is none. One further back than ESC_TAIL is taken as it is, so no read waits for ever.
+function openEscapeAt(buf, from) {
+  const at = buf.lastIndexOf(0x1b);
+  return at < from || buf.length - at > ESC_TAIL || escapeEnds(buf, at) ? buf.length : at;
+}
+
 function rawText(buf, jumped) {
   let from = 0;
   if (jumped) while (from < buf.length && (buf[from] & 0xc0) === 0x80) from += 1;
-  const keep = buf.length - cutTail(buf);
-  return { text: buf.subarray(from, keep).toString('utf8'), used: keep };
+  const keep = Math.min(buf.length - cutTail(buf), openEscapeAt(buf, from));
+  return { text: plainOutput(buf.subarray(from, keep).toString('utf8')), used: keep };
 }
 
 function jsonlText(buf, jumped, full) {
@@ -296,24 +352,47 @@ function jsonlText(buf, jumped, full) {
   return { text: lines.length ? `${lines.join('\r\n')}\r\n` : '', used: last + 1 };
 }
 
+// A file in 'auto' form is a transcript by its name, or by its first byte: a read that starts later in the file reads
+// that byte too, so every read of one file takes the same form.
+function isJsonl(file, form, read, buf, start) {
+  if (form !== 'auto') return form === 'jsonl';
+  if (file.endsWith('.jsonl')) return true;
+  if (!buf.length) return false;
+  const head = start === 0 ? buf : read(file, 0, 1);
+  return head.length > 0 && head[0] === 0x7b;
+}
+
+// Nothing could be read (the file is gone, or in use, or was replaced between looking and reading): the next read starts
+// where this one would have.
+const missingChunk = from => ({ text: '', offset: from, more: false, reset: false, missing: true });
+
 /**
- * New bytes of a file from an offset, as text: raw output as written (a character cut in half waits), or a transcript's
- * whole records as terminal lines (a record cut short waits). With no offset, or one past the end of a file that got
- * shorter, the newest READ_MAX bytes.
- * @returns {{text: string, offset: number, more: boolean, reset: boolean, missing?: boolean}}
+ * New bytes of a file from an offset, as text: raw output as text and colours only (a character cut in half, or an
+ * escape not finished, waits), or a transcript's whole records as terminal lines (a record cut short waits). With no
+ * offset, or one past the end of a file that got shorter, the newest READ_MAX bytes. more is true only when the read was
+ * capped, so a held-back tail never hurries the page.
+ * @param {string} file
+ * @param {number|null} from
+ * @param {'raw'|'jsonl'|'auto'} form
+ * @param {Function} [read] readRange or a stand-in
+ * @returns {{text: string, offset: number|null, more: boolean, reset: boolean, missing?: boolean}}
  */
-function readChunk(file, from, form) {
+function readChunk(file, from, form, read = readRange) {
   let size;
-  try { size = fs.statSync(file).size; } catch { return { text: '', offset: 0, more: false, reset: false, missing: true }; }
+  try { size = fs.statSync(file).size; } catch { return missingChunk(from); }
   const reset = from !== null && from > size;
   const jumped = from === null || reset;
   const start = jumped ? Math.max(0, size - READ_MAX) : from;
   const end = Math.min(size, start + READ_MAX);
-  const buf = readRange(file, start, end);
-  const jsonl = form === 'jsonl' || (form === 'auto' && (file.endsWith('.jsonl') || (buf.length > 0 && start === 0 && buf[0] === 0x7b)));
+  let buf, jsonl;
+  try {
+    buf = read(file, start, end);
+    jsonl = isJsonl(file, form, read, buf, start);
+  } catch {
+    return missingChunk(from);
+  }
   const got = jsonl ? jsonlText(buf, jumped && start > 0, buf.length === READ_MAX) : rawText(buf, jumped && start > 0);
-  const offset = start + got.used;
-  return { text: got.text, offset, more: offset < size, reset };
+  return { text: got.text, offset: start + got.used, more: end < size, reset };
 }
 
 function terminalOf(state, payload, caller) {
@@ -323,7 +402,7 @@ function terminalOf(state, payload, caller) {
   const given = isObj(payload) ? payload.from : undefined;
   const from = Number.isInteger(given) && given >= 0 ? given : null;
   if (!src.file) return { cmd: src.cmd, text: '', offset: 0, more: false, reset: false, live: false, say: src.say };
-  const c = readChunk(src.file, from, src.form);
+  const c = readChunk(src.file, from, src.form, state.d.readRange);
   return { cmd: src.cmd, text: c.text, offset: c.offset, more: c.more, reset: c.reset, live: src.live, say: c.missing ? SAY.noOutput : '' };
 }
 
@@ -345,7 +424,7 @@ function stopSat(state, payload, caller) {
   if (f.error) return { error: f.error };
   const sat = stopTarget(f, payload);
   if (!sat) return { ok: false, why: SAY.notOffered };
-  const plan = stopPlan.planStop(sat, f.status);
+  const plan = planFor(sat, f.status);
   if (plan.how === 'ask-orb') {
     // With no Claude Code running there is no one to ask, and the words must not wait for its next start.
     if (!termOf(f.rec)) return { ok: false, why: SAY.notRunning };
@@ -603,19 +682,42 @@ async function startMine(state, caller) {
   if (!words) return { ok: false, why: SAY.nothingToStart };
   const model = modelFor(state, found.orb.model.id);
   if (!model) return { ok: false, why: SAY.noModel };
-  state.ctx.openOrb(model.id, { pending: words });
+  const mine = state.ctx.openOrb(model.id, { pending: words });
+  // The words wait in Claude Code's own prompt, which only the Terminal shows, so the new orb opens on it (its page reads
+  // the view from views.state as it starts).
+  if (isObj(mine)) mine.view = 'terminal';
   await mailSend(state, { kind: 'started-from', to: c.t.person, orb: c.t.orb, orbName: found.orb.name, space: c.t.space });
   return { ok: true, model: str(model.name) || model.id, said: SAY.startMine };
 }
 
-function fit(state, payload, caller) {
+const viewerWin = (state, caller) => {
   const win = caller && caller.win;
-  if (!win || !state.wins.has(win) || win.isDestroyed()) return { error: SAY.notViewer };
+  return win && state.wins.has(win) && !win.isDestroyed() ? win : null;
+};
+
+// A card as tall as what it shows, within limits and within the work area it is on: one that would grow past the
+// bottom moves up, so its foot stays on the screen.
+function fit(state, payload, caller) {
+  const win = viewerWin(state, caller);
+  if (!win) return { error: SAY.notViewer };
   const h = isObj(payload) ? payload.height : undefined;
   if (typeof h !== 'number' || !Number.isFinite(h)) return { error: SAY.howTall };
-  const height = Math.round(clamp(h, FIT.least, FIT.most)), b = win.getBounds();
-  win.setBounds({ x: b.x, y: b.y, width: b.width, height });
+  const b = win.getBounds(), area = workAreaAt(state, { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) });
+  const height = Math.round(clamp(h, FIT.least, Math.min(FIT.most, area.height)));
+  const y = Math.round(clamp(b.y, area.y, area.y + area.height - height));
+  win.setBounds({ x: b.x, y, width: b.width, height });
   return { ok: true, height };
+}
+
+// A see-through viewer lets clicks go to whatever is behind it while the pointer is off its glass, its name and its
+// card; the page says when. Its pointer moves still reach the page, so it can take clicks back.
+function through(state, payload, caller) {
+  const win = viewerWin(state, caller);
+  if (!win) return { error: SAY.notViewer };
+  const on = isObj(payload) ? payload.on : undefined;
+  if (typeof on !== 'boolean') return { error: SAY.throughHow };
+  win.setIgnoreMouseEvents(on, { forward: true });
+  return { ok: true, on };
 }
 
 // ---------- start ----------
@@ -638,6 +740,7 @@ function openDoors(state) {
   doors.handle('peer.suggest', V, (payload, caller) => suggestTo(state, payload, caller));
   doors.handle('peer.startMine', V, (payload, caller) => startMine(state, caller));
   doors.handle('viewer.fit', V, (payload, caller) => fit(state, payload, caller));
+  doors.handle('viewer.through', V, (payload, caller) => through(state, payload, caller));
   doors.handle('people.colors', ['orb'], () => peopleColors(state));
 }
 
@@ -645,12 +748,12 @@ function openDoors(state) {
  * Starts the viewer part.
  * @param {object} ctx the shell context
  * @param {{workArea?: Function, killTree?: Function, env?: object, now?: Function, setInterval?: Function,
- *   clearInterval?: Function, readFile?: Function}} [deps]
+ *   clearInterval?: Function, readFile?: Function, readRange?: Function}} [deps]
  * @returns {{tick: Function, stop: Function}}
  */
 function start(ctx, deps) {
   const given = isObj(deps) ? deps : {};
-  const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync,
+  const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync, readRange,
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
   const state = { ctx, d, wins: new Map(), sent: new Map(), stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));
