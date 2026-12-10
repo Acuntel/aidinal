@@ -27,7 +27,7 @@
   .inner { position:absolute; left:11.5%; right:11.5%; top:6.5%; bottom:9%; display:flex; flex-direction:column; min-height:0; }
 
   /* the head: the name, the space it shows, and in a workspace whose orbs */
-  .head { flex:none; display:flex; flex-direction:column; align-items:center; gap:7px; padding-bottom:13px; cursor:grab; }
+  .head { flex:none; display:flex; flex-direction:column; align-items:center; gap:7px; padding-bottom:10px; cursor:grab; }
   .title { margin:0; font:normal 21px/1.1 Georgia,serif; letter-spacing:-.02em; }
   .where { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
   .space { appearance:none; -webkit-appearance:none; cursor:pointer; padding:3px 26px 4px 12px; border-radius:12px; border:1px solid #33463d; color:#d5e0d9; font-size:12px;
@@ -41,13 +41,19 @@
   .hide { position:absolute; right:21%; top:7.4%; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
   .hide:hover { border-color:#b9f4cf; color:#eef2ed; }
 
-  /* Needs you: one line per thing that waits for the person, each with its buttons. It has the room first. */
+  /* Needs you: one line per thing that waits for the person, each with its buttons. It has the room first, and all of
+     the chat's while the chat is empty. A line cut at the scroll edge fades out, so it reads as more below. */
   .asks { flex:0 1 auto; min-height:0; display:flex; flex-direction:column; }
+  .inner.quiet .asks { flex-grow:1; }
+  .inner.quiet .rule, .inner.quiet .talk { display:none; }
   .asks h2 { flex:none; margin:0 0 6px; display:flex; align-items:center; gap:7px; font:600 12px/1.2 "Segoe UI",sans-serif; color:#9fb4ac; letter-spacing:.01em; }
   .count { min-width:17px; height:17px; padding:0 4px; border-radius:9px; display:inline-grid; place-items:center; background:#ff8a1f; color:#1a0f02; font:700 10.5px/1 Consolas,monospace; }
   .count.zero { background:#26332e; color:#9fb4ac; }
   .lines { margin:0; padding:0 4px 0 0; list-style:none; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
-  .line { display:grid; grid-template-columns:8px minmax(0, 1fr) auto; column-gap:9px; align-items:start; padding:5px 6px 6px; border-radius:10px; }
+  .lines.fade-bottom { mask-image:linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+  .lines.fade-top { mask-image:linear-gradient(to bottom, transparent, #000 22px); }
+  .lines.fade-top.fade-bottom { mask-image:linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 30px), transparent); }
+  .line { display:grid; grid-template-columns:8px minmax(0, 1fr) auto; column-gap:9px; align-items:start; padding:5px 6px; border-radius:10px; }
   .line:hover { background:rgba(255,255,255,.035); }
   .line.open { background:#121a18; box-shadow:inset 0 0 0 1px #24322c; }
   .dot { width:8px; height:8px; margin-top:5px; border-radius:50%; background:#6f8f80; }
@@ -58,13 +64,13 @@
   .text { display:block; color:#b4c9bc; font-size:12px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; }
   .detail { margin:4px 0 0; color:#dfe8e2; font-size:12px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
   .opts { margin:4px 0 0; padding-left:1.3em; color:#d5e0d9; font-size:12px; }
-  .btns { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; max-width:150px; }
-  .btn { padding:3px 11px 4px; border-radius:11px; border:1px solid #3b5346; font-size:12px; line-height:1.25; white-space:nowrap; }
+  .btns { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; max-width:172px; }
+  .btn { padding:3px 9px 4px; border-radius:11px; border:1px solid #3b5346; font-size:12px; line-height:1.25; white-space:nowrap; }
   .btn:hover { border-color:#b9f4cf; }
   .btn.go { background:#c2efd0; border-color:#c2efd0; color:#13221a; font-weight:600; }
   .btn.go:hover { background:#defde7; }
   .btn svg { width:9px; height:9px; margin-left:5px; vertical-align:-1px; }
-  .reply { grid-column:2 / 4; display:flex; gap:6px; margin-top:7px; }
+  .reply { grid-column:2 / 4; display:flex; gap:6px; margin-top:6px; }
   .reply input { flex:1; min-width:0; padding:5px 11px; border-radius:11px; border:1px solid #3b5346; background:rgba(255,255,255,.05); color:#eef2ed; user-select:text; -webkit-user-select:text; }
   .reply input::placeholder, .box::placeholder { color:#7d9188; }
   .calm { margin:2px 0 0; color:#8fa59a; font-size:12px; }
@@ -188,7 +194,12 @@ async function refresh() {
   if (again) { again = false; refresh(); }
 }
 function put(el, html) { if (drawn[el.id] === html) return false; drawn[el.id] = html; el.innerHTML = html; return true; }
-function render() { renderHead(); renderNeeds(); renderTalk(); }
+function render() { renderHead(); renderNeeds(); renderTalk(); edges(); }
+// The list fades at an edge where it holds more than it shows.
+function edges() {
+  const el = $('#needs'), below = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
+  el.classList.toggle('fade-top', el.scrollTop > 1); el.classList.toggle('fade-bottom', below);
+}
 function renderHead() {
   put($('#space'), H.spaces.map(s => `<option value="${esc(s.id)}"${s.id === H.space ? ' selected' : ''}>${esc(s.label)}</option>`).join(''));
   $('#space').value = H.space;
@@ -226,6 +237,8 @@ function msgHtml(m) {
 function renderTalk() {
   const el = $('#talk'), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const busy = H.busy ? '<p class="msg working">Working on your message.</p>' : H.paused ? '<p class="msg you">Your message waits for an account. See Needs you.</p>' : '';
+  // With nothing said yet and lines waiting, Needs you takes the chat's room; the box below still takes a message.
+  document.querySelector('.inner').classList.toggle('quiet', !H.chat.length && !busy && H.needs.length > 0);
   const html = H.chat.length || busy ? H.chat.map(msgHtml).join('') + busy : '<p class="msg you">Ask what your orbs are doing, or tell me what you need done.</p>';
   if (put(el, html) && stick) el.scrollTop = el.scrollHeight;
 }
@@ -245,14 +258,17 @@ function openReply(id, button, value = '', focus = true) {
   const opener = li.querySelector(`button[data-b="${button}"]`); if (opener) opener.hidden = true;   // the box is the answer now
   const input = form.querySelector('input'); input.value = value || (button === 'reword' ? line.detail || '' : '');
   form.addEventListener('submit', e => { e.preventDefault(); press(id, button, input.value); });
-  input.addEventListener('keydown', e => { if (e.key === 'Escape') { replyOpen = null; form.remove(); li.classList.remove('open'); if (opener) opener.hidden = false; } });
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { replyOpen = null; form.remove(); li.classList.remove('open'); if (opener) opener.hidden = false; edges(); } });
   if (focus) input.focus();
+  edges();
 }
 async function press(id, button, words) {
   const r = await call('hub.act', { id, button, ...(words !== undefined ? { words } : {}) });
   if (r && r.ok) { if (replyOpen && replyOpen.id === id) replyOpen = null; tell(''); } else tell((r && (r.why || r.error)) || 'That did not work.', true);
   refresh();
 }
+$('#needs').addEventListener('scroll', edges, { passive: true });
+window.addEventListener('resize', edges);
 $('#needs').addEventListener('click', e => {
   const b = e.target.closest('button[data-b]'), li = e.target.closest('.line'); if (!b || !li) return;
   if (b.dataset.words) openReply(li.dataset.id, b.dataset.b); else press(li.dataset.id, b.dataset.b);

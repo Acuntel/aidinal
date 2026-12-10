@@ -11,6 +11,8 @@
 const path = require('path');
 const needsLib = require('../../../lib/needs');
 const hubChat = require('../../../lib/hub-chat');
+const modelPick = require('../../../lib/model-pick');
+const CFG = require('../../../models.json');
 
 const SIDE = 580;                       // hub.js makes the main orb's window this size
 const PICKER = Object.freeze({ width: 1180, height: 720 });
@@ -78,7 +80,11 @@ function looked() {
   const px = (x, y) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data);
   const over = [...document.querySelectorAll('.inner, .lines, .talk, .line, .btns')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className);
   const reply = document.querySelector('.reply input');
+  const list = document.querySelector('#needs'), edge = list.getBoundingClientRect().bottom;
+  const boxes = [...list.querySelectorAll('.line')].map(li => li.getBoundingClientRect());
   return {
+    whole: boxes.filter(r => r.bottom <= edge + 1).length, cut: boxes.some(r => r.top < edge - 1 && r.bottom > edge + 1), fades: list.classList.contains('fade-bottom'),
+    rows: [...list.querySelectorAll('.btns')].map(b => Math.round(b.getBoundingClientRect().height / 20)).filter(n => n > 1).length,
     list: !!document.querySelector('#list'), lines: !!document.querySelector('#lines'), canvas: n, glow: px(n / 2, n / 2 - rim - 12 * dpr), ring: px(n / 2, n / 2 - rim + 6 * dpr), over,
     count: document.querySelector('#count').textContent, title: document.querySelector('.title').textContent, views: !document.querySelector('#views').hidden,
     buttons: [...document.querySelectorAll('#needs .btn')].map(b => b.textContent), box: document.querySelector('#box').placeholder, reply: !!reply, focused: !!reply && document.activeElement === reply,
@@ -93,6 +99,7 @@ function judge(kit, file, seen, errors) {
   const [r, g, b, a] = seen.glow;
   if (!(a > 30 && r > g && g > b)) kit.fail(`${file} does not glow orange just past its glass, though something needs the person (${seen.glow.join(',')}).`);
   if (seen.over.length) kit.fail(`${file} is wider than its room in: ${seen.over.join(', ')}.`);
+  if (seen.cut && !seen.fades) kit.fail(`${file} cuts a line at the edge of Needs you with no fade to say there is more.`);
   if (seen.title !== 'Updates') kit.fail(`${file} is headed ${JSON.stringify(seen.title)}.`);
   if (errors.length) kit.fail(`${file} logged errors: ${errors.join(' ')}`);
 }
@@ -116,11 +123,14 @@ async function shoot(kit, spec) {
 
 // ---------- the picker ----------
 
+// The models as /api/models gives them (parts/75-models.js): each with what it is good at, and what it can do now.
 function pickerModels(kit) {
   const state = kit.state({ ollama: { up: true, live: {}, disk: { 'gemma4:e4b-it-qat': 6 } } });
   const models = state.models.map(m => {
     const local = m.kind === 'local', there = m.tag === 'gemma4:e4b-it-qat';
-    return { ...m, connected: !local || there, download: local && !there, why: local && !there ? `${m.name} is not on this computer yet. It is a ${m.size} GB download.` : '' };
+    const entry = CFG.models.find(x => x.id === m.id) || m;
+    return { ...m, goodAt: modelPick.pickList([entry], [entry.id])[0].goodAt, connected: !local || there, download: local && !there,
+      why: local && !there ? `${m.name} is not on this computer yet. It is a ${m.size} GB download.` : '' };
   });
   return { state, models };
 }
@@ -144,6 +154,9 @@ async function picker(kit) {
   await page.until("document.querySelectorAll('.orb canvas').length > 0 && [...document.querySelectorAll('.orb')].some(o => o.dataset.connected)");
   await page.wait(SETTLE_MS);
   const marked = await page.js("[...document.querySelectorAll('.orb')].filter(o => o.dataset.connected).map(o => o.dataset.model)");
+  // Each drop says what its model is good at, in two lines at most, and no label runs into the next one.
+  const labels = await page.js(`[...document.querySelectorAll('.orb')].map(o => { const g = o.querySelector('.good'), r = o.querySelector(':scope > span').getBoundingClientRect();
+    return { id: o.dataset.model, good: g.textContent, over: g.scrollHeight > g.clientHeight + 1, box: [r.left, r.top, r.right, r.bottom] }; })`);
   await page.js('(' + clickModel.toString() + ')("coder")');
   await page.until("!document.querySelector('#ask').hidden");
   await page.wait(200);
@@ -157,11 +170,16 @@ async function picker(kit) {
   page.close();
   const want = models.filter(m => m.connected).map(m => m.id);
   if (JSON.stringify(marked) !== JSON.stringify(want)) kit.fail(`The picker marks ${marked.join(', ')} as connected, not ${want.join(', ')}.`);
+  const bare = labels.filter(l => !l.good.trim() || l.over).map(l => l.id);
+  if (bare.length) kit.fail(`The picker does not show what ${bare.join(', ')} ${bare.length === 1 ? 'is' : 'are'} good at in two lines.`);
+  const meet = (a, b) => a.box[0] < b.box[2] && b.box[0] < a.box[2] && a.box[1] < b.box[3] && b.box[1] < a.box[3];
+  const touching = labels.flatMap((a, i) => labels.slice(i + 1).filter(b => meet(a, b)).map(b => `${a.id} and ${b.id}`));
+  if (touching.length) kit.fail(`The picker's labels run into each other: ${touching.join(', ')}.`);
   if (!/^Download Qwen 3 Coder Next\? It is a 51 GB download/.test(asked.say) || asked.yes !== 'Download' || asked.picks.length) kit.fail(`The picker did not ask first: ${JSON.stringify(asked)}.`);
   if (before) kit.fail('The picker asked for a download before Yes.');
   if (JSON.stringify(picked) !== '["opus"]') kit.fail(`A click on a connected model did not pick it: ${JSON.stringify(picked)}.`);
   if (errors.length) kit.fail(`The picker logged errors: ${errors.join(' ')}`);
-  return { file: path.basename(shot.file), connected: marked, asked: asked.say, pullsBeforeYes: before, picked };
+  return { file: path.basename(shot.file), connected: marked, asked: asked.say, pullsBeforeYes: before, picked, goodAt: labels.map(l => `${l.id}: ${l.good}`) };
 }
 
 module.exports = async function hubScreen(kit) {
@@ -169,5 +187,5 @@ module.exports = async function hubScreen(kit) {
   for (const spec of VIEWS) views.push(await shoot(kit, spec));
   const pick = await picker(kit);
   kit.write('hub.json', { views, picker: pick });
-  return { views: views.map(v => ({ file: v.file, buttons: v.buttons, over: v.over, glow: v.glow })), picker: pick };
+  return { views: views.map(v => ({ file: v.file, buttons: v.buttons, over: v.over, glow: v.glow, whole: v.whole, cut: v.cut, fades: v.fades, rows: v.rows })), picker: pick };
 };

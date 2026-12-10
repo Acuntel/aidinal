@@ -13,8 +13,9 @@ const windows = require('./lib/windows');
 const hubChat = require('./lib/hub-chat');
 const usageLib = require('./lib/usage');
 const needsLib = require('./lib/needs');
+const suggest = require('./lib/suggest');
 const settingsModel = require('./lib/settings-model');
-const { isFullSentence } = require('./lib/copy');
+const { isFullSentence, plain } = require('./lib/copy');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
 const SIDE = 580;                          // the window's side; hub.html draws the glass and its water inside it
@@ -42,7 +43,10 @@ const SAY = Object.freeze({
   notSaved: 'Aidinal cannot save settings here.',
   numbers: 'A move needs two numbers.',
   sentence: 'Write one full sentence of at most 140 characters, such as: Sonnet needs your eyes on the login page.',
+  hidden: 'The words hold a control or hidden character, so nothing was sent.',
+  command: 'Words that start with an exclamation mark or a slash run as a command in Claude Code, so nothing was sent.',
 });
+const MAIN_ACCOUNT = Object.freeze({ id: '', label: 'Main', slot: '' });
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = v => (typeof v === 'string' ? v : '');
@@ -72,7 +76,9 @@ module.exports = function startHub(S) {
   const own = models().find(m => m.model === modelFull) || { id: 'fable', name: 'Fable' };
   const chat = hubChat.createChat({ file: keepFile(S), onProblem: line => tellOnce(S, line) });
   if (chat.problem) tellOnce(S, chat.problem);
-  const hub = { win: null, busy: false, child: null, ready: false, paused: false, held: '', doing: '', usage: { at: 0, windows: [] },
+  // paused is null until a saved usage-limit line was looked for; turn is the running turn's message, its space and
+  // account; written is the space each waiting or running message was written in (memory only).
+  const hub = { win: null, busy: false, child: null, ready: false, paused: null, turn: null, quitting: false, written: {}, usage: { at: 0, windows: [] },
     briefs: [], commands: {}, told: false, needsHeard: false };
 
   // ---------- what the shell knows now ----------
@@ -137,13 +143,35 @@ module.exports = function startHub(S) {
 
   // ---------- the account it runs on ----------
   const accountList = () => { const a = accountsNow(); return a ? callSafe(() => a.list().filter(isObj), []) : []; };
-  function accountNow() {
-    const list = accountList(), kept = chat.meta().account;
+  const accountView = acc => ({ id: str(acc.id), label: str(acc.label) || 'Main', slot: str(acc.slot) });
+  function mainOf(list) {
     const main = list.find(a => !a.slot && a.owner === person().id) || list.find(a => !a.slot) || null;
-    const acc = list.find(a => a.id === kept) || main;
-    return acc ? { id: str(acc.id), label: str(acc.label) || 'Main' } : { id: '', label: 'Main' };
+    return main ? accountView(main) : MAIN_ACCOUNT;
   }
-  const envForAccount = () => { const a = accountsNow(), id = accountNow().id; return a && id && typeof a.envFor === 'function' ? callSafe(() => a.envFor(id), {}) : {}; };
+  // Whether the main orb may start on an account in the space shown, by the accounts part's own rule (usable): one
+  // with no slot always, a sign-in nobody has said is theirs never, the person's own always, and a teammate's only
+  // while the account menu offers it on.
+  function mayUse(acc) {
+    if (!str(acc.slot)) return true;
+    if (acc.found === true) return false;
+    if (str(acc.owner) && acc.owner === str(person().id)) return true;
+    const a = accountsNow();
+    const menu = a && typeof a.menu === 'function' ? callSafe(() => a.menu(), []) : [];
+    return Array.isArray(menu) && menu.some(i => isObj(i) && i.id === acc.id && i.on === true);
+  }
+  // The account the main orb keeps, while it may be used in the space shown, else Main.
+  function accountNow() {
+    const list = accountList(), kept = list.find(a => a.id === chat.meta().account);
+    return kept && mayUse(kept) ? accountView(kept) : mainOf(list);
+  }
+  // The account a turn runs on, and its variables. When the accounts part gives no slot folder for a slot account, the
+  // turn runs on Main, and Main is the account it ran on.
+  function runAccount() {
+    const acc = accountNow(), a = accountsNow();
+    const got = a && acc.id && typeof a.envFor === 'function' ? callSafe(() => a.envFor(acc.id), {}) : {};
+    const env = isObj(got) ? got : {};
+    return { env, account: acc.slot && !str(env.CLAUDE_CONFIG_DIR) ? mainOf(accountList()) : acc };
+  }
   function switchTo(id) {
     if (!accountList().some(a => a.id === id)) return false;
     chat.set({ account: id });
@@ -157,9 +185,9 @@ module.exports = function startHub(S) {
     if (space === 'personal') return `${owner()} is in the personal space, where only ${owner()}'s own orbs are.`;
     return `${owner()} is in the ${label} space, ${viewNow() === 'mine' ? `showing only ${owner()}'s own orbs` : 'showing everyone\'s orbs'}.`;
   }
-  function usageLines() {
+  function usageLines(account) {
     const lines = usageLib.linesFor(hub.usage.windows, models(), {}).windows.map(w => `- ${w.say}`);
-    return [`- The main orb runs on the ${accountNow().label} account.`, ...lines];
+    return [`- The main orb runs on the ${account.label} account.`, ...lines];
   }
   function partBriefs() {
     return hub.briefs.map(fn => {
@@ -169,14 +197,15 @@ module.exports = function startHub(S) {
       }
     }).filter(Boolean);
   }
-  function brief() {
+  // The brief a message starts with; account is the one its turn runs on.
+  function brief(account = accountNow()) {
     const views = look(), space = spaceNow();
     return hubChat.briefText([
       { title: 'Owner', lines: [hubChat.countsLine(owner(), views), spaceLine()], max: BRIEF.owner },
       { title: 'Orbs on this computer', lines: views.map(v => hubChat.orbLine(v, owner())), max: BRIEF.orbs },
       { title: 'Teammates\' orbs', lines: space === 'personal' ? [] : hubChat.peerLines(peersNow(space)), max: BRIEF.peers },
       ...partBriefs(),
-      { title: 'Usage', lines: usageLines(), max: BRIEF.usage },
+      { title: 'Usage', lines: usageLines(account), max: BRIEF.usage },
     ]);
   }
 
@@ -190,73 +219,110 @@ module.exports = function startHub(S) {
     const split = hubChat.splitLinks(text, f => callSafe(() => fs.existsSync(f), false));
     return answer(split.text, split.links);
   }
+  // The space each message was written in, kept while it waits or runs; after a restart it is not known, and a message
+  // whose space is not known counts as personal.
+  const remember = (id, space) => { hub.written = { ...hub.written, [id]: space }; };
+  const forget = id => { hub.written = Object.fromEntries(Object.entries(hub.written).filter(([k]) => k !== String(id))); };
+  // A usage limit met before a restart still holds the main orb: its line in Needs you is saved, and says so.
+  const isMainLimit = l => isObj(l) && isObj(l.data) && l.data.main === true && l.data.limit === true;
+  function pausedNow() {
+    if (hub.paused !== null) return hub.paused;
+    const needs = needsNow();
+    if (!needs) return false;
+    hub.paused = callSafe(() => needs.list(), []).some(isMainLimit);
+    return hub.paused;
+  }
+  const canGo = () => !hub.busy && hub.ready && !hub.quitting && !pausedNow();
   function say(text, meta) {
     const checked = hubChat.checkText(text);
     if (!checked.ok) return { ok: false, error: checked.error };
     const from = isObj(meta) && meta.from === 'phone' ? 'phone' : 'person';
-    if (hub.busy || !hub.ready || hub.paused || hub.held || chat.queued()) {
+    const space = spaceNow();
+    if (!canGo() || chat.queued()) {
       const q = chat.enqueue(from, checked.text);
       if (!q) return { ok: false, error: hubChat.SAY.full };
+      remember(q.id, space);
       changed(q.id);
       hub.paused = false;                  // a new message tries again after a usage limit
       drain();
       return { ok: true, id: q.id, queued: true };
     }
     const m = chat.add(from, checked.text);
+    remember(m.id, space);
     changed(m.id);
     turn(m.text, m.id);
     return { ok: true, id: m.id, queued: false };
   }
+  // The oldest waiting message goes, when nothing runs, nothing holds the main orb and the app is not quitting. True
+  // when it went.
   function drain() {
-    if (hub.busy || !hub.ready || hub.paused) return;
-    if (hub.held) { const text = hub.held; hub.held = ''; turn(text, 0); return; }
+    if (!canGo()) return false;
     const q = chat.next();
-    if (!q) return;
+    if (!q) return false;
     const m = chat.take(q.id);
     changed(m.id);
     turn(m.text, m.id);
+    return true;
   }
   function specFor(fresh) {
     if (S.gate && typeof S.gate.recheck === 'function' && !S.gate.recheck()) return { error: callSafe(() => S.gate.refusal(), '') || SAY.gate };
+    const ran = runAccount();
     const generated = isObj(S.generated) ? S.generated : {};
-    const extraEnv = { ...envForAccount(), AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT || '', AIDINAL_TOKEN: process.env.AIDINAL_TOKEN || '' };
-    return launch.mainOrbSpec({ model: modelFull, config: config(), tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: fresh ? '' : chat.meta().session,
+    const extraEnv = { ...ran.env, AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT || '', AIDINAL_TOKEN: process.env.AIDINAL_TOKEN || '' };
+    const spec = launch.mainOrbSpec({ model: modelFull, config: config(), tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: fresh ? '' : chat.meta().session,
       files: { settings: generated.settings, rules: generated.hubRules, data: S.dataDir }, extraEnv });
+    return spec.error ? spec : { spec, account: ran.account };
   }
-  // One message to Claude Code. A refused start is the answer, and the next message goes.
+  // One message to Claude Code, on the account it is recorded to run on. A refused start is the answer, and the next
+  // message goes. Nothing starts while the app quits.
   function turn(text, id, fresh = false) {
-    const spec = specFor(fresh);
-    if (spec.error) { answer(spec.error); drain(); return; }
-    hub.busy = true;
-    hub.doing = spaceNow() === 'personal' ? '' : hubChat.clip(text, DOING_MAX);
+    if (hub.quitting) return;
+    const got = specFor(fresh);
+    if (got.error) { forget(id); answer(got.error); drain(); return; }
+    const t = { id, text, space: hub.written[id] || 'personal', account: got.account, answered: false };
+    Object.assign(hub, { busy: true, turn: t });
     told();
-    const run = hubChat.runTurn({ start: spawn, spec: { ...spec, args: hubChat.streamArgs(spec.args) }, input: brief() + text, onLine: line => heard(line, id) });
+    const run = hubChat.runTurn({ start: spawn, spec: { ...got.spec, args: hubChat.streamArgs(got.spec.args) }, input: brief(t.account) + text, onLine: line => heard(line, id) });
     hub.child = run.child;
-    run.done.then(r => ended(r, text, id, fresh), e => ended({ code: null, seen: hubChat.readStream(''), stderr: '', error: why(e) }, text, id, fresh));
+    run.done.then(r => ended(r, t, fresh), e => ended({ code: null, seen: hubChat.readStream(''), stderr: '', error: why(e) }, t, fresh));
   }
   const keepSession = s => { if (SESSION.test(str(s)) && s !== chat.meta().session) chat.set({ session: s }); };
-  // What the stream says as it comes: each answer at once, the conversation it is in, and the usage windows.
+  // What the stream says as it comes: each answer at once, the conversation it is in, and the usage windows. Once the
+  // app quits, nothing more is taken from it.
   function heard(line, id) {
+    if (hub.quitting) return;
     if (line.type === 'rate_limit_event') { const w = usageLib.parseRateEvent(line); if (w.length) hub.usage = { at: Date.now(), windows: w }; told(); }
     if (line.type !== 'result' || line.is_error === true || !str(line.result).trim()) return;
     keepSession(line.session_id);
+    if (hub.turn && hub.turn.id === id) hub.turn = { ...hub.turn, answered: true };
     answerFrom(str(line.result).trim());
     if (id) changed(id);
   }
   // The turn ended: an answer came, or why not. Only a conversation Claude Code no longer has starts fresh, once; a
-  // usage limit keeps the conversation and offers the next account.
-  function ended(r, text, id, fresh) {
-    Object.assign(hub, { busy: false, child: null, doing: '' });
+  // usage limit keeps the conversation and offers the next account. A turn a quit cut gets no answer: its message
+  // waits in the queue for the next start.
+  function ended(r, t, fresh) {
+    Object.assign(hub, { busy: false, child: null, turn: null });
     told();
+    if (hub.quitting) return;
     const seen = r.seen;
-    if (seen.results.some(x => !x.isError && x.text.trim())) { keepSession(seen.session); drain(); return; }
-    if (r.error && !seen.results.length && !seen.rejected) { answer(r.error === 'timeout' ? SAY.tooLong : `I could not start Claude Code (${r.error}).`); drain(); return; }
+    if (seen.results.some(x => !x.isError && x.text.trim())) { keepSession(seen.session); forget(t.id); limitOver(); drain(); return; }
+    if (r.error && !seen.results.length && !seen.rejected) { forget(t.id); answer(r.error === 'timeout' ? SAY.tooLong : `I could not start Claude Code (${r.error}).`); drain(); return; }
     const kind = seen.rejected ? 'limit' : hubChat.classifyFailure(seen.last, r.stderr).kind;
-    if (kind === 'resume' && !fresh) { chat.set({ session: '' }); turn(text, id, true); return; }
+    if (kind === 'resume' && !fresh) { chat.set({ session: '' }); turn(t.text, t.id, true); return; }
     if (kind !== 'resume') keepSession(seen.session);
-    if (kind === 'limit') { limited(text); return; }
+    if (kind === 'limit') { limited(t); return; }
+    forget(t.id);
     answer(kind === 'auth' ? SAY.signIn : SAY.noAnswer);
     drain();
+  }
+  // A quit cuts the running turn. Its message, when no answer came yet, waits again at the head of the queue, and
+  // nothing more starts, so every waiting message is still in hub.json for the next start.
+  function stopForQuit() {
+    hub.quitting = true;
+    const t = hub.turn;
+    if (t && !t.answered && chat.putBack(t.id)) changed(t.id);
+    if (hub.child) callSafe(() => hub.child.kill());
   }
 
   // ---------- a usage limit: the next account, offered in Needs you or taken at once ----------
@@ -265,9 +331,21 @@ module.exports = function startHub(S) {
     if (!a || typeof a.next !== 'function') return { action: 'wait', account: null };
     return callSafe(() => a.next({ model: own.id, current: from }), { action: 'wait', account: null }) || { action: 'wait', account: null };
   }
-  function limited(text) {
-    const a = accountsNow(), from = accountNow();
-    Object.assign(hub, { held: text, paused: true });
+  // A turn was answered, so the main orb's usage limit is over and its line leaves by itself.
+  function limitOver() {
+    const needs = needsNow();
+    if (!needs) return;
+    for (const l of callSafe(() => needs.list(), []).filter(isMainLimit)) {
+      Promise.resolve().then(() => needs.act(l.id, 'dismiss'))
+        .catch(e => problem(`The main orb could not take its usage-limit line out of Needs you (${why(e)}).`));
+    }
+  }
+  // The message that met the limit waits at the head of the queue, in hub.json, until the main orb goes on. The
+  // account the turn ran on is the one marked out.
+  function limited(t) {
+    const a = accountsNow(), from = t.account;
+    hub.paused = true;
+    if (chat.putBack(t.id)) changed(t.id);
     if (a && from.id && typeof a.markOut === 'function') callSafe(() => a.markOut(from.id, own.id));
     const choice = nextAccount(from.id);
     const to = isObj(choice.account) ? { id: str(choice.account.id), label: str(choice.account.label) || str(choice.account.id) } : null;
@@ -290,12 +368,13 @@ module.exports = function startHub(S) {
     const r = needs ? callSafe(() => needs.add(line), { ok: false }) : { ok: false };
     if (!r || !r.ok) tellOnce(S, text);
   }
+  // Switch account moves the main orb, and says the held message goes again only when drain sends it now.
   function mainAccountButton(line, button) {
-    if (button === 'switch-account' && switchTo(str(line.data.account))) {
-      hub.paused = false;
-      answer(`I moved to ${clipLabel(accountNow().label)}. Your last message goes again now.`);
-      drain();
-    }
+    if (button !== 'switch-account' || !switchTo(str(line.data.account))) return;
+    hub.paused = false;
+    const moved = `I moved to ${clipLabel(accountNow().label)}.`;
+    answer(canGo() && chat.queued() > 0 ? `${moved} Your last message goes again now.` : moved);
+    drain();
   }
 
   // ---------- the Needs you list: each press goes through ctx.needs as it is at that moment ----------
@@ -327,12 +406,13 @@ module.exports = function startHub(S) {
     return r.term ? '' : (typeof refused === 'string' ? refused : '');
   };
   const notStarted = (r, refused, words) => ({ error: `${r.boardName} could not start Claude Code${words ? ', so nothing was sent' : ''}.${refused ? ' ' + refused : ''}` });
-  // Words typed into an orb go as one message: line breaks become spaces, and a character that would act as a key, or a
-  // first exclamation mark, which Claude Code runs as a shell command outside the model and its hooks, is refused.
+  // Words typed into an orb go as one message: every run of spaces, tabs and line breaks becomes one space, so a tab
+  // never arrives as the Tab key; a character that would act as a key is refused, and so are words that start with !
+  // or /, which Claude Code runs itself as a shell or slash command, outside the model and its hooks.
   function typable(words) {
-    const text = str(words).replace(/\s*\r?\n\s*/g, ' ').trim();
-    if (needsLib.HIDDEN.test(text)) return { error: 'The words hold a control or hidden character, so nothing was sent.' };
-    if (text.startsWith('!')) return { error: 'Words that start with an exclamation mark run as a command in Claude Code, so nothing was sent.' };
+    const text = str(words).replace(/\s+/g, ' ').trim();
+    if (needsLib.HIDDEN.test(text)) return { error: SAY.hidden };
+    if (text && !suggest.isTypable(text)) return { error: SAY.command };
     return { text };
   }
   const noOrb = name => ({ error: str(name).trim() ? `No orb is called ${hubChat.clip(name, 80)}. Run list to see the names.` : 'Say which orb, by its name. Run list to see the names.' });
@@ -365,8 +445,9 @@ module.exports = function startHub(S) {
     S.typeWhenReady(r, words.text, { enter: true });
     return { say: `Sent to ${r.boardName}.` };
   }
+  // The main orb's own words follow the copy rules on the page and the phone, as its chat does.
   function need(name, text) {
-    const r = find(name), words = str(text).trim(), needs = needsNow();
+    const r = find(name), words = plain(str(text)).trim(), needs = needsNow();
     if (!r) return noOrb(name);
     if (!needs) return { error: SAY.noNeeds };
     if (words.length > 140 || !isFullSentence(words)) return { error: SAY.sentence };
@@ -479,13 +560,33 @@ module.exports = function startHub(S) {
     const needs = needsView();
     return {
       v: 1, person: { id: str(person().id), name: owner(), color: str(person().color) }, space: spaceNow(), view: viewNow(), spaces: spaces(),
-      busy: hub.busy, paused: hub.paused, queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length, chat: chat.list(CHAT_SHOWN, { links: true }),
+      busy: hub.busy, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length, chat: chat.list(CHAT_SHOWN, { links: true }),
       glow: needs.length ? 'needs' : hub.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
       orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, state: o.state })),
     };
   }
-  const state = () => ({ busy: hub.busy, space: spaceNow(), view: viewNow(), queued: chat.queued(), paused: hub.paused, account: chat.meta().account,
+  const state = () => ({ busy: hub.busy, space: spaceNow(), view: viewNow(), queued: chat.queued(), paused: pausedNow(), account: chat.meta().account,
     usage: { account: accountNow().id, at: hub.usage.at, windows: hub.usage.windows.map(w => ({ ...w })) } });
+
+  // ---------- what the main orb is on, only where its message was written ----------
+  // A workspace's mailbox hears the words of the message the main orb works on only when that message was written in
+  // that workspace. Asked without a space (as 40-sync asks today), only when exactly one workspace is set up and the
+  // message was written in it.
+  function doingFor(space) {
+    const t = hub.turn;
+    if (!t || t.space === 'personal') return '';
+    const ids = workspaces().map(w => w.id);
+    const wanted = space === undefined ? (ids.length === 1 ? ids[0] : '') : str(space);
+    return wanted && wanted === t.space ? hubChat.clip(t.text, DOING_MAX) : '';
+  }
+  // The orbs on this computer: a personal orb hears every message, as its context never leaves the computer; a
+  // workspace's orb only a message written in its own workspace, as what it writes may reach that workspace.
+  function contextFor(q) {
+    const t = hub.turn;
+    if (!t) return null;
+    const orbSpace = isObj(q) && isObj(q.orb) && str(q.orb.workspace) ? q.orb.workspace : 'personal';
+    return orbSpace === 'personal' || orbSpace === t.space ? { main: hubChat.clip(t.text, DOING_MAX) } : null;
+  }
 
   // ---------- doors, settings and the bus ----------
   const mine = caller => !isObj(caller) || !caller.win || caller.win === hub.win;
@@ -509,15 +610,15 @@ module.exports = function startHub(S) {
       { key: 'main.account', label: 'Account', kind: 'shown', value: accountNow().label, say: 'A usage limit offers the next account in Needs you.' },
       { key: 'main.model', label: 'Model', kind: 'shown', value: own.name },
     ] });
-  if (isObj(S.context) && typeof S.context.addSource === 'function') S.context.addSource(() => (hub.doing ? { main: hub.doing } : null));
+  if (isObj(S.context) && typeof S.context.addSource === 'function') S.context.addSource(q => contextFor(q));
   if (isObj(S.bus) && typeof S.bus.on === 'function') {
     ['config', 'status', 'orb-open', 'orb-closed', 'models', 'engine'].forEach(event => S.bus.on(event, () => told()));
-    S.bus.on('quit', () => { if (hub.child) callSafe(() => hub.child.kill()); });
+    S.bus.on('quit', () => stopForQuit());
   }
 
   return {
-    show, window: () => hub.win, page: () => fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), look, brief, act, account: () => chat.meta().account,
-    state, say, chat: limit => chat.list(limit), tell: (name, words) => tell(name, words), doing: () => hub.doing,
+    show, window: () => hub.win, page: () => fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), look, brief: () => brief(), act, account: () => chat.meta().account,
+    state, say, chat: limit => chat.list(limit), tell: (name, words) => tell(name, words), doing: space => doingFor(space),
     addBrief(fn) { if (typeof fn !== 'function') throw new Error('A brief section must come from a function.'); hub.briefs = [...hub.briefs, fn]; },
     addCommand(name, fn) {
       if (typeof name !== 'string' || !COMMAND.test(name) || typeof fn !== 'function') throw new Error('A command needs a short lowercase name and a function.');

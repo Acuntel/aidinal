@@ -37,10 +37,13 @@
   .orb:hover canvas { filter:drop-shadow(0 9px 8px #040e1780) brightness(1.12); }
   .orb.away canvas { opacity:.42; }
   .orb.asked::after { content:""; position:absolute; inset:-5px; border:1px solid #d1f9d5; border-radius:50%; pointer-events:none; }
-  .orb > span { position:absolute; top:calc(100% + 7px); font:600 13px "Segoe UI",sans-serif; white-space:nowrap; text-shadow:0 1px 4px #000; text-align:center; }
-  .orb > span small { display:block; color:#b4c9bc; font:11px/1.3 "Segoe UI",sans-serif; margin-top:2px; }
-  .orb.away > span { color:#c9d6cf; }
-  .orb.away > span small { color:#8fa59a; }
+  /* under each drop: its name, what it is good at in two lines at most (cut at a word), and what it is now */
+  .orb > span { position:absolute; top:calc(100% + 7px); width:var(--label, 184px); text-align:center; text-shadow:0 1px 4px #000; pointer-events:none; }
+  .orb > span b { display:block; font:600 13px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .orb > span .good { display:block; max-height:2.7em; overflow:hidden; margin-top:2px; color:#a8bdb1; font:11.5px/1.35 "Segoe UI",sans-serif; text-wrap:balance; }
+  .orb > span small { display:block; color:#b4c9bc; font:11px/1.3 "Segoe UI",sans-serif; margin-top:3px; white-space:nowrap; }
+  .orb.away > span b { color:#c9d6cf; }
+  .orb.away > span .good, .orb.away > span small { color:#8fa59a; }
   .orb.working > span small { color:#c2efd0; }                                          /* downloading */
 
   /* asking first: the one question before a download, with its two answers */
@@ -84,6 +87,8 @@ const persist = () => { try { localStorage.setItem('aidinal-map-v4', JSON.string
 const diameter = 96; let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let look = WATER.readLook({}), level = 0, counters = {}, frameId = 0, settle = 0;
 const SPEED_AT_REST = .02, FRAMES_TO_SETTLE = 2, TOP_ROOM = 124, BOTTOM_ROOM = 140, angles = new Map();   // the heading above, the question and hint below
+const LABEL_MAX = 184, LABEL_MIN = 96, LABEL_GAP = 14;                                   // a label's width, and the room between two
+const LABEL_H = 75, HEAD_ROOM = 96, ASK_ROOM = 150, ROW_GAP_MIN = 8;                     // a label's height under its drop; the heading above, the question below
 const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
 // Sizes and percentages are numbers, set in Consolas; the words around them stay in Segoe UI.
 function setWords(el, text) {
@@ -113,12 +118,28 @@ function layout(reset = false) {
   const [xmin, xmax, ymin, ymax] = bounds(), cols = w < 620 ? 2 : Math.min(5, Math.ceil(Math.sqrt(models.length * 1.9))), rows = Math.ceil(models.length / cols);
   for (let i = 0; i < models.length; i++) {
     const p = phys[i], s = saved[models[i].id], col = i % cols, row = Math.floor(i / cols), inRow = Math.min(cols, models.length - row * cols);
-    p.hx = clamp(s ? s[0] * w : xmin + (xmax - xmin) * (col + .5) / inRow, xmin, xmax); p.hy = clamp(s ? s[1] * h : ymin + (ymax - ymin) * (row + .5) / rows, ymin, ymax);
+    p.hx = clamp(s ? s[0] * w : xmin + (xmax - xmin) * (col + .5) / inRow, xmin, xmax); p.hy = clamp(s ? s[1] * h : rowY(row, rows, ymin, ymax), ymin, ymax);
     if (reset || !Number.isFinite(p.x)) { p.x = p.hx; p.y = p.hy; p.vx = p.vy = 0; }
     orbs[i].style.width = diameter + 'px';
   }
-  paint(); run(FRAMES_TO_SETTLE);
+  stage.style.setProperty('--label', clamp(Math.floor((xmax - xmin) / cols) - LABEL_GAP, LABEL_MIN, LABEL_MAX) + 'px');
+  fitLabels(); paint(); run(FRAMES_TO_SETTLE);
 }
+// Where a row of drops sits until one is moved: each drop and its label spread evenly between the heading and the
+// question, or, in a window too short for that, the rows shared evenly between the bounds.
+function rowY(row, rows, ymin, ymax) {
+  const unit = diameter + 7 + LABEL_H, gap = (h - HEAD_ROOM - ASK_ROOM - rows * unit) / (rows + 1);
+  if (gap < ROW_GAP_MIN) return ymin + (ymax - ymin) * (row + .5) / rows;
+  return HEAD_ROOM + gap + row * (unit + gap) + diameter / 2;
+}
+// What a model is good at, in two lines of its label at most: a longer one is cut at a word, with three periods.
+function fitGood(el, text) {
+  if (!el || (el.dataset.full === text && el.dataset.width === String(el.clientWidth))) return;
+  el.dataset.full = text; el.dataset.width = String(el.clientWidth); el.textContent = text;
+  const words = text.split(' ');
+  while (el.scrollHeight > el.clientHeight + 1 && words.length > 1) { words.pop(); el.textContent = words.join(' ').replace(/[\s,;:.]+$/, '') + '...'; }
+}
+function fitLabels() { models.forEach((m, i) => fitGood(orbs[i].querySelector('.good'), infoOf(m).goodAt || m.note || '')); }
 function paint() { phys.forEach((p, i) => { const el = orbs[i]; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; drawDrop(i); }); }
 function stepPhys(dt) {
   const [xmin, xmax, ymin, ymax] = bounds();
@@ -193,6 +214,7 @@ function choose(i) {
   return hint(it.why || `${m.full} cannot start on this computer now.`);
 }
 function paintOrbs() {
+  fitLabels();
   models.forEach((m, i) => {
     const b = orbs[i], it = infoOf(m), word = orbWord(m);
     setWords(b.querySelector('small'), word);
@@ -218,7 +240,7 @@ function finish(cancel = false) {
 function build(list) {
   models.push(...list.map(m => ({ ...m, rgb: [1, 3, 5].map(n => parseInt(m.color.slice(n, n + 2), 16)) })));
   models.forEach((m, i) => {
-    const b = node('button', 'orb'), c = node('canvas'); c.setAttribute('aria-hidden', 'true'); const label = node('span', '', m.name); label.append(node('small', '', '')); b.append(c, label);
+    const b = node('button', 'orb'), c = node('canvas'); c.setAttribute('aria-hidden', 'true'); const label = node('span'); label.append(node('b', '', m.name), node('span', 'good', ''), node('small', '', '')); b.append(c, label);
     b.dataset.track = 'aidinal-orb-' + m.id; b.dataset.model = m.id; orbs.push(b); phys.push({ x: NaN, y: NaN, vx: 0, vy: 0 }); $('#nodes').append(b);
     skins.push({ ...WATER.waterBody(), x: 0, y: 0 }); pens.push(c.getContext('2d'));
     b.onpointerdown = e => { if (e.button !== 0 || press) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* the pointer let go before it could be held */ }

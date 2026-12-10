@@ -19,6 +19,9 @@ const ANSWER = 'The second column.';
 const MAIN_FIRST = 'Plan the week. [bgbash 2]';
 const MAIN_SECOND = 'Then start the tests.';
 const READY_MS = 30000, JOB_MS = 60000, MAIN_MS = 90000;
+// After the status part folds the Stop, a second of its beats (main.js looks every 300 ms) must bring no finished line
+// while the shell still runs.
+const QUIET_MS = 1200, LOOK_MS = 100;
 // The sentences lib/parts.js gives for a part that could not load or start.
 const PART_FAILED = /^(?:The part .+ (?:could not load|could not start|does not export a start function|failed after it started)|Aidinal could not read its parts folder)\b/;
 
@@ -44,15 +47,33 @@ async function startsAndWaits(h, rec, out) {
   } finally { off(); }
 }
 
-// The turn ends with the background shell still running: no finished line until the shell ends and its note is read.
+// The Stop as the status part has folded it into status.json: the turn ended, a shell still running, the orb working.
+function stopFolded(rec) {
+  const s = readJson(path.join(rec.dir, 'status.json'));
+  const shells = s && s.sats && s.sats.shells;
+  return s && s.local && s.local.turn === 'ended' && shells && shells.running >= 1 && s.state === 'working' ? s : null;
+}
+
+// The turn ends with the background shell still running: once the status part has read that Stop, a second of its
+// beats brings no finished line while the shell runs, and the finished line comes only after the shell's end.
 async function noEarlyFinish(h, rec) {
   const { ctx } = h;
   const stop = await h.until(() => events(rec).find(e => e.e === 'stop' && Array.isArray(e.bgTasks) && e.bgTasks.some(t => t.status === 'running')),
     { timeout: JOB_MS, what: 'the turn to end with its background shell running' });
-  const status = readJson(path.join(rec.dir, 'status.json')) || {};
-  h.assert(!linesOf(ctx, rec, 'finished').length, 'A finished line came while the background shell still ran.');
-  await h.until(() => linesOf(ctx, rec, 'finished').length, { timeout: JOB_MS, what: 'the finished line once the shell ended' });
-  h.note(`The turn ended with ${stop.bgTasks.length} background shell running (status ${status.state || 'not written yet'}); the finished line came only after it ended.`);
+  const shellIds = stop.bgTasks.filter(t => t.status === 'running').map(t => t.id);
+  const shellEnd = () => events(rec).find(e => e.e === 'bgend' && shellIds.includes(e.bgId));
+  await h.until(() => stopFolded(rec), { timeout: JOB_MS, what: 'the status part to fold the Stop with the shell still running' });
+  const quietUntil = Date.now() + QUIET_MS;
+  let beats = 0;
+  while (Date.now() < quietUntil && !shellEnd()) {
+    h.assert(!linesOf(ctx, rec, 'finished').length, 'A finished line came while the background shell still ran.');
+    beats += 1;
+    await h.wait(LOOK_MS);
+  }
+  const fin = await h.until(() => linesOf(ctx, rec, 'finished')[0], { timeout: JOB_MS, what: 'the finished line once the shell ended' });
+  const end = shellEnd();
+  h.assert(end && Number(end.t) <= fin.at, `The finished line came at ${fin.at}, before the shell's end: ${JSON.stringify(end)}.`);
+  h.note(`The turn ended with ${shellIds.length} background shell running and the orb working; ${beats} looks over ${QUIET_MS} ms brought no finished line, and it came ${fin.at - Number(end.t)} ms after the shell's end.`);
 }
 
 // A question the orb asks, answered through the main orb's page door, is typed into the orb and its line leaves.

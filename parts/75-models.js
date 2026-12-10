@@ -5,7 +5,8 @@
 // in and ready, read from the accounts part and usage.json, which run nothing; a local one when Ollama answers on this
 // computer and the model is on its disk (lib/model-pick.js). Ollama is asked only on this computer, when the facts are
 // older than a few seconds, and while a download runs. A download starts only after a Yes, the main orb's or the
-// picker's, and never in the self-check.
+// picker's, and never in the self-check. A download that ends without its model, or still runs after two hours,
+// drops the job its Yes was for, and one notice says so.
 const fs = require('fs');
 const path = require('path');
 const pick = require('../lib/model-pick');
@@ -13,7 +14,8 @@ const pick = require('../lib/model-pick');
 const OLLAMA_WAIT_MS = 1500;
 const FRESH_MS = 5000;
 const PULL_LOOK_MS = 20000;
-const PULL_LOOK_MAX = 360;                    // two hours of looks while a download runs
+const PULL_WAIT_MS = 2 * 60 * 60 * 1000;      // a download that still runs after this is given up
+const BRIEF_TITLE = 'Models now';             // the name hub.md gives this section of the brief
 const BRIEF_MAX = 1000;
 const GB = 2 ** 30;
 const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/;
@@ -30,6 +32,7 @@ const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = v => (typeof v === 'string' ? v : '');
 const why = e => String((e && (e.code || e.message)) || e).replace(/[.\s]+$/, '');
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const oneLine = v => str(v).replace(/\s+/g, ' ').trim();
 
 const modelsOf = state => (isObj(state.ctx.cfg) && Array.isArray(state.ctx.cfg.models) ? state.ctx.cfg.models.filter(m => isObj(m) && str(m.id)) : []);
 const baseOf = state => str(isObj(state.ctx.cfg) ? state.ctx.cfg.ollama : '').replace(/\/+$/, '');
@@ -119,20 +122,64 @@ function listNow(state) {
 
 // ---------- downloads ----------
 
-// While a download runs, Ollama is asked again now and then, so the orb waiting for it starts once it is there.
+// What the app's own server still downloads (the pulls its /api/state gives), or null when it could not say.
+async function serverPulls(state) {
+  const token = str(state.d.env().AIDINAL_TOKEN);
+  if (typeof state.ctx.url !== 'function' || !token || typeof state.d.fetch !== 'function') return null;
+  try {
+    const r = await state.d.fetch(state.ctx.url('/api/state'), { headers: { 'x-aidinal': token }, signal: AbortSignal.timeout(OLLAMA_WAIT_MS) });
+    const j = await r.json();
+    return r.ok && isObj(j) && isObj(j.pulls) ? Object.keys(j.pulls) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Ollama read from now on: a read already under way may have started before a download ended.
+async function freshRead(state) {
+  if (state.reading) await state.reading;
+  return refresh(state);
+}
+
+// Where one download is: 'done' once its model is on disk, 'failed' once the server no longer downloads it or it has
+// run past two hours, else '' while it runs.
+function pullState(state, id, since, running) {
+  const m = modelsOf(state).find(x => x.id === id);
+  if (!m || onDisk(state, m)) return 'done';
+  const stopped = Array.isArray(running) && !running.includes(id);
+  return stopped || state.d.now() - since >= PULL_WAIT_MS ? 'failed' : '';
+}
+
+// A download that did not bring its model: the job its Yes was for is dropped, so it never starts later, and said once.
+function gaveUp(state, id) {
+  const m = modelsOf(state).find(x => x.id === id) || { id };
+  const waited = state.waiting.some(w => w.id === id);
+  state.waiting = state.waiting.filter(w => w.id !== id);
+  if (waited) tell(state, `${str(m.name) || id} did not finish downloading, so the orb you said Yes to did not start.`);
+}
+
+function stopWatch(state) {
+  if (state.timer) state.d.clearInterval(state.timer);
+  state.timer = null;
+}
+
+// One look while downloads run: first what the server still downloads, then Ollama's disk, so a download that ended
+// between the two reads is on disk by the second. A model on disk starts the orb waiting for it (refresh).
+async function lookAtPulls(state) {
+  const running = await serverPulls(state);
+  await freshRead(state);
+  const seen = [...state.pulling].map(([id, since]) => [id, pullState(state, id, since, running)]);
+  seen.filter(([, where]) => where === 'failed').forEach(([id]) => gaveUp(state, id));
+  const over = new Set(seen.filter(([, where]) => where).map(([id]) => id));
+  state.pulling = new Map([...state.pulling].filter(([id]) => !over.has(id)));
+  if (!state.pulling.size) stopWatch(state);
+}
+
+// While a download runs, Ollama and the server are asked again now and then, so the orb waiting for it starts once its
+// model is there, and a download that ends without it is said.
 function watchPulls(state) {
   if (state.timer || !state.pulling.size) return;
-  let looks = 0;
-  state.timer = state.d.setInterval(() => {
-    looks += 1;
-    refresh(state).then(() => {
-      for (const id of [...state.pulling]) {
-        const m = modelsOf(state).find(x => x.id === id);
-        if (!m || onDisk(state, m)) state.pulling.delete(id);
-      }
-      if (!state.pulling.size || looks >= PULL_LOOK_MAX) { state.d.clearInterval(state.timer); state.timer = null; state.pulling.clear(); }
-    });
-  }, PULL_LOOK_MS);
+  state.timer = state.d.setInterval(() => lookAtPulls(state).catch(e => tell(state, `Aidinal could not check a model download (${why(e)}).`)), PULL_LOOK_MS);
   if (state.timer && typeof state.timer.unref === 'function') state.timer.unref();
 }
 
@@ -152,7 +199,7 @@ async function pull(state, id) {
   } catch (e) {
     return { error: `${SAY.failed.replace(/\.$/, '')} (${why(e)}).` };
   }
-  state.pulling.add(id);
+  if (!state.pulling.has(id)) state.pulling = new Map([...state.pulling, [id, state.d.now()]]);
   watchPulls(state);
   return { ok: true };
 }
@@ -202,17 +249,24 @@ function wrapNeeds(state) {
   };
 }
 
-/** The propose command: a Needs you model line with the model's cost. Nothing starts or downloads before its Yes. */
+/**
+ * The propose command: a Needs you model line with the model's cost. Its job is shown whole on the line, so Yes types
+ * only words the person read: a job longer than the line can show is refused. Nothing starts or downloads before Yes.
+ */
 function propose(state, id, job) {
   const m = modelsOf(state).find(x => x.id === id);
   if (!m) return { error: `There is no model called ${id || 'that'}. Ids: ${modelsOf(state).map(x => x.id).join(', ')}.` };
-  if (!str(job).trim()) return { error: SAY.noJob };
+  const words = oneLine(job);
+  if (!words) return { error: SAY.noJob };
   const facts = factsNow(state), s = pick.status(m, facts);
   const later = m.kind === 'local' && facts.ollama.up && !onDisk(state, m);
   if (!s.connected && !later) return { error: s.why };
+  const there = m.kind === 'local' && onDisk(state, m);
+  const room = pick.jobRoom(m, { onDisk: there });
+  if (words.length > room) return { error: `The job is longer than its line can show, so give a job of at most ${room} characters and tell the orb the rest once it has started.` };
   const needs = state.ctx.needs;
   if (!isObj(needs) || typeof needs.add !== 'function') return { error: SAY.noNeeds };
-  const r = needs.add(pick.proposalLine(m, { job: job.trim(), onDisk: m.kind === 'local' && onDisk(state, m) }));
+  const r = needs.add(pick.proposalLine(m, { job: words, onDisk: there }));
   if (!isObj(r) || !r.ok) return { error: (isObj(r) && str(r.why)) || SAY.noNeeds };
   return { say: `Added a line to Needs you asking to start ${m.name}. Nothing starts${later ? ' or downloads' : ''} before Yes.` };
 }
@@ -221,7 +275,7 @@ function joinHub(state) {
   const hub = hubOf(state);
   if (!hub) return;
   if (typeof hub.addCommand === 'function') hub.addCommand('propose', b => propose(state, str(b.a), str(b.b)));
-  if (typeof hub.addBrief === 'function') hub.addBrief(() => ({ title: 'Models', lines: pick.briefLines(listNow(state)), max: BRIEF_MAX }));
+  if (typeof hub.addBrief === 'function') hub.addBrief(() => ({ title: BRIEF_TITLE, lines: pick.briefLines(listNow(state)), max: BRIEF_MAX }));
 }
 
 /**
@@ -234,7 +288,7 @@ function joinHub(state) {
  */
 function start(ctx, deps = {}) {
   const d = { fetch: globalThis.fetch, now: Date.now, env: () => process.env, setInterval, clearInterval, ...(isObj(deps) ? deps : {}) };
-  const state = { ctx, d, ollama: { up: false, disk: {} }, at: 0, reading: null, pulling: new Set(), timer: null, waiting: [] };
+  const state = { ctx, d, ollama: { up: false, disk: {} }, at: 0, reading: null, pulling: new Map(), timer: null, waiting: [] };
   ctx.models = Object.freeze({
     list: () => listNow(state), connected: () => connectedNow(state), facts: () => factsNow(state), refresh: () => refresh(state), pull: id => pull(state, id),
   });
