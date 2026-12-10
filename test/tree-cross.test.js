@@ -64,6 +64,8 @@ test('the tree the check hooks record is the tree guard.ps1 computes, and one ch
   try {
     for (const dir of [repo, orb, cases]) fs.mkdirSync(dir);
     h.git(repo, ['init', '-q']);
+    // The guard asks for a push to a remote the repo does not name, so the repo names its origin.
+    h.git(repo, ['remote', 'add', 'origin', 'https://example.com/pat/rooms.git']);
     fs.writeFileSync(path.join(repo, 'rooms.txt'), 'kitchen\n');
     h.git(repo, ['add', 'rooms.txt']);
     h.git(repo, [...h.COMMIT_ARGS, 'commit', '-q', '-m', 'rooms']);
