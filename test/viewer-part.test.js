@@ -520,6 +520,69 @@ test('a question asked in words, with no picker, leaves Stop free to ask the orb
   assert.equal(r.typed.length, 1);
 });
 
+const UNSENT = 'Words wait unsent in the orb\'s prompt, and Stop would send them with its own. Send or clear them in the orb, or stop the whole orb.';
+
+test('Stop types nothing while words wait unsent in the orb\'s prompt, since its Enter would send them too', async t => {
+  const r = rig(t);
+  const whole = [{ kind: 'orb', id: ORB_ID }];
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  assert.deepEqual(await r.orbCall('sat.prompt', { unsent: true, sent: false }), { ok: true }, 'the orb\'s page says the person typed there');
+  assert.deepEqual((await r.viewerCall('sat.view', {}, win)).stop, { how: 'unsent', say: 'Words wait unsent in the orb\'s prompt, so Stop cannot ask it now.', offer: whole },
+    'the viewer says so before Stop is pressed');
+  assert.deepEqual(await r.viewerCall('sat.stop', {}, win), { ok: false, how: 'unsent', why: UNSENT, offer: whole });
+  assert.deepEqual(r.typed, []);
+  assert.deepEqual(await r.orbCall('sat.prompt', { unsent: false, sent: true }), { ok: true });
+  assert.equal((await r.viewerCall('sat.stop', {}, win)).how, 'ask-orb', 'once they are sent or cleared, Stop asks the orb');
+  assert.equal(r.typed.length, 1);
+  writeStatus(r, [sat({ id: 'toolu_fg1', bg: false, taskId: '' })]);
+  await r.orbCall('sat.prompt', { unsent: true });
+  assert.equal((await r.viewerCall('sat.stop', {}, await viewerFor(r, 'toolu_fg1'))).how, 'interrupt', 'Esc sends nothing, so words waiting do not hold it back');
+  assert.deepEqual(r.rec.term.writes, ['\x1b']);
+});
+
+test('words this app typed into the orb with no Enter count too: routed by voice, still queued, or typed as it started', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  const stopHow = async () => (await r.viewerCall('sat.stop', {}, win)).how;
+  const from = { key: 'opus#2', id: 'opus', win: fakeWin() };
+  assert.deepEqual(await r.ctx.doors.run('sat.prompt', { routed: 'fable' }, { kind: 'orb', rec: from, win: from.win }), { ok: true });
+  assert.equal(await stopHow(), 'unsent', '"Fable, check the login page" said into another orb waits unsent in this one');
+  await r.orbCall('sat.prompt', { unsent: false });
+  assert.equal(await stopHow(), 'unsent', 'the person erasing their own words leaves the routed ones there');
+  await r.orbCall('sat.prompt', { unsent: false, sent: true });
+  assert.equal(await stopHow(), 'ask-orb', 'sent or cleared in the orb, they are gone');
+  await r.orbCall('sat.prompt', { routed: 'fable' });
+  assert.equal(await stopHow(), 'ask-orb', 'an orb never routes words to itself');
+  r.rec.queued = [{ words: 'Check the login page. ', enter: false }];
+  assert.equal(await stopHow(), 'unsent', 'words still queued with no Enter would run into Stop\'s');
+  r.rec.queued = [{ words: 'Check the login page. ', enter: false }, { words: 'Ship it.', enter: true }];
+  assert.equal(await stopHow(), 'ask-orb', 'an Enter queued after them sends them on their own');
+  r.rec.queued = [{ words: 'Check the login page. ', enter: false }];
+  r.ctx.bus.emit('orb-ready', r.rec);
+  r.rec.queued = [];
+  assert.equal(await stopHow(), 'unsent', 'typed as its session started, they wait in the prompt');
+  r.ctx.bus.emit('term-exit', r.rec, 0);
+  assert.equal(await stopHow(), 'ask-orb', 'a Claude Code that ended took its prompt with it');
+  assert.equal(r.typed.length, 4);
+});
+
+test('sat.prompt takes only an orb page\'s word: true or false, with sent, or the model words were routed to', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  for (const bad of [null, {}, { unsent: 'yes' }, { routed: 7 }, { routed: 'x'.repeat(65) }]) {
+    assert.deepEqual(await r.orbCall('sat.prompt', bad), { error: 'Say whether words wait unsent in the orb\'s prompt: true or false.' }, JSON.stringify(bad));
+  }
+  assert.ok((await r.viewerCall('sat.prompt', { unsent: true }, win)).error, 'a viewer cannot speak for an orb');
+  assert.ok((await r.ctx.doors.run('sat.prompt', { unsent: true }, { kind: 'orb', rec: null, win: fakeWin() })).error);
+  assert.equal((await r.viewerCall('sat.stop', {}, win)).how, 'ask-orb');
+  await r.orbCall('sat.prompt', { unsent: true });
+  r.ctx.bus.emit('orb-closed', r.rec);
+  assert.equal((await r.viewerCall('sat.stop', {}, await viewerFor(r, 'toolu_bg1'))).how, 'ask-orb', 'what a closed orb said goes with it');
+});
+
 test('stopping the whole orb asks first, then ends Claude Code\'s process tree, stops its terminal and offers resume', async t => {
   const r = rig(t, { realKill: true });
   writeStatus(r, [sat()]);
@@ -933,7 +996,8 @@ test('the account menu and usage lines hide when P13\'s doors are absent', () =>
   assert.equal(VIEW.usageLines(null), '');
   assert.equal(VIEW.usageLines({ at: 0, week: null }), '');
   assert.match(VIEW.accountPill({ accounts: ACCOUNTS, usage: null }), /Pat Max 1/);
-  assert.match(VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE, said: 'Switching restarts the orb.' }), /Switching restarts the orb\./);
+  assert.doesNotMatch(VIEW.accountMenu({ accounts: ACCOUNTS, usage: USAGE, said: 'Switching restarts the orb.' }), /Switching restarts|class="said"/,
+    'what a switch said goes in the orb\'s own line, so the menu never gives up the accounts\' room for it');
 });
 
 // When a moment falls, in the words the menu uses: Fri 6 AM, or Fri 6:30 AM.
@@ -1017,6 +1081,58 @@ test('a switch of account says what happened in a sentence', () => {
   assert.equal(VIEW.switchSaid({ error: 'Aidinal has no door called orb.switchAccount.' }), 'Aidinal has no door called orb.switchAccount.');
   assert.equal(VIEW.switchSaid(null), 'The account could not be switched. Try again in a moment.');
   assert.equal(VIEW.switchSaid({ ok: false }), 'The account could not be switched. Try again in a moment.');
+});
+
+test('the orb\'s page tells what waits unsent in Claude Code\'s prompt from what its terminal sends', () => {
+  const after = (inputs, status = null) => inputs.reduce((p, d) => VIEW.promptAfter(p, d, status), null);
+  const pair = p => [p.unsent, p.sent];
+  assert.deepEqual(pair(VIEW.promptAfter(null, '', null)), [false, false]);
+  assert.deepEqual(pair(after(['A', 'l', 's', 'o'])), [true, false]);
+  assert.deepEqual(pair(after(['ab', '\x7f', '\x7f'])), [false, false], 'typed and erased, it is empty again');
+  assert.deepEqual(pair(after(['Also fix the login page', '\r'])), [false, true], 'Enter sends it');
+  assert.deepEqual(pair(after(['first line\\', '\r'])), [true, false], 'a backslash before Enter makes a new line and sends nothing');
+  assert.deepEqual(pair(after(['draft', '\x03'])), [false, true], 'Ctrl+C clears it');
+  assert.deepEqual(pair(after(['line one\rline two'])), [true, true], 'text with an Enter inside sends what came before it');
+  assert.deepEqual(pair(after(['\x1b\r'])), [true, false], 'Alt+Enter is a new line');
+  assert.equal(after(['\x1b[200~pasted\x1b[201~']).unsent, true, 'a paste');
+  assert.equal(after(['\x1b[200~pasted\x1b[201~', ...Array(7).fill('\x7f')]).unsent, true, 'a paste can stand as one mark, so erasing is not counted');
+  for (const k of ['\x1b[A', '\x1bOB', '\x1bv', '\x19', '\x12', '\x07']) assert.equal(after([k]).unsent, true, `${JSON.stringify(k)} can put words in`);
+  for (const k of ['\x1b', '\x1b[C', '\x1b[D', '\x1b[1;5C', '\x1b[H', '\x1b[F', '\x1b[I', '\x1b[O', '\x1b[Z', '\x1b[12;1R', '\x1b[?1;2c', '\x1b]11;rgb:0000/0000/0000\x1b\\',
+    '\x1b[<64;10;5M', '\x0c', '\x0f', '\x02', '\x1b[15~']) {
+    assert.equal(after([k]).unsent, false, `${JSON.stringify(k)} moves, switches a mode or answers a query, and leaves the prompt empty`);
+  }
+  for (const k of ['\x1b[3~', '\x15', '\x17', '\x0b', '\t', '\x1b\x7f']) assert.equal(after([k]).unsent, false, `${JSON.stringify(k)} takes nothing from an empty prompt`);
+  assert.equal(after(['ab', '\x15', '\x7f', '\x7f']).unsent, true, 'after Ctrl+U the count is not known, so only sending or clearing empties it');
+  const menu = { waiting: 'keys', options: [] }, picker = { waiting: 'question', options: ['Yes', 'No'] };
+  assert.deepEqual(pair(after(['2', '\r'], menu)), [false, false], 'keys on a menu answer it and never reach the prompt');
+  assert.deepEqual(pair(VIEW.promptAfter(after(['draft']), '\r', picker)), [true, false], 'Enter on a picker answers it, and the words wait on');
+  assert.deepEqual(pair(after(['x', '\r'], { waiting: 'question', options: [] })), [false, true], 'a question asked in words is no menu');
+  assert.deepEqual(pair(VIEW.promptAfter(after(['draft']), { clear: true }, null)), [false, true], 'the page cleared it (two quick slashes)');
+  assert.deepEqual(pair(VIEW.promptAfter(after(['draft']), { clear: true }, menu)), [true, false]);
+  assert.deepEqual(pair(VIEW.promptAfter({ n: -3, exact: 'yes' }, 7, 'busy')), [false, false], 'what it is given is checked');
+  assert.ok(Object.isFrozen(after(['a'])));
+});
+
+test('the orb\'s page tells the viewer part only when whether words wait changes, or when they were sent or cleared', () => {
+  const told = [], tell = x => told.push(x);
+  let p = VIEW.promptTold(null, 'ab', null, tell);
+  p = VIEW.promptTold(p, 'c', null, tell);
+  assert.deepEqual(told, [{ unsent: true, sent: false }], 'one word for the first key, none for the next');
+  p = VIEW.promptTold(p, '\r', null, tell);
+  p = VIEW.promptTold(p, '\r', null, tell);
+  assert.deepEqual(told.slice(1), [{ unsent: false, sent: true }, { unsent: false, sent: true }], 'Enter on an empty prompt still sends what this app typed there');
+  p = VIEW.promptTold(p, null, null, tell);
+  assert.equal(told.length, 3, 'a start with nothing waiting says nothing');
+  p = VIEW.promptTold(VIEW.promptTold(p, 'x', null, tell), null, null, tell);
+  assert.deepEqual(told.slice(3), [{ unsent: true, sent: false }, { unsent: false, sent: false }], 'an end takes the prompt with it');
+  assert.equal(p.unsent, false);
+  assert.doesNotThrow(() => VIEW.promptTold(null, 'y', null, null), 'no one to tell is no fault');
+});
+
+test('orb.html tells the viewer part when words are routed by voice into another orb', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8');
+  assert.match(page, /await shell\.route\(to\.model\.id, to\.rest\);[^\n]*call\('sat\.prompt', \{ routed: to\.model\.id \}\)/,
+    'main.js types routed words with no Enter, so the orb they went to holds them unsent');
 });
 
 test('the Live panel\'s words come as text, so the page can change them without drawing the panel again', () => {

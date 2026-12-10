@@ -6,7 +6,8 @@
 // and a shell's exact command (shown nowhere else). Raw output reaches the page as text and colours only. Its Stop goes
 // through the orb's own Claude Code (lib/stop-plan.js): a queued TaskStop message, or Esc with its sentence, or why it
 // cannot and what can be stopped instead; while the orb waits on a menu or a picker nothing is typed, since the keys
-// would answer it. Stopping the whole orb asks first, then ends Claude Code's whole process tree (taskkill /T) and
+// would answer it, and no message goes while words wait unsent in its prompt (sat.prompt), since its Enter would send
+// them too. Stopping the whole orb asks first, then ends Claude Code's whole process tree (taskkill /T) and
 // offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column while the workspace shows
 // Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start mine; only their public view
 // ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go to what is behind it when its
@@ -28,6 +29,7 @@ const KIND = 'viewer';
 const PAGE = 'viewer';
 const SAT_ID = /^[A-Za-z0-9_][A-Za-z0-9_:.-]{0,127}$/;   // a satellite id as the status keeps it
 const FILE_ID = /^[A-Za-z0-9_-]{1,128}$/;                // an id that names a file (lib/bg-output.js ID)
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;    // a model's id in models.json
 const HEX = /^#[0-9a-f]{6}$/i;
 const NO_COLOR = '#9fb4ac';
 const SIZES = Object.freeze({ sat: { width: 500, height: 500 }, peer: { width: 230, height: 204 } });   // as viewer.html lays them out
@@ -56,6 +58,9 @@ const SAY = Object.freeze({
   asked: 'The orb was asked to stop it. Claude Code reads the message as soon as it can.',
   waitingNow: 'The orb is waiting for an answer, so Stop cannot ask it now.',
   waiting: 'The orb is waiting for an answer, so Stop cannot ask it now. Answer it in the orb, or stop the whole orb.',
+  unsentNow: 'Words wait unsent in the orb\'s prompt, so Stop cannot ask it now.',
+  unsent: 'Words wait unsent in the orb\'s prompt, and Stop would send them with its own. Send or clear them in the orb, or stop the whole orb.',
+  promptHow: 'Say whether words wait unsent in the orb\'s prompt: true or false.',
   notRunning: 'Claude Code is not running in this orb, so there was nothing to stop.',
   stopOrbAsk: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.',
   stopped: 'The orb stopped, with everything it started. Resume starts it again on the same chat.',
@@ -219,18 +224,16 @@ function waitsOnMenu(status) {
   return status.waiting === 'question' && (list(status.options).length > 0 || ask.kind === 'picker');
 }
 
-// How to stop a helper now: lib/stop-plan.js's plan, unless it would type into an orb that waits on a menu.
-function planFor(sat, status) {
-  const plan = stopPlan.planStop(sat, status);
-  if ((plan.how !== 'ask-orb' && plan.how !== 'interrupt') || !waitsOnMenu(status)) return plan;
-  return { how: 'waiting', text: SAY.waiting, offer: [{ kind: 'orb', id: str(status.id) }] };
+// How to stop a helper now: lib/stop-plan.js's plan, unless it would type into an orb that waits on a menu, or send
+// words that wait unsent in its prompt along with the TaskStop message.
+function planFor(sat, status, unsent) {
+  const plan = stopPlan.planStop(sat, status), whole = [{ kind: 'orb', id: str(status.id) }];
+  if ((plan.how === 'ask-orb' || plan.how === 'interrupt') && waitsOnMenu(status)) return { how: 'waiting', text: SAY.waiting, offer: whole };
+  return plan.how === 'ask-orb' && unsent ? { how: 'unsent', text: SAY.unsent, offer: whole } : plan;
 }
 
-function previewOf(plan) {
-  if (plan.how === 'ask-orb') return { how: plan.how, say: SAY.askOrb, offer: [] };
-  if (plan.how === 'waiting') return { how: plan.how, say: SAY.waitingNow, offer: plan.offer };
-  return { how: plan.how, say: plan.text, offer: plan.offer };
-}
+const PREVIEW = Object.freeze({ 'ask-orb': SAY.askOrb, waiting: SAY.waitingNow, unsent: SAY.unsentNow });
+const previewOf = plan => ({ how: plan.how, say: PREVIEW[plan.how] || plan.text, offer: plan.offer });
 
 function terminalKind(sat) {
   if (sat.kind === 'workflow') return 'none';
@@ -251,7 +254,7 @@ function viewSat(state, caller) {
     done: list(sat.done).filter(x => typeof x === 'string' && x).slice(-8), touching: relFiles(sat.touching),
     orb: { name: str(status.name) || str(rec.name) || str(orbModel.name), model: str(orbModel.name) },
     color: satModel.glassFor(sat, modelEntry(state, str(orbModel.id)), state.ctx.cfg), glow: v.running ? 'working' : v.state === 'failed' ? 'failed' : '',
-    stop: previewOf(planFor(sat, status)), terminal: terminalKind(sat),
+    stop: previewOf(planFor(sat, status, holdsUnsent(state, rec))), terminal: terminalKind(sat),
   };
 }
 
@@ -406,6 +409,26 @@ function terminalOf(state, payload, caller) {
   return { cmd: src.cmd, text: c.text, offset: c.offset, more: c.more, reset: c.reset, live: src.live, say: c.missing ? SAY.noOutput : '' };
 }
 
+// ---------- words waiting unsent in an orb's prompt ----------
+
+// Stop's message goes in with Enter, which would send whatever waits unsent in the orb's prompt with it. The orb's page
+// tells what the person put there, and when it was sent or cleared (sat.prompt); words this app typed there with no
+// Enter are known here: still queued, typed as a start's session began (orb-ready), or routed by voice from another orb.
+const queuedUnsent = rec => { const q = list(rec.queued), last = q[q.length - 1]; return isObj(last) && last.enter !== true && Boolean(str(last.words)); };
+const promptOf = (state, rec) => state.prompts.get(rec.key) || { own: false, app: false };
+const holdsUnsent = (state, rec) => { const p = promptOf(state, rec); return p.own || p.app || queuedUnsent(rec); };
+const setPrompt = (state, rec, change) => { if (isObj(rec) && typeof rec.key === 'string') state.prompts.set(rec.key, { ...promptOf(state, rec), ...change }); };
+
+function promptSaid(state, payload, caller) {
+  const rec = caller && isObj(caller.rec) ? caller.rec : null, p = isObj(payload) ? payload : {};
+  if (!rec) return { error: SAY.noOrb };
+  // main.js types routed words, with no Enter, into the first other orb of that model, opening one when there is none.
+  if (MODEL_ID.test(str(p.routed))) setPrompt(state, [...state.ctx.orbs.values()].find(o => isObj(o) && o.id === p.routed && o !== rec), { app: true });
+  else if (typeof p.unsent === 'boolean') setPrompt(state, rec, p.sent === true ? { own: p.unsent, app: false } : { own: p.unsent });
+  else return { error: SAY.promptHow };
+  return { ok: true };
+}
+
 // ---------- Stop ----------
 
 const termOf = rec => (isObj(rec.term) && typeof rec.term.write === 'function' ? rec.term : null);
@@ -424,7 +447,7 @@ function stopSat(state, payload, caller) {
   if (f.error) return { error: f.error };
   const sat = stopTarget(f, payload);
   if (!sat) return { ok: false, why: SAY.notOffered };
-  const plan = planFor(sat, f.status);
+  const plan = planFor(sat, f.status, holdsUnsent(state, f.rec));
   if (plan.how === 'ask-orb') {
     // With no Claude Code running there is no one to ask, and the words must not wait for its next start.
     if (!termOf(f.rec)) return { ok: false, why: SAY.notRunning };
@@ -735,6 +758,7 @@ function openDoors(state) {
   doors.handle('sat.stop', V, (payload, caller) => stopSat(state, payload, caller));
   doors.handle('sat.stopOrb', V, (payload, caller) => stopOrb(state, payload, caller));
   doors.handle('sat.resume', V, (payload, caller) => resume(state, caller));
+  doors.handle('sat.prompt', ['orb'], (payload, caller) => promptSaid(state, payload, caller));
   doors.handle('peer.open', ['hub', 'orb', KIND], (payload, caller) => openCard(state, payload, caller));
   doors.handle('peer.state', V, (payload, caller) => peerState(state, caller));
   doors.handle('peer.suggest', V, (payload, caller) => suggestTo(state, payload, caller));
@@ -755,11 +779,14 @@ function start(ctx, deps) {
   const given = isObj(deps) ? deps : {};
   const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync, readRange,
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
-  const state = { ctx, d, wins: new Map(), sent: new Map(), stopped: false, timer: null };
+  const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));
   openDoors(state);
   ctx.bus.on('config', () => syncPeers(state));
+  ctx.bus.on('orb-ready', rec => setPrompt(state, rec, { app: isObj(rec) && queuedUnsent(rec) }));
+  ctx.bus.on('term-exit', rec => { if (isObj(rec)) state.prompts.delete(rec.key); });
   ctx.bus.on('orb-closed', rec => {
+    if (isObj(rec)) state.prompts.delete(rec.key);
     const mine = [...state.wins].filter(([w, t]) => t.type === 'sat' && isObj(rec) && t.orbKey === rec.key && !w.isDestroyed());
     for (const [w] of mine) w.close();
   });

@@ -6,9 +6,10 @@
 // The pages' own small pieces live here too, so the pages keep only their wiring: when the read-only Terminal reads
 // again (termNext), which control takes the keyboard back after a redraw (focusSelector), the account doors' answers
 // (accountAnswers), the account menu shown and hidden and its keys (menuShow, menuKey, menuMove), what a switch of
-// account says (switchSaid), the Live panel's words changed in place (liveText, liveWords), and a small drop of glass on
-// its own canvas (smallGlass, given lib/water.js). These act only on what they are given and never reach for the page or
-// the clock, so tests run all of it under Node; everything shown is escaped, and only a #rrggbb colour reaches a style.
+// account says (switchSaid), the Live panel's words changed in place (liveText, liveWords), what waits unsent in Claude
+// Code's prompt (promptAfter, promptTold), and a small drop of glass on its own canvas (smallGlass, given lib/water.js).
+// These act only on what they are given and never reach for the page or the clock, so tests run all of it under Node;
+// everything shown is escaped, and only a #rrggbb colour reaches a style.
 // In a page this is window.AidinalViewerPage (it uses window.AidinalPlainPage, so /web/plain.js loads first).
 (function expose(root, build) {
   'use strict';
@@ -273,16 +274,17 @@
 
   /**
    * The account menu: your accounts, then the pooled ones, the one in use ticked, then a usage line with the limits
-   * behind Limits (open when limits is true).
-   * @param {{accounts: object, usage?: object, people?: object[], said?: string, limits?: boolean}} state the
-   *   orb.accounts, orb.usage and people.colors answers
+   * behind Limits (open when limits is true). What a switch said goes in the orb's own line, never here, so the
+   * accounts always keep their room.
+   * @param {{accounts: object, usage?: object, people?: object[], limits?: boolean}} state the orb.accounts, orb.usage
+   *   and people.colors answers
    * @returns {string} '' when there is no account to show
    */
   function accountMenu(state) {
     const s = isObj(state) ? state : {}, items = itemsOf(s.accounts);
     if (!items.length) return '';
     const group = (key, title) => { const g = items.filter(i => (key === 'pooled' ? i.group === 'pooled' : i.group !== 'pooled')); return g.length ? `<h4>${esc(title)}</h4>${g.map(i => itemHtml(i, s)).join('')}` : ''; };
-    const foot = usageFoot(s.usage, s.limits) + (str(s.said) ? `<p class="said">${esc(s.said)}</p>` : '');
+    const foot = usageFoot(s.usage, s.limits);
     return `<div class="acmenu" role="menu" aria-label="${esc(WORDS.switchTo)}"><div class="aclist">${group('yours', WORDS.yours)}${group('pooled', WORDS.pooled)}</div>`
       + `${foot ? `<div class="acfoot">${foot}</div>` : ''}</div>`;
   }
@@ -445,6 +447,67 @@
     return 'moved';
   }
 
+  // ---------- what waits unsent in Claude Code's prompt, as the orb's page can tell ----------
+
+  // An escape sequence leaves the prompt as it is (a cursor move, a mode switched, or the terminal answering a query)
+  // unless it can put words in or take them out; so does a single control key not named here.
+  const PROMPT_ADDS = /^(?:\x1b\[200~|\x1b(?:\[[\d;]*|O)[AB]$|\x1bv$|[\x07\x0e\x10\x12\x16\x19\x1f]$)/;   // paste; Up, Down; Alt+V; Ctrl+G N P R V Y _
+  const PROMPT_TAKES = /^(?:\x1b\[3(?:;\d+)?~|\x1b[\x7f\x08d]|[\x04\x09\x0b\x13\x15\x17])$/;          // Delete; Alt+Backspace, D; Ctrl+D, Tab, K S U W
+  const PROMPT_TEXT = /^[^\x00-\x09\x0b\x0c\x0e-\x1f\x7f]+$/;                                            // words, with Enter (CR) and LF
+  const EMPTY_PROMPT = Object.freeze({ n: 0, exact: true, last: '' });
+  const onMenu = s => isObj(s) && (s.waiting === 'keys' || (s.waiting === 'question' && list(s.options).length > 0));
+  const promptOf = (p, sent) => Object.freeze({ n: p.n, exact: p.exact, last: p.last, unsent: p.n > 0 || !p.exact, sent });
+
+  // Typed words counted one character at a time. Enter sends the prompt, unless the line ends in a backslash, which
+  // makes it a new line.
+  function typedInto(p, text) {
+    let next = p, sent = false;
+    for (const ch of text) {
+      if (ch !== '\r') next = { ...next, n: next.n + 1, last: ch };
+      else if (next.exact && next.last === '\\') next = { ...next, last: '\n' };
+      else { next = EMPTY_PROMPT; sent = true; }
+    }
+    return promptOf(next, sent);
+  }
+
+  /**
+   * What waits unsent in Claude Code's prompt, as far as the orb's page can tell, after one more thing goes there: the
+   * bytes of a key, a paste or dictated words, or {clear: true} when the page cleared it (two quick slashes). Typed
+   * words are counted, so erasing them all empties it again; a paste, a picture or an earlier prompt are not, so only
+   * sending or clearing empties it. Enter sends it and Ctrl+C clears it. While Claude Code waits on a menu or a picker,
+   * keys answer that, and the prompt stays as it was.
+   * @param {{n: number, exact: boolean, last: string}|null} was the last answer, or null for an empty prompt
+   * @param {string|{clear: true}} input
+   * @param {{waiting?: string, options?: string[]}|null} status the orb's status
+   * @returns {{n: number, exact: boolean, last: string, unsent: boolean, sent: boolean}} sent: this sent or cleared it
+   */
+  function promptAfter(was, input, status) {
+    const w = isObj(was) ? was : {}, p = { n: count(w.n), exact: w.exact !== false, last: str(w.last) };
+    const d = isObj(input) && input.clear === true ? input : str(input);
+    if (!d || onMenu(status)) return promptOf(p, false);
+    if (isObj(d) || d === '\x03') return promptOf(EMPTY_PROMPT, true);
+    if (d === '\x7f' || d === '\x08') return promptOf(p.exact ? { ...p, n: Math.max(0, p.n - 1), last: '' } : p, false);
+    if (d === '\x1b\r') return promptOf({ ...p, n: p.n + 1, last: '\n' }, false);   // Alt+Enter: a new line
+    if (PROMPT_TEXT.test(d)) return typedInto(p, d);
+    const empty = p.n === 0 && p.exact, mixed = d.length > 1 && d[0] !== '\x1b';
+    return promptOf(mixed || PROMPT_ADDS.test(d) || (!empty && PROMPT_TAKES.test(d)) ? { ...p, exact: false, last: '' } : p, false);
+  }
+
+  /**
+   * promptAfter's next answer, told through tell({unsent, sent}) when the viewer part should hear it: whether words wait
+   * there changed, or they were sent or cleared. input null is a start or an end of Claude Code, which empties it.
+   * @param {object|null} was
+   * @param {string|{clear: true}|null} input
+   * @param {object|null} status
+   * @param {Function} tell
+   * @returns {object} the new answer
+   */
+  function promptTold(was, input, status, tell) {
+    const before = promptAfter(was, '', null), next = input === null ? promptAfter(null, '', null) : promptAfter(was, input, status);
+    if ((next.unsent !== before.unsent || next.sent) && typeof tell === 'function') tell({ unsent: next.unsent, sent: next.sent });
+    return next;
+  }
+
   /**
    * A small drop of glass on its own canvas, as the Live panel and the Suggest box draw one: the canvas sized to hold the
    * drop and its light, the water, then the state's light. water is lib/water.js (window.AidinalWater).
@@ -466,5 +529,5 @@
   }
 
   return Object.freeze({ render, accountMenu, accountPill, usageLines, livePanel, liveText, liveWords, termNext, focusSelector, menuMove, menuShow, menuKey,
-    switchSaid, accountAnswers, smallGlass, esc, colorOf, WORDS });
+    switchSaid, accountAnswers, promptAfter, promptTold, smallGlass, esc, colorOf, WORDS });
 }));

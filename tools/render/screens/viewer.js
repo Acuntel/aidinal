@@ -5,17 +5,21 @@
 //   sat-terminal.png    the same viewer's read-only Terminal, with a shell's exact command and its output
 //   sat-stop.png        what Stop answered for a helper that cannot be stopped alone, with what can be stopped instead
 //   sat-waiting.png     a helper whose orb waits on a menu: Stop says it cannot ask now, and offers the whole orb
+//   sat-unsent.png      the same while words wait unsent in the orb's prompt, which Stop's Enter would send
 //   peer.png            a teammate's orb at rest, with its owner's dot
 //   card.png            that orb's card in Plain only, with Suggest and Start mine
 //   suggest.png         the Suggest box, with what was sent earlier
 //   orb-account.png     the open orb with its account pill under the meter, and the talk hint
 //   orb-accounts.png    the account menu open over the orb, every account whole; also at 460 and 640, with five limits
 //   orb-limits.png      the same menu with its Limits open, each limit on its own line
+//   orb-switched-460.png  after a switch the menu has closed, and the orb's own line says what the switch did
 //   live.png            the orb as the Live on screen panel
 // Every line of words on a round face must sit inside its circle, and nothing in Plain may be cut off. The pages are
 // also driven: an answer that changes nothing changes nothing on screen, the keyboard keeps its place through a redraw,
 // the water moves while it works, clicks go through the see-through part, the Terminal reads once at a time and tries
-// again after a refusal, Enter sends one suggestion, and the Live panel keeps its Stop while its words change.
+// again after a refusal, Enter sends one suggestion, the account menu shows every account whole each time it opens
+// (after a look at its limits, and after a switch), the orb's page tells what waits unsent in Claude Code's prompt, and
+// the Live panel keeps its Stop while its words change.
 
 const NOW = Date.UTC(2026, 11, 9, 14, 30);
 const FACE = Object.freeze({ sat: { width: 500, height: 500 }, peer: { width: 230, height: 204 }, card: { width: 380, height: 440 } });
@@ -36,6 +40,8 @@ const SHELL = Object.freeze({
 });
 const WAITING = 'The orb is waiting for an answer, so Stop cannot ask it now. Answer it in the orb, or stop the whole orb.';
 const SHELL_WAITING = Object.freeze({ ...SHELL, stop: { how: 'waiting', say: 'The orb is waiting for an answer, so Stop cannot ask it now.', offer: [{ kind: 'orb', id: 'pcone_orb_1' }] } });
+const UNSENT = 'Words wait unsent in the orb\'s prompt, and Stop would send them with its own. Send or clear them in the orb, or stop the whole orb.';
+const SHELL_UNSENT = Object.freeze({ ...SHELL, stop: { how: 'unsent', say: 'Words wait unsent in the orb\'s prompt, so Stop cannot ask it now.', offer: [{ kind: 'orb', id: 'pcone_orb_1' }] } });
 const SHELL_OUT = '> web@1.4.0 build\r\n> vite build && node scripts/check-pages.js\r\n\r\nvite v6.2.0 building for production...\r\n✓ 412 modules transformed.\r\n' +
   'dist/index.html                 0.62 kB\r\ndist/assets/index-4f2a.css     18.40 kB\r\ndist/assets/index-9c1e.js     241.77 kB\r\n✓ built in 6.81s\r\n\r\nChecking 23 pages...\r\n';
 const CHECKED = '✓ 23 pages checked.\r\n';
@@ -193,15 +199,16 @@ async function satTerminal(kit) {
   return [{ name: 'sat-terminal', ...shot, once }, { name: 'sat-stop', ...stop }, { name: 'sat-retry', tried }];
 }
 
-// A helper whose orb waits on a menu: the preview says Stop cannot ask now, and Stop offers the whole orb.
-async function satWaiting(kit) {
-  const page = await satPage(kit, { 'sat.view': SHELL_WAITING, 'sat.stop': { ok: false, how: 'waiting', why: WAITING, offer: [{ kind: 'orb', id: 'pcone_orb_1' }] } });
+// A helper whose orb cannot be asked now, since it waits on a menu or words wait unsent in its prompt: the preview says
+// Stop cannot ask now, and Stop offers the whole orb.
+async function satRefused(kit, name, view, why) {
+  const page = await satPage(kit, { 'sat.view': view, 'sat.stop': { ok: false, how: view.stop.how, why, offer: [{ kind: 'orb', id: 'pcone_orb_1' }] } });
   await page.until("!!document.querySelector('.stopsay')");
   await page.js("document.querySelector('[data-act=\"stop\"]').click(); true");
   await page.until("!!document.querySelector('.sheet [data-act=\"stop-orb\"]')");
-  const shot = await look(kit, page, 'sat-waiting.png', '#face > *');
+  const shot = await look(kit, page, name + '.png', '#face > *');
   page.close();
-  return { name: 'sat-waiting', ...shot };
+  return { name, ...shot };
 }
 
 async function peerSmall(kit) {
@@ -276,13 +283,45 @@ const ROWS_SHOWN = "(() => { const l = document.querySelector('.aclist'), box = 
 const DIMMED = "(() => { const b = document.querySelector('.acitem:disabled'), o = el => getComputedStyle(el).opacity; " +
   "return { item: o(b), name: o(b.querySelector('.aname')), say: o(b.querySelector('.asay')) }; })()";
 
+const SWITCHED = 'The orb is starting again on that account, on the same chat.';
+const PRESS_PILL = "document.querySelector('#acct').click(); true";
+const MENU_OPEN = "!document.querySelector('#acwrap').hidden && !!document.querySelector('.usehead')";
+const MENU_SHUT = "document.querySelector('#acwrap').hidden";
+const wholeOrNot = (size, when, rows) => `At ${size}${when} the account menu shows ${rows.whole} of ${rows.all} accounts whole${rows.scrolls ? ' and scrolls' : ''}.`;
+
 async function menuAt(kit, size) {
-  const page = await orbAt(kit, size, {});
-  await page.js("document.querySelector('#acct').click(); true");
-  await page.until("!document.querySelector('#acwrap').hidden && !!document.querySelector('.usehead')");
+  const page = await orbAt(kit, size, { 'orb.switchAccount': { ok: true, did: 'resumed' } });
+  await page.js(PRESS_PILL);
+  await page.until(MENU_OPEN);
   const rows = await page.js(ROWS_SHOWN);
-  if (rows.whole !== rows.all || rows.scrolls) kit.fail('At ' + size + ' the account menu shows ' + rows.whole + ' of ' + rows.all + ' accounts whole' + (rows.scrolls ? ' and scrolls' : '') + '.');
+  if (rows.whole !== rows.all || rows.scrolls) kit.fail(wholeOrNot(size, '', rows));
   return { page, rows };
+}
+
+// Opened again after a look at its limits, the menu has Limits closed and every account whole: Limits closes with it.
+async function reopened(kit, page, size) {
+  await page.js("(() => { const b = document.querySelector('[data-act=\"limits\"]'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true; })()");
+  await until(kit, page, "!document.querySelector('#uselines').hidden", 3000, `At ${size} Limits did not open the usage lines.`);
+  await page.js(PRESS_PILL);
+  await until(kit, page, MENU_SHUT, 3000, `At ${size} the pill did not close the account menu.`);
+  await page.js(PRESS_PILL);
+  await until(kit, page, MENU_OPEN, 3000, `At ${size} the pill did not open the account menu again.`);
+  const rows = await page.js(ROWS_SHOWN), limits = await page.js("document.querySelector('[data-act=\"limits\"]').getAttribute('aria-expanded')");
+  if (rows.whole !== rows.all || rows.scrolls || limits !== 'false') kit.fail(wholeOrNot(size, `, opened again after a look at its limits (Limits ${limits === 'true' ? 'still open' : 'closed'}),`, rows));
+  return { rows, limits };
+}
+
+// A switch closes the menu and says what it did in the orb's own line, so the menu never gives up the accounts' room.
+async function switched(kit, page, size) {
+  await page.js("document.querySelector('[data-account=\"pat-2\"]').click(); true");
+  const said = await until(kit, page, `${MENU_SHUT} && document.querySelector('#say').textContent === ${JSON.stringify(SWITCHED)}`, 3000,
+    `At ${size} a switch of account did not close the menu and say what it did in the orb's own line.`);
+  const shot = said && size === 460 ? await look(kit, page, 'orb-switched-460.png', '#face .say, #face .meter, #face .acct', 1) : null;
+  await page.js(PRESS_PILL);
+  await until(kit, page, MENU_OPEN, 3000, `At ${size} the pill did not open the account menu after a switch.`);
+  const rows = await page.js(ROWS_SHOWN);
+  if (rows.whole !== rows.all || rows.scrolls) kit.fail(wholeOrNot(size, ', after a switch,', rows));
+  return { said, rows, shot: shot ? shot.shot : '' };
 }
 
 async function accounts(kit) {
@@ -308,9 +347,42 @@ async function accounts(kit) {
       if (limits.expanded !== 'true' || limits.lines !== WINDOWS.length + 1) kit.fail('Limits did not open each limit on its own line: ' + JSON.stringify(limits));
       out.push({ name: 'orb-limits', size, dim, limits, ...(await look(kit, menu, 'orb-limits.png', '#acwrap', 4, '#blob')) });
     }
+    out.push({ name: name + '-again', size, ...(await reopened(kit, menu, size)) }, { name: name + '-switched', size, ...(await switched(kit, menu, size)) });
     menu.close();
   }
   return out;
+}
+
+// The orb's page tells the viewer part what waits unsent in Claude Code's prompt (sat.prompt), so a helper's Stop never
+// sends it: what the person types, dictates or clears in the Terminal, and Enter; nothing for keys that answer a menu
+// or for the terminal's own answers to a query; and Claude Code's end empties it.
+async function promptWiring(kit) {
+  const page = await orbAt(kit, 540, { 'views.state': { running: true, startedAt: 1 }, 'sat.prompt': { ok: true } });
+  const told = "window.__render.calls.filter(c => c[1] === 'sat.prompt').map(c => c[2])";
+  const status = over => "window.__render.emit('status', Object.assign(" + JSON.stringify({ ...STATUS, ...over }) + ', { at: Date.now() + 600000 })); true';
+  const steps = [
+    ['typed', "term.input('Also fix the login page'); true", [{ unsent: true, sent: false }]],
+    ['answers', "term.input('\\x1b[I'); term.input('\\x1b[12;1R'); term.input('\\x1b[?1;2c'); true", []],
+    ['enter', "term.input('\\r'); true", [{ unsent: false, sent: true }]],
+    ['menu', status({ state: 'keys', waiting: 'keys' }), []],
+    ['menu keys', "term.input('2'); term.input('\\r'); true", []],
+    ['dictated', status({ state: 'working', waiting: null }) + "; setChoice({ set: 'terminal' }); typeIn('check the tests'); true", [{ unsent: true, sent: false }]],
+    ['cleared', 'clearBox(); true', [{ unsent: false, sent: true }]],
+    ['typed again', "term.input('x'); true", [{ unsent: true, sent: false }]],
+    ['ended', "window.__render.emit('termExit'); true", [{ unsent: false, sent: false }]],
+    ['after the end', "term.input('y'); true", []],
+  ];
+  const seen = [];
+  for (const [what, code, want] of steps) {
+    const before = (await page.js(told)).length;
+    await page.js(code);
+    await page.wait(120);
+    const got = (await page.js(told)).slice(before);
+    seen.push({ what, got });
+    if (JSON.stringify(got) !== JSON.stringify(want)) kit.fail(`The orb's page told sat.prompt ${JSON.stringify(got)} for ${what}, not ${JSON.stringify(want)}.`);
+  }
+  page.close();
+  return { name: 'prompt', seen };
 }
 
 // The Live panel: drawn once as it starts, its words changed in place as the status comes, its glass moving and the
@@ -344,11 +416,13 @@ async function livePanel(kit) {
 }
 
 module.exports = async function viewer(kit) {
-  const sat = [await satPlain(kit), ...(await satTerminal(kit)), await satWaiting(kit)];
+  const sat = [await satPlain(kit), ...(await satTerminal(kit)), await satRefused(kit, 'sat-waiting', SHELL_WAITING, WAITING),
+    await satRefused(kit, 'sat-unsent', SHELL_UNSENT, UNSENT)];
   const peer = [await peerSmall(kit), ...(await peerCard(kit))];
   const acc = await accounts(kit);
+  const prompt = await promptWiring(kit);
   const live = await livePanel(kit);
-  const summary = { sat, peer, accounts: acc, live };
+  const summary = { sat, peer, accounts: acc, prompt, live };
   kit.write('summary.json', summary);
   return summary;
 };

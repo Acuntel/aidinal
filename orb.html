@@ -150,7 +150,6 @@
   .usemore { flex:none; padding:2px 10px 3px; border-radius:10px; border:1px solid #3b5346; font-size:11px; color:#d5e0d9; }
   .usemore:hover, .usemore[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.05); }
   .uselines { margin:6px 0 0; padding:0; list-style:none; font-size:11px; line-height:1.35; color:#8fa59a; } .uselines li { margin:0 0 2px; }
-  .acfoot .said { margin:6px 0 2px; font-size:11.5px; color:#eef2ed; }
 
   /* Live on screen: while the orb's agent drives the screen, the window is a small panel in a corner, above other
      windows, so it never covers what the agent works on. Its Stop presses Esc in the orb. */
@@ -368,7 +367,7 @@ $('#satbtns').addEventListener('click', async e => {
 /* ---------- what it is doing, and what it is called ---------- */
 const WORDS = { idle: '', working: 'working', done: 'done', waiting: 'needs you', question: 'has a question', keys: 'needs you', failed: 'stopped' };
 const SHOWN = { idle: 'idle', working: 'working', done: 'done', question: 'waiting', keys: 'waiting', failed: 'waiting' };
-const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage;
+const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage, VIEWER = window.AidinalViewerPage;
 let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0;
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
 let talkKeys = [];
@@ -485,7 +484,7 @@ function makeTerm() {
     theme: { background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', selectionBackground: '#3b5346' } });
   fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#screen'));
   if (links) loadScript(links).then(ok => { if (ok && window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(uri))); });
-  term.onData(d => shell && shell.termWrite(d));
+  term.onData(d => { if (shell) shell.termWrite(d); promptGot(d); });
   term.onResize(({ cols, rows }) => shell && shell.termResize(cols, rows));
   term.onTitleChange(t => { topic = fromTitle(t); paintTag(); });
   // After Claude Code ended, Enter in the terminal starts it again, and that Enter goes nowhere else.
@@ -494,11 +493,14 @@ function makeTerm() {
   if (early) { term.write(early); early = ''; }
 }
 const ENDED = '\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n';
+// What waits unsent in Claude Code's prompt, told to the viewer part so a helper's Stop never sends it (web/viewer.js).
+let prompt = null;
+const promptGot = input => { prompt = VIEWER.promptTold(prompt, input === null || started ? input : '', orbStatus, p => call('sat.prompt', p)); };
 if (shell && shell.onTermData) {
   // What comes for the terminal is only written into it. The shell writes lines of its own there too (asking for Enter,
   // or saying words were dropped), so output never counts as a start: the shell names each start (onStarted).
   shell.onTermData(d => { if (term) term.write(d); else early = (early + d).slice(-200000); });
-  shell.onTermExit(() => { started = false; ended = true; if (term) term.write(ENDED); else early += ENDED; face(); });
+  shell.onTermExit(() => { started = false; ended = true; promptGot(null); if (term) term.write(ENDED); else early += ENDED; face(); });
 }
 // A start the shell saw Claude Code's output from: this page's own, or one the shell made by itself, such as a restart
 // for an account switch, which ends the last start with no exit to hear. It counts from the shell's own time, so the
@@ -506,13 +508,13 @@ if (shell && shell.onTermData) {
 function onStarted(p) {
   const at = p && typeof p === 'object' && Number.isFinite(p.startedAt) ? p.startedAt : 0;
   if (!at || at < startedAt || (started && at === startedAt)) return;
-  started = true; ended = false; startedAt = at;
+  started = true; ended = false; startedAt = at; promptGot(null);
   if (M) face();
 }
 // Starts Claude Code in this orb: on the first open, and after it ended only when the person asks.
 function begin(asked = false) {
   if (!shell || started || !term) return;
-  started = true; ended = false; startedAt = Date.now();
+  started = true; ended = false; startedAt = Date.now(); promptGot(null);
   try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   shell.termStart(term.cols, term.rows); face();
   if (asked) term.focus();
@@ -556,7 +558,7 @@ function copyOut() { const t = selectedText(); if (t && shell) shell.copy(t); if
 async function pasteIn() {
   if (!shell) return; const c = (await shell.clip()) || {};
   if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(P.pasteText(c.text)); pasteWords(c.text); }
-  else if (c.image && started) shell.termWrite('\x1bv');   // Alt+V: Claude Code picks the picture up from the clipboard itself
+  else if (c.image && started) { shell.termWrite('\x1bv'); promptGot('\x1bv'); }   // Alt+V: Claude Code picks the picture up from the clipboard itself
 }
 // Ctrl+V in the terminal: the same paste as pasteIn's, in place of xterm's own, which keeps every control.
 function pasteIntoTerm(e, text) {
@@ -569,13 +571,13 @@ window.addEventListener('paste', e => {
   if (text) { pasteWords(text); pasteIntoTerm(e, text); return; }
   if (![...d.items].some(i => i.kind === 'file' && /^image\//.test(i.type))) return;
   e.preventDefault(); e.stopPropagation();
-  if (shell && started) { shell.termWrite('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
+  if (shell && started) { shell.termWrite('\x1bv'); promptGot('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
 }, true);
 // Two quick slashes clear the box; in the terminal, as Brady's script does: a space, then Escape three times.
 function clearBox() {
   if (shownView === 'plain') { box.value = ''; fitBox(); return; }
   if (!shell || !started) return;
-  shell.termWrite(' '); [1, 2, 3].forEach(i => setTimeout(() => shell.termWrite('\x1b'), 30 * i));
+  shell.termWrite(' '); [1, 2, 3].forEach(i => setTimeout(() => shell.termWrite('\x1b'), 30 * i)); promptGot({ clear: true });
 }
 
 /* ---------- keys: lib/orb-keys.js decides every key; the talk key and its masking key never reach Claude Code ---------- */
@@ -625,7 +627,7 @@ async function transcribe(b) {
 // Words for this orb go into the box in Plain, and into Claude Code's own prompt in the terminal.
 function typeIn(text) {
   if (shownView === 'plain') { intoBox(text + ' '); say('Your words are in the box. Press Enter to send.', 'on'); }
-  else { if (shell) shell.termWrite(text + ' '); term.focus(); say('Your words are typed in. Press Enter to send.', 'on'); }
+  else { if (shell) shell.termWrite(text + ' '); promptGot(text + ' '); term.focus(); say('Your words are typed in. Press Enter to send.', 'on'); }
   setTimeout(paintTag, 5000);
 }
 async function dictate(p) {
@@ -638,7 +640,7 @@ async function dictate(p) {
       try { say('Turning your words into text…', 'on'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType }));
         if (!text) { say('No speech heard. Hold again to retry.', 'bad'); return; }
         const to = routeOf(text);
-        if (to && to.model.id !== ID && shell) { const name = await shell.route(to.model.id, to.rest); say('Sent to ' + name + '. Press Enter there.', 'on'); setTimeout(paintTag, 5000); return; }
+        if (to && to.model.id !== ID && shell) { const name = await shell.route(to.model.id, to.rest); if (name) call('sat.prompt', { routed: to.model.id }); say('Sent to ' + name + '. Press Enter there.', 'on'); setTimeout(paintTag, 5000); return; }
         typeIn(to ? to.rest : text); } catch (err) { say(err.message, 'bad'); } };
     rec.start(); hear(true); nudge(.04); say('Listening. Let go when you are done.', 'on'); p.limit = setTimeout(() => { if (press === p) finish(); }, 44500);
   } catch { p.stream?.getTracks().forEach(x => x.stop()); if (press === p) { p.failed = true; say('The microphone is not available. Type instead.', 'bad'); } }
@@ -707,8 +709,8 @@ $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker()
 
 /* ---------- the account: the accounts part's doors give the account this orb uses, the menu and the usage lines.
    A switch is the accounts part's to make (it restarts the orb and resumes once); this only asks for it. ---------- */
-const VIEWER = window.AidinalViewerPage, ACCOUNT_MS = 60000;
-let acct = { accounts: null, usage: null, people: [], said: '', limits: false }, acctTimer = 0, me = null;
+const ACCOUNT_MS = 60000;
+let acct = { accounts: null, usage: null, people: [], limits: false }, acctTimer = 0, me = null;
 const menuOpen = () => !$('#acwrap').hidden;
 // The doors' answers, each account's dot its owner's colour, asked again every minute while the orb is open.
 async function loadAccount() {
@@ -723,8 +725,8 @@ function paintAccount() {
   if (!html) setMenu(false); else if (menuOpen()) { $('#acwrap').innerHTML = VIEWER.accountMenu(acct); menuOver(); }
   if (had !== Boolean(html) && isOpen) drawPlain();
 }
-// Open, the menu shows the accounts with the keyboard on the ticked one; closed, it forgets what a switch said.
-function setMenu(open) { if (!VIEWER.menuShow($('#acwrap'), $('#acct'), open ? VIEWER.accountMenu(acct) : '')) acct = { ...acct, said: '' }; menuOver(); }
+// Open, the menu shows the accounts with the keyboard on the ticked one; Limits closes with it, so each open has room.
+function setMenu(open) { if (!VIEWER.menuShow($('#acwrap'), $('#acct'), open ? VIEWER.accountMenu(acct) : '')) acct = { ...acct, limits: false }; menuOver(); }
 // A menu taller than the room under Plain and Terminal covers them, and they step aside while it does.
 function menuOver() { document.body.classList.toggle('menu-over', menuOpen() && $('#acwrap').getBoundingClientRect().top < $('.views').getBoundingClientRect().bottom); }
 $('#acct').onclick = () => { if (menuOpen()) setMenu(false); else { setMenu(true); loadAccount(); } };
@@ -733,8 +735,9 @@ $('#acwrap').addEventListener('click', async e => {
   const b = e.target.closest('[data-account]');
   if (!b || b.disabled) return;
   if (b.getAttribute('aria-checked') === 'true') { setMenu(false); $('#acct').focus(); return; }
-  acct = { ...acct, said: VIEWER.switchSaid(await call('orb.switchAccount', { account: b.dataset.account })) };
-  await loadAccount();
+  // A pick closes the menu, as a menu does, and what the switch did is said in the orb's own line, not in the menu.
+  const a = await call('orb.switchAccount', { account: b.dataset.account }), said = VIEWER.switchSaid(a);
+  setMenu(false); $('#acct').focus(); if (said) tell(said, a && a.ok === true ? 'on' : 'bad'); await loadAccount();
 });
 // As a menu: Escape closes it, and Up and Down move between the accounts that can be picked.
 $('#acwrap').addEventListener('keydown', e => { if (VIEWER.menuKey(e, $('#acwrap'), document.activeElement) === 'close') { setMenu(false); $('#acct').focus(); } });
