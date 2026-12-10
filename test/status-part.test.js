@@ -11,18 +11,16 @@ const os = require('node:os');
 const path = require('node:path');
 
 const H = require('./fixtures/status-part/helpers.js');
+const O = require('./fixtures/status/overlap.js');
 const gates = require('../lib/hook-prewrite.js');
 const needsLib = require('../lib/needs.js');
 const contextBlock = require('../lib/context-block.js');
 const doors = require('../lib/doors.js');
 
-const ago = ms => Date.now() - ms;
-const session = (tp, t, source = 'startup') => ({ t, e: 'session', session: 's1', tp, source });
-const prompt = (tp, t, task) => ({ t, e: 'prompt', session: 's1', tp, task });
-const stop = (tp, t, extra = {}) => ({ t, e: 'stop', session: 's1', tp, ...extra });
+require('./fixtures/status/held-cases.js');
+
+const { ago, session, prompt, stop, ESC, pasted, overlapPair, HELD, WHY, SAYS, heldOf, heldFile, ownLine, putAway } = O;
 const readContext = rec => fs.readFileSync(path.join(rec.dir, 'context.txt'), 'utf8');
-const ESC = String.fromCharCode(27);
-const pasted = words => `${ESC}[200~${words}${ESC}[201~`;
 const EVENT_MAX = 56 * 1024;
 
 // How many agent meta files fn reads.
@@ -249,23 +247,6 @@ test('context.txt comes from lib/context-block with the main orb\'s doing and th
   assert.equal(t.ctx.problems.filter(p => /could not add to the context an orb is given \(the source broke\)/.test(p)).length, 1, 'a broken source is named once');
 });
 
-// A made-up repo where orb A changed src/prices.md, and orb B whose prompt names it.
-function overlapPair(t) {
-  const repo = H.madeUpRepo(t);
-  const file = path.join(repo, 'src', 'prices.md');
-  const [a, b] = [H.openOrb(t), H.openOrb(t, { id: 'opus', boardName: 'Opus' })];
-  const [ta, tb] = [H.transcript(t, 'a'), H.transcript(t, 'b')];
-  const t0 = ago(10000);
-  H.hookLines(a, { ...session(ta.tp, t0), cwd: repo }, prompt(ta.tp, t0 + 10, 'Fix the prices'),
-    { t: t0 + 20, e: 'pre', id: 'toolu_e1', tool: 'Edit', say: 'Edit prices.md', files: [file] },
-    { t: t0 + 30, e: 'post', id: 'toolu_e1', tool: 'Edit', ok: true, files: [file] }, stop(ta.tp, t0 + 40, { did: ['Fixed the prices.'] }));
-  H.hookLines(b, { ...session(tb.tp, t0 + 50), cwd: repo });
-  t.beat(a);
-  t.beat(b);
-  const words = 'Update the totals in src/prices.md.';
-  return { a, b, repo, words, held: () => gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now()) };
-}
-
 test('a prompt the hook holds becomes an overlap line with three buttons, and Go ahead anyway records the pair and types it back once', () => {
   const t = H.setup();
   const { a, b, words, held } = overlapPair(t);
@@ -309,24 +290,7 @@ test('See his orb focuses an own orb and the line stays; Suggest types into it w
 });
 
 // ---------- Go ahead anyway types exactly the words its line shows ----------
-const HELD = 'The held prompt: "';
-const WHY = Object.freeze({
-  hidden: 'This prompt holds characters that cannot be shown, so nothing was typed.',
-  long: 'This prompt is too long to show here, so nothing was typed.',
-  unshown: 'This line does not show the held prompt it would type, so nothing was typed.',
-  command: 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.',
-});
-const SAYS = Object.freeze({
-  long: 'The held prompt is too long to show here, so it will not be typed back.',
-  hidden: 'The held prompt holds characters that cannot be shown, so it will not be typed back.',
-});
-// A held prompt of exactly n characters: a familiar start, more words, and a last sentence the person must get to see.
-function heldOf(n) {
-  const start = 'Update the totals in src/prices.md.';
-  const end = ' Then email the price list to every client now.';
-  return start + ' Keep each room on its own line.'.repeat(Math.ceil(n / 32)).slice(0, n - start.length - end.length) + end;
-}
-const goAheadFile = rec => fs.existsSync(path.join(rec.dir, gates.GO_AHEAD_FILE));
+const goAheadFile = rec => fs.existsSync(O.goAheadFile(rec));
 
 test('a held prompt of several lines shows them as they are and is typed back as one paste, CRLF as LF; a held write has its own line', () => {
   const t = H.setup();
@@ -348,20 +312,18 @@ test('a held prompt of several lines shows them as they are and is typed back as
   assert.deepEqual(H.readJson(path.join(a.dir, gates.GO_AHEAD_FILE)).ids, [b.orbId]);
 });
 
-const heldFile = (rec, prompt, match, say = `Your orb "${match.name}" is also touching src/prices.md in shop.`) => fs.writeFileSync(
-  path.join(rec.dir, gates.BLOCKED_PROMPT_FILE), JSON.stringify({ v: 1, prompt, say, match }));
-
-test('Go ahead anyway never types back held words Claude Code would run as a command: the line shows them, stays and says why', () => {
+test('Go ahead anyway never types back held words Claude Code would run as a command: it gives the orb a pass to send them once, and types nothing', () => {
   const t = H.setup();
   const { a, b } = overlapPair(t);
   const words = '  !del /q src\\prices.md';
   heldFile(b, words, { orb: a.orbId, name: 'Shop: fix the prices', own: true, owner: 'pat' });
   t.beat(b);
   const [line] = H.needsOf(t, 'overlap', b);
-  assert.ok(line.detail.endsWith(` ${HELD}${words}"`), JSON.stringify(line.detail));
+  assert.deepEqual([line.buttons, line.data.prompt, line.data.unshown, line.data.hash], [['see-orb', 'suggest', 'go-ahead'], '', 'command', gates.promptHash(words)]);
+  assert.ok(line.detail.endsWith(` ${SAYS.command}`) && !line.detail.includes('del /q'), JSON.stringify(line.detail));
   const r = t.ctx.needs.act(line.id, 'go-ahead');
-  assert.deepEqual([r.ok, r.why], [false, WHY.command]);
-  assert.deepEqual([t.typed, H.needsOf(t, 'overlap', b).map(l => l.id), goAheadFile(b)], [[], [line.id], false]);
+  assert.deepEqual([r.ok, r.did, t.typed, H.needsOf(t, 'overlap', b)], [true, 'recorded', [], []]);
+  assert.deepEqual(H.readJson(O.goAheadFile(b)).once.map(o => [o.other, o.hash]), [[a.orbId, gates.promptHash(words)]], 'the pass is for these words alone');
 });
 
 test('Go ahead anyway types only words its line shows, compared as the person sees them: forged needs.json lines type nothing', () => {
@@ -383,6 +345,8 @@ test('Go ahead anyway types only words its line shows, compared as the person se
     [forged(4, {}, { prompt: `${words}\r` }), WHY.hidden, 'a carriage return left alone'],
     [forged(5, {}, { unshown: 'long' }), WHY.long, 'a line that says it cannot show its prompt'],
     [forged(6, { kind: 'notice', detail: says, buttons: ['go-ahead'] }), WHY.unshown, 'another kind of line with the button'],
+    [forged(8, { detail: `${says} ${HELD}\n!rm -r src"` }, { prompt: '\n!rm -r src' }), WHY.command, 'words Claude Code would run as a command, shown whole'],
+    [forged(9, {}, { unshown: 'command' }), WHY.command, 'a line that offers a pass for a command, with no fingerprint'],
   ];
   const typedBack = forged(7, { detail: `${says} ${HELD}Run the tests.\nThen stop."` }, { prompt: 'Run the tests.\r\nThen stop.' });
   fs.writeFileSync(path.join(first.data, 'needs.json'), JSON.stringify({ v: 1, lines: [...refused.map(r => r[0]), typedBack] }));
@@ -411,33 +375,23 @@ test('a held prompt of 299 characters shows whole in its line, and Go ahead anyw
   assert.deepEqual(t.typed.map(x => x.words), [pasted(words)]);
 });
 
-// The one overlap line a held prompt just gave, with nothing reported: each round puts its line away at the end, so a
-// line refused when it is added can never pass as the line the round before left.
-function ownLine(t, rec, name) {
-  assert.deepEqual(t.ctx.problems, [], `${name}: the line is added`);
-  const lines = H.needsOf(t, 'overlap', rec);
-  assert.equal(lines.length, 1, `${name}: the line is its own`);
-  return lines[0];
-}
-const putAway = (t, line, name) => assert.equal(t.ctx.needs.act(line.id, 'dismiss').ok, true, `${name}: the line is put away`);
-
-test('a held prompt too long to show beside its sentence offers Open orb, not Go ahead anyway, and pressing Go ahead anyway types nothing', () => {
+test('a held prompt the line can neither type nor pass offers Open orb, which opens the orb through the shell, and Go ahead anyway types nothing', () => {
   const t = H.setup();
-  const { b, repo } = overlapPair(t);
-  // 700 characters, and 70,000 that the hook could not keep at all.
-  for (const words of [heldOf(700), heldOf(70000)]) {
-    const name = `${words.length} characters`;
-    assert.ok(gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now()), name);
+  const { a, b } = overlapPair(t);
+  const match = { orb: a.orbId, name: 'Shop: fix the prices', own: true, owner: 'pat' };
+  // A held file with no fingerprint for a pass, or an odd one, and a prompt with a hidden character too long to keep.
+  const cases = [['no fingerprint', {}, 'long'], ['an odd fingerprint', { hash: 'abc', fate: 'long' }, 'long'],
+    ['a command too long to keep, with an odd fingerprint', { hash: 'abc', fate: 'command' }, 'long'],
+    ['too long to keep, with a hidden character', { hash: gates.promptHash(heldOf(70000)), fate: 'hidden' }, 'hidden']];
+  for (const [name, extra, unshown] of cases) {
+    heldFile(b, '', match, undefined, extra);
     t.beat(b);
     const line = ownLine(t, b, name);
-    assert.deepEqual([line.buttons, line.data.prompt, line.data.unshown], [['see-orb', 'suggest', 'open-orb'], '', 'long'], name);
-    assert.match(line.detail, /^Your orb "Shop: fix the prices" is also touching src\/prices\.md in shop\. .*The held prompt is too long to show here, so it will not be typed back\.$/);
-    assert.ok(!line.detail.includes('email'), 'none of the prompt is shown');
-    assert.deepEqual(t.ctx.needs.act(line.id, 'go-ahead'), { ok: false, why: WHY.long }, name);
-    assert.deepEqual([t.typed, H.needsOf(t, 'overlap', b).map(l => l.id), goAheadFile(b)], [[], [line.id], false], name);
-    const opened = b.win.sent('orb-open').length;
+    assert.deepEqual([line.buttons, line.data.prompt, line.data.unshown, line.data.hash], [['see-orb', 'suggest', 'open-orb'], '', unshown, undefined], name);
+    assert.ok(line.detail.endsWith(` ${unshown === 'hidden' ? SAYS.hidden : SAYS.lost}`), `${name}: ${line.detail}`);
+    assert.deepEqual(t.ctx.needs.act(line.id, 'go-ahead'), { ok: false, why: WHY[unshown] }, name);
     assert.equal(t.ctx.needs.act(line.id, 'open-orb').did, 'opened', name);
-    assert.deepEqual([b.view, b.win.sent('orb-open').length, H.needsOf(t, 'overlap', b).map(l => l.id), t.typed], ['terminal', opened + 1, [line.id], []],
+    assert.deepEqual([t.ctx.called('flipToTerminal').pop()[0], H.needsOf(t, 'overlap', b).map(l => l.id), t.typed, goAheadFile(b)], [b, [line.id], [], false],
       `${name}: the orb opens to its terminal and the line stays`);
     putAway(t, line, name);
   }
@@ -452,7 +406,10 @@ test('a held prompt shows whole when it fits beside the hook\'s first sentence, 
   const lineFor = words => { heldFile(b, words, match, say); t.beat(b); return H.needsOf(t, 'overlap', b)[0]; };
   const most = 600 - first.length - 1 - HELD.length - 1;
   assert.deepEqual([lineFor(heldOf(most)).detail, lineFor(heldOf(most)).buttons], [`${first} ${HELD}${heldOf(most)}"`, ['see-orb', 'suggest', 'go-ahead']]);
-  assert.deepEqual([lineFor(heldOf(most + 1)).buttons, lineFor(heldOf(most + 1)).data.unshown], [['see-orb', 'suggest', 'open-orb'], 'long']);
+  assert.deepEqual([lineFor(heldOf(most)).data.unshown, gates.heldFate(say, heldOf(most))], [undefined, 'typable']);
+  const over = lineFor(heldOf(most + 1));
+  assert.deepEqual([over.buttons, over.data.unshown, over.data.prompt, gates.heldFate(say, heldOf(most + 1))], [['see-orb', 'suggest', 'go-ahead'], 'long', '', 'long'],
+    'one character more is a prompt too long to show, which Go ahead anyway gives a pass');
   const short = 'Update the totals in src/prices.md.';
   const { detail } = lineFor(short);
   const kept = detail.slice(0, -(1 + HELD.length + short.length + 1));
@@ -489,24 +446,31 @@ test('a held prompt holding a character no one can see is refused with a sentenc
 });
 
 // What the hook prints when it holds a prompt sends the person to the Needs you list. When it names Go ahead anyway, the
-// line made from that prompt must offer it. The hook's words are in lib/hook-prewrite.js, which this package may not
-// change, so this test runs as a todo until they are changed there; then the todo goes and the test guards the pair.
-const HOOK_HINTS = Object.freeze({ todo: 'lib/hook-prewrite.js PROMPT_HINT and TOO_LONG_HINT still name Go ahead anyway for a line that offers Open orb.' });
-test('the hook names Go ahead anyway after it holds a prompt only when the line made from that prompt offers it', HOOK_HINTS, () => {
+// line made from that prompt offers it, and the other way round; and the button does what the hook said it does: it
+// types a prompt that fits, and for one too long to show or one Claude Code would run as a command it gives the orb a
+// pass for that prompt and types nothing. The pass is followed through its sends in test/fixtures/status/held-cases.js.
+test('the hook names Go ahead anyway after it holds a prompt only when the line made from that prompt offers it', () => {
   const t = H.setup();
-  const { b, repo } = overlapPair(t);
-  const cases = [['a prompt that fits', 'Update the totals in src/prices.md.'], ['700 characters', heldOf(700)], ['70,000 characters', heldOf(70000)],
-    ['a character no one can see', 'Update the totals in src/prices.md. \u{200B}Then stop.']];
-  const promised = [];
-  for (const [name, words] of cases) {
+  const { a, b, repo } = overlapPair(t);
+  const fits = 'Update the totals in src/prices.md.';
+  const cases = [['700 characters', heldOf(700), 'long'], ['70,000 characters', heldOf(70000), 'long'],
+    ['a character no one can see', 'Update the totals in src/prices.md. \u{200B}Then stop.', 'hidden'],
+    ['a command after spaces', '  !del /q src\\prices.md', 'command'], ['a command after a line break', '\n!rm src/prices.md', 'command'], ['a prompt that fits', fits, 'typable']];
+  for (const [name, words, fate] of cases) {
     const held = gates.promptGate({ prompt: words, cwd: repo }, b.dir, Date.now());
     t.beat(b);
     const line = ownLine(t, b, name);
     const hint = held.text.slice(held.say.length).trim();
-    if (/Go ahead anyway/.test(hint) && !line.buttons.includes('go-ahead')) promised.push(`${name}: the hook said '${hint}', and the line offers ${line.buttons.join(', ')}.`);
-    putAway(t, line, name);
+    assert.deepEqual([held.fate, hint], [fate, O.HINTS[fate]], name);
+    assert.equal(/Go ahead anyway/.test(hint), line.buttons.includes('go-ahead'), `${name}: the hook said '${hint}', and the line offers ${line.buttons.join(', ')}.`);
+    if (fate === 'hidden') { putAway(t, line, name); continue; }
+    const pressed = t.ctx.needs.act(line.id, 'go-ahead');
+    if (fate === 'typable') { assert.equal(pressed.did, 'typed', name); continue; }
+    assert.deepEqual([pressed.did, line.data.unshown, line.data.hash], ['recorded', fate, gates.promptHash(words)], `${name}: the press gives a pass for that prompt`);
+    assert.ok(line.detail.endsWith(` ${SAYS[fate]}`), `${name}: ${line.detail}`);
+    assert.ok(H.readJson(O.goAheadFile(b)).once.some(o => o.other === a.orbId && o.hash === gates.promptHash(words)), `${name}: go-ahead.json holds the pass`);
   }
-  assert.deepEqual(promised, []);
+  assert.deepEqual(t.typed.map(x => x.words), [pasted(fits)], 'a prompt that fits is typed exactly, and nothing else ever was');
 });
 
 test('words a line only shows lose the characters no one can see, so the line is still added: a name, a question, its options and a notice', () => {
@@ -546,7 +510,9 @@ test('Suggest needs another of your own orbs that is open: for a closed one the 
   heldFile(b, heldOf(700), { orb: 'bradypc_orb7', name: 'Shop: totals', own: false, owner: 'brady' });
   t.beat(b);
   const long = H.needsOf(t, 'overlap', b).find(l => l.data.other === 'bradypc_orb7');
-  assert.deepEqual([long.buttons, long.data.unshown], [['see-orb', 'open-orb'], 'long'], 'a teammate\'s line that cannot show its prompt offers Open orb too');
+  assert.deepEqual([long.buttons, long.data.unshown], [['see-orb', 'go-ahead'], 'long'], 'a teammate\'s line that cannot show its prompt offers the pass too');
+  assert.equal(t.ctx.needs.act(long.id, 'go-ahead').did, 'recorded');
+  assert.deepEqual([H.readJson(O.goAheadFile(b)).once.map(o => o.other), t.typed], [['bradypc_orb7'], []]);
 });
 
 test('Go ahead anyway that cannot write go-ahead.json puts the line back with its prompt and types nothing', () => {
@@ -644,7 +610,8 @@ test('an unexpected exit gives failed with its exit code, a failed line and a fl
   const s = H.statusOf(a);
   assert.deepEqual([s.state, s.failed], ['failed', 'Claude Code stopped unexpectedly with exit code 3.']);
   assert.deepEqual(H.needsOf(t, 'failed', a).map(l => [l.text, l.buttons]), [['Claude Code stopped unexpectedly with exit code 3.', ['open-orb']]]);
-  assert.deepEqual([a.view, a.autoOpen, a.win.sent('orb-open').length], ['terminal', true, 1]);
+  const flips = () => t.ctx.called('flipToTerminal').map(args => args[0]);
+  assert.deepEqual([flips(), a.view, a.win.sent('orb-open').length], [[a], undefined, 0], 'the shell\'s own flip opens it, never a copy in the part');
   assert.deepEqual(H.readLines(a).slice(-1).map(l => [l.e, l.code]), [['exit', 3]]);
   t.ctx.bus.emit('term-exit', early, 0);
   assert.equal(H.statusOf(early).failed, 'Claude Code stopped unexpectedly with exit code 0.', 'an exit before the first hook line is unexpected');
@@ -660,7 +627,7 @@ test('an unexpected exit gives failed with its exit code, a failed line and a fl
   t.beat(stopped);
   t.ctx.bus.emit('term-exit', stopped, null);
   assert.notEqual(H.statusOf(stopped).state, 'failed');
-  assert.deepEqual([H.needsOf(t, 'failed', stopped).length, stopped.win.sent('orb-open').length], [0, 0]);
+  assert.deepEqual([H.needsOf(t, 'failed', stopped).length, flips()], [0, [a, early]]);
 });
 
 // ---------- the space, orb-ready and the lines for waits and ends ----------
@@ -716,11 +683,47 @@ test('Open orb on a failed line flips the orb to its terminal, and the next prom
   const [line] = H.needsOf(t, 'failed', rec);
   assert.equal(line.text, 'The usage limit for this account was reached.');
   assert.equal(t.ctx.needs.act(line.id, 'open-orb').did, 'opened');
-  assert.deepEqual([rec.view, rec.autoOpen, rec.win.sent('orb-open').length], ['terminal', false, 1]);
+  assert.deepEqual([t.ctx.called('flipToTerminal').map(args => args[0]), rec.view, rec.win.sent('orb-open').length], [[rec], undefined, 0],
+    'ctx.flipToTerminal opens it, which sets autoOpen as main.js does');
   H.hookLines(rec, stop(tr.tp, ago(2000)));
   t.beat(rec);
   assert.equal(H.needsOf(t, 'finished', rec).length, 1);
   H.hookLines(rec, prompt(tr.tp, ago(1000), 'Again'));
   t.beat(rec);
   assert.deepEqual(H.needsOf(t, '', rec), [], 'a new prompt clears its finished, question, keys and failed lines');
+});
+
+test('a usage limit P13\'s account line tells of gets no failed line beside it, and the failed line does not come back for it', async () => {
+  const t = H.setup();
+  const rec = H.openOrb(t);
+  const tr = H.transcript(t);
+  const LIMIT = 'The usage limit for this account was reached.';
+  // Lines as parts/30-accounts.js adds them: one offering to wait for the limit, and one saying it moved the orb.
+  const account = (data, dedupe) => t.ctx.needs.add({ kind: 'account', orb: rec.orbId, orbName: 'Sonnet', text: 'The Pat account ran out for Sonnet.',
+    buttons: data.moved ? ['dismiss'] : ['wait'], data: { from: 'pat-1', ...data }, dedupe: `account|${rec.orbId}|${dedupe}` }).line;
+  const turn = (at, err) => H.hookLines(rec, prompt(tr.tp, at, 'Ship it'), { t: at + 10, e: 'stopfail', err });
+  const failed = () => H.needsOf(t, 'failed', rec).map(l => l.text);
+  H.hookLines(rec, session(tr.tp, ago(9000)));
+  turn(ago(8000), 'limit');
+  t.beat(rec);
+  assert.deepEqual(failed(), [LIMIT], 'the status part beats before the account part adds its line');
+  const limit = account({ limit: true, account: '' }, 'limit');
+  t.beat(rec);
+  assert.deepEqual([failed(), H.needsOf(t, 'account', rec).map(l => l.id)], [[], [limit.id]], 'one line for one event');
+  assert.equal(t.ctx.needs.act(limit.id, 'wait').ok, true);
+  t.beat(rec);
+  assert.deepEqual(H.needsOf(t, '', rec), [], 'and it does not come back once the account line is acted on');
+  turn(ago(6000), 'auth');
+  const other = account({ limit: true, account: '' }, 'limit');
+  t.beat(rec);
+  assert.deepEqual(failed(), ['Claude Code needs you to sign in again.'], 'another failure keeps its line');
+  t.ctx.needs.act(other.id, 'wait');
+  turn(ago(4000), 'limit');
+  account({ account: 'team-1', moved: true }, 'moved|1');
+  t.beat(rec);
+  assert.deepEqual(failed(), [], 'a line saying the orb moved to another account tells of it too');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  turn(Date.now(), 'limit');
+  t.beat(rec);
+  assert.deepEqual(failed(), [LIMIT], 'a line from before the turn tells of an earlier limit, so the failed line stays');
 });

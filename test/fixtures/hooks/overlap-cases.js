@@ -86,7 +86,7 @@ test('the sentences carry no control or direction character, and the model is ne
   assert.match(h.readJson(path.join(dirs.orb, gates.BLOCKED_WRITE_FILE)).say, /So far: Wiped the table/, 'the person still sees them in the Needs line');
 });
 
-test('a held prompt is kept when its JSON fits the 60 KB a Needs line holds for it, and one byte more is named too long to keep', () => {
+test('a held prompt is kept when its JSON fits the 60 KB a Needs line holds for it, and one byte more is not kept and gets the hint for a long prompt', () => {
   const { repo, dirs } = gateSetup();
   const head = 'Fix src/prices.md ';
   const sized = n => head + 'x'.repeat(n - head.length - 2);
@@ -97,7 +97,7 @@ test('a held prompt is kept when its JSON fits the 60 KB a Needs line holds for 
   assert.doesNotMatch(kept.text, /too long/);
   const lost = gates.promptGate({ prompt: sized(gates.PROMPT_KEEP_MAX + 1), cwd: repo.dir }, dirs.orb, Date.now());
   assert.equal(h.readJson(path.join(dirs.orb, gates.BLOCKED_PROMPT_FILE)).prompt, '');
-  assert.match(lost.text, / The prompt was not sent, and it is too long for Aidinal to keep\. /);
+  assert.match(lost.text, / The prompt was not sent\. Press Go ahead anyway in the Needs you list, then send it again in this orb\.$/);
   assert.doesNotMatch(lost.text, /sends it as it is/);
 });
 

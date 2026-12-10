@@ -69,12 +69,13 @@ test('an orb gets its own variables, FORCE_HYPERLINK, config.orb.env and the ctx
   const s = spec({ config, extraEnv: { AIDINAL_SHIP_GATE: 'checks', AIDINAL_ORB_DIR: 'a part cannot move this' } });
   const e = s.env;
   // hook.js reads none of these any more, so launch no longer passes them; the owner is the person's id.
-  for (const k of ['AIDINAL_ORB_STATE', 'AIDINAL_ORB_KEY', 'AIDINAL_ORB_NAME', 'AIDINAL_BOARD']) assert.equal(e[k], undefined, k);
+  for (const k of ['AIDINAL_ORB_STATE', 'AIDINAL_ORB_KEY', 'AIDINAL_BOARD']) assert.equal(e[k], undefined, k);
   assert.equal(e.AIDINAL_ORB_MODEL, 'Claude Sonnet 5.5');
   assert.equal(e.AIDINAL_ORB_ID, ORB_ID);
   assert.equal(e.AIDINAL_ORB_DIR, REC.dir);
   assert.equal(e.AIDINAL_DATA, DATA);
   assert.equal(e.AIDINAL_OWNER, 'sam');
+  assert.deepEqual([e.AIDINAL_OWNER_NAME, e.AIDINAL_ORB_NAME], ['Sam', 'Sonnet'], 'the guard\'s sentences and its Approve window name the person and the orb');
   assert.equal(e.AIDINAL_DRIVE_LEASE, 'turn');
   assert.equal(e.FORCE_HYPERLINK, '1');
   assert.equal(e.TERM, 'xterm-256color');
@@ -171,6 +172,21 @@ test('the saved conversation is resumed once', () => {
   assert.equal(spec({ rec: { ...REC, session: 'x; del' } }).args.includes('--resume'), false);
 });
 
+test('AIDINAL_OWNER_NAME is the person\'s name and AIDINAL_ORB_NAME the orb\'s name at its start, as plain text that neither a part nor config.orb.env can change', () => {
+  const env = over => spec(over).env;
+  const named = { ...REC, boardName: 'Sonnet 2', name: 'Shop: prices \u00B7 Claude Sonnet 5.5 \u00B7 working' };
+  assert.deepEqual([env({ rec: named }).AIDINAL_ORB_NAME, env({ rec: { ...REC, boardName: '' } }).AIDINAL_ORB_NAME], ['Sonnet 2', 'Sonnet'],
+    'the name it starts under on the board, or its model\'s name, never the window title');
+  const config = { ...CONFIG, person: { id: 'pat', name: '  Pat\u0007\n Lee ' }, orb: { ...CONFIG.orb, env: { AIDINAL_OWNER_NAME: 'Mallory', AIDINAL_ORB_NAME: 'x' } } };
+  const e = env({ config, rec: { ...REC, boardName: `Sonnet\u202E\tnew ${'x'.repeat(200)}` }, extraEnv: { AIDINAL_OWNER_NAME: 'Mallory', AIDINAL_ORB_NAME: 'Fake' } });
+  assert.deepEqual([e.AIDINAL_OWNER, e.AIDINAL_OWNER_NAME], ['pat', 'Pat Lee'], 'no control character, and one space between words');
+  assert.ok(e.AIDINAL_ORB_NAME.startsWith('Sonnet new x') && e.AIDINAL_ORB_NAME.length <= 80, e.AIDINAL_ORB_NAME);
+  const face = String.fromCodePoint(0x1F600);
+  const cut = env({ rec: { ...REC, boardName: `Sonnet\u3164\u200B ${'x'.repeat(72)}${face}yy` } }).AIDINAL_ORB_NAME;
+  assert.equal(cut, `Sonnet ${'x'.repeat(72)}${face}`, 'a filler and a zero-width space are no part of a name, and the cut keeps whole characters');
+  assert.equal(env({ config: { ...CONFIG, person: { id: 'pat' } } }).AIDINAL_OWNER_NAME, '', 'no name yet: the guard falls back to the id');
+});
+
 test('spawnSpec never changes its inputs', () => {
   const rec = JSON.parse(JSON.stringify(REC));
   const config = JSON.parse(JSON.stringify(CONFIG));
@@ -210,6 +226,11 @@ test('the main orb runs claude -p with the generated settings and hub rules, in 
 const HUB_FILES = { settings: FILES.settings, rules: path.join(DATA, 'generated', 'hub.md'), data: DATA };
 const mainSpec = (over = {}) => launch.mainOrbSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: WORK, files: HUB_FILES, extraEnv: { AIDINAL_HUB: '1' }, smoke: false, baseEnv: INHERITED, ...over });
 const SMOKE_ENV = { ...INHERITED, AIDINAL_SMOKE: '1', AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG };
+
+test('the main orb gets AIDINAL_OWNER_NAME and AIDINAL_ORB_NAME too, and keeps AIDINAL_OWNER the id', () => {
+  const e = mainSpec({ extraEnv: { AIDINAL_HUB: '1', AIDINAL_ORB_NAME: 'Fake', AIDINAL_OWNER_NAME: 'Mallory' } }).env;
+  assert.deepEqual([e.AIDINAL_OWNER, e.AIDINAL_OWNER_NAME, e.AIDINAL_ORB_NAME, e.AIDINAL_HUB], ['sam', 'Sam', 'Main orb', '1']);
+});
 
 test('in the self-check the main orb runs against the temp Claude Code folder, headless, with project and local settings only', () => {
   const s = mainSpec({ smoke: true, baseEnv: SMOKE_ENV });
