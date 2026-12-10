@@ -34,6 +34,39 @@ function Test-ReaderCall($words, [int]$i, [string]$name, $checks = $null) {
   return $false
 }
 
+# Programs that write the text they are given into files, or move files by name, and run none of it.
+$script:DataWriters = @('tee', 'tee-object', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'new-item', 'ni', 'touch', 'mkdir', 'md',
+  'cp', 'copy', 'copy-item', 'cpi', 'mv', 'move', 'move-item', 'mi', 'rm', 'del', 'remove-item', 'ri')
+# git commands that run text they are given: rebase --exec, submodule foreach, bisect run, filter-branch's filters,
+# difftool and mergetool --extcmd, send-email (which sends). Every other git command treats its words as data (a
+# commit message, a grep pattern, a path).
+$script:GitRunSubs = @('rebase', 'submodule', 'bisect', 'filter-branch', 'filter-repo', 'difftool', 'mergetool', 'send-email')
+# gh commands whose words are titles, bodies, labels and searches.
+$script:GhDataSubs = @('pr', 'issue', 'release', 'gist', 'label', 'search', 'repo', 'browse', 'status')
+
+# Whether a command treats its words and its stdin as data, never as text to run: a reader (see Test-ReaderCall), a
+# program that writes text into files, or a git command that runs nothing it is given.
+function Test-DataCall($words, [int]$i) {
+  $name = Get-ProgramName ([string]$words[$i])
+  if ($script:DataWriters -contains $name -or (Test-ReaderCall $words $i $name)) { return $true }
+  # gh pr create --title '...' --body '...': a title, a body and a search are text, not commands.
+  if ($name -eq 'gh') { return ($i + 1 -lt $words.Count -and $script:GhDataSubs -contains ([string]$words[$i + 1]).ToLowerInvariant()) }
+  if ($name -ne 'git') { return $false }
+  $sub = ([string](Get-GitSubcommand $words ($i + 1))).ToLowerInvariant()
+  return ($sub -and $script:GitRunSubs -notcontains $sub)
+}
+
+# Where the words that may hold a command's text end (see Add-LooseWords): at the program itself for a command that
+# treats its words as data, at the subcommand for such a git command (git -c core.pager=... log still counts), and
+# at the last word for any other.
+function Get-LooseEnd($words, [int]$i) {
+  if (-not (Test-DataCall $words $i)) { return $words.Count }
+  if ((Get-ProgramName ([string]$words[$i])) -ne 'git') { return ($i + 1) }
+  $sub = Get-GitSubcommand $words ($i + 1)
+  $at = [Array]::IndexOf([object[]]@($words), $sub, $i + 1)
+  return $(if ($at -ge 0) { $at } else { $words.Count })
+}
+
 # node --check or --test among node's own options, before any script or code.
 function Test-NodeCheckRun($words, [int]$i) {
   for ($k = $i + 1; $k -lt $words.Count; $k++) {

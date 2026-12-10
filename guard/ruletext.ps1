@@ -195,6 +195,7 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   $stdin = if ($i -ne 0 -or $rt.envScript -or $name -eq 'set' -or $script:ExportNames -contains $name) { Add-EnvTexts $rt $c $i $name $k } else { $null }
   $hereMoved = if ($c.nested.Count -gt 0 -or $c.stdin -or $stdin) { Add-RuleNested $rt $c $k $stdin } else { $false }
   if ($name -eq 'sed') { Add-SedRuns $rt $c $i $k }
+  if (-not $c.stdin -and -not $stdin -and ($rt.prev -or $rt.read.inputs.ContainsKey($k))) { Add-LooseStdin $rt $c $i $k }
   # What it writes to a pipe matters only when a pipe follows.
   $rt.prev = $null
   $parts = $rt.read.parts
@@ -443,17 +444,39 @@ function Add-RuleTail($rt) {
 function Add-LooseWords($rt, $words, $c) {
   $i = Find-ProgramIndex $words
   if ($i -lt 0) { return }
+  # A program known to treat its words as data (echo, grep, a commit message) runs none of them; git's own options
+  # before its subcommand (git -c core.pager=...) are read all the same.
+  $to = Get-LooseEnd $words $i
   $taken = @{}
   foreach ($n in $c.nested) { $taken[[string]$n.text] = $true }
   foreach ($t in @($c['taken'])) { if ($null -ne $t) { $taken[[string]$t] = $true } }
-  for ($j = $i + 1; $j -lt $words.Count; $j++) {
+  for ($j = $i + 1; $j -lt $to; $j++) {
     $s = [string]$words[$j]
     if (-not $script:LooseRx.IsMatch($s) -or $taken.ContainsKey($s)) { continue }
-    if ($rt.cmd.Contains($s) -and -not $script:HidingRx.IsMatch($s) -and -not $s.Contains($script:ANY)) { continue }
-    $rt.looseCount++
-    if ($rt.looseCount -gt $script:LOOSE_MAX) { $rt.unsure = $true; return }
-    [void]$rt.nested.Add(@{ text = $s; shell = 'bash'; mode = 'loose'; cds = $rt.st.cds; lost = $rt.st.lost })
+    Add-LooseText $rt $s
+    if ($rt.unsure) { return }
   }
+}
+
+# One text that may be a command's, judged for what it would send, spend or ship; past LOOSE_MAX of them, unsure.
+function Add-LooseText($rt, [string]$s) {
+  $rt.looseCount++
+  if ($rt.looseCount -gt $script:LOOSE_MAX) { $rt.unsure = $true; return }
+  [void]$rt.nested.Add(@{ text = $s; shell = 'bash'; mode = 'loose'; cds = $rt.st.cds; lost = $rt.st.lost })
+}
+
+# The text a program is given on stdin (a heredoc, a here-string, what a command pipes into it) when the guard does not
+# know it to run that text (a shell's or an interpreter's stdin is read as code, see Add-RuleNested) nor to treat it
+# as data (cat, tee, grep, git commit -F -): judged as loose text, as at now <<< '...' runs it.
+function Add-LooseStdin($rt, $c, [int]$i, [int]$k) {
+  if ($i -lt 0 -or (Test-DataCall $c.words $i)) { return }
+  # A shell given its text another way (bash -c) hands its stdin to that text (see Get-CommandStdin), which is read
+  # as such.
+  $name = Get-ProgramName ([string]$c.words[$i])
+  if ($script:ShellNames -contains $name -or $name -in 'cmd', 'powershell', 'pwsh') { return }
+  $in = $rt.read.inputs[$k]
+  $text = if ($in -and $in.kind -eq 'text') { [string]$in.text } elseif ($rt.prev -and $rt.prev.text) { [string]$rt.prev.text } else { '' }
+  if ($text -and $script:LooseRx.IsMatch($text)) { Add-LooseText $rt $text }
 }
 
 # When text a command runs inside ($( ), eval, a heredoc fed to bash) writes a file, or runs anything but a reader,
