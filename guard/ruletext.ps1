@@ -83,7 +83,7 @@ function Get-EnvValueNested([string]$name, [string]$value) {
 function New-RuleState([string]$cmd, [string]$shell, $rules, $ctx, $read) {
   $rt = @{ cmd = $cmd; shell = $shell; rules = $rules; ctx = $ctx; read = $read; sb = [System.Text.StringBuilder]::new()
     nested = [System.Collections.ArrayList]::new(); writes = [System.Collections.ArrayList]::new(); looseCount = 0; drives = $false
-    prev = $null; after = $false; before = @{}; saved = [System.Collections.Stack]::new(); envScript = ''; vars = @{}; allExport = $false; cfgAt = @{}; cfgRedir = @{}
+    prev = $null; after = $false; before = @{}; saved = [System.Collections.Stack]::new(); envScript = ''; vars = @{}; allExport = $false; cfgAt = @{}; moveAt = @{}; cfgRedir = @{}
     gits = [System.Collections.ArrayList]::new(); looseMode = ($null -ne $ctx -and [bool]$ctx['Loose']) }
   $rt.unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd)) -or
     ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd)) -or
@@ -104,8 +104,13 @@ function New-RuleState([string]$cmd, [string]$shell, $rules, $ctx, $read) {
   # Text whose place the guard does not know (a PowerShell function or & { } block) that runs git config: the config
   # may have changed from the start.
   if ($rt.cfgAt.ContainsKey(-1)) { [void]$rt.gits.Add(@{ sub = 'config'; cfg = $true; ix = 0 }); [void]$rt.sb.Append($script:CONFIG_CHANGED) }
+  if ($rt.moveAt.ContainsKey(-1)) { [void]$rt.gits.Add((New-UnknownMove 0)) }
   return $rt
 }
+
+# A branch move inside text the guard reads apart (bash -c 'git checkout main'): HEAD may name any branch after it,
+# and a branch made there may track another.
+function New-UnknownMove([int]$ix) { return @{ sub = 'checkout'; cfg = $false; move = $true; head = '?'; verify = $false; track = $true; ix = $ix } }
 
 # A name the guard could not read may be a GIT_CONFIG_* one, which can make any git command another (an alias), or
 # bash's BASH_CMDS or BASH_ALIASES, which can make any name run another program.
@@ -129,7 +134,13 @@ function Set-ConfigPlaces($rt) {
     if (-not $rt.cfgRedir.ContainsKey($r.at)) { $rt.cfgRedir[$r.at] = [System.Collections.ArrayList]::new() }
     [void]$rt.cfgRedir[$r.at].Add($p)
   }
-  foreach ($n in $rt.read.nested) { $t = [string]$n.text; if ($t.IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-ConfigText $t ([string]$n.shell) $rt.rules)) { $rt.cfgAt[$n.at] = $true } }
+  # Text run inside ($( ), a PowerShell block or function) that runs git config, writes a git config file or moves the
+  # branch (see guard/gitstate.ps1).
+  foreach ($n in $rt.read.nested) {
+    $s = Get-NestedGitState $n $rt.rules
+    if ($s.cfg) { $rt.cfgAt[$n.at] = $true }
+    if ($s.move) { $rt.moveAt[$n.at] = $true }
+  }
 }
 
 # Whether a path is one git reads config from (an unreadable folder before /config counts).
@@ -158,27 +169,6 @@ function Test-GitConfigWrite([string]$path, $st, $ctx) {
   return $script:GitConfigFileRx.IsMatch($full.Replace('\', '/'))
 }
 
-# Whether text run inside a command runs git config, git remote or git branch -u. A quick look at the text with its
-# quotes and escapes taken off finds where it may; the words of each command whose program is git then say whether it
-# does, so a commit message that names git config is none. Text it feeds a shell on stdin, or that runs past NEST_MAX
-# levels, counts as it may.
-function Test-ConfigText([string]$text, [string]$shell, $rules, [int]$depth = 0) {
-  if ($text.IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
-  if (-not $script:GitConfigCmdRx.IsMatch(($text -replace '[''"\\`]', ''))) { return $false }
-  if ($depth -ge $script:NEST_MAX -or $shell -notin 'bash', 'powershell', 'cmd') { return $true }
-  $r = Read-ShellText $text $shell
-  if ($r.unsure) { return $true }
-  foreach ($p in $r.parts) {
-    if ($p -is [string]) { continue }
-    $c = Convert-SimpleCommand $p $shell $rules
-    if ($c.stdin -or $c.unsure) { return $true }
-    $i = Find-ProgramIndex $c.words
-    if ($i -ge 0 -and (Get-ProgramName ([string]$c.words[$i])) -eq 'git' -and (Get-GitCall $c.words $i).cfg) { return $true }
-    foreach ($n in $c.nested) { if (Test-ConfigText ([string]$n.text) ([string]$n.shell) $rules ($depth + 1)) { return $true } }
-  }
-  foreach ($n in $r.nested) { if (Test-ConfigText ([string]$n.text) ([string]$n.shell) $rules ($depth + 1)) { return $true } }
-  return $false
-}
 
 # An operator between commands. A bash subshell's folder changes end at its ).
 function Add-RuleOperator($rt, [string]$p) {
@@ -217,7 +207,12 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   if ($c.moved -or ($rt.st.lost -and -not $wasLost)) { [void]$rt.sb.Append($script:UNFOLLOWED) }
   if ($c.moved) { $rt.after = $true }
   if ($script:DrivePrograms -contains $name) { $rt.drives = $true }
-  if ($name -eq 'git') { $g = Get-GitCall $c.words $i; $g['ix'] = $rt.sb.Length; [void]$rt.gits.Add($g) }
+  if ($name -eq 'git') {
+    $g = Get-GitCall $c.words $i; $g['ix'] = $rt.sb.Length
+    # The folder a branch move happens in, when the guard follows it (git -C elsewhere is not followed here).
+    if ($g['move'] -and -not $st.lost -and -not $c.moved -and $null -ne $rt.ctx -and ($c.words -cnotcontains '-C')) { $g['dir'] = Get-WriteBase $st.cds $rt.ctx }
+    [void]$rt.gits.Add($g)
+  }
   # Each word as Format-RuleWord writes it (inline: this runs for every word of every command).
   $sb = $rt.sb; $sep = ''
   foreach ($w in $c.words) {
@@ -237,16 +232,21 @@ function Add-RuleWrites($rt, $c, [int]$i, [string]$name, [int]$k, [int]$n0, [int
       [void]$rt.writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $rt.drives; after = $rt.after })
     }
   }
-  if ($rt.cfgAt[$k]) { return $true }
+  # Text this command runs (bash -c, eval, a heredoc fed to a shell, interpreter code) that runs git config, writes a
+  # git config file or moves the branch (see guard/gitstate.ps1).
+  $cfg = [bool]$rt.cfgAt[$k]; $move = [bool]$rt.moveAt[$k]
+  for ($x = $n0; $x -lt $rt.nested.Count; $x++) {
+    $s = Get-NestedGitState $rt.nested[$x] $rt.rules
+    if ($s.cfg) { $cfg = $true }
+    if ($s.move) { $move = $true }
+  }
+  if ($move) { [void]$rt.gits.Add((New-UnknownMove $ix)) }
+  if ($cfg) { return $true }
   $place = if ($c.moved) { @{ cds = $st.cds; lost = $true } } else { $st }
   if ($rt.cfgRedir.ContainsKey($k)) { foreach ($q in $rt.cfgRedir[$k]) { if (Test-GitConfigWrite ([string]$q) $place $rt.ctx) { return $true } } }
   for ($x = $w0; $x -lt $rt.writes.Count; $x++) {
     $q = [string]$rt.writes[$x].path
     if ($q.IndexOf('config', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-GitConfigWrite $q $place $rt.ctx)) { return $true }
-  }
-  for ($x = $n0; $x -lt $rt.nested.Count; $x++) {
-    $n = $rt.nested[$x]
-    if ($n.mode -eq 'full' -and ([string]$n.text).IndexOf('git', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and (Test-ConfigText ([string]$n.text) ([string]$n.shell) $rt.rules)) { return $true }
   }
   return $false
 }
@@ -259,7 +259,11 @@ function Get-GitCall($words, [int]$i) {
   $sub = ([string](Get-GitSubcommand $words ($i + 1))).ToLowerInvariant()
   $cfg = $sub -in 'config', 'remote'
   if ($sub -eq 'branch') { foreach ($w in $words) { if ($script:SetUpstreamRx.IsMatch([string]$w)) { $cfg = $true; break } } }
-  return @{ sub = $sub; cfg = $cfg }
+  $g = @{ sub = $sub; cfg = $cfg }
+  # A branch move (git checkout main) or a tracking branch made (see guard/gitstate.ps1).
+  $mv = Get-GitMove $words $i $sub
+  if ($mv) { $g['move'] = $true; $g['head'] = $mv.head; $g['verify'] = $mv.verify; $g['track'] = $mv.track }
+  return $g
 }
 
 # The characters that make a word one a loose reading may need (see Add-LooseWords).

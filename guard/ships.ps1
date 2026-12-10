@@ -153,7 +153,7 @@ function Test-GitRepoEnv($ctx) {
 # --set-upstream-to earlier in the command, or a remote that is a URL or a path, or no remote the repo names.
 $script:PushConfigNameRx = New-Regex '^(?:GIT_CONFIG(?:_COUNT|_KEY_\d+|_VALUE_\d+|_PARAMETERS|_GLOBAL|_SYSTEM|_NOSYSTEM)?|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|HOME|XDG_CONFIG_HOME)$'
 $script:GitCmdConfigRx = New-Regex '(?-i)(?:^|\s)(?:-c|--config-env)(?:[\s=]|$)'
-# git config run inside text a command runs (eval, bash -c), read with its quotes taken off (see Test-ConfigText).
+# git config run inside text a command runs (eval, bash -c), read with its quotes taken off.
 $script:GitConfigCmdRx = New-Regex ('\bgit' + $script:ExeRx + $script:GitOpts + '\s+(?:config|remote)(?![\w-])|\bgit' + $script:ExeRx + $script:GitOpts + '\s+branch\b[^\n;&|]*\s(?:--set-upstream-to|--set-upstream|-u)(?![\w-])')
 # $gits are the git commands of the rule text as their words show them (see Get-GitCall in guard/ruletext.ps1).
 function Test-PushUnknown([string]$pre, [int]$index, $spec, [string]$dir, $ctx, [bool]$rule, $gits) {
@@ -252,8 +252,15 @@ function Get-PushShip($m, [string]$cmd, $rules, $ctx, [bool]$rule, $gits) {
   $spec = Read-PushArgs (Get-PushWords $m.Groups['rest'].Value)
   # Config or a remote the guard cannot read makes the destination unknown: the push asks, and no check covers it.
   if (Test-PushUnknown $pre $m.Index $spec $dir $ctx $rule $gits) { return (New-UnknownPush $m.Index $dir $rules) }
+  # A branch moved or made to track another earlier in the command (see guard/gitstate.ps1).
+  $pctx = $ctx
+  if ($rule -and $gits) {
+    $moved = Test-MovedPush (Get-PushMove $gits $m.Index) $spec $dir $rules $ctx
+    if ($moved.unknown) { return (New-UnknownPush $m.Index $dir $rules) }
+    if ($moved.head) { $pctx = New-HeadContext $ctx $dir $moved.head }
+  }
   $cvals = @(foreach ($c in [regex]::Matches($pre, '(?:^|\s)-c\s+("[^"]*"|''[^'']*''|\S+)')) { $c.Groups[1].Value.Trim('"', "'") })
-  $target = Get-PushTargets $spec $dir $rules $ctx $cvals
+  $target = Get-PushTargets $spec $dir $rules $pctx $cvals
   if ($target.branches.Count -eq 0) { return $null }
   return @{ say = $rules.Ship.pushSay.Replace('{branch}', $target.branches[0]); index = $m.Index; dir = $dir; refs = $target.refs; checkable = (-not $target.deletes); kind = 'push' }
 }

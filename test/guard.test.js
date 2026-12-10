@@ -15,6 +15,7 @@ const { PUSH, WORD_TABLE, OLD_PATTERNS, CONNECTOR_WORDS } = require('./fixtures/
 const { tableCases } = require('./fixtures/guard/pstable');
 const { QUIET, quietCases } = require('./fixtures/guard/quiet');
 const { registerStaticTests } = require('./fixtures/guard/static');
+const P = require('./fixtures/guard/pushplans');
 
 const { ROOT, GUARD, RULES, CASES, OWNER, OWNER_ID, tempDir, runGuard, readCases, runCheck, checkCases, runHarness, readLog } = h;
 // A headless run against a run that loads the guard and runs the calibration loop (see baselineRunMs): 0.67 to 0.92
@@ -625,26 +626,14 @@ test('a hard link to a protected file is protected too, as a Write and as a shel
 test('a push that git config or an alias chain sends to main asks, and a push of the branch to its own name passes', () => {
   const dir = tempDir('pushcfg');
   try {
-    // git checkout -b fix origin/main sets the first up: under push.default=upstream, fix goes to main.
-    const upstream = h.makeRepo(path.join(dir, 'upstream'));
-    for (const [k, v] of [['remote.origin.url', 'https://example.com/site.git'], ['branch.fix.remote', 'origin'],
-      ['branch.fix.merge', 'refs/heads/main'], ['push.default', 'upstream']]) h.git(upstream, ['config', k, v]);
-    // A stored push refspec maps fix to main for a push with no refspec and for git push origin fix alike.
-    const stored = h.makeRepo(path.join(dir, 'stored'));
-    for (const [k, v] of [['remote.origin.url', 'https://example.com/site.git'], ['remote.origin.push', 'refs/heads/fix:refs/heads/main']]) h.git(stored, ['config', k, v]);
-    // git expands an alias that names another alias: a runs b, which pushes; s runs t, which runs status.
-    const chain = h.makeRepo(path.join(dir, 'chain'));
-    for (const [k, v] of [['remote.origin.url', 'https://example.com/site.git'], ['alias.a', 'b'], ['alias.b', 'push origin main'], ['alias.s', 't'],
-      ['alias.t', 'status'], ['alias.loop', 'loop']]) h.git(chain, ['config', k, v]);
-    const env = { AIDINAL_SHIP_GATE: 'ask' };
-    const plan = [[upstream, 'git push', 'ask'], [upstream, 'git push origin', 'ask'], [upstream, 'git push origin fix', 'ask'],
-      [upstream, 'git push origin HEAD', 'allow'], [upstream, 'git push origin fix:fix', 'allow'],
-      [stored, 'git push', 'ask'], [stored, 'git push origin', 'ask'], [stored, 'git push origin fix', 'ask'],
-      [stored, 'git push origin fix:fix', 'allow'], [stored, 'git push origin HEAD:refs/heads/fix', 'allow'],
-      [chain, 'git a', 'ask'], [chain, 'git loop', 'ask'], [chain, 'git s', 'allow']];
-    const got = checkCases(dir, plan.map(([cwd, command]) => ({ tool_name: 'Bash', tool_input: { command }, cwd, env })));
-    const wrong = plan.filter((p, i) => got[i].verdict !== p[2]).map(([cwd, command, want]) => `${path.basename(cwd)}: ${command} should ${want}`);
-    assert.deepEqual(wrong, []);
+    assert.deepEqual(P.wrongRows(dir, P.configPlan(dir)), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('C6: a branch made to track another (under push.default=upstream) or checked out earlier in the command moves the push', () => {
+  const dir = tempDir('track');
+  try {
+    assert.deepEqual(P.wrongRows(dir, P.trackingPlan(dir)), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
