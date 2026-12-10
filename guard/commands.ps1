@@ -251,8 +251,9 @@ function Get-NestedContext($ctx, $n, $written = $null) {
 }
 
 # The texts a command's rules are matched on: the raw text (twice, for its continued lines) and the rule text, the
-# words of the simple commands the reader understands. The raw text is the safety net for shell text the reader
-# takes for data but a program runs (git config core.fsmonitor '...', echo '...' > s.sh && bash s.sh, BROWSER=...).
+# words of the simple commands the reader understands. The raw text is a second net for shell text the reader
+# takes for data but a program runs; the classes it once caught are read by their own rules now (a value git or a
+# browser variable runs, see guard/valuerun.ps1; a file the command writes and then runs, see guard/runwritten.ps1).
 # A push found only there is judged by where it goes, not by R8's unknown-destination checks (see Find-Ships), so
 # a commit message or a grep pattern that names git push stays quiet. The second raw text also reads printf's and
 # echo -e's escapes (\n, \t, \r) as the spaces they become: printf '#!/bin/sh\ngit push ...' > .git/hooks/post-commit.
