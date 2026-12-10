@@ -11,7 +11,10 @@ foreach ($n in @('cat', 'type', 'get-content', 'gc', 'head', 'tail', 'less', 'mo
     'false', 'test', '[', '[[', 'pwd', 'which', 'where', 'basename', 'dirname', 'realpath', 'readlink', 'sleep', 'date', 'whoami',
     'hostname', 'uname', 'printenv', 'export', 'unset', 'set', 'declare', 'local', 'read', 'shift', 'exit', 'return', 'jq',
     'write-host', 'write-output', 'write-verbose', 'write-debug', 'write-warning', 'write-information', 'write-error',
-    'out-null', 'out-string', 'out-host', 'out-default', 'start-sleep', 'echo.', 'cls', 'clear', 'tree', 'du', 'df')) { $script:ReaderPrograms[$n] = $true }
+    'out-null', 'out-string', 'out-host', 'out-default', 'start-sleep', 'echo.', 'cls', 'clear', 'tree', 'du', 'df',
+    # A loop's word list (for f in guard/*.ps1) and a case's word are a shell's own words, not a program's arguments:
+    # what the loop's body does with each is judged in the body (echo x > "$f").
+    'for', 'select', 'case')) { $script:ReaderPrograms[$n] = $true }
 $script:ReaderVerbRx = New-Regex '^(?:get|test|select|measure|format|convertfrom|convertto|compare|find|search|show|resolve|join|split|where|foreach|sort|group)-[a-z]+$'
 $script:GitReaders = @('status', 'diff', 'log', 'show', 'blame', 'ls-files', 'grep', 'add', 'commit')
 # The guard's own test modes: powershell -File <root>/guard.ps1 -Check, -Words or -Sample.
