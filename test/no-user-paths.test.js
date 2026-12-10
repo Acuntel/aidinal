@@ -14,8 +14,9 @@ const ROOT = path.resolve(__dirname, '..');
 const ALLOWED_NAMES = new Set(['example', 'public', 'default']);
 const BINARY_SNIFF = 8000;
 
-// The seven files P01 cleans in wave 1. Their findings are reported as PENDING, not failures. P18 empties this list.
-const PENDING = new Set(['main.js', 'hub.js', 'models.json', 'hub.md', 'style.md', 'settings.json', 'box/lib.js']);
+// Files whose findings would be reported, not failed. Empty since the final pass: every tracked file is held to the
+// rule, and a file may not come back onto this list.
+const PENDING = Object.freeze(new Set());
 
 const NAME = '([A-Za-z0-9][A-Za-z0-9._-]*)';
 const SEP = '[\\\\/]+';
@@ -110,35 +111,22 @@ test('placeholders, variables and web addresses are not user paths', () => {
   for (const sample of samples) assert.deepEqual(userPaths(sample), [], `flagged ${sample}`);
 });
 
-test('no tracked file holds a user path outside PENDING', t => {
+test('no tracked file holds a user path', t => {
   const files = trackedTextFiles();
   assert.ok(files.length > 10, 'git ls-files listed almost nothing');
-  const failures = [];
-  for (const file of files) {
-    const found = scanFile(file);
-    if (PENDING.has(file)) {
-      for (const line of found) t.diagnostic(`PENDING ${line}`);
-      continue;
-    }
-    failures.push(...found);
-  }
+  const failures = files.filter(file => !PENDING.has(file)).flatMap(scanFile);
   t.diagnostic(`scanned ${files.length} tracked text files`);
   assert.deepEqual(failures, [], `user paths found:\n${failures.join('\n')}`);
 });
 
-test('PENDING files are reported until P01 cleans them', async t => {
+test('PENDING is empty: the files wave 1 cleaned (main.js, hub.js, models.json, hub.md, style.md, box/lib.js) are held to the rule too', () => {
+  assert.deepEqual([...PENDING], []);
   const tracked = new Set(trackedTextFiles());
-  for (const file of PENDING) {
-    if (!tracked.has(file)) {
-      t.diagnostic(`PENDING lists ${file}, which is not tracked now; P18 drops it`);
-      continue;
-    }
-    const found = scanFile(file);
-    if (!found.length) t.diagnostic(`PENDING lists ${file}, which is clean now; P18 drops it`);
-    await t.test(`PENDING ${file}`, { todo: 'P01 cleans this file; P18 empties PENDING' }, () => {
-      assert.deepEqual(found, []);
-    });
+  for (const file of ['main.js', 'hub.js', 'models.json', 'hub.md', 'style.md', 'box/lib.js']) {
+    assert.ok(tracked.has(file), `${file} is tracked`);
+    assert.deepEqual(scanFile(file), [], file);
   }
+  assert.equal(tracked.has('settings.json'), false, 'the tracked settings.json is gone: hook settings are generated at each start');
 });
 
 function pathsFor(name) {
