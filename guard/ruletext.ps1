@@ -8,7 +8,7 @@
 $script:EnvCommandNames = @{}
 foreach ($script:n0 in @('GIT_SSH_COMMAND', 'GIT_SSH', 'GIT_EXTERNAL_DIFF', 'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'EDITOR', 'VISUAL', 'GIT_ASKPASS',
     'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_PAGER', 'PAGER', 'MANPAGER', 'PROMPT_COMMAND', 'PS0', 'PS1', 'PS2', 'PS4', 'LESSOPEN',
-    'LESSCLOSE')) { $script:EnvCommandNames[$script:n0] = $true }
+    'LESSCLOSE', 'BROWSER', 'GH_BROWSER', 'GH_EDITOR', 'GH_PAGER')) { $script:EnvCommandNames[$script:n0] = $true }
 # Variables an interpreter reads its own options from: node's NODE_OPTIONS (--import, --require, --loader), perl's
 # PERL5OPT (-M, -m) and ruby's RUBYOPT (-r) load code given there, as the same options on the command line do. perl's
 # PERL5DB is code itself, which perl -d runs (perl-code).

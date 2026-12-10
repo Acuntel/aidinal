@@ -178,6 +178,9 @@ function Read-Runner($words, [int]$i, [string]$name) {
     'flock' { return (Read-Flock $words $i) }
     { $_ -in 'sudo', 'doas' } { return (Read-Sudo $words $i) }
     'parallel' { return (Read-Parallel $words $i) }
+    'tmux' { return (Read-Tmux $words $i) }
+    'screen' { return (Read-Screen $words $i) }
+    { $_ -in 'at', 'batch' } { return (Read-AtJob $words $i) }
   }
   return $null
 }

@@ -89,7 +89,7 @@ $script:DrivePrograms = @('new-psdrive', 'ndr', 'mount', 'subst', 'net')
 $script:ReadPrograms = @{}
 @('start-process', 'saps', 'start', 'invoke-expression', 'iex', 'env', 'wsl', 'eval', 'source', 'find', 'npx', 'bunx', 'pnpx', 'pnpm', 'ssh',
     'watch', 'script', 'su', 'flock', 'sudo', 'doas', 'parallel', 'trap', 'bun', 'deno',
-    'yarn', 'npm', 'cmd', 'powershell', 'pwsh', 'powershell_ise', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish') + @($script:Wrappers.Keys) | ForEach-Object { $script:ReadPrograms[$_] = $true }
+    'yarn', 'npm', 'tmux', 'screen', 'at', 'batch', 'cmd', 'powershell', 'pwsh', 'powershell_ise', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish') + @($script:Wrappers.Keys) | ForEach-Object { $script:ReadPrograms[$_] = $true }
 # Generic words that hold a command's text (watch 'git push', ssh host '...') are judged too, up to this many.
 $script:LOOSE_MAX = 32
 $script:LooseRx = New-Regex '[\s;&|]'
@@ -300,6 +300,8 @@ function Convert-SimpleCommand($words, [string]$shell, $rules) {
 function Read-Program($words, [int]$i, [string]$shell, $rules) {
   $name = Get-ProgramName ([string]$words[$i])
   if ($shell -eq 'bash' -and $i -gt 0 -and [string]$words[$i - 1] -eq '.') { $src = Read-Source $words $i $name; if ($src) { return $src } }
+  # The values git runs (git config core.fsmonitor '...', git -c core.pager=..., --upload-pack=...): see guard/valuerun.ps1.
+  if ($name -eq 'git') { return (Read-GitValues $words $i) }
   if (-not $script:ReadPrograms.ContainsKey($name) -and -not $script:InterpreterRx.IsMatch($name) -and -not $script:ProcessStartRx.IsMatch([string]$words[$i])) { return $null }
   if ($shell -eq 'powershell') {
     if ($script:StartNames -contains $name) { return (Read-StartProcess $words $i) }
@@ -312,6 +314,7 @@ function Read-Program($words, [int]$i, [string]$shell, $rules) {
     }
     if ($name -in 'invoke-expression', 'iex') { return (Read-InvokeExpression $words $i) }
   }
+  if ($name -eq 'start') { return (Read-WinStart $words $i) }
   if ($name -eq 'env') { return (Read-Env $words $i) }
   $run = Read-Runner $words $i $name
   if ($run) { return $run }
