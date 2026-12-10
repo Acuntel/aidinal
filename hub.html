@@ -234,12 +234,19 @@ function msgHtml(m) {
   const who = m.who === 'phone' ? 'From your phone: ' : 'You: ';
   return `<p class="msg you">${who}${esc(m.text)}${m.queued ? '<span class="wait">waits for its turn</span>' : ''}</p>`;
 }
+// The chat as drawn. While a turn runs, its line sits under the message being answered, above the ones that still wait
+// for their turn (they come last); a message held for an account says so at the end.
+function talkHtml(chat, busy, paused) {
+  const msgs = chat.map(msgHtml), waits = chat.findIndex(m => m.queued), at = waits < 0 ? msgs.length : waits;
+  const working = busy ? '<p class="msg working">Working on your message.</p>' : '';
+  const held = !busy && paused ? '<p class="msg you">Your message waits for an account. See Needs you.</p>' : '';
+  return [...msgs.slice(0, at), working, ...msgs.slice(at), held].join('');
+}
 function renderTalk() {
-  const el = $('#talk'), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-  const busy = H.busy ? '<p class="msg working">Working on your message.</p>' : H.paused ? '<p class="msg you">Your message waits for an account. See Needs you.</p>' : '';
+  const el = $('#talk'), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40, status = !!(H.busy || H.paused);
   // With nothing said yet and lines waiting, Needs you takes the chat's room; the box below still takes a message.
-  document.querySelector('.inner').classList.toggle('quiet', !H.chat.length && !busy && H.needs.length > 0);
-  const html = H.chat.length || busy ? H.chat.map(msgHtml).join('') + busy : '<p class="msg you">Ask what your orbs are doing, or tell me what you need done.</p>';
+  document.querySelector('.inner').classList.toggle('quiet', !H.chat.length && !status && H.needs.length > 0);
+  const html = H.chat.length || status ? talkHtml(H.chat, H.busy, H.paused) : '<p class="msg you">Ask what your orbs are doing, or tell me what you need done.</p>';
   if (put(el, html) && stick) el.scrollTop = el.scrollHeight;
 }
 function tell(text, bad = false) {
