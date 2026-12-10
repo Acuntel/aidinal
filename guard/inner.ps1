@@ -18,7 +18,8 @@ $script:PsOptionRx = New-Regex '^[-/\u2013](?<n>[a-z]+)$'
 # An interpreter's options: those that take the code next (python -c, -Ic; node -e, -p, -pe; perl -e, -ne; ruby -e),
 # those with the code attached (-c"code", -e'code'), and those that take some other value.
 $script:PyCodeRx = New-Object Text.RegularExpressions.Regex('^-[bBdEhiIOqsSuvx]*c(?<v>[\s\S]+)?$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
-$script:CodeRx = New-Object Text.RegularExpressions.Regex('^(?:-[a-zA-Z]*[eE]|-p|-[a-zA-Z]*p[a-zA-Z]*e)$|^-[eE](?<v>[\s\S]+)$|^--(?:eval|print)(?:=(?<v>[\s\S]*))?$',
+# A bare -p takes code only in node (node -p code): perl's and ruby's -p and -l are switches (perl -l -p -e code).
+$script:CodeRx = New-Object Text.RegularExpressions.Regex('^-[a-zA-Z]*[eE]$|^-[eE](?<v>[\s\S]+)$|^--(?:eval|print)(?:=(?<v>[\s\S]*))?$',
   [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
 # The options each language takes a separate value after (python -W ignore, -X utf8; node --input-type module;
 # perl -I lib; ruby -I lib, -C dir). Every other option is a switch, so it never swallows the code option after it:
@@ -227,7 +228,9 @@ function ConvertTo-LoadedCode([string]$v) {
 function Get-CodeOption([string]$w, [string]$next, [bool]$isPython, [string]$lang, [bool]$hasNext) {
   # php -r'code' (and -B, -R, -E): the code glued to its option.
   if ($lang -eq 'php' -and $w -cmatch '^-[rBRE](?<v>[\s\S]+)$') { return @{ code = $Matches['v']; used = 0 } }
-  $m = if ($isPython) { $script:PyCodeRx.Match($w) } elseif ($lang -eq 'php' -and $script:PhpCodeOptions -ccontains $w) { $script:CodeRx.Match('-e') } else { $script:CodeRx.Match($w) }
+  $m = if ($isPython) { $script:PyCodeRx.Match($w) }
+  elseif (($lang -eq 'php' -and $script:PhpCodeOptions -ccontains $w) -or ($lang -eq 'node' -and $w -ceq '-p')) { $script:CodeRx.Match('-e') }
+  else { $script:CodeRx.Match($w) }
   if (-not $m.Success) { return $null }
   if ($m.Groups['v'].Success) { return @{ code = $m.Groups['v'].Value; used = 0 } }
   if (-not $hasNext) { return @{ code = $null; used = 0 } }
