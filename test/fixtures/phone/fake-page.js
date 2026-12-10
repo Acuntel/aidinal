@@ -1,0 +1,110 @@
+'use strict';
+// A browser for web/phone.js's browser part under Node: just enough of window and document for boot() to run, with
+// fetch, EventSource, timers and animation frames that the test answers and moves by hand. A part's HTML is kept as
+// text; writing it makes the message box and the drops' canvases again, as a browser makes new elements, so a box
+// held from before is no longer the one on the page. Nothing here opens a window, a socket or a file.
+const phonePage = require('../../../web/phone.js');
+
+const STREAM_CLOSED = 2;
+
+// A part of the page whose only children are the ones its HTML names: the message box and the drops' canvases.
+function element() {
+  const handlers = {};
+  let html = '', box = null, canvases = [];
+  return {
+    dataset: {},
+    get innerHTML() { return html; },
+    set innerHTML(next) {
+      html = String(next);
+      const tag = /<input id="say-text"[^>]*>/.exec(html);
+      box = tag ? { id: 'say-text', value: '', disabled: /\sdisabled(?=[\s>])/.test(tag[0]), blur() {}, focus() {} } : null;
+      canvases = [...html.matchAll(/<canvas data-drop="(\d+)"/g)].map(m => ({ dataset: { drop: m[1] }, getContext: () => ({}) }));
+    },
+    querySelector: sel => (sel === '#say-text' ? box : null),
+    querySelectorAll: sel => (sel === 'canvas[data-drop]' ? canvases : []),
+    contains: node => Boolean(node) && node === box,
+    addEventListener(type, fn) { handlers[type] = [...(handlers[type] || []), fn]; },
+    fire(type, event) { (handlers[type] || []).forEach(fn => fn(event)); },
+  };
+}
+
+// Timers on a clock that moves only when the test says.
+function clock() {
+  let now = 0, next = 1, timers = new Map();
+  const add = (fn, ms, every) => { const id = next++; timers = new Map([...timers, [id, { fn, at: now + (Number(ms) || 0), every }]]); return id; };
+  const clear = id => { timers = new Map([...timers].filter(([k]) => k !== id)); };
+  function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, x]) => x.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      const [id, x] = due;
+      now = x.at;
+      if (x.every) timers = new Map([...timers, [id, { ...x, at: x.at + x.every }]]);
+      else clear(id);
+      x.fn();
+    }
+    now = end;
+  }
+  return { setTimeout: (fn, ms) => add(fn, ms, 0), setInterval: (fn, ms) => add(fn, ms, Math.max(1, Number(ms) || 1)), clear, advance };
+}
+
+function eventSourceClass(streams) {
+  return class FakeEventSource {
+    constructor(url) { this.url = url; this.readyState = 0; this.closed = false; this.handlers = {}; streams.push(this); }
+    addEventListener(type, fn) { this.handlers[type] = [...(this.handlers[type] || []), fn]; }
+    close() { this.readyState = STREAM_CLOSED; this.closed = true; }
+    fire(type, event = {}) { (this.handlers[type] || []).forEach(fn => fn(event)); }
+  };
+}
+
+// fetch: each call waits until the test answers it (answer) or the page gives up on it (its signal aborts).
+function fetcher(fetches) {
+  return (url, init = {}) => new Promise((resolve, reject) => {
+    const call = { url: String(url), init, settled: false };
+    call.answer = (status, json) => { call.settled = true; resolve({ status, json: () => (json === undefined ? Promise.reject(new Error('no body')) : Promise.resolve(json)) }); };
+    if (init.signal) init.signal.addEventListener('abort', () => { call.settled = true; reject(Object.assign(new Error('The fetch was stopped.'), { name: 'AbortError' })); });
+    fetches.push(call);
+  });
+}
+
+/**
+ * Boots the phone page in a made-up browser.
+ * @param {{water?: object}} [opts] water: a stand-in for window.AidinalWater, to count what the page draws
+ * @returns {object} the page's own running parts (p), its parts, and the hands the test moves it with
+ */
+function bootPage(opts = {}) {
+  const fetches = [], streams = [], frames = new Map(), handlers = {};
+  const parts = Object.fromEntries(phonePage.PARTS.map(k => [k, element()]));
+  const app = { ...element(), dataset: {}, querySelector: sel => { const m = /^\[data-part="(\w+)"\]$/.exec(sel); return m ? parts[m[1]] : null; } };
+  const doc = { hidden: false, activeElement: null, body: { classList: { toggle() {} } }, getElementById: id => (id === 'app' ? app : null), addEventListener() {} };
+  const time = clock();
+  let frameId = 0;
+  const win = {
+    document: doc, devicePixelRatio: 1, navigator: {}, AbortController, AidinalWater: opts.water,
+    localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }),
+    fetch: fetcher(fetches), EventSource: eventSourceClass(streams),
+    setTimeout: time.setTimeout, clearTimeout: time.clear, setInterval: time.setInterval, clearInterval: time.clear,
+    requestAnimationFrame: fn => { frameId += 1; frames.set(frameId, fn); return frameId; },
+    cancelAnimationFrame: id => { frames.delete(id); },
+    addEventListener(type, fn) { handlers[type] = [...(handlers[type] || []), fn]; },
+  };
+  const p = phonePage.boot(win);
+  const flush = async () => { for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r)); };
+  return {
+    p, parts, fetches, streams, flush,
+    advance: ms => time.advance(ms),
+    fire: type => (handlers[type] || []).forEach(fn => fn({ type })),
+    // Every frame the page asked for, at the time given, as the browser's next animation frame.
+    frame: at => { const due = [...frames.values()]; frames.clear(); due.forEach(fn => fn(at)); },
+    // The person types in the message box and taps Send.
+    say: text => {
+      const box = parts.composer.querySelector('#say-text');
+      box.value = text;
+      app.fire('submit', { target: { dataset: { act: 'say' }, querySelector: () => parts.composer.querySelector('#say-text') }, preventDefault() {} });
+    },
+    pending: what => fetches.filter(c => !c.settled && c.url.startsWith(what)),
+  };
+}
+
+module.exports = { bootPage, STREAM_CLOSED };

@@ -12,7 +12,7 @@ const phoneAuth = require('../lib/phone-auth');
 const tailscale = require('../lib/tailscale');
 const settingsModel = require('../lib/settings-model');
 const { lastSeenText } = require('../lib/phone-view');
-const { createPhoneServer, readPhone, writePhone } = require('../lib/phone-server');
+const { createPhoneServer, readPhone, writePhone, SAY: SERVER_SAY } = require('../lib/phone-server');
 
 const RECHECK_MS = 5 * 60 * 1000;          // while the page is not published, Tailscale is asked again this often
 const SETTLED_MS = 30 * 60 * 1000;         // and once it is, now and then in case its name or the serve config changed
@@ -46,6 +46,10 @@ function problem(state, line) {
   const list = Array.isArray(state.ctx.problems) ? state.ctx.problems : null;
   if (list && line && !list.includes(line)) list.push(line);
 }
+
+// phone.json as it is now. While it cannot be read, nothing is written back (unreadable), so a passing error never
+// unpairs the phones it holds.
+const readOf = state => readPhone(state.file, line => problem(state, line));
 
 function notice(state, line) {
   if (!line || state.said.has(line)) return;
@@ -100,7 +104,8 @@ async function publish(state, port) {
     outcome = { state: 'no-tailscale', steps: `Aidinal could not ask Tailscale about the phone page (${why(e)}).` };
   }
   state.setup = outcome;
-  const data = readPhone(state.file);
+  const data = readOf(state);
+  if (data.unreadable) return outcome;   // the next look at Tailscale saves the setup and says its step
   const told = tailscale.noticeFor(data.setup, outcome, state.d.now());
   writePhone(state.file, { ...data, setup: told.setup });
   if (told.say) notice(state, told.say);
@@ -141,7 +146,8 @@ function follow(state) {
 // ---------- pairing and the paired phones ----------
 
 function newCode(state) {
-  const data = readPhone(state.file);
+  const data = readOf(state);
+  if (data.unreadable) return { error: SERVER_SAY.unreadPhones };
   const t = state.d.now();
   const made = phoneAuth.newCode(t, undefined, data.code);
   if (made.error) return { error: made.error };
@@ -151,11 +157,12 @@ function newCode(state) {
 }
 
 function devices(state) {
-  return readPhone(state.file).devices.map(d => ({ id: d.id, name: d.name, pairedAt: d.pairedAt, lastSeen: d.lastSeen }));
+  return readOf(state).devices.map(d => ({ id: d.id, name: d.name, pairedAt: d.pairedAt, lastSeen: d.lastSeen }));
 }
 
 function revoke(state, id) {
-  const data = readPhone(state.file);
+  const data = readOf(state);
+  if (data.unreadable) return { ok: false, why: SERVER_SAY.unreadPhones };
   const devicesLeft = phoneAuth.revoke(data.devices, id);
   writePhone(state.file, { ...data, devices: devicesLeft });
   return { ok: devicesLeft.length < data.devices.length };
@@ -183,7 +190,8 @@ function rows(state) {
     { key: 'phone.pair', label: 'Pair a phone', kind: 'button', value: 'Make a code', say: SAY.pair, disabled: full, ...(full ? { note: SAY.full } : {}),
       run: () => { const r = newCode(state); if (r.error) throw new Error(r.error); } },
     ...(code ? [{ key: 'phone.code', label: 'Code', kind: 'shown', value: spaced(code.code), say: SAY.code }] : []),
-    ...paired.map(d => ({ key: `phone.remove.d${d.id}`, label: d.name, kind: 'button', value: 'Remove', say: lastSeenText(d.lastSeen, now), run: () => { revoke(state, d.id); } })),
+    ...paired.map(d => ({ key: `phone.remove.d${d.id}`, label: d.name, kind: 'button', value: 'Remove', say: lastSeenText(d.lastSeen, now),
+      run: () => { const r = revoke(state, d.id); if (r.why) throw new Error(r.why); } })),
   ];
 }
 

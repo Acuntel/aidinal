@@ -44,16 +44,21 @@
   .top { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
   .title { margin:0; font:normal 27px/1.1 Georgia, serif; letter-spacing:-.02em; }
   .space { position:relative; display:inline-flex; align-items:center; flex:none; }
-  .space select { appearance:none; -webkit-appearance:none; height:44px; max-width:52vw; padding:0 34px 0 16px; border-radius:22px; border:1px solid var(--edge);
-                  background:var(--panel); color:var(--soft); font:14px/1 "Segoe UI", system-ui, sans-serif; text-overflow:ellipsis; }
+  /* 16px: an iPhone zooms the page in when a smaller field is tapped; the padding keeps the pill about as wide */
+  .space select { appearance:none; -webkit-appearance:none; height:44px; max-width:52vw; padding:0 32px 0 14px; border-radius:22px; border:1px solid var(--edge);
+                  background:var(--panel); color:var(--soft); font:16px/1 "Segoe UI", system-ui, sans-serif; text-overflow:ellipsis; }
   .space select:disabled { opacity:1; }
   .space .chev { position:absolute; right:14px; width:12px; height:12px; color:var(--soft); pointer-events:none; }
 
-  /* the orbs: Brady's water drops, four to a screen width, more by sliding sideways */
-  .orbs-wrap { margin:0 -12px; border-bottom:1px solid var(--line); }
+  /* the orbs: Brady's water drops, four to a screen width, more by sliding sideways. The row reaches both edges of the
+     screen, as the board's line under it does, so the outer drops' glow fades out there instead of stopping in a straight
+     line; its side padding keeps the columns where they were, 12px into the page's margin. */
+  .orbs-wrap { --side-l:max(20px, env(safe-area-inset-left)); --side-r:max(20px, env(safe-area-inset-right));
+               margin:0 calc(-1 * var(--side-r)) 0 calc(-1 * var(--side-l)); border-bottom:1px solid var(--line); }
   .orbs-wrap:empty { display:none; }
   /* The top padding leaves room for each drop's glow, which the sideways scroll would otherwise cut off. */
-  .orbs { display:flex; list-style:none; margin:0; padding:20px 0 14px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x proximity; scrollbar-width:none; }
+  .orbs { display:flex; list-style:none; margin:0; padding:20px calc(var(--side-r) - 12px) 14px calc(var(--side-l) - 12px);
+          scroll-padding-inline:calc(var(--side-l) - 12px) calc(var(--side-r) - 12px); overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x proximity; scrollbar-width:none; }
   .orbs::-webkit-scrollbar { display:none; }
   .orb { flex:0 0 25%; min-width:0; display:flex; flex-direction:column; align-items:center; scroll-snap-align:start; }
   .drop { position:relative; width:56px; height:56px; margin:8px 0 8px; padding:0; border:0; border-radius:50%; background:none; }

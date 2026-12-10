@@ -4,7 +4,9 @@
 // 0 with made-up orbs and a stand-in main orb, pairs through the page as a phone would, answers a question and sends a
 // message through the page, then takes the listener away and checks the installed shell: Offline with when Aidinal was
 // last seen, navigation from the cache, a 4 second limit on a fetch that never answers, 502 and 503 shown as Offline,
-// and nothing from /api in any cache. Prints one line: RESULT <json>.
+// and nothing from /api in any cache. Prints one line: RESULT <json>. Whatever goes wrong (a throw anywhere in this
+// process, a window that tries to show) ends the run at once with RESULT {error}, never with Electron's error dialog.
+// AIDINAL_PHONE_TEST_FAULT=throw makes this process throw once it is ready, so the test can see that it does.
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -25,6 +27,20 @@ app.on('window-all-closed', () => {});
 
 const cleanups = [];
 const t = { after: fn => cleanups.push(fn) };
+let finished = false;
+
+// The one way out: the RESULT line, the temp folders removed, and the exit code.
+async function finish(code, result) {
+  if (finished) return;
+  finished = true;
+  fs.writeSync(1, `RESULT ${JSON.stringify(result)}\n`);
+  for (const fn of cleanups) { try { await fn(); } catch { /* temp folders the test removes too */ } }
+  app.exit(code);
+}
+const failed = what => e => finish(1, { error: [what, e ? String(e.stack || e) : ''].filter(Boolean).join(' ') });
+// With a handler of its own, Electron shows no 'A JavaScript error occurred in the main process' dialog.
+process.on('uncaughtException', failed('Something threw in the offline check.'));
+process.on('unhandledRejection', failed('A promise failed in the offline check.'));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const js = (win, code) => win.webContents.executeJavaScript(String(code), true);
 
@@ -50,7 +66,8 @@ function lockDown(base, seen, asked) {
     cb({ cancel: !ok });
   });
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(false));
-  app.on('browser-window-created', (e, win) => win.on('show', () => { win.destroy(); throw new Error('A window tried to show itself.'); }));
+  app.on('web-contents-created', (e, wc) => wc.setWindowOpenHandler(() => ({ action: 'deny' })));
+  app.on('browser-window-created', (e, win) => win.on('show', () => { win.destroy(); failed('A window tried to show itself.')(); }));
 }
 
 function madeUpCtx() {
@@ -94,8 +111,10 @@ async function pairAndUse(win, made, ctx, asked) {
   await js(win, `(() => { const i = document.querySelector('form.reply input'); i.value = 'The second column.'; i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit(); })()`);
   await until(win, `!document.querySelector('[data-id="${asked}"]')`, 'the answered line leaving the list');
   await js(win, `(() => { const i = document.querySelector('#say-text'); i.value = 'Is the import done?'; i.form.requestSubmit(); })()`);
-  await until(win, "document.querySelector('.chat') && document.querySelector('.chat').textContent.includes('You: Is the import done?')", 'the message in the chat');
-  return { answered: !ctx.needs.list().some(l => l.id === asked), said: ctx.hub.calls.map(c => c[0]) };
+  await until(win, "document.querySelector('.chat') && document.querySelector('.chat').textContent.includes('You: Is the import done?') && !document.querySelector('#say-text').disabled",
+    'the message in the chat, and the box ready for the next one');
+  const sayBox = await js(win, "document.querySelector('#say-text').value");
+  return { answered: !ctx.needs.list().some(l => l.id === asked), said: ctx.hub.calls.map(c => c[0]), sayBox };
 }
 
 // Until the person picks a space, the page asks for none, so it shows the main orb's; a space picked is then asked for.
@@ -163,12 +182,11 @@ async function run() {
   return { ...used, ...spaces, devices, ...checks, logs };
 }
 
-app.whenReady().then(run).then(async result => {
-  fs.writeSync(1, `RESULT ${JSON.stringify(result)}\n`);
-  for (const fn of cleanups) { try { await fn(); } catch { /* temp folders the test removes too */ } }
-  app.exit(0);
-}, async e => {
-  fs.writeSync(1, `RESULT ${JSON.stringify({ error: String((e && e.stack) || e) })}\n`);
-  for (const fn of cleanups) { try { await fn(); } catch { /* as above */ } }
-  app.exit(1);
-});
+// The made-up fault: a throw from a timer, outside any promise, as a stray throw in an event listener would be.
+function madeUpFault() {
+  setTimeout(() => { throw new Error('A made-up fault in the offline check.'); }, 0);
+  return new Promise(() => {});
+}
+
+app.whenReady().then(() => (process.env.AIDINAL_PHONE_TEST_FAULT === 'throw' ? madeUpFault() : run()))
+  .then(result => finish(0, result), e => finish(1, { error: String((e && e.stack) || e) }));

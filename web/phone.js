@@ -259,10 +259,10 @@
   const POLL_MS = 60000;          // a fresh state now and then, besides the event stream
   const SEEN_TICK_MS = 30000;     // how often 'Last seen' is said again while offline
   const STREAM_RETRY_MS = 1000;   // after the event stream breaks, the page looks again this soon
+  const STREAM_CLOSED = 2;        // EventSource.CLOSED: the browser gave up on the stream and will not try again
   const DIAMETER = 64;            // drawn at 64 for a drop 56 px across on screen, a little sharper than the screen
   const EXTENT = 2;               // the canvas reaches a whole drop's width past the skin, so the glow fades out inside it
   const HALO = Object.freeze({ gap: 5, blur: 18 });   // the state's ring and light, close to the drop as on the board
-  const FRAME_MS = 32;            // the water moves at about 30 frames a second, which is enough on a phone
 
   function seenStore(win, mode, fn) {
     return new Promise(resolve => {
@@ -300,7 +300,8 @@
     const el = Object.fromEntries(PARTS.map(k => [k, app.querySelector(`[data-part="${k}"]`)]));
     const reduced = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
     const p = {
-      win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, events: null, broke: 0, timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '',
+      win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, looks: 0, shownLook: 0, events: null, streamFails: 0, broke: 0,
+      timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '',
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, sheet: null },
       space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
     };
@@ -341,19 +342,28 @@
     loop(p);
   }
 
-  const sayDraft = p => { const input = p.el.composer.querySelector('#say-text'); return input ? input.value : ''; };
+  // The message box is written again with its part, so it is always found afresh: the one on the page now.
+  const sayBox = p => p.el.composer.querySelector('#say-text');
+  const sayDraft = p => { const input = sayBox(p); return input ? input.value : ''; };
   function restoreSay(p, text) {
-    const input = p.el.composer.querySelector('#say-text');
+    const input = sayBox(p);
     if (input && text) input.value = text;
   }
 
   // ---------- the state ----------
 
+  // Looks at the state overlap (a change, the slow look, Try again, a sent message), so each is numbered. An answer
+  // older than one already shown is dropped, and so is an older look's failure while a newer look is on its way: a
+  // slow look never puts an old state back, and one that stalls never turns a live page Offline.
   async function load(p) {
     p.win.clearTimeout(p.timer);
+    p.looks += 1;
+    const look = p.looks;
     const q = p.space ? `?space=${encodeURIComponent(p.space)}` : '';
     const got = await within(p.win, `/api/phone/state${q}`, {}, phoneView.FETCH_LIMIT_MS);
     const ok = got.status >= 200 && got.status < 300 && isObj(got.json) && got.json.v === 1;
+    if (look < p.shownLook || (!ok && look < p.looks)) return;
+    p.shownLook = look;
     const now = Date.now();
     if (ok) { p.failures = 0; p.lastOkAt = now; saveSeen(p.win, now); } else p.failures += 1;
     const d = phoneView.decide({ lastOkAt: p.lastOkAt, now, failures: p.failures, httpStatus: ok ? 200 : got.status >= 200 && got.status < 300 ? 500 : got.status });
@@ -379,15 +389,25 @@
     if (d.state === 'offline') p.ticker = p.win.setInterval(() => setUi(p, { lastSeen: phoneView.lastSeenText(p.lastOkAt, Date.now()) }), SEEN_TICK_MS);
   }
 
-  // A stream that breaks makes the page look at once, so a computer that went away shows Offline within seconds.
+  // A stream that breaks makes the page look at once, so a computer that went away shows Offline within seconds. One the
+  // browser gave up on for good (an answer that was not 200 closes it) is replaced at that look; one that is trying
+  // again by itself is kept. Each stream in a row that closes doubles the wait before the look, up to a minute, so a
+  // refused stream is never asked for again every second; a stream that opens starts the count again.
   function listen(p) {
-    if (p.events || typeof p.win.EventSource !== 'function') return;
+    if (p.events && p.events.readyState !== STREAM_CLOSED) return;
+    unlisten(p);
+    if (typeof p.win.EventSource !== 'function') return;
     const q = p.space ? `?space=${encodeURIComponent(p.space)}` : '';
-    p.events = new p.win.EventSource(`/api/phone/events${q}`);
-    p.events.addEventListener('change', () => load(p));
-    p.events.addEventListener('error', () => {
+    const events = new p.win.EventSource(`/api/phone/events${q}`);
+    p.events = events;
+    events.addEventListener('open', () => { p.streamFails = 0; });
+    events.addEventListener('change', () => load(p));
+    events.addEventListener('error', () => {
       if (p.broke) return;
-      p.broke = p.win.setTimeout(() => { p.broke = 0; load(p); }, STREAM_RETRY_MS);
+      const closed = events.readyState === STREAM_CLOSED;
+      const wait = closed ? Math.min(STREAM_RETRY_MS * 2 ** p.streamFails, POLL_MS) : STREAM_RETRY_MS;
+      if (closed) p.streamFails += 1;
+      p.broke = p.win.setTimeout(() => { p.broke = 0; load(p); }, wait);
     });
   }
 
@@ -420,7 +440,9 @@
     const got = await post(p.win, '/api/phone/say', { text });
     if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
-    if (ok) input.value = '';
+    // The box Send was tapped in was written over while the message went; the one on the page now holds its words.
+    const box = ok ? sayBox(p) : null;
+    if (box) box.value = '';
     setUi(p, { say: { error: ok ? '' : errorOf(got, WORDS.notSent), busy: false } });
     if (ok) load(p);
   }
@@ -543,7 +565,8 @@
     if (!onlyWorking) p.el.net.querySelectorAll('canvas[data-cold]').forEach(c => drawOne(p, c, null, 0));
   }
 
-  // Frames run only while an orb works, the page is seen and motion is welcome.
+  // Frames run only while an orb works, the page is seen and motion is welcome. The working drops are drawn on every
+  // frame the screen shows, as smooth as the board's 60 frames a second, and the water moves by the time that passed.
   function loop(p) {
     const working = list(p.ui.state && p.ui.state.orbs).some(o => isObj(o) && o.state === 'working') && p.ui.mode === 'online';
     const run = working && !p.doc.hidden && !p.reduced;
@@ -551,11 +574,9 @@
     if (p.frame) return;
     const step = now => {
       p.frame = 0;
-      if (!p.stamp || now - p.stamp >= FRAME_MS) {
-        p.phase += (p.stamp ? Math.min(now - p.stamp, 100) / 16.667 : 1) / 60;
-        p.stamp = now;
-        drawAll(p, true);
-      }
+      p.phase += (p.stamp ? Math.min(now - p.stamp, 100) / 16.667 : 1) / 60;
+      p.stamp = now;
+      drawAll(p, true);
       loop(p);
     };
     p.frame = p.win.requestAnimationFrame(step);

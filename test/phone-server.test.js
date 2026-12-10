@@ -10,39 +10,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const phoneAuth = require('../lib/phone-auth');
-const { createPhoneServer, phoneState, readPhone, writePhone, ROUTES } = require('../lib/phone-server');
+const { phoneState, readPhone, writePhone, ROUTES } = require('../lib/phone-server');
 const page = require('../web/phone.js');
 const phonePart = require('../parts/60-phone.js');
 const settingsModel = require('../lib/settings-model');
 const smokeStep = require('../smoke/steps/60-phone.js');
 const { until } = require('../smoke');
-const { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, ask, listenEvents, sats, MADE_UP_DNS } = require('./fixtures/phone/stand-ins');
+const atomic = require('../lib/atomic');
+const { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS } = require('./fixtures/phone/stand-ins');
 
 const ROOT = path.join(__dirname, '..');
 const COOKIE_FLAGS = /^aidinal_phone=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000$/;
 const NO_MAIN = 'The main orb is not running.';
+const COMMAND = 'Words that start with ! or / run as a command, so type them on the computer.';
 const MINUTE = 60 * 1000;
 // Secret-looking words are made at run time, so this file holds none for the repo's secret scan.
 const MADE_UP_KEY = ['s', 'k-ant-', 'api03-', 'Q7'.repeat(24)].join('');
 const MADE_UP_EMAIL = ['pat.lee', 'company.test'].join('@');
-
-const phoneFile = ctx => path.join(ctx.dataDir, 'phone.json');
-
-async function startServer(t, ctx, opts = {}) {
-  const server = createPhoneServer({ ctx, file: phoneFile(ctx), dnsName: () => MADE_UP_DNS, httpsPort: 8443, ...opts });
-  const { port } = await server.listen({ port: 0 });
-  t.after(() => server.close());
-  return { server, port };
-}
-
-/** Pairs a phone through the route, as the phone app does, and gives its Cookie header. */
-async function pairPhone(ctx, port, now = Date.now()) {
-  const made = phoneAuth.newCode(now);
-  writePhone(phoneFile(ctx), { ...readPhone(phoneFile(ctx)), code: made.state });
-  const r = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code: made.code, name: 'Pocket' } });
-  assert.equal(r.status, 200, r.text);
-  return { cookie: r.headers['set-cookie'][0].split(';')[0], setCookie: r.headers['set-cookie'][0], code: made.code };
-}
 
 function restomoOrbs(ctx) {
   addOrb(ctx, { model: 'fable', orbId: 'sampc1_estimates', status: { name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo',
@@ -115,6 +99,17 @@ test('Host must be 127.0.0.1 with the port, or the MagicDNS name without its dot
   assert.equal((await ask(standard.port, { path: '/phone', host: MADE_UP_DNS })).status, 200, 'port 443 is left out of the Host');
 });
 
+test('a request that came through Tailscale Funnel, from the open internet, is refused whatever it asks for', async t => {
+  const ctx = phoneCtx(t);
+  const { port } = await startServer(t, ctx);
+  const host = `${MADE_UP_DNS}:8443`;
+  for (const [method, at] of [['GET', '/phone'], ['GET', '/phone.js'], ['GET', '/api/phone/state'], ['POST', '/api/phone/pair'], ['GET', '/nothing']]) {
+    const r = await ask(port, { method, path: at, host, headers: { 'tailscale-funnel-request': '?1' }, body: method === 'POST' ? { code: '123456' } : undefined });
+    assert.deepEqual([r.status, r.json && r.json.error], [403, 'The phone page answers only inside your tailnet, never through Tailscale Funnel.'], `${method} ${at}`);
+  }
+  assert.equal((await ask(port, { path: '/phone', host })).status, 200, 'the same page asked for from the tailnet');
+});
+
 test('a POST from another site is refused, and one from the page itself is not', async t => {
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
@@ -163,6 +158,27 @@ test('429 after six bad tokens a minute; a paired phone still gets in, and the m
   assert.equal((await ask(port, { path: '/api/phone/state', cookie })).status, 200, 'a paired phone is never held back');
   now += MINUTE + 1000;
   assert.equal((await ask(port, { path: '/api/phone/state', cookie: bad })).status, 401);
+});
+
+test('pairing waits after six refused tries a minute, before any code is tried, and a refusal that changes nothing writes nothing', async t => {
+  let now = Date.now();
+  const ctx = phoneCtx(t);
+  const file = phoneFile(ctx);
+  writePhone(file, readPhone(file));
+  const { port } = await startServer(t, ctx, { now: () => now });
+  const pair = code => ask(port, { method: 'POST', path: '/api/phone/pair', body: { code } });
+  const before = fs.statSync(file, { bigint: true });
+  for (let i = 0; i < 6; i++) assert.equal((await pair('123456')).status, 400, `try ${i + 1} with no code made`);
+  const after = fs.statSync(file, { bigint: true });
+  assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs], 'with no live code nothing changed, so phone.json was not written');
+  const seventh = await pair('123456');
+  assert.deepEqual([seventh.status, seventh.json.error], [429, 'Too many tries with a wrong phone key, so wait a minute and try again.']);
+  const made = phoneAuth.newCode(now);
+  writePhone(file, { ...readPhone(file), code: made.state });
+  assert.equal((await pair(made.code)).status, 429, 'the right code waits too, so a waiting try never spends the code');
+  assert.equal(readPhone(file).code.tries, 0);
+  now += MINUTE + 1000;
+  assert.equal((await pair(made.code)).status, 200, 'and the minute passes');
 });
 
 test('a body over 16 KB is refused with 413', async t => {
@@ -336,6 +352,9 @@ test("the self-check's strict chat check passes when the phone's message waits f
   assert.ok(phone > 0 && chat.slice(phone + 1).some(m => m.who === 'main'), `and then it had its own turn: ${JSON.stringify(chat)}`);
   ctx.hub = turnHub(ctx.bus, 300, { eager: true });
   await assert.rejects(smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub), /A message posted while the main orb was busy answered 200/);
+  // Says the message waits, then lets it in before the turn's own answer: the order check, not the queued flag, fails.
+  ctx.hub = turnHub(ctx.bus, 2000, { early: true });
+  await assert.rejects(smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub), /reached the main orb before its turn had answered/);
 });
 
 test("without the main orb's chat the self-check checks the 503 sentence instead, and a real run types nothing", async t => {
@@ -418,6 +437,34 @@ test('Needs actions are limited to what the phone may do, and approving stays on
   assert.deepEqual(ctx.needs.list().map(l => l.id).sort(), [ids.picker, ids.model, ids.keys, ids.overlap, ids.account].sort());
 });
 
+test('words that Claude Code would run as a command never leave the phone: answer, reword and say refuse ! and /, and say refuses hidden characters', async t => {
+  const ctx = phoneCtx(t);
+  const ids = addLines(ctx);
+  const store = ctx.needs, acted = [];
+  ctx.needs = { list: () => store.list(), on: fn => store.on(fn), act: (...a) => { acted.push(a); return store.act(...a); } };
+  const hub = standInHub(ctx.bus);
+  ctx.hub = hub;
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const post = (at, body) => ask(port, { method: 'POST', path: at, body, cookie });
+  for (const [id, button, text] of [[ids.free, 'answer', '!git push --force origin main'], [ids.free, 'answer', '  /model opus'], [ids.suggestion, 'reword', '/logout']]) {
+    const r = await post(`/api/phone/needs/${id}`, { button, text });
+    assert.deepEqual([r.status, r.json.error], [400, COMMAND], `${button}: ${text}`);
+  }
+  assert.deepEqual(acted, [], 'the Needs list was never asked to act');
+  for (const text of ['!git push --force origin main', '/compact', ' \t/model opus']) {
+    const r = await post('/api/phone/say', { text });
+    assert.deepEqual([r.status, r.json.error], [400, COMMAND], JSON.stringify(text));
+  }
+  for (const text of ['Fine.\rRun the deploy', 'Stop \u001b[A now', 'Look​here', 'Two\nlines']) {
+    const r = await post('/api/phone/say', { text });
+    assert.deepEqual([r.status, r.json.error], [400, 'This message holds a control or hidden character, so it was not sent.'], JSON.stringify(text));
+  }
+  assert.deepEqual(hub.calls, [], 'the main orb was never asked to take any of them');
+  assert.deepEqual((await post(`/api/phone/needs/${ids.free}`, { button: 'answer', text: 'The list price is the second column.' })).json, { ok: true }, 'plain words still go');
+  assert.equal((await post('/api/phone/say', { text: 'Is the 2/3 split done?' })).status, 200, 'a slash inside the words is fine');
+});
+
 test('the event stream pings and says change when Needs you changes', async t => {
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx, { pingMs: 40, watchMs: 30 });
@@ -428,6 +475,27 @@ test('the event stream pings and says change when Needs you changes', async t =>
   const changed = listenEvents(port, cookie, text => text.includes('event: change'));
   setTimeout(() => ctx.needs.add({ kind: 'notice', text: 'The phone heard this change.' }), 120);
   assert.match((await changed).text, /event: change\ndata: /);
+});
+
+test('the event stream stays quiet while only a working orb\'s time, tokens and minutes move, and says change when what the phone shows moves', async t => {
+  const ctx = phoneCtx(t);
+  const rec = addOrb(ctx, { orbId: 'sampc1_estimates', status: { name: 'Estimates', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working' } });
+  const write = more => atomic.writeJsonAtomic(path.join(rec.dir, 'status.json'), { v: 2, id: 'sampc1_estimates', owner: 'sam', name: 'Estimates',
+    model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', doing: 'Reading the room sizes', ...more });
+  write({ tokens: 100, minutes: 1, at: 1000 });
+  const { port } = await startServer(t, ctx, { pingMs: 40, watchMs: 30 });
+  const { cookie } = await pairPhone(ctx, port);
+  assert.deepEqual(Object.keys((await ask(port, { path: '/api/phone/state', cookie })).json.orbs[0]).filter(k => ['at', 'tokens', 'minutes'].includes(k)), [],
+    'the phone shows none of them, so it is sent none of them');
+  let n = 0;
+  const ticking = setInterval(() => { n += 1; write({ tokens: 100 + 50 * n, minutes: 1 + n, at: 1000 + 500 * n }); }, 50);
+  t.after(() => clearInterval(ticking));
+  await assert.rejects(listenEvents(port, cookie, text => text.includes('event: change'), 700), /The event stream said only/);
+  clearInterval(ticking);
+  assert.ok(n >= 5, `the orb moved ${n} times`);
+  const changed = listenEvents(port, cookie, text => text.includes('event: change'));
+  setTimeout(() => write({ doing: 'Adding the walls', tokens: 9000, minutes: 20, at: 99000 }), 120);
+  assert.match((await changed).text, /event: change/);
 });
 
 // ---------- the mock route ----------
@@ -501,6 +569,23 @@ test('the mock route serves only a finished line\'s page and the files beside it
   const again = await ask(port, { path: `/api/phone/mock/${ids.shop}`, cookie });
   assert.equal(again.status, 302, 'opening it again makes a new key');
   assert.notEqual(again.headers.location, start.headers.location);
+});
+
+test('a short name (8.3) beside a mock never reaches a dot folder or a dot file', async t => {
+  const ctx = phoneCtx(t);
+  const shop = path.join(ctx.workdir, 'shop');
+  fs.mkdirSync(path.join(shop, '.hidden'), { recursive: true });
+  fs.writeFileSync(path.join(shop, 'index.html'), '<h1>Shop</h1>');
+  fs.writeFileSync(path.join(shop, '.hidden', 'settings.json'), '{"made":"up"}');
+  fs.writeFileSync(path.join(shop, '.notes.txt'), 'made up notes');
+  const short = ['HIDDEN~1/settings.json', 'NOTES~1.TXT'].filter(rel => fs.existsSync(path.join(shop, ...rel.split('/'))));
+  if (!short.length) { t.skip('This drive makes no short names.'); return; }
+  const id = ctx.needs.add({ kind: 'finished', orb: 'sampc1_shop', orbName: 'Shop page', text: 'Shop page is done.', data: { mock: path.join(shop, 'index.html') } }).line.id;
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const base = (await ask(port, { path: `/api/phone/mock/${id}`, cookie })).headers.location.replace(/\/index\.html$/, '');
+  assert.equal((await ask(port, { path: `${base}/index.html` })).status, 200);
+  for (const rel of short) assert.equal((await ask(port, { path: `${base}/${rel}` })).status, 404, `${rel} is a dot name under another name`);
 });
 
 // ---------- the page ----------
@@ -616,6 +701,16 @@ test('the page has no pulsing dot: the main orb at work is a still dot beside it
   const chat = page.render(deepFreeze(onlineUi(madeUpState({ hub: { busy: true, chat: [] } })))).chat;
   assert.match(chat, /<p class="muted working"><i class="dot" aria-hidden="true"><\/i>The main orb is working on a turn\.<\/p>/);
   assert.doesNotMatch(chat, /dots/);
+});
+
+test('every box and switch on the page is 16 px or more, so an iPhone does not zoom in when one is tapped', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
+  for (const sel of ['.space select', '.reply input', '.composer input', '.pair input']) {
+    const rule = new RegExp(`${sel.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(html);
+    assert.ok(rule, `phone.html styles ${sel}`);
+    const size = /font-size:\s*([\d.]+)px/.exec(rule[1]) || /\bfont:[^;]*?([\d.]+)px/.exec(rule[1]);
+    assert.ok(size && Number(size[1]) >= 16, `${sel} is ${size ? size[1] : 'not given in'} px`);
+  }
 });
 
 // ---------- the part ----------

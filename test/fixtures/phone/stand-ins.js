@@ -1,17 +1,23 @@
 'use strict';
 // Stand-ins for the phone's tests: a shell context with made-up orbs, a real Needs you list in a temp folder, a main
-// orb that takes turns as formats.md 'Main orb chat' says, teammates through a context source, and requests to the
-// phone listener with any Host and cookie. Every name, path and number here is made up.
+// orb that takes turns as formats.md 'Main orb chat' says, teammates through a context source, the phone listener on
+// port 0 with a phone paired through its route, and requests to it with any Host, cookie and headers. Every name, path
+// and number here is made up.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const assert = require('assert/strict');
 const { fakeCtx } = require('../../../test-support/fake-ctx');
 const needsLib = require('../../../lib/needs');
 const configLib = require('../../../lib/config');
+const phoneAuth = require('../../../lib/phone-auth');
+const { createPhoneServer, readPhone, writePhone } = require('../../../lib/phone-server');
 
 const MADE_UP_DNS = 'pc-7.tail0000.ts.net';
 const ASK_TIMEOUT_MS = 10000;
+
+const phoneFile = ctx => path.join(ctx.dataDir, 'phone.json');
 
 /** A temp folder that is removed when the test ends. */
 function tempDir(t, name) {
@@ -63,11 +69,13 @@ function standInHub(bus) {
  * A main orb whose turns take time, as the fake Claude Code's do in the self-check: a message to an idle main orb starts
  * a turn of turnMs that ends with its answer; a message sent during a turn waits, and when the turn ends the first one
  * waiting leaves the queue and starts the next turn. eager: a main orb that lets every message in at once instead.
+ * early: one that says a message sent during a turn waits, then lets it out of the queue before the turn has answered.
  */
-function turnHub(bus, turnMs, { eager = false } = {}) {
+function turnHub(bus, turnMs, { eager = false, early = false } = {}) {
   let busy = false, next = 1, messages = [];
   const emit = id => { try { bus.emit('hub.chat', { id }); } catch { /* a bus without the event is fine */ } };
   const add = m => { messages = [...messages, m]; emit(m.id); return m; };
+  const letOut = id => { messages = messages.map(x => (x.id === id ? { ...x, queued: false } : x)); emit(id); };
   const run = m => {
     busy = true;
     setTimeout(() => {
@@ -75,8 +83,7 @@ function turnHub(bus, turnMs, { eager = false } = {}) {
       busy = false;
       const waiting = messages.find(x => x.queued);
       if (!waiting) return;
-      messages = messages.map(x => (x.id === waiting.id ? { ...x, queued: false } : x));
-      emit(waiting.id);
+      letOut(waiting.id);
       run(waiting);
     }, turnMs);
   };
@@ -88,6 +95,7 @@ function turnHub(bus, turnMs, { eager = false } = {}) {
       const queued = busy && !eager;
       const m = add({ id: next++, who: meta && meta.from === 'phone' ? 'phone' : 'person', text: words, at: Date.now(), queued });
       if (!busy) run(m);
+      else if (early) setTimeout(() => letOut(m.id), 0);
       return { ok: true, id: m.id, queued };
     },
     chat: (limit = 50) => messages.slice(-Math.min(Math.max(1, Number(limit) || 50), 200)).map(m => ({ ...m })),
@@ -135,14 +143,15 @@ function addTeammates(ctx) {
 }
 
 /**
- * One request to the phone listener. host: the Host header ('' sends none); cookie: the Cookie header; body: JSON.
+ * One request to the phone listener. host: the Host header ('' sends none); cookie: the Cookie header; body: JSON;
+ * headers: any other headers.
  * @returns {Promise<{status: number, headers: object, text: string, json: *}>}
  */
-function ask(port, { method = 'GET', path: at = '/', host, cookie, body, raw, origin } = {}) {
+function ask(port, { method = 'GET', path: at = '/', host, cookie, body, raw, origin, headers: more = {} } = {}) {
   return new Promise((resolve, reject) => {
     const data = raw !== undefined ? raw : body === undefined ? '' : JSON.stringify(body);
     const headers = {
-      ...(host === '' ? {} : { host: host === undefined ? `127.0.0.1:${port}` : host }),
+      ...more, ...(host === '' ? {} : { host: host === undefined ? `127.0.0.1:${port}` : host }),
       ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}),
       ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}),
     };
@@ -163,6 +172,23 @@ function ask(port, { method = 'GET', path: at = '/', host, cookie, body, raw, or
   });
 }
 
+/** The phone listener on port 0, at the made-up MagicDNS name and HTTPS port 8443, closed when the test ends. */
+async function startServer(t, ctx, opts = {}) {
+  const server = createPhoneServer({ ctx, file: phoneFile(ctx), dnsName: () => MADE_UP_DNS, httpsPort: 8443, ...opts });
+  const { port } = await server.listen({ port: 0 });
+  t.after(() => server.close());
+  return { server, port };
+}
+
+/** Pairs a phone through the route, as the phone app does, and gives its Cookie header. */
+async function pairPhone(ctx, port, now = Date.now()) {
+  const made = phoneAuth.newCode(now);
+  writePhone(phoneFile(ctx), { ...readPhone(phoneFile(ctx)), code: made.state });
+  const r = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code: made.code, name: 'Pocket' } });
+  assert.equal(r.status, 200, r.text);
+  return { cookie: r.headers['set-cookie'][0].split(';')[0], setCookie: r.headers['set-cookie'][0], code: made.code };
+}
+
 /** The first lines of an event stream, until want(text) is true; the stream is then closed. */
 function listenEvents(port, cookie, want, ms = ASK_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
@@ -177,4 +203,4 @@ function listenEvents(port, cookie, want, ms = ASK_TIMEOUT_MS) {
   });
 }
 
-module.exports = { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, ask, listenEvents, sats, MADE_UP_DNS };
+module.exports = { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS };

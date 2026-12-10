@@ -21,6 +21,9 @@ const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS p
 const HEIGHT = 844;
 const SETTLE_MS = 700;        // the drops draw and the page settles
 const SEEN_AGO_MS = 4 * 60 * 1000;
+const FIELD_MIN_PX = 16;      // a smaller box or switch makes an iPhone zoom the page in when it is tapped
+const EDGE_BAND = 16;         // CSS px at each side of the screen, where the outer drops' glow fades out
+const STEP_MAX = 6;           // the most two neighbouring pixels of a fading glow differ by, in any colour channel
 const NEVER = Object.freeze(['Approve', 'Hold to answer', 'Hold to talk']);
 const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
   'Calendar: sync button', 'Finished. The mock is ready.', 'Open mock', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No',
@@ -93,9 +96,29 @@ function measureScript() {
     const clipped = [...document.querySelectorAll(${JSON.stringify(WHOLE)})].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
     const inked = c => { try { const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; } catch { return false; } return false; };
     const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
+    const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX});
+    const first = document.querySelector('canvas[data-drop]'), box = first ? first.getBoundingClientRect() : null;
     return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length,
+      small: small.map(e => (e.id || e.name || e.tagName.toLowerCase()) + ' at ' + getComputedStyle(e).fontSize), dropRow: box ? box.top + box.height / 2 : null,
       fonts: { title: font('.title'), body: getComputedStyle(document.body).fontFamily, count: font('.orbs .count'), badge: font('.badge') } };
   })()`;
+}
+
+// Where, in the row through the drops' middles, the outer drops' glow stops in a straight line within EDGE_BAND of
+// either side of the screen, as CSS px from the left: a glow pixel right beside bare page (the colour of the shot's
+// top left corner), with a bigger jump than a fade has. Electron is loaded here only, inside the harness.
+function edgeCuts(file, row, scale) {
+  const { nativeImage } = require('electron');
+  const img = nativeImage.createFromPath(file);
+  const { width, height } = img.getSize();
+  const y = Math.round(row * scale), band = Math.round(EDGE_BAND * scale), bmp = img.toBitmap();
+  if (!(y >= 0 && y < height)) return [];
+  const at = (x, yy) => { const i = (yy * width + x) * 4; return [bmp[i], bmp[i + 1], bmp[i + 2]]; };
+  const near = (a, b, most) => a.every((v, k) => Math.abs(v - b[k]) <= most);
+  const page = at(0, 0);
+  const cut = x => { const a = at(x, y), b = at(x + 1, y); return !near(a, b, STEP_MAX) && (near(a, page, 1) || near(b, page, 1)); };
+  const xs = [...Array.from({ length: band }, (_, i) => i), ...Array.from({ length: band }, (_, i) => width - band - 1 + i)];
+  return xs.filter(cut).map(x => Math.round((x + 1) / scale));
 }
 
 async function shoot(kit, page, file) {
@@ -113,6 +136,7 @@ function judge(kit, r, wanted) {
   NEVER.forEach(w => { if (seen.text.includes(w)) kit.fail(`${r.file}: the phone shows ${w}, which stays on the computer.`); });
   wanted.forEach(w => { if (!seen.text.includes(w)) kit.fail(`${r.file}: the page does not say ${JSON.stringify(w)}.`); });
   if (seen.inked !== seen.drops) kit.fail(`${r.file}: ${seen.drops - seen.inked} of ${seen.drops} water drops drew nothing.`);
+  if (seen.small.length) kit.fail(`${r.file}: these fields are under ${FIELD_MIN_PX} px, so an iPhone zooms in when one is tapped: ${seen.small.join(', ')}.`);
   if (!/Georgia/.test(seen.fonts.title) || !/Segoe UI/.test(seen.fonts.body)) kit.fail(`${r.file}: the fonts are ${JSON.stringify(seen.fonts)}.`);
   if (r.errors.length) kit.fail(`${r.file}: the page logged errors: ${r.errors.join(' ')}`);
 }
@@ -124,6 +148,8 @@ async function online(kit, how) {
   const r = await shoot(kit, page, 'phone-online.png');
   judge(kit, r, ONLINE_WORDS);
   if (!/Consolas/.test(r.seen.fonts.count)) kit.fail(`phone-online.png: the orbs' counts are in ${r.seen.fonts.count}, not Consolas.`);
+  const cuts = edgeCuts(r.shot.file, r.seen.dropRow, kit.scale);
+  if (cuts.length) kit.fail(`phone-online.png: the outer drops' glow stops in a straight line at x ${cuts.join(', ')} instead of fading out.`);
   // A question opened in place: its box, with Send and Cancel.
   await page.js(`document.querySelector('[data-act="open"][data-id="l1"]').click(); true`);
   await page.until(`document.activeElement && document.activeElement.matches('form.reply input')`);
