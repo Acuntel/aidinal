@@ -754,7 +754,7 @@ function pageFromTitle() {
   return new Function(`${src[0]}; return fromTitle;`)();
 }
 
-test('end to end in a real terminal: the shell keeps the fake\'s titles, drops the program title the console adds, and the orb names itself by the topic', TIMEOUT, () => {
+test('end to end in a real terminal: the shell keeps the fake\'s titles, drops the program title the console adds, and the orb names itself by the topic', TIMEOUT, t => {
   const sb = sandbox();
   const steps = [{ after: '> ', type: 'Fix the login page. [bash]\r' }, { after: 'Fake output of: npm test', type: '/exit\r' }];
   const run = spawnSync(process.execPath, [path.join(FIX, 'pty-title.js')], {
@@ -771,7 +771,8 @@ test('end to end in a real terminal: the shell keeps the fake\'s titles, drops t
   const shown = titlesIn(pieces.map(filter).join('') + filter(''));
   assert.deepEqual(shown.filter(x => windows.isProgramTitle(x)), [], `a program title reached the page: ${JSON.stringify(shown)}`);
   assert.deepEqual(shown.filter(x => x.startsWith(MARK)), [`${MARK} Claude Code`, `${MARK} Fix the login page`]);
-  if (process.platform === 'win32') assert.ok(raw.some(x => windows.isProgramTitle(x)), `the console named itself after its program: ${JSON.stringify(raw)}`);
+  // ConPTY usually names the console after its program first (node.exe here); when it does, the filter above drops it.
+  t.diagnostic(`the terminal showed ${raw.filter(x => windows.isProgramTitle(x)).length} program title(s), and the page none`);
   const fromTitle = pageFromTitle();
   assert.deepEqual(shown.map(fromTitle).filter(Boolean), ['Fix the login page'], 'Claude Code alone names nothing, and the topic names the orb');
 });

@@ -6,14 +6,14 @@ Windows 10 or 11, on Arm64 and x64, with Electron. The launchers and the watchdo
 
 ## Install
 
-You need Claude Code 2.1.329 or later, Node, and Windows PowerShell. Git for Windows is wanted for Bash.
+You need Claude Code 2.1.329 or later, Node, and Windows PowerShell. Install Git for Windows too, so orbs can run Bash commands.
 
 ```
 npm install
 npm run doctor
 ```
 
-`npm run doctor` reads this computer and says, one line each, whether orbs can start: Claude Code and its version, Node, PowerShell, Git Bash, the work folder, the guard and every part it loads, the hook, the status line, the person's own settings files, the terminal part and the work folder's trust. It changes nothing.
+`npm run doctor` reads this computer and says, one line each, whether orbs can start: Claude Code and its version, Node, PowerShell, Git Bash, the work folder, the guard and every part it loads, the hook, the status line, the settings files orbs load, the terminal part and the work folder's trust. It changes nothing.
 
 ## Run
 
@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File guard.ps1 -Check test/fixtur
 The phone page shows your orbs, Needs you and the chat with your main orb. It is reached only inside your own tailnet, and approving a send or a spend stays on the computer.
 
 1. Install Tailscale on this computer and on the phone, sign both in to the same tailnet, and turn on HTTPS certificates for the tailnet.
-2. In Settings, turn on Phone page. Aidinal listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If a step is missing, it says exactly which one, once.
+2. In Settings, turn on Phone page. Aidinal listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If Tailscale needs something first, Aidinal says what, once.
 3. Open that address on the phone and choose Add to Home Screen.
 4. In Settings, press Pair a phone and type the six-digit code in the app on the phone. Each phone gets its own token and can be removed on its own.
 
