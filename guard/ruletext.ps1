@@ -85,7 +85,8 @@ function New-RuleState([string]$cmd, [string]$shell, $rules, $ctx, $read) {
   $rt = @{ cmd = $cmd; shell = $shell; rules = $rules; ctx = $ctx; read = $read; sb = [System.Text.StringBuilder]::new()
     nested = [System.Collections.ArrayList]::new(); writes = [System.Collections.ArrayList]::new(); looseCount = 0; drives = $false
     prev = $null; after = $false; before = @{}; saved = [System.Collections.Stack]::new(); envScript = ''; vars = @{}; allExport = $false; cfgAt = @{}; moveAt = @{}; cfgRedir = @{}
-    gits = [System.Collections.ArrayList]::new(); looseMode = ($null -ne $ctx -and [bool]$ctx['Loose']) }
+    gits = [System.Collections.ArrayList]::new(); looseMode = ($null -ne $ctx -and [bool]$ctx['Loose']); wroteText = @{}; redirAt = @{} }
+  foreach ($r in $read.writes) { if ($null -ne $r['at']) { $rt.redirAt[[int]$r.at] = $true } }
   $rt.unsure = [bool]$read.unsure -or ($cmd.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($cmd)) -or
     ($cmd.IndexOf('alias:', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:AliasDriveRx.IsMatch($cmd)) -or
     ($cmd.IndexOf('Action', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:LookupActionRx.IsMatch($cmd))
@@ -197,6 +198,7 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   $n0 = $rt.nested.Count; $w0 = $rt.writes.Count
   $stdin = if ($i -ne 0 -or $rt.envScript -or $name -eq 'set' -or $script:ExportNames -contains $name) { Add-EnvTexts $rt $c $i $name $k } else { $null }
   $hereMoved = if ($c.nested.Count -gt 0 -or $c.stdin -or $stdin) { Add-RuleNested $rt $c $k $stdin } else { $false }
+  if ($rt.redirAt.ContainsKey($k)) { Save-WroteText $rt $c $i $name $k }
   if ($name -eq 'sed') { Add-SedRuns $rt $c $i $k }
   if (-not $c.stdin -and -not $stdin -and ($rt.prev -or $rt.read.inputs.ContainsKey($k))) { Add-LooseStdin $rt $c $i $k }
   # What it writes to a pipe matters only when a pipe follows.
@@ -374,6 +376,28 @@ function Set-AllExport($rt, $words, [int]$i) {
 }
 
 # Whether the text writes a file with the same name as $path (a redirection anywhere in it, or a command before).
+# The text echo, printf or cat of a heredoc writes into a file by a redirection, kept by the file's name, so a sed
+# script the same command writes (echo 's/a/b/' > p.sed && sed -f p.sed x) is read as sed reads it. A file written
+# twice, or with text the guard cannot read, keeps $null.
+function Save-WroteText($rt, $c, [int]$i, [string]$name, [int]$k) {
+  $o = if ($i -ge 0 -and $name -in 'echo', 'printf', 'cat') { Get-OutputText (Get-WordsFrom $c.words $i) ($rt.read.quoted.ContainsKey($k)) $rt.read.inputs[$k] $rt.shell } else { $null }
+  foreach ($r in $rt.read.writes) {
+    if ($null -eq $r['at'] -or [int]$r.at -ne $k) { continue }
+    $leaf = [IO.Path]::GetFileName((ConvertFrom-RuleText ([string]$r.path)).Replace('/', '\')).ToLowerInvariant()
+    $known = $null -ne $o -and -not $o.unsure -and $null -ne $o.text -and -not $rt.wroteText.ContainsKey($leaf)
+    $rt.wroteText[$leaf] = $(if ($known) { [string]$o.text } else { $null })
+  }
+}
+
+# The text a redirection of this command wrote into a file of this name, or $null when the guard cannot tell (see
+# Save-WroteText); a file any other command writes is never known.
+function Get-WroteText($rt, [string]$path) {
+  $leaf = [IO.Path]::GetFileName($path.Replace('/', '\')).ToLowerInvariant()
+  if (-not $leaf -or -not $rt.wroteText.ContainsKey($leaf)) { return $null }
+  foreach ($w in $rt.writes) { if ([IO.Path]::GetFileName((ConvertFrom-RuleText ([string]$w.path)).Replace('/', '\')).Equals($leaf, [StringComparison]::OrdinalIgnoreCase)) { return $null } }
+  return $rt.wroteText[$leaf]
+}
+
 function Test-WrittenHere($rt, [string]$path) {
   $leaf = [IO.Path]::GetFileName($path.Replace('/', '\'))
   if (-not $leaf) { return $true }

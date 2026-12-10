@@ -238,7 +238,11 @@ function Add-SedRuns($rt, $c, [int]$i, [int]$k) {
       if ($in.unsure) { $rt.unsure = $true } elseif ($in.text) { Add-SedEffects $rt (Read-SedScript ([string]$in.text)) $true }
       continue
     }
-    if ($f.Contains($script:ANY) -or (Test-WrittenHere $rt $f)) { $rt.unsure = $true }
+    if ($f.Contains($script:ANY)) { $rt.unsure = $true; continue }
+    if (-not (Test-WrittenHere $rt $f)) { continue }
+    # A script the same command wrote with text the guard can read is read as sed reads it.
+    $known = Get-WroteText $rt $f
+    if ($null -eq $known) { $rt.unsure = $true } else { Add-SedEffects $rt (Read-SedScript $known) $true }
   }
 }
 

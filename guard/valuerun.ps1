@@ -94,6 +94,27 @@ function Read-GitValues($words, [int]$i) {
 
 function Add-IfText($list, $t) { if ($null -ne $t) { [void]$list.Add($t) } }
 
+# npm pkg set scripts.<name>=<value> (and pnpm's) and npm set-script <name> <value>: the value is a script npm runs
+# through a shell, read here as such in full mode (R2). Returns a Read-Program step, or $null.
+function Read-NpmScriptValues($words, [int]$i) {
+  $j = Skip-Options $words ($i + 1) @()
+  if ($j -ge $words.Count) { return $null }
+  $sub = ([string]$words[$j]).ToLowerInvariant()
+  $nested = [System.Collections.ArrayList]::new()
+  if ($sub -eq 'set-script') {
+    $rest = @(foreach ($w in (Get-WordsFrom $words ($j + 1))) { if (-not ([string]$w).StartsWith('-')) { [string]$w } })
+    if ($rest.Count -ge 2) { [void]$nested.Add((New-ShellText $rest[1] $false)) }
+  } elseif ($sub -eq 'pkg' -and $j + 1 -lt $words.Count -and ([string]$words[$j + 1]).ToLowerInvariant() -eq 'set') {
+    foreach ($w in (Get-WordsFrom $words ($j + 2))) {
+      $s = [string]$w
+      if ($s -match '^scripts(?:\.|\[)[^=]*=(?<v>[\s\S]*)$') { [void]$nested.Add((New-ShellText $Matches['v'] $false)) }
+      elseif ($s -match '^scripts=') { [void]$nested.Add((New-ShellText $script:ANY $false)) }
+    }
+  }
+  if ($nested.Count -eq 0) { return $null }
+  return @{ words = @($words); nested = @($nested); final = $true }
+}
+
 # The words from $from on as one shell text: joined with spaces (git submodule foreach hands them to sh), or quoted
 # so they read back as the same words (git bisect run runs them as a command).
 function Get-RestText($words, [int]$from, [bool]$joined) {
