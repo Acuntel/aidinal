@@ -239,8 +239,10 @@ function New-UnsureVerdict($rules, $ctx, [string]$say = '') {
 }
 
 # The context nested text runs in: the folder its command reached, or none the guard can follow (Lost).
-function Get-NestedContext($ctx, $n) {
+function Get-NestedContext($ctx, $n, $written = $null) {
   $c = $ctx.Clone()
+  # The files the command that runs this text wrote: run here by name, they are code the guard has not read.
+  if ($null -ne $written -and $written.Count -gt 0) { $c['Written'] = $written }
   # The stdin the nested text reads, when its command was given one (bash -c 'bash -s' <<< text).
   $c['Stdin'] = $n['stdin']
   if ($n['lost'] -or $ctx['Lost']) { $c['Lost'] = $true; return $c }
@@ -293,7 +295,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
     if ($n.mode -eq 'loose') { [void]$loose.Add($n); continue }
     if ($n.mode -eq 'scan') { $v = Test-CodeScan $n.text ([string]$n['lang']) $rules $ctx ([bool]$n['args']); if ($v) { return $v }; continue }
     if ($depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
-    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
+    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n $read.written) $true $n.shell ($depth + 1) $(if ($full) { $n.mode } else { $mode })
     if ($v.verdict -ne 'allow') { return $v }
   }
   if ($full -and $read.writes.Count -gt 0) {
@@ -305,7 +307,7 @@ function Test-Command([string]$cmd, $rules, $ctx, [bool]$remote = $false, [strin
   # Words that may hold a command's text, past NEST_MAX levels, are text the guard has not read.
   if ($loose.Count -gt 0 -and $depth -ge $script:NEST_MAX) { return (New-UnsureVerdict $rules $ctx) }
   foreach ($n in $loose) {
-    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n) $true $n.shell ($depth + 1) 'loose'
+    $v = Test-Command $n.text $rules (Get-NestedContext $ctx $n $read.written) $true $n.shell ($depth + 1) 'loose'
     if ($v.verdict -ne 'allow') { return $v }
   }
   return (New-Verdict 'allow' '' '')

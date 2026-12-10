@@ -43,7 +43,7 @@ function Get-RuleText([string]$cmd, [string]$shell, $rules, $ctx = $null) {
   $text = $rt.sb.ToString()
   # A GIT_CONFIG_* name split by quotes (export GIT_CONFIG''_PARAMETERS=...) is whole once its quotes are gone.
   if ($text.IndexOf('GIT_CONFIG', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $script:GitConfigVarRx.IsMatch($text)) { $rt.unsure = $true }
-  return @{ text = $text; nested = @($rt.nested); writes = @($rt.writes); unsure = $rt.unsure; send = [bool]$read['send']; gits = @($rt.gits) }
+  return @{ text = $text; nested = @($rt.nested); writes = @($rt.writes); unsure = $rt.unsure; send = [bool]$read['send']; gits = @($rt.gits); written = (Get-WrittenPaths $rt) }
 }
 
 # The texts an environment value runs: a command a program runs through a shell (see EnvCommandNames), or the code an
@@ -185,6 +185,8 @@ function Add-RuleCommand($rt, $p, [int]$k) {
   $c = Convert-SimpleCommand $p $rt.shell $rt.rules
   $i = Find-ProgramIndex $c.words
   $name = if ($i -ge 0) { Get-ProgramName ([string]$c.words[$i]) } else { '' }
+  # A file the command wrote, run in the same command, is code the guard has not read (R1).
+  if ($i -ge 0 -and (Test-RunsWritten $rt $c.words $i $name)) { $rt.unsure = $true }
   # The checks below run for every command, so each is tried only when a cheap look says it can matter.
   $joined = $c.words -join ' '
   if ($c.unsure -or $rt.wild -or $name -eq 'git' -or $joined.IndexOf($script:ANY) -ge 0 -or $script:AliasPrograms -contains $name -or $joined.IndexOfAny($script:GlobChars) -ge 0 -or
