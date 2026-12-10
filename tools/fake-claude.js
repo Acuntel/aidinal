@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 // A stand-in for claude.exe, for tests and the hidden self-check. It plays markers in a prompt ([bash], [agent],
-// [workflow 3] ...) as the tool calls Claude Code would make, runs a settings file's hooks as written, and writes Claude
-// Code's own file layouts and terminal titles. It never calls a model, never uses the network, and refuses the real
-// <home>/.claude.
+// [workflow 3] ...) as the tool calls Claude Code would make, runs a settings file's hooks as written, writes Claude
+// Code's own file layouts and terminal titles, never calls a model or the network, and refuses the real <home>/.claude.
 const fs = require('fs'); const os = require('os'); const path = require('path'); const crypto = require('crypto'); const { spawn } = require('child_process');
 const VERSION = '2.1.339'; const OLD_VERSION = '2.1.329'; const DEFAULT_MODEL = 'claude-opus-5-5';
 const ALIASES = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
 const DEFAULT_STEP_MS = 150; const DEFAULT_HOOK_TIMEOUT_S = 600; const STATUS_TIMEOUT_S = 10; const MOVED_AFTER_MS = 300000;
-const MONITOR_TIMEOUT_MS = 600000; const SHELL_LINES = 3; const CTRL_C_WINDOW_MS = 2000; const EXIT_REAL_HOME = 3; const TITLE_MARK = '✳'; const TITLE_WORDS = 4;
+const MONITOR_TIMEOUT_MS = 600000; const SHELL_LINES = 3; const CTRL_C_WINDOW_MS = 2000; const EXIT_REAL_HOME = 3; const TITLE_MARK = '\u2733'; const TITLE_WORDS = 4;
 const SOURCES = ['user', 'project', 'local']; const FORMATS = ['text', 'json', 'stream-json'];
 const BLOCKING = new Set(['PreToolUse', 'UserPromptSubmit', 'Stop', 'SubagentStop', 'TaskCreated', 'TaskCompleted']);
 const TASK_TYPES = { shell: 'local_bash', monitor: 'local_bash', agent: 'local_agent', workflow: 'local_workflow' };

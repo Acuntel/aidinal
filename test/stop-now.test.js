@@ -77,7 +77,7 @@ test('no helper, whatever its kind, is typed for while the orb waits on a menu o
         if (held) assert.equal(TYPES.has(plan.how), false, `${sat.id} typed into an orb that waits (${status.waiting}, unsent ${unsent})`);
         const preview = stopNow.previewOf(plan);
         assert.match(preview.say, /^[A-Z][^]*\.$/, preview.say);
-        assert.doesNotMatch(`${plan.text} ${preview.say}`, /[—!]/);
+        assert.doesNotMatch(`${plan.text} ${preview.say}`, /[\u2014!]/);
       }
     }
   }

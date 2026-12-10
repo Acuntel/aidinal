@@ -7,9 +7,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { PassThrough } = require('stream');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const fake = require('../tools/fake-claude');
+const windows = require('../lib/windows');
 
 const FAKE = path.join(__dirname, '..', 'tools', 'fake-claude.js');
 const FIX = path.join(__dirname, 'fixtures', 'fake');
@@ -708,7 +709,7 @@ test('the terminal: Esc stops a running turn without a Stop, and Ctrl+C twice le
 
 // ---------- the window title (OSC 0), as Claude Code sets it ----------
 
-const MARK = '✳';
+const MARK = '\u2733';
 // Every title an OSC 0, 1 or 2 sequence sets in a terminal's output, in order.
 const titlesIn = text => [...String(text).matchAll(/\x1b\][012];([^\x07\x1b]*)(?:\x07|\x1b\\)/g)].map(m => m[1]);
 
@@ -754,10 +755,9 @@ function pageFromTitle() {
 }
 
 test('end to end in a real terminal: the shell keeps the fake\'s titles, drops the program title the console adds, and the orb names itself by the topic', TIMEOUT, () => {
-  const windows = require('../lib/windows');
   const sb = sandbox();
   const steps = [{ after: '> ', type: 'Fix the login page. [bash]\r' }, { after: 'Fake output of: npm test', type: '/exit\r' }];
-  const run = require('child_process').spawnSync(process.execPath, [path.join(FIX, 'pty-title.js')], {
+  const run = spawnSync(process.execPath, [path.join(FIX, 'pty-title.js')], {
     input: JSON.stringify({ file: process.execPath, args: [FAKE], cwd: sb.work, env: sb.env, steps }), encoding: 'utf8', windowsHide: true, timeout: 80000,
   });
   assert.equal(run.status, 0, run.stderr);

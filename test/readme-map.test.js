@@ -1,8 +1,9 @@
 'use strict';
-// README.md holds the map of the repo: every tracked file is on a line of its own or in a folder that has one, every
-// folder at the top of the repo has its own line, and every path the map names is in the repo, on one line, so the map
-// cannot go stale. The guard is guard.ps1 and one line for guard/, which names the parts in the order guard.ps1 loads
-// them. The README says how to install, run, test and start the phone, and keeps the copy rule.
+// README.md holds the map of the repo: every tracked file is on a line of its own or in a folder that has one (each
+// file at the top and each module in lib/, parts/ and web/ on its own), every folder at the top of the repo has its own
+// line, and every path the map names is in the repo, on one line, so the map cannot go stale. The guard is guard.ps1
+// and one line for guard/, which names the parts in the order guard.ps1 loads them. The README says how to install,
+// run, test and start the phone, and keeps the copy rule.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -41,6 +42,13 @@ test('every tracked file is on the map, on a line of its own or in a folder that
   const rows = mapRows(), files = trackedFiles();
   assert.ok(rows.length > 100 && files.length > 100, `the map has ${rows.length} lines for ${files.length} files`);
   assert.deepEqual(files.filter(f => !rows.some(r => covers(r, f))), [], 'these files are not on the map');
+});
+
+test('every file at the top of the repo and every module in lib/, parts/ and web/ has a line of its own', () => {
+  const rows = mapRows();
+  const own = trackedFiles().filter(f => !f.includes('/') || /^(lib|parts|web)\/[^/]+$/.test(f)).filter(f => f !== 'parts/.gitkeep');
+  assert.ok(own.includes('main.js') && own.includes('lib/doctor.js') && own.includes('parts/36-viewer.js') && own.includes('web/viewer.js'));
+  assert.deepEqual(own.filter(f => !rows.some(r => r.name === f)), [], 'these files need a line of their own in README.md');
 });
 
 test('every folder at the top of the repo has its own line', () => {

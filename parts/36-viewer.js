@@ -8,11 +8,11 @@
 // cannot and what can be stopped instead. Nothing is typed while the orb waits on a menu or a picker, since the keys
 // would answer it, or while words wait unsent in its prompt (sat.prompt), since a message's Enter would send them too
 // and an Esc could go to them (lib/stop-now.js). Stopping the whole orb asks first, then ends Claude Code's whole
-// process tree (taskkill /T) and offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column while the workspace shows
-// Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start mine; only their public view
-// ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go to what is behind it when its
-// page says so (viewer.through). people.colors gives an orb page each person's dot colour for its account menu. Every
-// door answers only the window it opened, and nothing a door sees is logged.
+// process tree (taskkill /T) and offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column
+// while the workspace shows Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start
+// mine; only their public view ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go
+// to what is behind it when its page says so (viewer.through). people.colors gives an orb page each person's dot
+// colour for its account menu. Every door answers only the window it opened, and nothing a door sees is logged.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
