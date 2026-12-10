@@ -20,7 +20,17 @@ $script:PsOptionRx = New-Regex '^[-/\u2013](?<n>[a-z]+)$'
 $script:PyCodeRx = New-Object Text.RegularExpressions.Regex('^-[bBdEhiIOqsSuvx]*c(?<v>[\s\S]+)?$', [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
 $script:CodeRx = New-Object Text.RegularExpressions.Regex('^(?:-[a-zA-Z]*[eE]|-p|-[a-zA-Z]*p[a-zA-Z]*e)$|^-[eE](?<v>[\s\S]+)$|^--(?:eval|print)(?:=(?<v>[\s\S]*))?$',
   [Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:REGEX_TIMEOUT)
-$script:InterpValueOptions = @('-m', '-W', '-X', '-r', '--require', '-I', '--import', '--loader', '--input-type', '-x')
+# The options each language takes a separate value after (python -W ignore, -X utf8; node --input-type module;
+# perl -I lib; ruby -I lib, -C dir). Every other option is a switch, so it never swallows the code option after it:
+# python -I and -x, and perl -W, -X and -x, take no value. -m (python's module) ends the reading (see
+# Read-InterpreterRun).
+$script:InterpValueOptions = @{
+  python = @('-m', '-W', '-X', '--check-hash-based-pycs')
+  node = @('-r', '--require', '--import', '--loader', '--experimental-loader', '--input-type', '-C', '--conditions')
+  perl = @('-I')
+  ruby = @('-I', '-r', '-C', '-X', '-E', '--encoding')
+  php = @('-c', '-z', '-t')
+}
 # A folder change in code (os.chdir, process.chdir, Dir.chdir, chdir(...)): what it runs after that is in a folder
 # the guard cannot follow.
 $script:CodeChdirRx = New-Regex '(?:^|[^\w])(?:chdir|cd)\s*\('
@@ -176,9 +186,6 @@ $script:NodeLoadGluedRx = New-Object Text.RegularExpressions.Regex('^--(?:requir
 $script:PlainModuleRx = New-Regex '^(?!data:)[\w@./\\:~+-]+$'
 # php -B, -R and -E run code before, for and after each input line; -r runs it once.
 $script:PhpCodeOptions = @('-r', '-B', '-R', '-E')
-# Options one language takes a value after, besides the ones all share (InterpValueOptions): ruby -C DIR, php's ini
-# file (-c), extension (-z) and folder (-t). php -d is read on its own (see Get-PhpIniCode).
-$script:InterpLangValues = @{ ruby = @('-C'); php = @('-c', '-z', '-t') }
 # php -d auto_prepend_file=FILE (auto_append_file) runs FILE before (after) the code: a data: URL there is code.
 $script:PhpIniCodeRx = New-Regex '^\s*auto_(?:prepend|append)_file\s*=\s*(?<v>[\s\S]+)$'
 
@@ -247,7 +254,7 @@ function Read-InterpreterRun($words, [int]$i, [string]$name) {
     }
     $l = Get-LoadedCode $w $next $lang
     if ($l) { if ($l.code -eq $script:ANY) { $unread = $true } else { [void]$code.Append($l.code) }; $j += $l.used; continue }
-    if ($script:InterpValueOptions -ccontains $w -or ($script:InterpLangValues.ContainsKey($lang) -and $script:InterpLangValues[$lang] -ccontains $w)) {
+    if ($script:InterpValueOptions.ContainsKey($lang) -and $script:InterpValueOptions[$lang] -ccontains $w) {
       if ($w -ceq '-m') { return $null }
       $j++; continue
     }
