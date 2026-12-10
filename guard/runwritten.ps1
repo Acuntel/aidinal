@@ -18,13 +18,15 @@ $script:GitNoHookSubs = @('', 'status', 'diff', 'log', 'show', 'blame', 'ls-file
   'ls-tree', 'help', 'version', 'shortlog', 'reflog')
 $script:PackageManagers = @('npm', 'pnpm', 'yarn', 'bun', 'npx', 'pnpx', 'bunx')
 $script:MakefileNames = @('makefile', 'gnumakefile', 'bsdmakefile')
+# Programs that change a file's mode, times or folder but not its text.
+$script:MetaWriters = @('chmod', 'attrib', 'touch', 'mkdir', 'md', 'chown', 'chgrp')
 
 # The files written so far in the command and in the text that runs it, as lowercase paths with forward slashes.
 # '*' stands for a file whose name the guard cannot read.
 function Get-WrittenPaths($rt) {
   $out = [System.Collections.ArrayList]::new()
   foreach ($w in @($rt.read.writes) + @($rt.writes)) {
-    if ($w['hint'] -or $w['any']) { continue }
+    if ($w['hint'] -or $w['any'] -or $w['meta']) { continue }
     $p = (ConvertFrom-RuleText ([string]$w.path)).Trim().Trim('"', "'").Replace('\', '/').ToLowerInvariant()
     if (-not $p -or $script:NullDeviceRx.IsMatch($p)) { continue }
     [void]$out.Add($(if ($p.Contains($script:ANY)) { '*' } else { $p }))

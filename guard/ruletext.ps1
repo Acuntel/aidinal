@@ -236,8 +236,10 @@ function Add-RuleCommand($rt, $p, [int]$k) {
 function Add-RuleWrites($rt, $c, [int]$i, [string]$name, [int]$k, [int]$n0, [int]$w0) {
   $st = $rt.st; $ix = $rt.sb.Length
   if ($name) {
+    # A write that changes no file's text (chmod, touch, rm) makes no script the guard has not read (see guard/runwritten.ps1).
+    $meta = $script:MetaWriters -contains $name -or $script:WritePrograms[$name] -eq 'remove'
     foreach ($w in (Get-CommandWrites $c.words $rt.shell $i $name)) {
-      [void]$rt.writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $rt.drives; after = $rt.after })
+      [void]$rt.writes.Add($w + @{ cds = $st.cds; lost = ($st.lost -or $c.moved); ix = $ix; drives = $rt.drives; after = $rt.after; meta = $meta })
     }
   }
   # Text this command runs (bash -c, eval, a heredoc fed to a shell, interpreter code) that runs git config, writes a
