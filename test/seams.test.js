@@ -80,6 +80,18 @@ test('the bus: every listener runs, one that throws or rejects is reported, and 
   assert.throws(() => bus.on('orb-open', 'not a function'), /must be a function\./);
 });
 
+test('the bus takes a dotted event name, so a part can listen for hub.chat as formats.md "Main orb chat" says', () => {
+  const bus = createBus();
+  const heard = [];
+  bus.on('hub.chat', e => heard.push(e));
+  assert.equal(bus.emit('hub.chat', { id: 3 }), 1);
+  assert.deepEqual(heard, [{ id: 3 }]);
+  assert.doesNotThrow(() => bus.on('a'.repeat(41), () => {}));
+  for (const bad of ['.hub', 'hub.', 'hub..chat', 'Hub.chat', 'hub.Chat', 'hub.9', 'hub chat', 'a'.repeat(42)]) {
+    assert.throws(() => bus.on(bad, () => {}), /must be a short lowercase name\./, bad);
+  }
+});
+
 test('pages, routes, vendor files and lists refuse what they cannot serve, each with a sentence', () => {
   const pages = createPages();
   const file = path.join(ROOT, 'app.html');
