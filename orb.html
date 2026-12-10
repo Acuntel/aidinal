@@ -18,6 +18,7 @@
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
   button:focus-visible, .box:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   [hidden] { display:none !important; }
+  ::selection { background:#3b5346; color:#eef2ed; }
 
   .blob { position:absolute; left:50%; top:calc(50% - 15px); width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); cursor:grab; }
   .blob.dragging { cursor:grabbing; }
@@ -64,13 +65,15 @@
   body:not(.plain) .plainwrap { display:none; }
   .plainwrap { position:absolute; left:12.5%; right:12.5%; top:23%; bottom:19.5%; display:flex; flex-direction:column; }
   .plain { flex:1; min-height:0; overflow:hidden; font-size:calc(12.5px * var(--k)); line-height:1.38; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
-  .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+  /* Plain's rhythm: the plan's bar stands apart, the heading and its line are one tight group, and a rule sets off what
+     is done so far */
+  .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
   .plain .num { font-family:Consolas,monospace; font-size:calc(10.5px * var(--k)); color:#9fb4ac; white-space:nowrap; }
   .plain .bar { display:flex; gap:4px; flex:1; }
   .plain .bar i { flex:1; height:3px; border-radius:2px; background:#2b3933; }
   .plain .bar i.on { background:#c2efd0; }
-  .plain .head { margin:0 0 5px; font-family:Georgia,serif; font-weight:normal; font-size:calc(18.5px * var(--k)); line-height:1.22; letter-spacing:-.01em; }
-  .plain .said { margin:0 0 6px; color:#b8c8bf; }
+  .plain .head { margin:0 0 4px; font-family:Georgia,serif; font-weight:normal; font-size:calc(18.5px * var(--k)); line-height:1.22; letter-spacing:-.01em; }
+  .plain .said { margin:0 0 4px; color:#b8c8bf; }
   .plain .said.needs { color:#ff8a1f; }
   .plain .opts { margin:0 0 3px; padding-left:1.5em; color:#d5e0d9; }
   .plain .hint { margin:0 0 5px; color:#8fa59a; }
@@ -78,13 +81,14 @@
   .plain .again { margin:2px 0 6px; }
   .plain .restart { padding:3px 12px 4px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; }
   .plain .restart:hover { border-color:#fff; }
-  .plain .sofar { margin-top:9px; padding-top:8px; border-top:1px solid rgba(255,255,255,.08); }
-  .plain .sofar h3 { margin:0 0 4px; font-size:calc(11.5px * var(--k)); font-weight:normal; color:#8fa59a; }
+  .plain .sofar { margin-top:12px; padding-top:10px; border-top:1px solid #2a3a33; }
+  .plain .sofar h3 { margin:0 0 6px; font-size:calc(11.5px * var(--k)); font-weight:normal; color:#8fa59a; }
   .plain .sofar ul { margin:0; padding:0; list-style:none; color:#d5e0d9; }
-  .plain .sofar li { position:relative; margin:3px 0; padding-left:1.45em; }
-  .plain .sofar li::before { content:'✓'; position:absolute; left:0; color:#8fa59a; }
+  .plain .sofar li { position:relative; margin:0 0 5px; padding-left:1.45em; }
+  /* the done tick is drawn, a short stroke and a long one, as the board draws it */
+  .plain .sofar li::before { content:''; position:absolute; left:.22em; top:.3em; width:.3em; height:.62em; border:solid #8fa59a; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
   .box { margin:8px 12.7% 0; resize:none; max-height:calc(3 * 1.35em + 12px); padding:5px 11px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05);
-         color:#eef2ed; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
+         color:#eef2ed; caret-color:#c2efd0; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
   .box::placeholder { color:#7d9188; }
   .meter { position:absolute; left:19%; right:19%; bottom:13.5%; text-align:center; font-family:Consolas,monospace; font-size:10.5px; line-height:1.3; color:#8fa59a;
            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
@@ -94,6 +98,74 @@
   .say { position:absolute; left:26%; right:26%; bottom:7.5%; text-align:center; color:#8fa59a; font:10.5px/1.3 "Segoe UI",sans-serif;
          display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; pointer-events:none; }
   .say.on { color:#fff; } .say.bad { color:#ffa9a0; }
+
+  /* the account this orb uses, under the meter: a pill that opens the menu of accounts upward. With the pill there, the
+     meter and Plain step up to make room; an orb with no account (a local model, or no accounts part) keeps the rest. */
+  body.has-account .meter { bottom:calc(7.5% + 45px); }
+  body.has-account .plainwrap { bottom:calc(7.5% + 62px); }
+  .acct { position:absolute; left:50%; bottom:calc(7.5% + 18px); transform:translateX(-50%); max-width:58%; height:24px; display:flex; align-items:center; gap:6px;
+          padding:0 10px 0 10px; border-radius:12px; border:1px solid #2f4239; background:rgba(255,255,255,.035); font-size:11.5px; line-height:1; white-space:nowrap; }
+  .acct:hover, .acct[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.06); }
+  .acct.aside { visibility:hidden; }
+  /* the account's owner, in their own colour (web/viewer.js sets it) */
+  .acct .dot { flex:none; width:6px; height:6px; border-radius:50%; }
+  .acct .aname { min-width:0; overflow:hidden; text-overflow:ellipsis; color:#eef2ed; }
+  .acct .chip { flex:none; color:#b4c9bc; }
+  .acct .left.num { flex:none; font-family:Consolas,monospace; font-size:10.5px; color:#9fb4ac; }
+  .acct .chev { flex:none; width:5px; height:5px; margin:0 1px 3px 2px; border:solid #9fb4ac; border-width:0 1.3px 1.3px 0; transform:rotate(45deg); }
+  /* the menu floats over the glass as the board draws it: over the meter and the pill, every account whole and one
+     usage line at its foot, the limits behind Limits. Its foot stays above the talk line. It reaches up as far as just
+     under the name and its buttons (the face 4.5% in, the caps 8% of the face down, their 24 px and a 6 px gap); on the
+     smallest orbs that covers Plain and Terminal, which step aside (menu-over). It lives in the glass, not the face, so
+     the face's circle does not cut its corners. */
+  .acwrap { position:absolute; left:50%; bottom:calc(11.3% + 18px); transform:translateX(-50%); width:63%; max-width:460px; max-height:calc(76.9% - 48px);
+            display:flex; cursor:default; }
+  body.small .acwrap { display:none; } body.menu-over .views { visibility:hidden; }
+  .acmenu { flex:1; min-height:0; display:flex; flex-direction:column; padding:7px 6px 6px; border-radius:14px; border:1px solid #2f4239; background:#0b100f;
+            box-shadow:0 14px 32px rgba(0,0,0,.55); }
+  /* a thin dark thumb with no arrows; the standard scrollbar properties would bring the browser's arrows back */
+  .aclist { flex:0 1 auto; min-height:0; overflow-y:auto; }
+  .aclist::-webkit-scrollbar { width:6px; } .aclist::-webkit-scrollbar-track { background:transparent; } .aclist::-webkit-scrollbar-button { display:none; height:0; }
+  .aclist::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; } .aclist::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
+  .acmenu h4 { margin:1px 10px 3px; font-size:11.5px; font-weight:600; color:#8fa59a; }
+  .acmenu .acitem + h4 { margin-top:7px; }
+  .acitem { display:grid; grid-template-columns:12px auto minmax(0, auto) 1fr auto; grid-template-rows:auto auto; align-items:center; column-gap:8px; row-gap:1px;
+            width:100%; padding:5px 10px 6px; border-radius:10px; text-align:left; }
+  .acitem:hover:not(:disabled) { background:rgba(255,255,255,.045); }
+  .acitem[aria-checked="true"] { background:rgba(194,239,208,.065); }
+  /* an account that cannot be picked here is dimmed, but its line saying what to do keeps its full colour */
+  .acitem:disabled { cursor:default; } .acitem:disabled > :not(.asay) { opacity:.5; }
+  .acitem .tick { grid-column:1; justify-self:center; width:4.5px; height:9px; margin-top:-3px; border:solid transparent; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
+  .acitem[aria-checked="true"] .tick { border-color:#eef2ed; }
+  .acitem .aname { grid-column:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:12.5px; color:#eef2ed; }
+  .acitem .chip { grid-column:3; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:1px 8px 2px; border-radius:9px; border:1px solid #3b5346; font-size:11px; color:#b8c8bf; }
+  .acitem .chip .dot { display:inline-block; width:6px; height:6px; margin:0 5px 1px 0; border-radius:50%; vertical-align:middle; }
+  .acitem[aria-checked="true"] .chip { border-color:#4f7a62; color:#c2efd0; background:rgba(194,239,208,.08); }
+  .acitem .left.num { grid-column:5; font-family:Consolas,monospace; font-size:11px; color:#d5e0d9; }
+  .acitem .asay { grid-column:2 / -1; grid-row:2; font-size:11.5px; line-height:1.35; color:#8fa59a; }
+  .acitem[aria-checked="true"] .asay { color:#c2efd0; }
+  /* the foot, as the board draws it: what this orb used, a measurement, beside Limits, which opens every limit's line */
+  .acfoot { flex:none; margin:5px 3px 0; padding:6px 2px 0 7px; border-top:1px solid #2a3a33; }
+  .usehead { display:flex; align-items:center; gap:8px; } .usehead .usesum.num { flex:1; min-width:0; margin:0; font:10.5px/1.3 Consolas,monospace; color:#b8c8bf; }
+  .usemore { flex:none; padding:2px 10px 3px; border-radius:10px; border:1px solid #3b5346; font-size:11px; color:#d5e0d9; }
+  .usemore:hover, .usemore[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.05); }
+  .uselines { margin:6px 0 0; padding:0; list-style:none; font-size:11px; line-height:1.35; color:#8fa59a; } .uselines li { margin:0 0 2px; }
+
+  /* Live on screen: while the orb's agent drives the screen, the window is a small panel in a corner, above other
+     windows, so it never covers what the agent works on. Its Stop presses Esc in the orb. */
+  .lpanel { position:absolute; inset:3px; display:none; align-items:center; gap:4px; padding:0 10px 0 0; border-radius:20px; border:1px solid #2f4239;
+            background:linear-gradient(180deg, rgba(18,26,24,.97), rgba(9,13,12,.97)); box-shadow:0 6px 16px rgba(0,0,0,.45); }
+  body.live .lpanel { display:flex; }
+  body.live .blob, body.live .tag, body.live .sats, body.live .satbtns { display:none; }
+  .lglass { flex:none; width:84px; height:84px; margin:0 -8px 0 -6px; }
+  .ltext { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .lname { font:normal 14.5px/1.2 Georgia,serif; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lmeta { font-size:10.5px; line-height:1.3; color:#c2efd0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ldoing { font-size:11.5px; line-height:1.3; color:#d5e0d9; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+  .lstop { flex:none; display:flex; align-items:center; gap:7px; padding:5px 11px 6px 10px; border-radius:10px; border:1px solid #7a2a22; background:rgba(122,42,34,.3);
+           color:#ffd2ca; font-size:12px; }
+  .lstop::before { content:''; width:7px; height:7px; border:1.5px solid currentColor; border-radius:1.5px; }
+  .lstop:hover { border-color:#ffb4a8; background:rgba(122,42,34,.5); }
 </style>
 </head>
 <body class="small plain">
@@ -104,8 +176,8 @@
   <div class="face" id="face">
     <div class="cap">
       <button class="rnd" id="plus" aria-label="Open another model" title="Open another model">+</button>
-      <button class="rnd" id="pin" aria-label="Keep this orb on top of other windows" title="Keep this orb on top of other windows">☆</button>
       <b id="full"></b>
+      <button class="rnd" id="pin" aria-label="Keep this orb on top of other windows" title="Keep this orb on top of other windows">☆</button>
       <button class="rnd" id="mini" aria-label="Minimize to the taskbar" title="Minimize to the taskbar. It keeps working.">▁</button>
       <button class="rnd" id="fold" aria-label="Fold back into a small orb" title="Fold back into a small orb">–</button>
       <button class="rnd" id="close" aria-label="Close this orb" title="Close this orb">✕</button>
@@ -120,11 +192,14 @@
       <textarea class="box" id="box" rows="1" aria-label="A message for Claude Code. Enter sends it, and Shift with Enter starts a new line."></textarea>
     </div>
     <div class="meter" id="meter"></div>
+    <button type="button" class="acct" id="acct" hidden aria-haspopup="menu" aria-expanded="false" title="The account this orb uses. Press to switch it."></button>
     <div class="say" id="say" role="status"></div>
   </div>
+  <div class="acwrap" id="acwrap" hidden></div>
 </div>
 <div class="tag"><span><b id="title"></b><small id="state"></small></span></div>
 <div class="satbtns" id="satbtns"></div>
+<div class="lpanel" id="live" role="region" aria-label="Live on screen"></div>
 <script src="/x/xterm.js"></script>
 <script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
@@ -136,11 +211,13 @@
 <script src="/x/word-schedule.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/satellites.js"></script>
+<script src="/web/viewer.js"></script>
 <script>
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), ID = Q.get('id'), shell = window.aidinal;
 const $ = s => document.querySelector(s), blob = $('#blob'), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 let M = null, models = [], index = 0, isOpen = false, press = null, term = null, fit = null, state = 'idle', topic = '', hint = '';
 let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false;
+let live = null;   // while its agent drives the screen, the orb is the Live on screen panel: { tool }
 if (Q.has('test')) document.body.classList.add('test');
 const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That did not work.'); return j; });
@@ -170,22 +247,24 @@ function sizeWater(d) {
   draw();
 }
 function draw() {
-  if (!M) return;
+  if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
   const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o), lim = isOpen ? 0 : diameter * TRAIL;
   WATER.drawGlow(pen, drop, listening ? 'listening' : state, { ...o, points });
   const moved = `translate3d(${clamp(drop.x, -lim, lim).toFixed(1)}px,${clamp(drop.y, -lim, lim).toFixed(1)}px,0)`;
   water.style.transform = moved; satLayer.style.transform = moved;
 }
-// The loop runs only while something moves, and stops by itself once the water and the drops are still.
-const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: state === 'working', moving: sats.moving, energy: WATER.energy(drop) });
+// The loop runs only while something moves, and stops by itself once the water and the drops are still. The Live panel
+// is always drawn working, and its glass moves.
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: state === 'working' || Boolean(live), moving: sats.moving,
+  energy: WATER.energy(drop) });
 function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
 function frame(now) {
   const began = performance.now(), opts = { jiggle: look.jiggle };
   let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; phase += dt / 60;
   const step = dt;
   while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0, dragging: held }, s, opts); dt -= s; }
-  draw(); stepSats(step);
+  if (live) liveGlass(); else { draw(); stepSats(step); }
   const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
   if (next.log) console.warn(next.log);
   frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
@@ -288,7 +367,7 @@ $('#satbtns').addEventListener('click', async e => {
 /* ---------- what it is doing, and what it is called ---------- */
 const WORDS = { idle: '', working: 'working', done: 'done', waiting: 'needs you', question: 'has a question', keys: 'needs you', failed: 'stopped' };
 const SHOWN = { idle: 'idle', working: 'working', done: 'done', question: 'waiting', keys: 'waiting', failed: 'waiting' };
-const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage;
+const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage, VIEWER = window.AidinalViewerPage;
 let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0;
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
 let talkKeys = [];
@@ -312,9 +391,11 @@ function paintTag() {
 }
 function setState(s) { if (state === s) return; state = s; paintTag(); draw(); if (s === 'done' || s === 'waiting') nudge(.045); else run(); }
 function say(text, cls = '') {
-  const e = $('#say'), meter = $('#meter');
+  const e = $('#say'), meter = $('#meter'), pill = $('#acct');
   e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : '');
-  meter.classList.toggle('aside', Boolean(text) && e.getBoundingClientRect().top < meter.getBoundingClientRect().bottom);
+  const top = e.getBoundingClientRect().top;
+  meter.classList.toggle('aside', Boolean(text) && top < meter.getBoundingClientRect().bottom);
+  pill.classList.toggle('aside', Boolean(text) && !pill.hidden && top < pill.getBoundingClientRect().bottom);
 }
 // A sentence for a moment: in the open orb's own line, or under a small one, each on up to two lines.
 function tell(text, cls = 'bad') {
@@ -332,7 +413,7 @@ function onStatus(s) {
   const list = orbStatus && Array.isArray(orbStatus.satellites) ? orbStatus.satellites.filter(x => x && typeof x.id === 'string' && x.id) : [];
   sats.list = list; sats.byId = new Map(list.map(x => [x.id, x]));
   if (orbStatus) setState(SHOWN[orbStatus.state] || 'idle');
-  nameTag(); layoutSats(); face(); freshMeter();
+  nameTag(); layoutSats(); face(); freshMeter(); paintLive();
 }
 // The face: Plain drawn again, the meter line, and the view it shows.
 let plainView = null;
@@ -403,7 +484,7 @@ function makeTerm() {
     theme: { background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', selectionBackground: '#3b5346' } });
   fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#screen'));
   if (links) loadScript(links).then(ok => { if (ok && window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(uri))); });
-  term.onData(d => shell && shell.termWrite(d));
+  term.onData(d => { if (shell) shell.termWrite(d); promptGot(d); });
   term.onResize(({ cols, rows }) => shell && shell.termResize(cols, rows));
   term.onTitleChange(t => { topic = fromTitle(t); paintTag(); });
   // After Claude Code ended, Enter in the terminal starts it again, and that Enter goes nowhere else.
@@ -412,11 +493,14 @@ function makeTerm() {
   if (early) { term.write(early); early = ''; }
 }
 const ENDED = '\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n';
+// What waits unsent in Claude Code's prompt, told to the viewer part so a helper's Stop never sends it (web/viewer.js).
+let prompt = null;
+const promptGot = input => { prompt = VIEWER.promptTold(prompt, input === null || started ? input : '', orbStatus, p => call('sat.prompt', p)); };
 if (shell && shell.onTermData) {
   // What comes for the terminal is only written into it. The shell writes lines of its own there too (asking for Enter,
   // or saying words were dropped), so output never counts as a start: the shell names each start (onStarted).
   shell.onTermData(d => { if (term) term.write(d); else early = (early + d).slice(-200000); });
-  shell.onTermExit(() => { started = false; ended = true; if (term) term.write(ENDED); else early += ENDED; face(); });
+  shell.onTermExit(() => { started = false; ended = true; promptGot(null); if (term) term.write(ENDED); else early += ENDED; face(); });
 }
 // A start the shell saw Claude Code's output from: this page's own, or one the shell made by itself, such as a restart
 // for an account switch, which ends the last start with no exit to hear. It counts from the shell's own time, so the
@@ -424,13 +508,13 @@ if (shell && shell.onTermData) {
 function onStarted(p) {
   const at = p && typeof p === 'object' && Number.isFinite(p.startedAt) ? p.startedAt : 0;
   if (!at || at < startedAt || (started && at === startedAt)) return;
-  started = true; ended = false; startedAt = at;
+  started = true; ended = false; startedAt = at; promptGot(null);
   if (M) face();
 }
 // Starts Claude Code in this orb: on the first open, and after it ended only when the person asks.
 function begin(asked = false) {
   if (!shell || started || !term) return;
-  started = true; ended = false; startedAt = Date.now();
+  started = true; ended = false; startedAt = Date.now(); promptGot(null);
   try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   shell.termStart(term.cols, term.rows); face();
   if (asked) term.focus();
@@ -441,11 +525,13 @@ async function openOrb() {
   if (!term) makeTerm(); await nextFrame(); await nextFrame(); try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   if (P.startsOnOpen({ started, ended })) begin();
   if (state === 'done') setState('idle');
-  layoutSats(); face(); paintTag(); loadKeys();
+  layoutSats(); face(); paintTag(); loadKeys(); loadAccount();
   if (shownView === 'terminal') term.focus(); else box.focus();
 }
 // The shell opened the orb by itself, to its terminal when that is what it set (a start that waits, or words waiting).
+// A Live on screen panel gives the orb back first.
 async function openedByShell() {
+  if (live) { await call('live.leave'); endLive(); }
   await openOrb();
   const st = await call('views.state');
   if (st && st.view === 'terminal' && shownView !== 'terminal') setChoice({ set: 'terminal' });
@@ -455,7 +541,9 @@ async function foldOrb() {
   if (shell) await shell.mode('small'); nudge(.05); layoutSats(); paintTag();
 }
 new ResizeObserver(() => { if (isOpen && fit) { try { fit.fit(); } catch { /* hidden for a moment */ } } }).observe($('#screen'));
-window.addEventListener('resize', () => { if (isOpen && shell) shell.mode('open').then(d => { sizeWater(d); layoutSats(); face(); }); else layoutSats(); });
+// As the Live on screen panel the window is the panel's size; asking for the open size then would undo the panel.
+window.addEventListener('resize', () => { if (live || panelSized()) return; refit(); });
+function refit() { if (isOpen && shell) shell.mode('open').then(d => { sizeWater(d); layoutSats(); face(); }); else layoutSats(); }
 if (shell && shell.onState) shell.onState(s => setState(s === 'working' || s === 'done' || s === 'waiting' ? s : 'idle'));
 if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); }
 
@@ -470,7 +558,7 @@ function copyOut() { const t = selectedText(); if (t && shell) shell.copy(t); if
 async function pasteIn() {
   if (!shell) return; const c = (await shell.clip()) || {};
   if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(P.pasteText(c.text)); pasteWords(c.text); }
-  else if (c.image && started) shell.termWrite('\x1bv');   // Alt+V: Claude Code picks the picture up from the clipboard itself
+  else if (c.image && started) { shell.termWrite('\x1bv'); promptGot('\x1bv'); }   // Alt+V: Claude Code picks the picture up from the clipboard itself
 }
 // Ctrl+V in the terminal: the same paste as pasteIn's, in place of xterm's own, which keeps every control.
 function pasteIntoTerm(e, text) {
@@ -483,13 +571,13 @@ window.addEventListener('paste', e => {
   if (text) { pasteWords(text); pasteIntoTerm(e, text); return; }
   if (![...d.items].some(i => i.kind === 'file' && /^image\//.test(i.type))) return;
   e.preventDefault(); e.stopPropagation();
-  if (shell && started) { shell.termWrite('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
+  if (shell && started) { shell.termWrite('\x1bv'); promptGot('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
 }, true);
 // Two quick slashes clear the box; in the terminal, as Brady's script does: a space, then Escape three times.
 function clearBox() {
   if (shownView === 'plain') { box.value = ''; fitBox(); return; }
   if (!shell || !started) return;
-  shell.termWrite(' '); [1, 2, 3].forEach(i => setTimeout(() => shell.termWrite('\x1b'), 30 * i));
+  shell.termWrite(' '); [1, 2, 3].forEach(i => setTimeout(() => shell.termWrite('\x1b'), 30 * i)); promptGot({ clear: true });
 }
 
 /* ---------- keys: lib/orb-keys.js decides every key; the talk key and its masking key never reach Claude Code ---------- */
@@ -539,7 +627,7 @@ async function transcribe(b) {
 // Words for this orb go into the box in Plain, and into Claude Code's own prompt in the terminal.
 function typeIn(text) {
   if (shownView === 'plain') { intoBox(text + ' '); say('Your words are in the box. Press Enter to send.', 'on'); }
-  else { if (shell) shell.termWrite(text + ' '); term.focus(); say('Your words are typed in. Press Enter to send.', 'on'); }
+  else { if (shell) shell.termWrite(text + ' '); promptGot(text + ' '); term.focus(); say('Your words are typed in. Press Enter to send.', 'on'); }
   setTimeout(paintTag, 5000);
 }
 async function dictate(p) {
@@ -552,7 +640,7 @@ async function dictate(p) {
       try { say('Turning your words into text…', 'on'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType }));
         if (!text) { say('No speech heard. Hold again to retry.', 'bad'); return; }
         const to = routeOf(text);
-        if (to && to.model.id !== ID && shell) { const name = await shell.route(to.model.id, to.rest); say('Sent to ' + name + '. Press Enter there.', 'on'); setTimeout(paintTag, 5000); return; }
+        if (to && to.model.id !== ID && shell) { const name = await shell.route(to.model.id, to.rest); if (name) call('sat.prompt', { routed: to.model.id }); say('Sent to ' + name + '. Press Enter there.', 'on'); setTimeout(paintTag, 5000); return; }
         typeIn(to ? to.rest : text); } catch (err) { say(err.message, 'bad'); } };
     rec.start(); hear(true); nudge(.04); say('Listening. Let go when you are done.', 'on'); p.limit = setTimeout(() => { if (press === p) finish(); }, 44500);
   } catch { p.stream?.getTracks().forEach(x => x.stop()); if (press === p) { p.failed = true; say('The microphone is not available. Type instead.', 'bad'); } }
@@ -583,7 +671,7 @@ function tapped() {
 async function showMock() { if (!shell) return; const f = await shell.mock(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
 // Pressing the glass can become a drag. Pressing the terminal or Plain can become a text selection. Holding still talks.
 blob.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || press || e.target.closest('button')) return;
+  if (e.button !== 0 || press || e.target.closest('button, #acwrap')) return;
   const inside = !!e.target.closest('#screen, #plainwrap'), p = press = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
   if (!inside) {
     e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go before it could be held */ }
@@ -602,12 +690,13 @@ window.addEventListener('pointerup', e => { if (press?.id === e.pointerId) finis
 window.addEventListener('pointercancel', e => { if (press?.id === e.pointerId) finish(true); }, true);
 document.addEventListener('contextmenu', e => { e.preventDefault(); if (shell) shell.menu(); });
 window.addEventListener('blur', () => { down.clear(); if (press && press.kind === 'voice') finish(); });
-// Outside the glass and its drops the window is empty: clicks there go to whatever is behind the orb.
+// Outside the glass and its drops the window is empty: clicks there go to whatever is behind the orb. The Live on
+// screen panel fills its window, so it takes every click.
 if (shell) {
   let out = false;
   window.addEventListener('mousemove', e => {
     const r = blob.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    const o = Math.hypot(e.clientX - cx, e.clientY - cy) > r.width / 2 + 10 && !SAT.hit(sats.drops, e.clientX - cx, e.clientY - cy);
+    const o = !live && Math.hypot(e.clientX - cx, e.clientY - cy) > r.width / 2 + 10 && !SAT.hit(sats.drops, e.clientX - cx, e.clientY - cy);
     if (o !== out && !press) { out = o; shell.through(o); }
   });
 }
@@ -618,6 +707,73 @@ if (shell && shell.onPin) shell.onPin(paintPin);
 if (shell && shell.on) { shell.on('word', words); shell.on('listening', on => hear(on === true || !!(on && on.on))); }
 $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker(); $('#close').onclick = () => { if (shell) shell.close(); else window.close(); };
 
+/* ---------- the account: the accounts part's doors give the account this orb uses, the menu and the usage lines.
+   A switch is the accounts part's to make (it restarts the orb and resumes once); this only asks for it. ---------- */
+const ACCOUNT_MS = 60000;
+let acct = { accounts: null, usage: null, people: [], limits: false }, acctTimer = 0, me = null;
+const menuOpen = () => !$('#acwrap').hidden;
+// The doors' answers, each account's dot its owner's colour, asked again every minute while the orb is open.
+async function loadAccount() {
+  clearTimeout(acctTimer);
+  if (M && M.kind !== 'local') { acct = { ...acct, ...(await VIEWER.accountAnswers(call, me)) }; acctTimer = setTimeout(() => { if (isOpen) loadAccount(); }, ACCOUNT_MS); }
+  paintAccount();
+}
+function paintAccount() {
+  const pill = $('#acct'), html = M && M.kind !== 'local' ? VIEWER.accountPill(acct) : '';
+  const had = document.body.classList.contains('has-account');
+  pill.innerHTML = html; pill.hidden = !html; document.body.classList.toggle('has-account', Boolean(html));
+  if (!html) setMenu(false); else if (menuOpen()) { $('#acwrap').innerHTML = VIEWER.accountMenu(acct); menuOver(); }
+  if (had !== Boolean(html) && isOpen) drawPlain();
+}
+// Open, the menu shows the accounts with the keyboard on the ticked one; Limits closes with it, so each open has room.
+function setMenu(open) { if (!VIEWER.menuShow($('#acwrap'), $('#acct'), open ? VIEWER.accountMenu(acct) : '')) acct = { ...acct, limits: false }; menuOver(); }
+// A menu taller than the room under Plain and Terminal covers them, and they step aside while it does.
+function menuOver() { document.body.classList.toggle('menu-over', menuOpen() && $('#acwrap').getBoundingClientRect().top < $('.views').getBoundingClientRect().bottom); }
+$('#acct').onclick = () => { if (menuOpen()) setMenu(false); else { setMenu(true); loadAccount(); } };
+$('#acwrap').addEventListener('click', async e => {
+  if (e.target.closest('[data-act="limits"]')) { acct = { ...acct, limits: !acct.limits }; paintAccount(); $('#acwrap [data-act="limits"]').focus(); return; }
+  const b = e.target.closest('[data-account]');
+  if (!b || b.disabled) return;
+  if (b.getAttribute('aria-checked') === 'true') { setMenu(false); $('#acct').focus(); return; }
+  // A pick closes the menu, as a menu does, and what the switch did is said in the orb's own line, not in the menu.
+  const a = await call('orb.switchAccount', { account: b.dataset.account }), said = VIEWER.switchSaid(a);
+  setMenu(false); $('#acct').focus(); if (said) tell(said, a && a.ok === true ? 'on' : 'bad'); await loadAccount();
+});
+// As a menu: Escape closes it, and Up and Down move between the accounts that can be picked.
+$('#acwrap').addEventListener('keydown', e => { if (VIEWER.menuKey(e, $('#acwrap'), document.activeElement) === 'close') { setMenu(false); $('#acct').focus(); } });
+document.addEventListener('pointerdown', e => { if (menuOpen() && !e.target.closest('#acwrap, #acct')) setMenu(false); }, true);
+if (shell && shell.on) shell.on('account', () => loadAccount());
+
+/* ---------- Live on screen: the shell's layout event makes the orb a panel in a corner while its agent drives the
+   screen, and gives it back its own mode after. The panel is drawn once; a status changes only its words, so its Stop
+   is never pulled from under a press, and its glass moves in the orb's own water loop. Stop presses Esc in the orb. ---------- */
+const PANEL = Object.freeze({ width: 300, height: 96, glass: 50 });
+const panelSized = () => Math.abs(innerWidth - PANEL.width) <= 2 && Math.abs(innerHeight - PANEL.height) <= 2;
+const liveNow = () => ({ name: topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : '') || M.name, model: M.name,
+  doing: orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '' });
+const liveGlass = () => VIEWER.smallGlass(WATER, $('#liveGlass'), drop, { diameter: PANEL.glass, gap: 3, blur: 6, width: 1.6, glow: 'working', color: M.rgb, phase, index,
+  paused: still(), angles: anglesFor(96), dpr: Math.min(devicePixelRatio || 1, 2) });
+function paintLive() {
+  if (!live || !M) return;
+  if ($('#liveGlass')) VIEWER.liveWords($('#live'), liveNow()); else { $('#live').innerHTML = VIEWER.livePanel(liveNow()); liveGlass(); }
+}
+function onLayout(p) {
+  if (p && typeof p === 'object' && p.mode === 'live') {
+    live = { tool: typeof p.tool === 'string' ? p.tool : '' };
+    setMenu(false); document.body.classList.add('live'); paintLive(); run();
+    if (shell) shell.through(false);
+    return;
+  }
+  if (live) { endLive(); refit(); }
+}
+function endLive() { live = null; document.body.classList.remove('live'); $('#live').innerHTML = ''; draw(); run(); }
+$('#live').addEventListener('click', async e => {
+  if (!e.target.closest('[data-act="live-stop"]')) return;
+  const a = await call('live.stop');
+  if (a && (a.said || a.why || a.error)) tell(a.said || a.why || a.error, a.ok ? 'on' : 'bad');
+});
+if (shell && shell.on) shell.on('layout', onLayout);
+
 (async function boot() {
   const own = await call('views.state'), vs = own && typeof own === 'object' && !own.error ? own : {};
   room = { small: vs.small || room.small, open: vs.open || room.open };
@@ -625,6 +781,7 @@ $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker()
   const s = await api('state' + (vs.key ? '?orb=' + encodeURIComponent(vs.key) : ''));
   index = s.models.findIndex(m => m.id === ID); M = s.models[index]; if (!M) return;
   models = s.models; engine = s.engine || null; voiceOn = !!(s.voice && s.voice.installed);
+  me = s.person && typeof s.person === 'object' && typeof s.person.id === 'string' ? { id: s.person.id, name: String(s.person.name || ''), color: String(s.person.color || '') } : null;
   if (shell && shell.onOpen) shell.onOpen(openedByShell);
   M.rgb = [1, 3, 5].map(n => parseInt(M.color.slice(n, n + 2), 16));
   document.body.style.setProperty('--c', M.color); applyLook(s.look, true);
@@ -633,7 +790,7 @@ $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker()
   $('#full').textContent = M.name; $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do';
   blob.setAttribute('aria-label', M.full + '. Tap to open it, hold to talk, drag to move.');
   const newest = [s.status, orbStatus].filter(x => x && typeof x === 'object').sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
-  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys();
+  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys(); loadAccount();
   if (shell && shell.pin) paintPin(await shell.pin());
   if (Q.has('open')) openOrb();
 })();

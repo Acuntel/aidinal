@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aidinal</title>
+<link rel="stylesheet" href="/x/xterm.css">
+<style>
+  /* One read-only viewer, three ways (parts/36-viewer.js opens it and answers only about what it opened).
+     as=sat: a helper of one of your orbs, drawn like an open orb in its own model's water: Plain and a read-only
+     Terminal, how long it ran, which orb it belongs to, and Stop. as=peer: a teammate's orb at rest, a water drop with its
+     owner's dot under it; a click opens its card. as=card: that orb in Plain only, with Suggest and Start mine. The words
+     come from web/viewer.js; the water is Brady's drop from lib/water.js. The window is see-through around the glass. */
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
+  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:440px; --x:1.136; }
+  body.test { background:#1b2a3a; }
+  button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
+  button:focus-visible, textarea:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  [hidden] { display:none !important; }
+  ::selection { background:#3b5346; color:#eef2ed; }
+  /* scrollbars in the glass: a thin dark thumb, no arrows */
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
+  ::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
+  ::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
+  ::-webkit-scrollbar-button { display:none; width:0; height:0; }
+
+  /* ---------- the glass ---------- */
+  .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); }
+  .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x));
+           margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2); pointer-events:none; filter:drop-shadow(0 9px 8px #040e1780); }
+  .face { position:absolute; inset:4.5%; border-radius:50%; overflow:hidden;
+          background:radial-gradient(circle at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
+  .rnd { width:24px; height:24px; border-radius:50%; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; font:13px/1 "Segoe UI",sans-serif; }
+  .rnd:hover { border-color:#fff; }
+
+  /* ---------- a helper: the open orb's face, read only. Top to bottom: what it is, the two views, Plain or the
+     Terminal, how long it ran and whose it is, Stop and what Stop does. ---------- */
+  .face .cap { position:absolute; left:0; right:0; top:7.5%; display:flex; align-items:center; justify-content:center; gap:8px; -webkit-app-region:drag; }
+  .face .cap button { -webkit-app-region:no-drag; }
+  .face .cap .name { padding:0 4px; font:normal 15px/1.1 Georgia,serif; letter-spacing:-.02em; }
+  .views { position:absolute; left:50%; top:14.5%; transform:translateX(-50%); display:flex; gap:2px; padding:2px; border-radius:13px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
+  .views button { padding:2px 12px 3px; border-radius:10px; font-size:11.5px; line-height:1.3; color:#9fb4ac; }
+  .views button:hover { color:#eef2ed; }
+  .views button[aria-selected="true"] { background:#c2efd0; color:#13221a; }
+  .plain { position:absolute; left:13%; right:13%; top:23%; bottom:calc(6.5% + 98px); overflow:hidden; font-size:12.5px; line-height:1.38; overflow-wrap:anywhere;
+           user-select:text; -webkit-user-select:text; }
+  .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .plain .num { font-family:Consolas,monospace; font-size:10.5px; color:#9fb4ac; white-space:nowrap; }
+  .plain .bar { display:flex; gap:4px; flex:1; }
+  .plain .bar i { flex:1; height:3px; border-radius:2px; background:#2b3933; }
+  .plain .bar i.on { background:#c2efd0; }
+  .plain .head { margin:0 0 4px; font-family:Georgia,serif; font-weight:normal; font-size:17.5px; line-height:1.22; letter-spacing:-.01em; }
+  .plain .said { margin:0 0 4px; color:#b8c8bf; }
+  .plain .said.needs { color:#ff8a1f; }
+  .plain .sofar { margin-top:12px; padding-top:10px; border-top:1px solid #2a3a33; }
+  .plain .sofar h3 { margin:0 0 6px; font-size:11.5px; font-weight:normal; color:#8fa59a; }
+  .plain .sofar ul, .card .did { margin:0; padding:0; list-style:none; color:#d5e0d9; }
+  .plain .sofar li, .card .did li { position:relative; margin:0 0 5px; padding-left:1.45em; }
+  /* the done tick is drawn, a short stroke and a long one, as the board draws it */
+  .plain .sofar li::before, .card .did li::before { content:''; position:absolute; left:.22em; top:.3em; width:.3em; height:.62em; border:solid #8fa59a; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
+  .plain .touch { margin:8px 0 0; font-size:11.5px; color:#8fa59a; }
+  .ro { position:absolute; left:18%; right:18%; top:23%; margin:0; text-align:center; font-size:10.5px; line-height:1.3; color:#7d9188; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .screen { position:absolute; left:12%; right:12%; top:calc(23% + 19px); bottom:calc(6.5% + 98px); user-select:text; -webkit-user-select:text; }
+  /* xterm draws its own thin scrollbar (the theme's slider colours); the viewport's own would be the browser's */
+  .screen .xterm { height:100%; } .screen .xterm-viewport { background:transparent !important; overflow-y:hidden !important; }
+  .screen .xterm-scrollable-element > .scrollbar.vertical > .slider { width:5px !important; left:auto !important; right:2px; border-radius:3px; }
+  .face .meta, .face .from { position:absolute; left:18%; right:18%; margin:0; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  .face .meta { bottom:calc(6.5% + 77px); color:#9fb4ac; }
+  /* how long it ran is a measurement, set like the orb's meter */
+  .face .meta.num { font:11px/1.3 Consolas,monospace; }
+  .face .meta.run { color:#c2efd0; }
+  .face .from { bottom:calc(6.5% + 62px); font-size:10.5px; line-height:1.3; color:#7d9188; }
+  .stoprow { position:absolute; left:0; right:0; bottom:calc(6.5% + 31px); display:flex; justify-content:center; }
+  .stopsay { position:absolute; left:26%; right:26%; bottom:6.5%; margin:0; text-align:center; font-size:10.5px; line-height:1.3; color:#8fa59a;
+             display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+  .acts button { padding:4px 13px 5px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; font-size:12px; }
+  .acts button:hover { border-color:#fff; }
+  button.danger { display:inline-flex; align-items:center; gap:7px; padding:4px 13px 5px 11px; border-radius:11px; border:1px solid #7a2a22; background:rgba(122,42,34,.3); color:#ffd2ca; font-size:12px; }
+  button.danger::before { content:''; width:7px; height:7px; border:1.5px solid currentColor; border-radius:1.5px; }
+  .acts button.danger, .stoprow button.danger { border-color:#7a2a22; background:rgba(122,42,34,.3); }
+  .acts button.danger:hover, .stoprow button.danger:hover { border-color:#ffb4a8; background:rgba(122,42,34,.5); }
+  .acts button.primary { background:#c2efd0; border-color:#c2efd0; color:#13221a; font-weight:600; }
+  /* what Stop answered, over Plain, until it is answered back */
+  .face:has(.sheet) .plain { visibility:hidden; }
+  .sheet { position:absolute; left:12%; right:12%; top:30%; padding:14px 16px 13px; border-radius:16px; border:1px solid #2f4239; background:rgba(11,16,15,.98);
+           box-shadow:0 14px 32px rgba(0,0,0,.6); text-align:center; }
+  .sheet p { margin:0 0 11px; font-size:12.5px; line-height:1.4; color:#d5e0d9; }
+  .sheet p.ask { color:#eef2ed; }
+  .sheet p.needs { color:#ff8a1f; }
+  .sheet .acts { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+  .gone { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; padding:22%; text-align:center; }
+  .gone p { margin:0; color:#b8c8bf; }
+  .gone button { padding:4px 13px 5px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; }
+
+  /* ---------- a teammate's orb at rest, as small as your own ---------- */
+  body.as-peer { --d:116px; --x:1.65; }
+  body.as-peer .blob { top:calc(50% - 15px); cursor:pointer; }
+  body.as-peer .face { display:none; }
+  .tag { position:absolute; left:4px; right:4px; top:calc(50% - 15px + var(--d) / 2 + 9px); text-align:center; pointer-events:none; }
+  .tag > span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); }
+  .tag b { display:block; font:600 12.5px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag small { display:block; font:10.5px/1.3 "Segoe UI",sans-serif; color:#b4c9bc; white-space:nowrap; }
+  .tag small.working { color:#c2efd0; } .tag small.needs { color:#ff8a1f; }
+  .dot { display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; vertical-align:1px; }
+
+  /* ---------- a teammate's orb card, and the Suggest box ---------- */
+  body.as-card .blob { display:none; }
+  .card { position:absolute; left:6px; right:6px; top:6px; padding:16px 18px 15px; border-radius:18px; border:1px solid #2a3a33;
+          background:linear-gradient(180deg, rgba(19,28,26,.98), rgba(10,15,14,.98)); box-shadow:0 8px 20px rgba(0,0,0,.4); }
+  .card .who, .suggest .top { -webkit-app-region:drag; }
+  .card .who button, .suggest .top button { -webkit-app-region:no-drag; }
+  .card .who { display:flex; align-items:center; font-size:12px; color:#b4c9bc; }
+  .card .who .lock { position:relative; margin-left:auto; margin-right:10px; padding-left:15px; color:#8fa59a; }
+  /* a drawn lock: its body, and the shackle over it */
+  .card .who .lock::before { content:''; position:absolute; left:1px; top:7px; width:9px; height:7px; border:1.3px solid currentColor; border-radius:1.5px; }
+  .card .who .lock::after { content:''; position:absolute; left:3px; top:2.5px; width:5px; height:5px; border:1.3px solid currentColor; border-bottom:0; border-radius:3px 3px 0 0; }
+  .card .title { margin:12px 0 3px; font:normal 22px/1.18 Georgia,serif; letter-spacing:-.015em; }
+  .card .meta.num { margin:0 0 13px; font:11px/1.3 Consolas,monospace; color:#c2efd0; }
+  .card .now { margin:0 0 8px; font-size:13.5px; line-height:1.4; }
+  .card .said { margin:10px 0 0; font-size:12px; line-height:1.4; color:#b8c8bf; }
+  .card .said.needs { color:#ff8a1f; }
+  .card .did { font-size:12.5px; }
+  .card .acts { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:15px; }
+  .card .acts button { padding:6px 13px 7px; border-radius:10px; font-size:13px; }
+  .card .foot { margin:15px 0 0; padding-top:11px; border-top:1px solid #2a3a33; font-size:12px; line-height:1.4; color:#8fa59a; }
+  .card .rnd { flex:none; }
+  .suggest .top { display:flex; align-items:center; justify-content:space-between; }
+  .suggest h2 { margin:0; font:normal 23px/1.2 Georgia,serif; letter-spacing:-.015em; }
+  .suggest .orbline { display:flex; align-items:center; margin:10px 0 16px; font-size:12.5px; color:#9fb4ac; white-space:nowrap; overflow:hidden; }
+  .suggest .orbline b { margin-right:3px; color:#eef2ed; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+  /* the orb itself, a small drop of its own glass, as the board draws it */
+  .suggest .orbline .mini { flex:none; margin:-6px 4px -6px -6px; }
+  .suggest .lab { display:block; margin:0 0 7px; font-size:12px; color:#9fb4ac; }
+  .suggest .words { display:block; width:100%; min-height:76px; resize:none; padding:10px 12px; border-radius:12px; border:1px solid #3b5346; background:rgba(0,0,0,.28);
+                    color:#eef2ed; caret-color:#c2efd0; font:13.5px/1.4 "Segoe UI",sans-serif; user-select:text; -webkit-user-select:text; }
+  .suggest .words::placeholder { color:#7d9188; }
+  /* while a suggestion is on its way: the words held, and Send waiting */
+  .suggest .words[readonly] { color:#b8c8bf; }
+  .acts button:disabled { cursor:default; opacity:.7; }
+  .suggest .acts { justify-content:flex-end; margin-top:12px; }
+  .suggest .acts .hint { margin-right:auto; font-size:11.5px; color:#8fa59a; }
+  .sent { margin-top:13px; padding-top:10px; border-top:1px solid #2a3a33; }
+  .sent h3 { margin:0 0 6px; font-size:11.5px; font-weight:600; color:#9fb4ac; }
+  .sent ul { margin:0; padding:0; list-style:none; }
+  .sent li { display:flex; gap:10px; justify-content:space-between; margin:0 0 4px; font-size:12.5px; }
+  .sent .num { font:10.5px/1.6 Consolas,monospace; color:#8fa59a; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="blob" id="blob" aria-hidden="true"><canvas class="water" id="water"></canvas><div class="face" id="face"></div></div>
+<div id="view"></div>
+<script src="/x/xterm.js"></script>
+<script src="/x/fit.js"></script>
+<script src="/x/water.js"></script>
+<script src="/x/water-loop.js"></script>
+<script src="/web/plain.js"></script>
+<script src="/web/viewer.js"></script>
+<script>
+const T = '__TOKEN__', Q = new URLSearchParams(location.search), AS = ['sat', 'peer', 'card'].includes(Q.get('as')) ? Q.get('as') : 'sat', shell = window.aidinal;
+const $ = s => document.querySelector(s), VIEW = window.AidinalViewerPage, WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
+const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
+const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, DIAMETER = { sat: 440, peer: 116 }, DONE_MOST = 8, HEX = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac';
+let st = { as: AS, tab: 'plain', stop: null }, term = null, fit = null, offset = null, termTimer = 0, busy = false;
+document.body.classList.add('as-' + AS);
+if (Q.has('test')) document.body.classList.add('test');
+
+/* ---------- the water: Brady's drop from lib/water.js, in the helper's or the teammate's own glass, with its state's
+   light. As an orb's does, it moves while it works, and is still otherwise, while hidden, or with reduced motion. ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), pen = $('#water').getContext('2d'), angles = new Map();
+let look = WATER.readLook({}), reduce = 'system', drop = WATER.waterBody(), glass = { color: '', glow: '' }, view = null;
+let phase = 0, stamp = 0, frameId = 0, level = 0, counters = {};
+const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
+const glowOf = s => (s === 'working' ? 'working' : ['question', 'keys', 'failed'].includes(s) ? 'needs' : '');
+const drawsGlass = () => AS !== 'card' || Boolean(document.getElementById('miniGlass'));   // a card's only glass is in its Suggest box
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), working: glass.glow === 'working' && drawsGlass(), energy: WATER.energy(drop) });
+function sizeGlass() {
+  const d = DIAMETER[AS] || DIAMETER.sat;
+  view = WATER.orbView({ open: AS === 'sat', look, diameter: d, side: Math.min(innerWidth, innerHeight) });
+  document.body.style.setProperty('--d', d + 'px'); document.body.style.setProperty('--x', String(view.extent));
+}
+// Nothing is drawn until the first answer gives the glass its colour.
+function drawWater() {
+  if (AS === 'card' || !glass.color) return;
+  const lv = LOOP.LEVELS[level], o = { ...view, diameter: DIAMETER[AS] || DIAMETER.sat, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color,
+    paused: still(), angles: anglesFor(lv.samples) };
+  const points = WATER.drawWater(pen, drop, o);
+  if (glass.glow) WATER.drawGlow(pen, drop, glass.glow, { ...o, points });
+}
+// The teammate's orb in the Suggest box: a small drop of its own glass with its state's light.
+const MINI = 18;
+function drawMini() {
+  if (st.orb && glass.color) VIEW.smallGlass(WATER, $('#miniGlass'), drop, { diameter: MINI, gap: 1.5, blur: 3, width: 1, glow: glass.glow, color: glass.color, phase,
+    index: 0, paused: still(), angles: anglesFor(48), dpr: Math.min(devicePixelRatio || 1, 2) });
+}
+function frame(now) {
+  const began = performance.now();
+  let dt = stamp ? Math.max(0, Math.min(2, (now - stamp) / 16.667)) : 1; stamp = now; phase += dt / 60;
+  while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0 }, s, { jiggle: look.jiggle }); dt -= s; }
+  drawWater(); drawMini();
+  const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
+  if (next.log) console.warn(next.log);
+  frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
+}
+// The loop runs only while something moves, and stops by itself.
+function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
+// A new glass or light is drawn at once, and moves while it works.
+function setGlass(color, glow) {
+  const next = { color: HEX.test(color) ? color : NO_COLOR, glow: glow || '' };
+  if (next.color === glass.color && next.glow === glass.glow) return;
+  glass = next; drawWater(); drawMini(); run();
+}
+// The look from the settings: Jiggle, the open depth, and reduce motion (on, off, or as Windows says).
+function applyLook(l) {
+  const o = l && typeof l === 'object' ? l : {};
+  look = WATER.readLook({ look: o }); reduce = ['on', 'off'].includes(o.reduceMotion) ? o.reduceMotion : 'system';
+  sizeGlass(); drawWater(); drawMini(); run();
+}
+document.addEventListener('visibilitychange', run);
+calm.addEventListener('change', () => { drawWater(); drawMini(); run(); });
+sizeGlass();
+
+/* ---------- drawing: Plain shows the newest done lines that fit, as the orb's does. A face that comes out the same is
+   left as it is, so a selection, the keyboard's place and a click in progress all outlast an answer that changed
+   nothing; a face drawn again gives the keyboard back to the same control. ---------- */
+let drawn = '';
+function paint() {
+  const words = $('#words');
+  if (st.suggest && words) st.suggest = { ...st.suggest, text: words.value };
+  const box = AS === 'sat' ? $('#face') : $('#view'), html = VIEW.render(AS === 'sat' ? { ...st, doneShown: DONE_MOST } : st);
+  if (html !== drawn) {
+    const was = focusOf(box);
+    drawn = html; box.innerHTML = html;
+    if (AS === 'sat') fitDone();
+    refocus(box, was);
+  }
+  if (AS === 'sat') placeTerm();
+  drawMini(); run();
+  if (AS === 'card') fitCard();
+}
+function fitDone() { for (let n = DONE_MOST, el = $('#plain'); el && n > 0 && el.scrollHeight > el.clientHeight + 1; el = $('#plain')) $('#face').innerHTML = VIEW.render({ ...st, doneShown: --n }); }
+function focusOf(box) {
+  const el = document.activeElement;
+  if (!el || !box.contains(el)) return null;
+  return { sel: VIEW.focusSelector({ id: el.id, act: el.dataset.act, dataId: el.dataset.id }), start: el.selectionStart, end: el.selectionEnd };
+}
+function refocus(box, was) {
+  const el = was && was.sel ? box.querySelector(was.sel) : null;
+  if (!el) return;
+  el.focus();
+  if (typeof was.start === 'number' && typeof el.setSelectionRange === 'function') el.setSelectionRange(was.start, was.end);
+}
+let fitted = 0;
+function fitCard() {
+  const c = document.querySelector('.card, .gone'), h = c ? Math.ceil(c.getBoundingClientRect().height) + 14 : 0;
+  if (h && h !== fitted) { fitted = h; call('viewer.fit', { height: h }); }
+}
+
+/* ---------- a helper's read-only Terminal: one read at a time, each from where the last one ended ---------- */
+let screenBox = null;
+function makeTerm() {
+  term = new Terminal({ fontFamily: 'Consolas, monospace', fontSize: 11, lineHeight: 1.1, disableStdin: true, convertEol: true, cursorBlink: false, scrollback: 6000, allowTransparency: true,
+    linkHandler: { activate: (e, uri) => call('link.open', { uri }), allowNonHttpProtocols: true },
+    theme: { background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: 'rgba(0,0,0,0)', selectionBackground: '#3b5346', scrollbarSliderBackground: 'rgba(159,180,172,.16)',
+      scrollbarSliderHoverBackground: 'rgba(159,180,172,.3)', scrollbarSliderActiveBackground: 'rgba(159,180,172,.4)' } });
+  fit = new FitAddon.FitAddon(); term.loadAddon(fit);
+  screenBox = document.createElement('div'); screenBox.className = 'screen'; screenBox.id = 'screen';
+}
+// The face can be drawn again, so the terminal's box is kept aside and put back in it.
+function placeTerm() {
+  if (st.tab !== 'terminal' || !st.sat || st.sat.error) { if (screenBox) screenBox.remove(); return; }
+  if (!term) makeTerm();
+  if (screenBox.parentNode === $('#face')) return;
+  $('#face').append(screenBox);
+  if (!term.element) term.open(screenBox);
+  requestAnimationFrame(() => { try { fit.fit(); } catch { /* not laid out yet */ } });
+}
+const clean = t => String(t).replace(/[\x00-\x1f\x7f]/g, ' ');
+// A read that answers after a later one began writes nothing (the later one writes), so a read never writes twice. A
+// read that failed is tried again, later each time, while the helper runs (VIEW.termNext).
+let termSeq = 0, termFails = 0, termQuiet = 0, termLive = false, headed = false;
+async function readTerm() {
+  clearTimeout(termTimer);
+  if (st.tab !== 'terminal' || !term) return;
+  const seq = ++termSeq, a = await call('sat.terminal', offset === null ? {} : { from: offset });
+  if (seq !== termSeq) return;
+  const failed = !a || Boolean(a.error), running = Boolean(st.sat && st.sat.running);
+  if (!failed) { writeTerm(a); termLive = a.live === true; termQuiet = running || a.text ? 0 : termQuiet + 1; }
+  termFails = failed ? termFails + 1 : 0;
+  const ms = VIEW.termNext({ failed, more: !failed && a.more === true, live: termLive, running, fails: termFails, quiet: termQuiet });
+  if (ms >= 0) termTimer = setTimeout(readTerm, ms);
+}
+// The command once, dimmed, then the output as it comes; a file that got shorter starts again on a new line.
+function writeTerm(a) {
+  if (!headed && a.cmd) term.write('\x1b[2m$ ' + clean(a.cmd) + '\x1b[0m\r\n');
+  if (a.reset) term.write('\r\n');
+  if (a.text) term.write(a.text);
+  if (!headed && !a.text && a.say) term.write('\x1b[2m' + clean(a.say) + '\x1b[0m\r\n');
+  headed = true;
+  if (Number.isInteger(a.offset)) offset = a.offset;
+}
+function showTab(tab) {
+  st.tab = tab === 'terminal' ? 'terminal' : 'plain';
+  paint();
+  if (st.tab === 'terminal') readTerm();
+}
+
+/* ---------- what each button does, one at a time ---------- */
+const stopOf = a => (!a ? null : a.error ? { why: a.error, offer: [] } : a.ask ? { ask: a.ask } : a.ok ? { said: a.said, offer: a.offer || [] } : { why: a.why, offer: a.offer || [] });
+async function stopWith(name, payload) { st.stop = stopOf(await call(name, payload)); paint(); }
+async function act(name, el) {
+  if (busy) return;
+  busy = true;
+  try {
+    if (name === 'close') window.close();
+    else if (name === 'stop') await stopWith('sat.stop', {});
+    else if (name === 'stop-other') await stopWith('sat.stop', { id: el.dataset.id });
+    else if (name === 'stop-orb') await stopWith('sat.stopOrb', {});
+    else if (name === 'stop-orb-yes') await stopWith('sat.stopOrb', { confirm: true });
+    else if (name === 'stop-cancel') { st.stop = null; paint(); }
+    else if (name === 'resume') await stopWith('sat.resume');
+    else if (name === 'suggest') { st.suggest = { open: true, text: '', why: '', said: '' }; paint(); $('#words').focus(); }
+    else if (name === 'suggest-close') { st.suggest = null; paint(); }
+    else if (name === 'send') await send();
+    else if (name === 'start-mine') { const a = await call('peer.startMine'); st = { ...st, said: a && a.ok ? a.said : '', why: a ? a.why || a.error || '' : '' }; paint(); }
+  } finally { busy = false; }
+}
+// A suggestion goes once: while it is on its way Send waits and the box holds its words; they go once it is sent.
+async function send() {
+  const text = $('#words') ? $('#words').value : '';
+  st.suggest = { ...st.suggest, text, sending: true, why: '', said: '' }; paint();
+  const a = await call('peer.suggest', { text }), ok = Boolean(a && a.ok);
+  if (ok && $('#words')) $('#words').value = '';
+  st.suggest = ok ? { open: true, text: '', why: '', said: a.said } : { ...st.suggest, sending: false, why: a ? a.why || a.error || '' : '', said: '' };
+  if (ok) await load();
+  paint();
+}
+document.addEventListener('click', e => {
+  const tab = e.target.closest('[role="tab"]');
+  if (tab) { showTab(tab.id === 'vTerm' ? 'terminal' : 'plain'); return; }
+  const b = e.target.closest('[data-act]');
+  if (b) act(b.dataset.act, b);
+});
+// A teammate's orb at rest opens its card on a click, or with Enter or Space once it has the keyboard.
+const openCard = () => { if (AS === 'peer' && st.person && st.orb) call('peer.open', { person: st.person.id, orb: st.orb.id }); };
+$('#blob').addEventListener('click', openCard);
+if (AS === 'peer') {
+  const b = $('#blob');
+  b.removeAttribute('aria-hidden'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.setAttribute('aria-label', 'A teammate\'s orb. Open it to see what it is doing.');
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCard(); } });
+}
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && AS !== 'peer') { if (st.stop) { st.stop = null; paint(); } else if (st.suggest) { st.suggest = null; paint(); } else window.close(); }
+  // Enter sends through the same guard as a click; a held Enter, or one that ends a word an input method is making, does not.
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target && e.target.id === 'words') { e.preventDefault(); if (!e.repeat) act('send'); }
+  if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't') && AS === 'sat') { e.preventDefault(); showTab(st.tab === 'terminal' ? 'plain' : 'terminal'); }
+});
+// The window is see-through around its glass, its name and its card: there, clicks go to whatever is behind it.
+const SLOP = 10;
+const inBox = (el, x, y) => { const r = el && el.getBoundingClientRect(); return Boolean(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+function onGlass(x, y) {
+  if (AS === 'card') return [...document.querySelectorAll('.card, .gone')].some(el => inBox(el, x, y));
+  const r = $('#blob').getBoundingClientRect();
+  return Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) <= r.width / 2 + SLOP || (AS === 'peer' && inBox($('.tag > span'), x, y));
+}
+if (shell) {
+  let out = false;
+  window.addEventListener('mousemove', e => { const o = !onGlass(e.clientX, e.clientY); if (o !== out && !e.buttons) { out = o; call('viewer.through', { on: o }); } });
+}
+
+/* ---------- what it shows, asked again now and then ---------- */
+async function load() {
+  if (AS === 'sat') {
+    const v = await call('sat.view');
+    if (!v) return;
+    st.sat = v;
+    setGlass(v.color, v.glow);                     // a helper no longer on the map has the plain glass, and no light
+  } else {
+    const p = await call('peer.state');
+    if (!p) return;
+    const keep = { tab: st.tab, suggest: st.suggest, said: st.said, why: st.why, hint: st.hint };
+    st = { ...p, as: AS, ...keep };
+    setGlass(p.color, p.orb ? glowOf(p.orb.state) : '');
+    if (AS === 'peer' && st.orb) $('#blob').setAttribute('aria-label', (st.person ? st.person.name + '\'s orb' : 'A teammate\'s orb') + (st.orb.name ? ', ' + st.orb.name : '') + '. Open it to see what it is doing.');
+  }
+  if (!(st.suggest && document.activeElement === $('#words'))) paint();
+}
+function loop() { load().finally(() => setTimeout(loop, POLL_MS[AS])); }
+// The Suggest box says which key to hold to talk: the dictation program's own, as its hello named it. Its words land
+// where the cursor is, so they go into the box.
+const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
+async function loadHint() {
+  const a = await call('shortcuts.get'), key = a && a.engine && typeof a.engine.talkKey === 'string' ? a.engine.talkKey : '';
+  st = { ...st, hint: key ? 'Hold ' + keyLabel(key) + ' to talk' : '' };
+  if (st.suggest && document.activeElement !== $('#words')) paint();
+}
+if (AS === 'card') loadHint();
+// The look as the page opens comes with the app's state; a change in the settings comes as the look event.
+fetch('/api/state', { headers: { 'x-aidinal': T } }).then(r => (r.ok ? r.json() : null)).then(s => { if (s && s.look) applyLook(s.look); }).catch(() => {});
+if (shell && shell.on) shell.on('look', applyLook);
+window.__viewer = { state: () => st, load, readTerm, showTab };
+loop();
+</script>
+</body>
+</html>
