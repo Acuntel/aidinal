@@ -148,7 +148,10 @@ async function noMainOrb(h, ask, cookie, s) {
 }
 
 // The phone's message waits while the main orb's turn runs, and leaves the queue only once that turn's answer is in.
+// The main orb takes turns only once it is shown: main.js shows it when the app starts, and in the self-check 90-hub
+// shows it later, so the step shows it first, hidden like every window in the check.
 async function strictChat(h, ask, cookie, hub) {
+  if (typeof hub.window === 'function' && !hub.window() && typeof hub.show === 'function') hub.show();
   const said = await hub.say(TURN_WORDS, { from: 'person' });
   h.assert(said && said.ok === true, `The main orb did not take the step's turn: ${JSON.stringify(said)}.`);
   await h.until(() => hub.state().busy === true, { timeout: TURN_START_MS, what: 'the main orb to start its turn' });

@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const { createBus } = require('../lib/parts');
+const phoneStep = require('../smoke/steps/60-phone');
 const { startMain, until } = require('./fixtures/main-orb/stand-ins');
 const { startServer, pairPhone, ask } = require('./fixtures/phone/stand-ins');
 
@@ -58,4 +59,31 @@ test('the phone hears hub.chat from the main orb on the app\'s bus, and a messag
   assert.deepEqual(state.json.chat.map(m => [m.who, m.phone, m.text]), [['you', false, 'First job.'], ['main', false, 'First done.'],
     ['you', true, 'From the phone.'], ['main', false, 'Answer 2.']]);
   assert.deepEqual([state.json.busy, state.json.queued, state.json.main.running], [false, 0, true]);
+});
+
+// The self-check's 60-phone step runs before 90-hub shows the main orb, and the main orb takes turns only once shown.
+test('the self-check\'s strict chat step shows the main orb first, then its message waits for the turn that runs', async t => {
+  let hub = null;
+  const run = startMain(t, { shown: false, ctx: { bus: createBus() } }, (c, n) => {
+    if (n > 1) { c.answer(`Answer ${n}.`); c.finish(0); return; }
+    // The step's own turn ends only once the phone's message waits behind it.
+    const wait = setInterval(() => {
+      if (!hub.chat(200).some(m => m.who === 'phone' && m.queued)) return;
+      clearInterval(wait);
+      c.answer('The turn is done.');
+      c.finish(0);
+    }, 10);
+    t.after(() => clearInterval(wait));
+  });
+  hub = run.hub;
+  run.S.hub = hub;
+  assert.equal(hub.window(), null, 'the main orb is not shown yet, as in the self-check before 90-hub');
+  const { port } = await startServer(t, run.S, { watchMs: WATCH_MS });
+  const { cookie } = await pairPhone(run.S, port);
+  const notes = [];
+  const h = { note: s => notes.push(s), assert: (ok, sentence) => assert.ok(ok, sentence), until: (cond, o = {}) => until(cond, o.what || 'the step') };
+  await phoneStep.strictChat(h, phoneStep.asker(port), cookie, hub);
+  assert.ok(hub.window(), 'the step showed the main orb');
+  assert.deepEqual(notes, ["A message posted from the phone while the main orb was busy waited and arrived after the turn's answer."]);
+  assert.deepEqual(hub.chat().map(m => m.who), ['person', 'main', 'phone', 'main']);
 });
