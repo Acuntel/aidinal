@@ -1,6 +1,6 @@
 // Covort's desktop shell. The Covort home (app.html) leads with the main orb, lists the orbs now running, and starts new
-// ones. Pick a model there and the home steps aside: that orb then lives on the desktop as its own small window. Tap it and it opens into a round terminal that runs the real
-// Claude Code, the same program a terminal tab runs, so everything a tab can do works here.
+// ones. Pick a model there and the home steps aside: that orb then lives on the desktop as its own small round window. Tap it and it opens into a square terminal
+// (a rectangle once a corner is dragged) that runs the real Claude Code, the same program a terminal tab runs, so everything a tab can do works here.
 // Later packages add to the shell through ctx instead of editing this file: parts in parts/, doors, pages, routes,
 // menus, layouts and the bus. Every window comes from lib/windows.js.
 'use strict';
@@ -25,7 +25,6 @@ const { createDoors, createSender } = require('./lib/doors');
 
 const ROOT = __dirname;
 const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8'));
-const SIZES = [460, 540, 640];             // the open orb's side: small, normal, large
 const SMOKE = process.env.AIDINAL_SMOKE === '1';   // a hidden self-check: nothing is shown on screen
 const BEAT_MS = 300;                       // how often each orb's state and session start are looked at
 const READY_WAIT_MS = 20000;               // words wait this long for a session before the orb shows its terminal
@@ -48,7 +47,8 @@ const PREFS = path.join(DATA, 'orbs.json');
 const asObject = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 let saved = asObject(atomic.readJson(PREFS, {}));          // where each model's orb was, and which orbs were open
 const keep = () => { try { fs.writeFileSync(PREFS, JSON.stringify(saved)); } catch { } };
-const remember = r => { saved = { ...saved, [r.id]: { cx: r.cx, cy: r.cy, size: r.size, pin: !!r.pin } }; keep(); };
+// Each model's place, its open size (w and h; size is the width, as older versions read it) and its pin.
+const remember = r => { const s = placeLib.sidesOf(r); saved = { ...saved, [r.id]: { cx: r.cx, cy: r.cy, size: s.w, w: s.w, h: s.h, pin: !!r.pin } }; keep(); };
 
 // This computer, read by prepare() once the single-instance lock is held: its config, the tools found on it, the work
 // folder, and the hook settings and rules generated for orbs. The start gate checks again before each orb start and
@@ -123,6 +123,7 @@ const ctx = {
   openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, flipToTerminal, hub: null,
 };
 ctx.doors.handle('app.ping', '*', () => 'pong');
+ctx.doors.handle('orb.resize', ['orb'], (payload, caller) => cornerDrag(caller && caller.rec, payload));
 
 // ---------- windows: what kind each one is, and which orb it belongs to ----------
 function hubWindow() { try { return ctx.hub && typeof ctx.hub.window === 'function' ? ctx.hub.window() : null; } catch { return null; } }
@@ -277,14 +278,15 @@ function showPicker() {
 }
 
 // Where a new orb goes and how big it opens: given, else where this model's orb was last (unless one is already open),
-// else the middle of the screen, a little further along for each orb already open.
+// else the middle of the screen, a little further along for each orb already open. It opens at this model's last size
+// ({w, h}; an old size is a square), else a 540 square.
 function orbPlace(id, opt) {
   const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const was = asObject(saved[id]), twin = [...orbs.values()].some(o => o.id === id), n = orbs.size;
   const pick = (given, before, fallback) => (Number.isFinite(given) ? given : Number.isFinite(before) && !twin ? before : fallback);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
   return {
-    size: SIZES.includes(was.size) ? was.size : SIZES[1], pin: !!was.pin,
+    sides: placeLib.sidesFrom(was, wa), pin: !!was.pin,
     cx: clamp(pick(opt.cx, was.cx, wa.x + wa.width / 2 + n * 44), wa.x + 60, wa.x + wa.width - 60),
     cy: clamp(pick(opt.cy, was.cy, wa.y + wa.height / 2 + n * 26), wa.y + 60, wa.y + wa.height - 60),
   };
@@ -313,7 +315,7 @@ function openOrb(id, opt = {}) {
   const at = orbPlace(id, opt);
   const win = orbWindow(id, at, opt);
   const key = id + '#' + (++seq), same = [...orbs.values()].filter(o => o.id === id).length;
-  const rec = { win, id, key, orbId, dir, size: at.size, pin: at.pin, name: '', boardName: modelOf(id).name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null,
+  const rec = { win, id, key, orbId, dir, sides: at.sides, size: at.sides.w, pin: at.pin, name: '', boardName: modelOf(id).name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null,
     session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy,
     stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0 };
   orbs.set(key, rec);
@@ -361,8 +363,9 @@ function reopenable() {
 
 // Open or fold an orb around its own middle, in the bounds lib/place.js gives its mode. A part's layout that fails is
 // reported once, and the orb takes today's bounds instead.
+const areaAt = rec => screen.getDisplayNearestPoint({ x: Math.round(rec.cx), y: Math.round(rec.cy) }).workArea;
 function place(rec) {
-  const area = screen.getDisplayNearestPoint({ x: Math.round(rec.cx), y: Math.round(rec.cy) }).workArea;
+  const area = areaAt(rec);
   let b;
   try { b = placeLib.bounds(rec, area, ctx.layouts); }
   catch (e) { problem(e.message); b = placeLib.bounds({ ...rec, mode: rec.mode === 'open' ? 'open' : 'small' }, area); }
@@ -584,9 +587,43 @@ function openMock(rec) {
 }
 
 function setPin(rec, on) { rec.pin = !!on; rec.win.setAlwaysOnTop(rec.pin, 'floating'); remember(rec); if (!rec.win.isDestroyed()) rec.win.webContents.send('orb-pin', rec.pin); }
-function resize(rec, step) {
-  const i = Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(rec.size) + step)); if (SIZES[i] === rec.size) return;
-  rec.size = SIZES[i]; if (rec.mode === 'open') place(rec); remember(rec);
+
+// ---------- an open orb's size: square by default, a rectangle once a corner is dragged (lib/place.js, lib/resize.js) ----------
+const sameSides = (a, b) => a.w === b.w && a.h === b.h;
+// New sides for an orb (rec.size keeps its width for older readers): an open one takes them at once; both remember them.
+function setSides(rec, sides) {
+  if (sameSides(sides, placeLib.sidesOf(rec))) return;
+  Object.assign(rec, { sides, size: sides.w });
+  if (rec.mode === 'open') place(rec);
+  remember(rec);
+}
+// The menu's bigger (+1) and smaller (-1) scale both sides, the ratio kept; square makes both their average.
+const resize = (rec, step) => setSides(rec, placeLib.scaledSides(rec, step, areaAt(rec)));
+const squareUp = rec => setSides(rec, placeLib.squaredSides(rec, areaAt(rec)));
+
+const RESIZE_SAY = Object.freeze({ notOpen: 'Only an open orb can be resized, so it was left as it was.', notSizing: 'The orb was not being resized from that corner, so it was left as it was.',
+  noOrb: 'This door answers only an orb\'s own window.' });
+// The orb.resize door: the page sends a corner drag (start, then moves at most once a frame, then end, each with the
+// screen px moved since the press); the shell sets the window's bounds, keeps rec.cx and rec.cy its middle, and
+// remembers the size at the end. Answers the glass's new size.
+function cornerDrag(rec, payload) {
+  if (!rec || rec.win.isDestroyed()) return { error: RESIZE_SAY.noOrb };
+  if (rec.mode !== 'open') return { error: RESIZE_SAY.notOpen };
+  const drag = placeLib.readDrag(payload);
+  if (drag.error) return drag;
+  if (drag.phase === 'start') {
+    const b = rec.win.getBounds();
+    Object.assign(rec, { cx: b.x + b.width / 2, cy: b.y + b.height / 2, sizing: { corner: drag.corner, start: placeLib.glassIn(b, rec.pad), area: areaAt(rec) } });
+    return { ok: true, ...placeLib.glassOf(rec), square: placeLib.isSquare(rec) };
+  }
+  const s = rec.sizing;
+  if (!s || s.corner !== drag.corner) return { error: RESIZE_SAY.notSizing };
+  const got = placeLib.dragTo({ start: s.start, drag, area: s.area, pad: rec.pad });
+  if (got.error) return got;
+  Object.assign(rec, { sides: got.sides, size: got.sides.w, cx: got.cx, cy: got.cy });
+  rec.win.setBounds(got.bounds);
+  if (drag.phase === 'end') { rec.sizing = null; remember(rec); }
+  return { ok: true, ...placeLib.glassOf(rec), square: got.square };
 }
 const modeFor = mode => (mode === 'open' || mode === 'small' ? mode : typeof mode === 'string' && typeof ctx.layouts[mode] === 'function' ? mode : 'small');
 
@@ -604,14 +641,22 @@ function partItems(list, rec) {
   return items.filter(good).map(item => menuItem(item, rec));
 }
 const separator = () => ({ type: 'separator' });
+// Bigger and smaller scale both sides by one step; "Make this orb square" shows only when it is not square.
+function sizeItems(r) {
+  const area = areaAt(r), now = placeLib.sidesOf(r), can = step => !sameSides(placeLib.scaledSides(r, step, area), now);
+  return [
+    { label: 'Make this orb bigger', enabled: can(1), click: () => resize(r, 1) },
+    { label: 'Make this orb smaller', enabled: can(-1), click: () => resize(r, -1) },
+    ...(placeLib.isSquare(r) ? [] : [{ label: 'Make this orb square', click: () => squareUp(r) }]),
+  ];
+}
 function orbMenu(r) {
   const added = partItems(ctx.menus.orb, r);
   return [
     { label: 'Keep on top of other windows', type: 'checkbox', checked: r.pin, click: () => setPin(r, !r.pin) },
     { label: 'Minimize to the taskbar', click: () => { if (!r.win.isDestroyed()) r.win.minimize(); } },
     separator(),
-    { label: 'Make this orb bigger', enabled: r.size < SIZES[SIZES.length - 1], click: () => resize(r, 1) },
-    { label: 'Make this orb smaller', enabled: r.size > SIZES[0], click: () => resize(r, -1) },
+    ...sizeItems(r),
     ...(added.length ? [separator(), ...added] : []),
     separator(),
     { label: 'Open another model', click: showPicker },

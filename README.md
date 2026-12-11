@@ -128,6 +128,7 @@ tailscale serve --https=8443 off
 | `lib/model-pick.js` | Which model a new orb runs, picked from what each model is good at among the connected ones. |
 | `lib/needs.js` | The Needs you list, saved to needs.json. |
 | `lib/notes.js` | Saved notes in the private repo, one file per note, as docs/notes-format.md describes. |
+| `lib/orb-frame.js` | An open orb's square or rectangle laid out from its window: the glass, the face, the corner grips and the drag. |
 | `lib/orb-keys.js` | What a key press in an orb does, from the shortcuts file and the dictation program's keys. |
 | `lib/orb-look.js` | An orb's title under its glass, and how its state looks on its outline: mint breathing while it works, orange when it needs you. |
 | `lib/orb-name.js` | An orb's name, project then current idea, and when it changes. |
@@ -238,7 +239,9 @@ tailscale serve --https=8443 off
 | `test/main-orb-part.test.js` | The main orb in the shell. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
 | `test/needs.test.js` | The Needs you list. |
+| `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
+| `test/orb-resize.test.js` | An open orb resized from a corner and from its menu, and its size remembered. |
 | `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
 | `test/no-user-paths.test.js` | No user folder path in any tracked file. |
 | `test/paths.test.js` | Tools and folders found on any computer. |
@@ -253,6 +256,7 @@ tailscale serve --https=8443 off
 | `test/resize.test.js` | An open orb's glass resized from its corners and from its menu. |
 | `test/routes-auth.test.js` | The checks every request passes, and the route table. |
 | `test/rules-file.test.js` | The rules files filled in. |
+| `test/sat-sprites.test.js` | The satellites' water drops drawn in a page. |
 | `test/satellite-model.test.js` | Satellites as water drops. |
 | `test/satellite-tools.test.js` | Satellites in the status, their transcripts, and how one is stopped. |
 | `test/seams.test.js` | Parts, doors, events, and main.js started under plain Node. |
