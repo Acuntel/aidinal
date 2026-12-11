@@ -1,12 +1,14 @@
 'use strict';
 // The water orb, rendered hidden (see tools/render/harness.js):
-//   bench.json     300 frames of the open 540 orb being dragged while words arrive, with 5 small drops drawn beside it
-//   orb-open.png   the open orb while someone talks, at the open depth Sam and Brady approve
-//   orb-small.png  small orbs idle, working, done, waiting on you and listening
+//   bench.json     300 frames of the open 540 orb (a square) being dragged while words arrive, with 5 small drops beside it
+//   orb-open.png   the open square while someone talks, at the open depth Sam and Brady approve
+//   orb-rect.png   the same orb after its bottom right corner was dragged into a rectangle, the grip's mark showing
+//   orb-small.png  small round orbs idle, working, done, waiting on you and listening
 //   picker.png     the Covort home's water drops
 //   mock.png       Brady's voice-orb-mock.html as his own code draws it, to set beside the others
-// It also checks the glow's strength just past the line, the home under reduced motion, and that the kit refuses
-// whatever would put a native window on screen.
+// It also checks the glow's strength just past the line, the corner drag (sent at most once a frame, the terminal
+// refitted to the new size), the home under reduced motion, and that the kit refuses whatever would put a native window
+// on screen.
 // The bench draws its five small drops in the open orb's own page, so one page does the work of six drops each frame.
 // Frames reach the harness as GPU textures there, so the timing is the page's and not the cost of copying pictures.
 const BENCH = Object.freeze({ frames: 300, warmup: 60, drops: 5, size: 540, dragUntil: 240, wordEvery: 18, jsMean: 6, jsP99: 12, paintMedian: 17.5, paintMax: 50, long: 33.4 });
@@ -126,15 +128,15 @@ async function bench(kit) {
 }
 
 // Runs in a page: how strong an orb's glow is just past its line, read from the water canvas's own pixels. Along 16
-// rays from the drop's centre, the line's outer edge is the last pixel at full strength; the glow is read 2 px and
-// 20 px further out, and the median of the rays is kept.
+// rays from the glass's centre (the canvas's, round a drop, a square or a rectangle), the line's outer edge is the last
+// pixel at full strength; the glow is read 2 px and 20 px further out, and the median of the rays is kept.
 function glowAt(canvas, dpr) {
-  const n = canvas.width, data = canvas.getContext('2d').getImageData(0, 0, n, n).data, mid = n / 2, near = [], far = [];
+  const w = canvas.width, h = canvas.height, data = canvas.getContext('2d').getImageData(0, 0, w, h).data, mx = w / 2, my = h / 2, near = [], far = [];
   for (let k = 0; k < 16; k++) {
     const a = k * Math.PI / 8;
-    const alpha = d => { const x = Math.round(mid + d * Math.cos(a)), y = Math.round(mid + d * Math.sin(a)); return x >= 0 && y >= 0 && x < n && y < n ? data[(y * n + x) * 4 + 3] / 255 : 0; };
+    const alpha = d => { const x = Math.round(mx + d * Math.cos(a)), y = Math.round(my + d * Math.sin(a)); return x >= 0 && y >= 0 && x < w && y < h ? data[(y * w + x) * 4 + 3] / 255 : 0; };
     let edge = 0;
-    for (let d = 0; d < mid; d++) if (alpha(d) >= 0.9) edge = d;
+    for (let d = 0; d < Math.hypot(mx, my); d++) if (alpha(d) >= 0.9) edge = d;
     near.push(alpha(edge + 2 * dpr)); far.push(alpha(edge + 20 * dpr));
   }
   const median = list => Math.round([...list].sort((x, y) => x - y)[list.length >> 1] * 1000) / 1000;
@@ -159,6 +161,58 @@ async function openOrb(kit) {
   const problem = glowProblem('listening', glow);
   if (problem) kit.fail('On the open orb, ' + problem + '.');
   return { shot: shot.file, glow, loopStopsAtRest: rest };
+}
+
+// The corner drag: the bottom right grip pulled 242 px right and 88 px up over 20 frames, three pointer moves a frame.
+const RECT = Object.freeze({ frames: 20, dx: 242, dy: -88, width: 830, height: 530, glass: { w: 760, h: 430 } });
+
+// Runs in the page: presses the bottom right grip and moves it in-page (never OS input) three times a frame, counting
+// what the page sent the shell's orb.resize door each frame. The grip stays held, so its mark shows; release() lets go.
+function dragGrip(cfg) {
+  const g = document.querySelector('.grip[data-corner="se"]'), r = g.getBoundingClientRect(), x = r.left + 10, y = r.top + 10;
+  const sent = () => window.__render.calls.filter(c => c[0] === 'call' && c[1] === 'orb.resize').map(c => c[2]);
+  const fire = (type, el, dx, dy) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 31, pointerType: 'mouse', isPrimary: true,
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x + dx, clientY: y + dy, screenX: 900 + dx, screenY: 500 + dy }));
+  const cols = term ? term.cols : 0;
+  window.__grip = { release: () => { fire('pointerup', window, cfg.dx, cfg.dy); return sent(); } };
+  fire('pointerdown', g, 0, 0);
+  return new Promise(resolve => {
+    let f = 0;
+    const perFrame = [];
+    const step = () => {
+      const before = sent().length, n = cfg.frames * 3;
+      for (let k = 1; k <= 3; k++) fire('pointermove', window, (f * 3 + k) * cfg.dx / n, (f * 3 + k) * cfg.dy / n);
+      requestAnimationFrame(() => { perFrame.push(sent().length - before); if (++f < cfg.frames) step(); else resolve({ cols, perFrame, sent: sent(), on: g.classList.contains('on') }); });
+    };
+    step();
+  });
+}
+
+// The open square dragged into a rectangle by its corner: the page sends the drag, and the window takes the size the
+// shell gives it (here set by the screen, as main.js sets it); the page lays itself out again from it.
+async function rectOrb(kit) {
+  const page = await openPage(kit, false);
+  await page.until(OPENED);
+  await page.js("window.__render.emit('state', 'done'); true");
+  await page.wait(300);
+  const drag = await page.js('(' + dragGrip.toString() + ')(' + JSON.stringify(RECT) + ')');
+  page.win.setContentSize(RECT.width, RECT.height);
+  await page.until('pane && pane.glass.w === ' + RECT.glass.w + ' && pane.glass.h === ' + RECT.glass.h);
+  await page.wait(500);   // the terminal refits at most every 100 ms and once at the end
+  const shot = await page.shot('orb-rect.png'), glow = await page.js(glowIn('window'));
+  const after = await page.js("({ cols: term.cols, face: (r => [r.width, r.height])(document.querySelector('#face').getBoundingClientRect()), sent: window.__grip.release() })");
+  page.close();
+  const moves = drag.sent.filter(p => p.phase === 'move'), last = moves[moves.length - 1] || {}, end = after.sent[after.sent.length - 1] || {};
+  const problems = [
+    drag.sent[0] && drag.sent[0].phase === 'start' && drag.sent[0].corner === 'se' ? '' : 'the drag did not start from the bottom right corner',
+    drag.perFrame.every(n => n <= 1) ? '' : 'the page sent more than one move a frame (' + drag.perFrame.join(',') + ')',
+    Math.round(last.dx) === RECT.dx && Math.round(last.dy) === RECT.dy ? '' : 'the last move was not where the pointer went',
+    end.phase === 'end' ? '' : 'letting go sent no end',
+    drag.on ? '' : 'the grip did not show it was held',
+    after.cols > drag.cols ? '' : 'the terminal did not refit to the wider glass (' + drag.cols + ' to ' + after.cols + ' columns)',
+    glowProblem('done', glow)].filter(Boolean);
+  if (problems.length) kit.fail('Dragging a corner: ' + problems.join('; ') + '.');
+  return { shot: shot.file, perFrame: drag.perFrame, moves: moves.length, cols: [drag.cols, after.cols], face: after.face, glow };
 }
 
 // Someone talking: the white listening glow and a word about every quarter second, as LocalFlow sends them.
@@ -340,6 +394,7 @@ module.exports = async function orb(kit) {
   const numbers = await bench(kit);
   const open = await openOrb(kit);
   if (open.loopStopsAtRest < 0) kit.fail('The open orb kept drawing after everything was still.');
+  const rect = await rectOrb(kit);
   const small = await smallOrbs(kit), pick = await picker(kit), still = await pickerStill(kit), drawn = await mock(kit);
-  return { bench: numbers, open, small, picker: pick, reducedMotion: still, mock: drawn, lockdown: await lockdown(kit) };
+  return { bench: numbers, open, rect, small, picker: pick, reducedMotion: still, mock: drawn, lockdown: await lockdown(kit) };
 };

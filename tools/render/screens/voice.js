@@ -1,16 +1,20 @@
 'use strict';
-// The listening look while someone talks, rendered hidden (see tools/render/harness.js): a small orb, an open orb and
-// the main orb, each at silence, at a normal voice and at a loud voice, plus each under reduced motion with a loud voice.
+// The listening look while someone talks, rendered hidden (see tools/render/harness.js): a small round orb, an open
+// square, an open rectangle (a corner dragged) and the main orb, each at silence, at a normal voice and at a loud voice,
+// plus each under reduced motion with a loud voice.
 //   voice-<surface>-<silence|normal|loud>.png   the water as the voice moves it
 //   voice.json                                  how much the skin moved at each level, and the swell under reduced motion
 //   holds.json                                  holding still anywhere talks on the main orb, a small orb, an open orb in
-//                                               Terminal and in Plain, and a Suggest card, but not on a control or when moving
+//                                               Terminal and in Plain, an open rectangle and a Suggest card, but not on a
+//                                               control (a corner grip is one) or when moving
 // No microphone is opened: each page's getUserMedia is replaced, before its own scripts run, with a stream made in the
 // page from a level track shaped like speech (levels.json, 60 values a second: syllables about 4 a second, a short
 // breath every 1.6 s, at a normal or a loud peak; silence is a quiet room). The page meters that stream with its own
 // code (lib/voice-meter.js), exactly as it meters a microphone, and nothing is played, kept or sent.
 const SMALL = Object.freeze({ width: 230, height: 204 });
+// main.js: an open orb's window is its glass plus 70 wide and plus 100 high; the 540 square's glass is 518.
 const OPEN = Object.freeze({ width: 588, height: 618, glass: 518 });
+const RECT = Object.freeze({ width: 830, height: 530, glass: 760 });
 const HUB = 580;
 const FPS = 60, SECONDS = 8, LISTEN_MS = 1400, SAMPLE_FRAMES = 90;
 const LEVELS = Object.freeze({ silence: { room: -62, peak: -62 }, normal: { room: -62, peak: -24 }, loud: { room: -62, peak: -12 } });
@@ -69,6 +73,8 @@ function hubShell() {
 const SURFACES = Object.freeze([
   { name: 'small', path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, ready: "!!window.__render && document.querySelector('#water').width > 0" },
   { name: 'open', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass,
+    ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
+  { name: 'rect', path: '/orb?id=sonnet&open&test', width: RECT.width, height: RECT.height, glass: RECT.glass,
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
   { name: 'hub', path: '/hub?test', width: HUB, height: HUB, hub: true, ready: "!!window.__render && document.querySelectorAll('#talk .msg').length === 2" },
 ]);
@@ -149,15 +155,19 @@ function tryHold(sel, move, ms) {
   }, ms));
 }
 
+const readyOf = name => SURFACES.find(s => s.name === name).ready;
 const HOLDS = Object.freeze([
-  { name: 'main orb', path: '/hub?test', width: HUB, height: HUB, hub: true, ready: SURFACES[2].ready, tries: [
+  { name: 'main orb', path: '/hub?test', width: HUB, height: HUB, hub: true, ready: readyOf('hub'), tries: [
     ['the chat', '#talk', false, true], ['the head', '.title', false, true], ['Needs you', '.asks h2', false, true], ['the chat, moving', '#talk', true, false],
     ['the message box', '#box', false, false], ['the hide button', '#hide', false, false], ['the space menu', '#space', false, false]] },
-  { name: 'small orb', path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, ready: SURFACES[0].ready, wait: 2000, tries: [['the glass', '#blob', false, true]] },
-  { name: 'open orb in Terminal', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass, ready: SURFACES[1].ready, tries: [
-    ['the terminal', '#screen', false, true], ['the terminal, moving', '#screen', true, false], ['the Plain tab', '#vPlain', false, false], ['the close button', '#close', false, false]] },
-  { name: 'open orb in Plain', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass, ready: SURFACES[1].ready, plain: true, tries: [
+  { name: 'small orb', path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, ready: readyOf('small'), wait: 2000, tries: [['the glass', '#blob', false, true]] },
+  { name: 'open orb in Terminal', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass, ready: readyOf('open'), tries: [
+    ['the terminal', '#screen', false, true], ['the terminal, moving', '#screen', true, false], ['the Plain tab', '#vPlain', false, false], ['the close button', '#close', false, false],
+    ['a corner grip', '.grip[data-corner="se"]', false, false]] },
+  { name: 'open orb in Plain', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass, ready: readyOf('open'), plain: true, tries: [
     ['the Plain face', '#plainwrap', false, true], ['the box', '#box', false, false], ['the Terminal tab', '#vTerm', false, false]] },
+  { name: 'open rectangle in Plain', path: '/orb?id=sonnet&open&test', width: RECT.width, height: RECT.height, glass: RECT.glass, ready: readyOf('rect'), plain: true, tries: [
+    ['the Plain face', '#plainwrap', false, true], ['the head row', '.lead b', false, true], ['the top left grip', '.grip[data-corner="nw"]', false, false], ['the fold button', '#fold', false, false]] },
   { name: 'Suggest card', path: '/viewer?as=card&test', width: 380, height: 440, card: true, ready: "!!document.querySelector('.card [data-act=\"suggest\"]')", tries: [
     ['the orb line', '.orbline', false, true], ['the card, moving', '.orbline', true, false], ['the words box', '#words', false, false], ['the Send button', '[data-act="send"]', false, false]] },
 ]);
