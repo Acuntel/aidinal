@@ -111,6 +111,38 @@ test('taskAfter: a question or a choice in natural words keeps the task', () => 
   }
 });
 
+// Covort's own lines, made by the modules that type them, so the openings this rule knows cannot drift from them.
+function covortLines() {
+  const { planStop } = require('../lib/stop-plan.js');
+  const accountSwitch = require('../lib/account-switch.js');
+  const needs = require('../lib/needs.js');
+  const stop = planStop({ id: 's1', kind: 'shell', state: 'running', bg: true, taskId: 'bash_7' }, { id: 'o1', satellites: [] });
+  assert.equal(stop.how, 'ask-orb');
+  const summary = accountSwitch.plan({ canResume: false, status: { name: 'Shop: prices', done: ['Wired the totals.'], doing: 'Moving the tax row' } });
+  const generic = accountSwitch.plan({ canResume: true, status: {} });
+  return [stop.text, summary.words, generic.words, needs.suggestWords('Shop'), needs.suggestWords(''), 'Continue where you left off.'];
+}
+
+test('Covort\'s own typed lines are replies: the Stop text, the moved-chat summary, the Suggest words and the restore line', () => {
+  const lines = covortLines();
+  assert.ok(lines.every(l => typeof l === 'string' && l.length > 20), 'each module gives its real text');
+  for (const line of lines) {
+    assert.equal(isReply(line), true, line);
+    assert.equal(taskAfter(WORK, line), WORK, line);
+  }
+});
+
+test('the openings come from the modules that write them', () => {
+  const { STOP_OPENING } = require('../lib/stop-plan.js');
+  const { MOVED } = require('../lib/account-switch.js');
+  const { SUGGEST_OPENING, suggestWords } = require('../lib/needs.js');
+  assert.ok(covortLines()[0].startsWith(STOP_OPENING));
+  assert.ok(covortLines()[1].startsWith(MOVED));
+  assert.ok(suggestWords('Shop').startsWith(SUGGEST_OPENING));
+  assert.equal(suggestWords('Shop'), 'Another of my orbs, Shop, needs the same files. Tell me when they are free.');
+  assert.equal(suggestWords(''), 'Another of my orbs, one of yours, needs the same files. Tell me when they are free.');
+});
+
 test('the orb name and the board use this one rule', () => {
   assert.equal(require('../lib/orb-name.js').isReply, isReply);
 });

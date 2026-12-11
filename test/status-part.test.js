@@ -491,6 +491,18 @@ test('words a line only shows lose the characters no one can see, so the line is
   assert.ok(note && note.detail.length <= 600 && !needsLib.HIDDEN.test(note.detail), 'a cut never leaves half a pair');
 });
 
+test('Suggest with no words of its own types the words lib/needs.js gives, which the reply rule knows as Covort\'s own', () => {
+  const t = H.setup();
+  const { b, held } = overlapPair(t);
+  held();
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  t.ctx.needs.act(line.id, 'suggest', '');
+  assert.equal(t.typed.length, 1);
+  assert.equal(t.typed[0].words, needsLib.suggestWords(line.orbName));
+  assert.equal(require('../lib/short-reply.js').isReply(t.typed[0].words), true);
+});
+
 test('Suggest needs another of your own orbs that is open: for a closed one the line stays and says so, and a teammate\'s line has no Suggest', () => {
   const t = H.setup();
   const { a, b, held } = overlapPair(t);

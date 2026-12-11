@@ -712,7 +712,7 @@ function seeOrb(state, line) {
 function suggest(state, line, words) {
   const t = line.data.own === true ? trackerByOrb(state, str(line.data.other)) : null;
   if (!t) return '';
-  const said = plain(words, WORDS_MAX) || `Another of my orbs, ${shortName(line.orbName) || 'one of yours'}, needs the same files. Tell me when they are free.`;
+  const said = plain(words, WORDS_MAX) || needsLib.suggestWords(shortName(line.orbName));
   return state.ctx.typeWhenReady(t.rec, said, {});
 }
 

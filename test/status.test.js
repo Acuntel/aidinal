@@ -48,6 +48,19 @@ test('a short reply keeps the orb\'s task and name, and a new piece of work rena
   assert.equal(s3.name, 'Add the storm items to the price book');
 });
 
+test('Covort\'s own typed lines keep the orb\'s task and name: Stop, a fresh-start account switch and Suggest', () => {
+  const { keep } = require('../lib/redact.js');
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const s1 = fold([ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
+  const stop = require('../lib/stop-plan.js').planStop({ id: 's1', kind: 'shell', state: 'running', bg: true, taskId: 'bash_7' }, { id: 'o1', satellites: [] });
+  const moved = require('../lib/account-switch.js').plan({ canResume: false, status: { name: s1.name, done: ['Moved the tax row.'] } });
+  const suggest = require('../lib/needs.js').suggestWords('Shop');
+  for (const line of [stop.text, moved.words, suggest]) {
+    const s2 = fold([ev('prompt', { task: keep(line, 160) }), ev('stop', {})], s1);
+    assert.deepEqual([s2.name, s2.local.task], ['Fix the layout of the estimates tab so it', work], line);
+  }
+});
+
 test('main agent: pre gives doing and post counts a step', () => {
   const s1 = fold([ev('session', { session: 's1', source: 'startup' }), ev('prompt', { task: 'Wire quantities' }), ev('pre', { id: 't1', tool: 'Read', say: 'Reading the room scan' })]);
   assert.equal(s1.doing, 'Reading the room scan');
