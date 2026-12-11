@@ -1,10 +1,11 @@
 'use strict';
-// The picker lists the models and marks as ready to pick only the ones that are connected now; a click on a local model
-// that is not on this computer asks first, and nothing is downloaded before a Yes. For that, Ollama is a stand-in on
-// 127.0.0.1 for this step only, with one small model on its disk. Picking a model closes the picker and puts that orb on
-// the desktop, open, with Claude Code running in it. The orb's name never names a program, the star pins it and lets
-// it go, folding keeps Claude Code running, and its own close button closes it. Nothing is typed into Claude Code: with
-// the real one, the orb meets its first question in a temp folder and leaves it unanswered.
+// The home (the picker window) lists the models under Start a new orb and marks as ready to pick only the ones that are
+// connected now; a click on a local model that is not on this computer asks first, and nothing is downloaded before a
+// Yes. For that, Ollama is a stand-in on 127.0.0.1 for this step only, with one small model on its disk. Picking a model
+// hides the home, which stays there to come back, and puts that orb on the desktop, open, with Claude Code running in it.
+// The orb's name never names a program, the star pins it and lets it go, folding keeps Claude Code running, and its own
+// close button closes it. Nothing is typed into Claude Code: with the real one, the orb meets its first question in a
+// temp folder and leaves it unanswered.
 const http = require('http');
 const { isProgramTitle } = require('../../lib/windows');
 
@@ -82,7 +83,8 @@ async function pick(h) {
     await asksBeforeDownload(h, picker, ollama);
     await h.js(picker, `window.aidinal.pick(${JSON.stringify(MODEL)}); 1`);
     const rec = await h.until(() => [...ctx.orbs.values()].find(r => r.id === MODEL), { what: 'the picked orb' });
-    await h.until(() => picker.isDestroyed(), { what: 'the picker to close' });
+    // The home steps aside for the new orb but stays reachable: the same window comes back from the tray or Home.
+    h.assert(!picker.isDestroyed() && ctx.showPicker() === picker, 'Picking a model closed the home for good.');
     h.assert(ctx.kindOf(rec.win) === 'orb', 'The orb window was not made by the window factory.');
     return rec;
   } finally {

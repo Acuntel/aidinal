@@ -58,7 +58,7 @@ tailscale serve --https=8443 off
 
 | File | What it is |
 |---|---|
-| `main.js` | The desktop shell: the picker, each orb's window and its Claude Code, the tray, the start gate, and the ctx that parts add to. |
+| `main.js` | The desktop shell: the Covort home's window, each orb's window and its Claude Code, the tray, the start gate, and the ctx that parts add to. |
 | `preload.js` | The only way a page reaches the shell: call and on for the doors, and the orb's and the picker's own channels. |
 | `server.js` | The loopback server on 127.0.0.1: the pages, their state and events, the routes parts add, and the word feed. |
 | `hook.js` | What Claude Code runs from its hooks inside an orb, one step word at a time; lib/hook-run.js does the work. |
@@ -215,6 +215,7 @@ tailscale serve --https=8443 off
 | `test/guard.test.js` | The Approve guard, run without a window. |
 | `test/home-model.test.js` | What the Covort home shows, and how it opens Settings at a section. |
 | `test/home-part.test.js` | The Covort home's doors and the changes that tell it to read again. |
+| `test/home-shell.test.js` | The Covort home opens at the start, comes back from the tray, and only steps aside when a model is picked. |
 | `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
