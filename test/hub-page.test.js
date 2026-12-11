@@ -198,6 +198,25 @@ test('the page drags a grip through the resize doors, at most once a frame, and 
   assert.match(s, /window\.addEventListener\('resize', sizeWater\)/, 'the page lays itself out again from its new size');
 });
 
+test('a grip dragged away and back to where it was pressed sends that place, so the size saved is the one shown', () => {
+  const source = ['let sizing = null, sizePending = false; const sent = []; const call = (name, payload) => sent.push([name, payload]);', pageFunction('sendSize'),
+    'this.out = { sendSize, sent, hold: s => { sizing = s; }, now: () => sizing };'].join('\n');
+  const sandbox = {};
+  vm.runInNewContext(source, sandbox);
+  const { sendSize, sent, hold, now } = sandbox.out;
+  hold({ dx: 0, dy: 0, square: false, sent: [0, 0, false] });
+  sendSize();
+  assert.equal(sent.length, 0, 'nothing moved yet, nothing sent');
+  hold({ ...now(), dx: 40, dy: -25 });
+  sendSize();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.pop())), ['hub.resize.drag', { dx: 40, dy: -25, square: false }]);
+  hold({ ...now(), dx: 0, dy: 0 });
+  sendSize();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.pop())), ['hub.resize.drag', { dx: 0, dy: 0, square: false }], 'back at the press is a place too');
+  sendSize();
+  assert.equal(sent.length, 0, 'the same place is sent once');
+});
+
 test('the head, Needs you, the chat and the box stand apart, with less space under a heading than above it', () => {
   const head = px('padding-bottom', '.head'), rule0 = sides('margin', '.rule'), boxTop = px('margin-top', '.box');
   assert.ok(head >= 12, `the head is ${head} px above Needs you`);
