@@ -294,7 +294,7 @@ tailscale serve --https=8443 off
 | `smoke/steps/20-status.js` | The status part with the fake Claude Code. |
 | `smoke/steps/22-satellites.js` | Satellites from what the fake Claude Code wrote. |
 | `smoke/steps/30-plain.js` | The orb's Plain face, its terminal and its links. |
-| `smoke/steps/32-words.js` | Words move the orb's water. |
+| `smoke/steps/32-words.js` | The talk key moves the orb's water by sound, and pasted text moves nothing. |
 | `smoke/steps/36-viewer.js` | The viewer window and its Stop. |
 | `smoke/steps/40-accounts.js` | Accounts on made-up sign-in slots. |
 | `smoke/steps/45-overlap.js` | Two orbs on one file: the second is held. |

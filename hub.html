@@ -220,9 +220,11 @@ function renderHead() {
   $('#space').value = H.space;
   $('#views').hidden = H.space === 'personal';
   document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === H.view)));
-  const key = H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type here';
-  $('#box').placeholder = key;
+  boxHint();
 }
+// The talk hint shows once, in the box held words land in: an open answer's box, or else the message box.
+const talkHint = () => (H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type here');
+function boxHint() { $('#box').placeholder = $('.reply input') ? 'Type here, and Enter sends it' : talkHint(); }
 // A line: its name, the words it says, its detail in full where it has more, a picker's choices, and its buttons. Its
 // full sentence is its title and the start of what a screen reader says.
 function lineHtml(l) {
@@ -241,6 +243,7 @@ function renderNeeds() {
   $('#count').textContent = String(H.needsCount); $('#count').classList.toggle('zero', !H.needsCount);
   if (!put($('#needs'), html)) return;                  // the list as it was: an open box stays as it is
   if (keep && H.needs.some(l => l.id === keep.id)) openReply(keep.id, keep.button, keep.value, keep.focused); else replyOpen = null;
+  boxHint();
 }
 function linkLabel(link) { const name = link.replace(/[?#].*$/, '').split(/[\\/]/).filter(Boolean).pop() || link; return /^https?:/.test(link) && name.includes('.') && !/\.(html?|png|pdf)$/i.test(name) ? link.replace(/^https?:\/\//, '').slice(0, 40) : name; }
 function msgHtml(m) {
@@ -273,16 +276,16 @@ function tell(text, bad = false) {
 function openReply(id, button, value = '', focus = true) {
   document.querySelectorAll('.reply').forEach(r => r.remove()); document.querySelectorAll('.line.open').forEach(l => l.classList.remove('open'));
   const li = [...document.querySelectorAll('.line')].find(x => x.dataset.id === id); if (!li) return;
-  const line = H.needs.find(l => l.id === id) || {}, key = H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type';
+  const line = H.needs.find(l => l.id === id) || {}, key = H.talkKey ? talkHint() : 'Hold anywhere to talk, or type';
   const form = document.createElement('form'); form.className = 'reply';
   form.innerHTML = `<input maxlength="4000" aria-label="${button === 'reword' ? 'The suggestion in your own words' : 'Your answer'}" placeholder="${esc(button === 'reword' ? 'Say it the way you want it' : key)}"><button type="submit" class="btn go">Send</button>`;
   li.append(form); li.classList.add('open'); replyOpen = { id, button };
   const opener = li.querySelector(`button[data-b="${button}"]`); if (opener) opener.hidden = true;   // the box is the answer now
   const input = form.querySelector('input'); input.value = value || (button === 'reword' ? line.detail || '' : '');
   form.addEventListener('submit', e => { e.preventDefault(); press(id, button, input.value); });
-  input.addEventListener('keydown', e => { if (e.key === 'Escape') { replyOpen = null; form.remove(); li.classList.remove('open'); if (opener) opener.hidden = false; edges(); } });
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { replyOpen = null; form.remove(); li.classList.remove('open'); if (opener) opener.hidden = false; edges(); boxHint(); } });
   if (focus) input.focus();
-  edges();
+  edges(); boxHint();
 }
 async function press(id, button, words) {
   const r = await call('hub.act', { id, button, ...(words !== undefined ? { words } : {}) });

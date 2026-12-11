@@ -88,6 +88,7 @@ function looked() {
     list: !!document.querySelector('#list'), lines: !!document.querySelector('#lines'), canvas: n, glow: px(n / 2, n / 2 - rim - 12 * dpr), ring: px(n / 2, n / 2 - rim + 6 * dpr), over,
     count: document.querySelector('#count').textContent, title: document.querySelector('.title').textContent, views: !document.querySelector('#views').hidden,
     buttons: [...document.querySelectorAll('#needs .btn')].map(b => b.textContent), box: document.querySelector('#box').placeholder, reply: !!reply, focused: !!reply && document.activeElement === reply,
+    replyHint: reply ? reply.placeholder : '',
   };
 }
 const measure = page => page.js('(' + looked.toString() + ')()');
@@ -118,6 +119,10 @@ async function shoot(kit, spec) {
   page.close();
   judge(kit, spec.file, seen, errors);
   if (spec.open && !(seen.reply && seen.focused)) kit.fail(`${spec.file} did not open the question in place with its box focused.`);
+  // The talk hint shows once, in the box the held words land in: the open answer's, or else the message box.
+  const HINT = 'Hold anywhere or hold Alt to talk', where = seen.reply ? seen.replyHint : seen.box;
+  if (where !== HINT) kit.fail(`${spec.file} gives the talk hint where held words land as ${JSON.stringify(where)}.`);
+  if (seen.reply && seen.box === HINT) kit.fail(`${spec.file} shows the talk hint twice while an answer is open.`);
   return { file: path.basename(shot.file), width: shot.width, height: shot.height, ...seen };
 }
 
