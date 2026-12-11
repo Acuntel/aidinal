@@ -140,6 +140,7 @@ tailscale serve --https=8443 off
 | `lib/place.js` | Where an orb's window goes in each of its modes. |
 | `lib/plain-model.js` | An orb's Plain face, built from its status and its meter. |
 | `lib/redact.js` | Keeps secrets, paths and code out of anything that leaves the computer. |
+| `lib/resize.js` | An open orb's glass resized from its corners, made bigger, smaller or square, and its size remembered. |
 | `lib/routes.js` | The loopback server's route table. |
 | `lib/rules-file.js` | The rules files, style.md and hub.md, filled in from their placeholders. |
 | `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
@@ -249,6 +250,7 @@ tailscale serve --https=8443 off
 | `test/preload.test.js` | Every channel preload.js uses is one main.js handles or sends. |
 | `test/product-name.test.js` | A person reads Covort everywhere, and every outside name keeps aidinal. |
 | `test/readme-map.test.js` | This map names every tracked file and nothing else. |
+| `test/resize.test.js` | An open orb's glass resized from its corners and from its menu. |
 | `test/routes-auth.test.js` | The checks every request passes, and the route table. |
 | `test/rules-file.test.js` | The rules files filled in. |
 | `test/satellite-model.test.js` | Satellites as water drops. |
