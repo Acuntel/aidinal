@@ -6,7 +6,7 @@
 <title>Covort</title>
 <link rel="icon" href="/icon.svg">
 <style>
-  /* The Covort home. The main orb leads, larger than any other drop and ringed in its own glow; the orbs now running sit
+  /* The Covort home. The main orb leads, larger than any other drop and marked by its own steel rim; the orbs now running sit
      under it as sub orbs; Start a new orb holds every model as a water drop; Settings and its four doors are always here.
      A model that is connected goes to the desktop when picked; one that needs a download asks first, and nothing is
      downloaded before Yes; one that cannot start says why. */
@@ -38,12 +38,16 @@
           gap:0 52px; padding:4px 40px 16px 40px; }
   h2 { margin:0; font:normal 19px/1.2 Georgia,serif; letter-spacing:-.01em; color:#eef2ed; }
 
-  /* ---------- the main orb: first, larger, ringed ---------- */
+  /* ---------- the main orb: first, larger, with its own rim ---------- */
   .lead { grid-area:lead; min-height:0; display:flex; flex-direction:column; }
   .main-card { flex:none; display:flex; flex-direction:column; align-items:center; text-align:center; padding:0 0 18px; }
   .main-orb { position:relative; width:var(--main, 148px); aspect-ratio:1; border-radius:50%; margin:16px 0 16px; }
   .main-orb canvas { position:absolute; left:-32.5%; top:-32.5%; width:165%; height:165%; pointer-events:none; filter:drop-shadow(0 12px 14px #040e1799); }
   .main-orb:hover canvas { filter:drop-shadow(0 12px 14px #040e1799) brightness(1.1); }
+  /* the main orb's own mark, the same on its own window (hub.html): a steel double rim just past its glow line, on no
+     other orb. It is no state colour, so the glow alone says working or needs you. */
+  .main-orb { --main-rim: rgba(208, 224, 233, .78); --main-rim-soft: rgba(208, 224, 233, .3); --rim-gap: 14px; }
+  .main-orb::before { content:""; position:absolute; inset:calc(var(--rim-gap) * -1); border-radius:50%; border:1.5px solid var(--main-rim); outline:1px solid var(--main-rim-soft); outline-offset:3px; pointer-events:none; }
   .main-name { margin:0; font:normal 34px/1.1 Georgia,serif; letter-spacing:-.02em; }
   .main-card .say { margin:7px 0 0; max-width:34ch; color:#b4c9bc; font-size:13.5px; line-height:1.45; text-wrap:balance; }
   .asks-row { margin:12px 0 0; display:flex; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:#9fb4ac; }
@@ -205,7 +209,6 @@ let H = HOME.homeState({});                    // what the home shows before the
 
 /* ---------- the water: every drop is Brady's (lib/water.js); the loop runs only while something moves ---------- */
 const GLASS = [143, 163, 176];                 // the main orb's own glass is steel, so orange and mint stay the state's
-const IDLE_RING = .42;                         // the main orb's orange ring while nothing needs you: there, but quiet
 const SPEED = { press: 1, settle: 2 };
 let look = WATER.readLook({}), level = 0, counters = {}, frameId = 0, stamp = 0, phase = 0, settle = 0;
 let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -260,7 +263,7 @@ function paintMain() {
   setText($('#mainName'), m.name); setText($('#mainSay'), m.say); setText($('#mainStatus'), m.status); $('#mainStatus').hidden = m.needsCount > 0; setText($('#mainGo'), m.button);
   setText($('#needsCount'), String(m.needsCount)); $('#needsCount').classList.toggle('zero', !m.needsCount);
   setLabel($('#mainOrb'), `${m.name}. ${m.status} ${m.button}.`);
-  drops.main.glow = m.glow === 'idle' ? 'needs' : m.glow; drops.main.alpha = m.glow === 'idle' ? IDLE_RING : 1;
+  drops.main.glow = m.glow;                    // the glow is the state only; the rim (CSS) is what marks the main orb
 }
 // A sub orb's row is made once per orb, and kept while that orb runs; its drop rides along with it.
 function subRow(key) {

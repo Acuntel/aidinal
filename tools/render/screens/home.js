@@ -47,6 +47,7 @@ const VIEWS = Object.freeze([
   { file: 'home-six-short.png', width: 1000, height: 520, facts: SIX },
 ]);
 const ORANGE = Object.freeze([255, 138, 31]);
+const MINT = Object.freeze([194, 239, 208]);
 const FADES = Object.freeze({ list: '.sub-list', lead: '.lead' });
 
 // The models as /api/models gives them (parts/75-models.js), with one local model on this computer.
@@ -121,8 +122,17 @@ function looked(fades) {
 const measure = page => page.js(`window.__cuts = ${cuts.toString()}; window.__rim = ${rimOf.toString()}; (${looked.toString()})(${JSON.stringify(FADES)})`);
 
 const rgbOf = css => (String(css).match(/[\d.]+/g) || []).map(Number);
-const near = (rgb, want) => rgb.length >= 3 && want.every((v, i) => Math.abs(rgb[i] - v) < 40);
-const isState = rgb => near(rgb, ORANGE) || near(rgb, [194, 239, 208]);
+// A colour's hue in degrees and its saturation (HSL), so a pale steel is told apart from a pale mint by its hue.
+function hueOf([r, g, b]) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 510;
+  if (!d) return { hue: 0, sat: 0 };
+  const sat = d / 255 / (1 - Math.abs(2 * l - 1));
+  const hue = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { hue: hue * 60, sat };
+}
+const STATE_HUES = Object.freeze([hueOf(ORANGE).hue, hueOf(MINT).hue]);
+const HUE_APART = 30;
+const isState = rgb => { const { hue, sat } = hueOf(rgb); return sat > 0.15 && STATE_HUES.some(h => Math.min(Math.abs(hue - h), 360 - Math.abs(hue - h)) < HUE_APART); };
 // The main orb's rim is there, thin, and neither orange nor mint; a sub orb has none.
 function judgeRim(kit, file, rim, subRim) {
   const rgb = rgbOf(rim.color), alpha = rgb.length > 3 ? rgb[3] : 1;

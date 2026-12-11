@@ -18,6 +18,10 @@
   [hidden] { display:none !important; }
 
   .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); cursor:grab; }
+  /* the main orb's own mark, the same on the Covort home: a steel double rim just past its glow line, on no other orb.
+     It is no state colour, so the glow alone says working or needs you. */
+  .blob { --main-rim: rgba(208, 224, 233, .78); --main-rim-soft: rgba(208, 224, 233, .3); --rim-gap: 14px; }
+  .blob::before { content:""; position:absolute; inset:calc(var(--rim-gap) * -1); border-radius:50%; border:1.5px solid var(--main-rim); outline:1px solid var(--main-rim-soft); outline-offset:3px; pointer-events:none; }
   .blob.dragging { cursor:grabbing; }
   /* the water is drawn larger than the glass so its waves and glow have room; one soft shadow beneath it */
   .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x)); margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2);
