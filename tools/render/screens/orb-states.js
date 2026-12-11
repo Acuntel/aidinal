@@ -1,7 +1,8 @@
 'use strict';
 // Every orb's title and the look of its state, rendered hidden (see tools/render/harness.js):
 //   states-small.png  small orbs idle, working, done, has a question, failed and listening, each with its title
-//   states-long.png   small orbs whose titles are too long: the ellipsis, and the whole title kept for hover
+//   states-long.png   small orbs whose titles are too long: the ellipsis, and the whole title kept for hover; the last
+//                     one is an orb brought back after a restart, which keeps its title
 //   states-open.png   open orbs working and done, with the title under the glass
 // It reads back, from each page, the title shown, the whole title kept for hover and screen readers, and the state
 // look the page drew, and fails the run when a title is missing or a state looks wrong.
@@ -12,14 +13,20 @@ const SHEET = Object.freeze([
   ['sonnet', 'idle', 'Owner report: email draft'], ['fable', 'working', 'Estimates: room quantities'], ['opus', 'done', 'Calendar: sync button'],
   ['coder', 'question', 'Price book: import'], ['opus', 'failed', 'Restomo: deploy'], ['fable', 'listening', 'Estimates: room quantities']
 ]);
+// The last one is an orb brought back after a restart: the first status parts/20-status.js sends it is idle, with no
+// beat yet (at 0), and the name its status.json kept.
 const LONG = Object.freeze([
-  ['fable', 'working', 'Estimates: room quantities from the scan, then the summary and tax'], ['opus', 'done', ''], ['sonnet', 'idle', '']
+  ['fable', 'working', 'Estimates: room quantities from the scan, then the summary and tax'], ['opus', 'done', ''], ['sonnet', 'idle', ''],
+  ['fable', 'restored', 'Wire the room quantities into the estimate lines']
 ]);
 // The look each state must have on the page (lib/orb-look.js).
-const WANT = Object.freeze({ idle: '', working: 'working', done: 'needs', question: 'needs', failed: 'needs', listening: 'listening' });
+const WANT = Object.freeze({ idle: '', working: 'working', done: 'needs', question: 'needs', failed: 'needs', listening: 'listening', restored: '' });
+const BROUGHT_BACK = 'restored';
+const stateOf = state => (state === BROUGHT_BACK ? 'idle' : state);
 
-const statusOf = ([, state, name]) => ({ v: 2, id: 'x', name, state, waiting: state === 'question' ? 'question' : null, at: Date.now(), done: [], satellites: [],
-  step: state === 'working' ? { n: 2, of: 5 } : null, minutes: state === 'working' ? 6 : 0, question: state === 'question' ? 'Which column is the list price?' : '' });
+const statusOf = ([, state, name]) => ({ v: 2, id: 'x', name, state: stateOf(state), waiting: state === 'question' ? 'question' : null,
+  at: state === BROUGHT_BACK ? 0 : Date.now(), done: [], satellites: [], step: state === 'working' ? { n: 2, of: 5 } : null, minutes: state === 'working' ? 6 : 0,
+  question: state === 'question' ? 'Which column is the list price?' : '' });
 
 function sheetHtml(key, rows) {
   const safe = String(key || '').replace(/[^a-z0-9]/g, '');
@@ -34,7 +41,7 @@ function giveStates(rows) {
     const shell = f.contentWindow.__render, [, s] = rows[i].row, status = rows[i].status;
     shell.emit('status', status);
     if (s === 'listening') { shell.emit('state', 'working'); shell.emit('listening', true); shell.emit('word', [5, 8, 3]); }
-    else shell.emit('state', s === 'question' || s === 'failed' ? 'waiting' : s);
+    else shell.emit('state', s === 'question' || s === 'failed' ? 'waiting' : s === 'restored' ? 'idle' : s);
   });
   return true;
 }

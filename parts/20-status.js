@@ -28,6 +28,7 @@ const needsLib = require('../lib/needs.js');
 const gates = require('../lib/hook-prewrite.js');
 const doors = require('../lib/doors.js');
 const orbName = require('../lib/orb-name.js');
+const redact = require('../lib/redact.js');
 
 const FILES = Object.freeze({ events: 'events.jsonl', status: 'status.json', context: 'context.txt', needs: 'needs.json', shells: 'shells' });
 const SWEEP_MS = 1000;                  // problems and notices are looked at this often, even with no orb open
@@ -131,13 +132,24 @@ function modelFor(ctx, id) {
   return { id: str(id), name: m ? str(m.name) : str(id) };
 }
 
+// An orb brought back after a restart keeps what names it: the name, project, task and title its own status.json held
+// (format v2, the same orb id). Everything else starts fresh, as its hooks will say again what it does.
+function restored(status, rec) {
+  const had = atomic.readJson(path.join(rec.dir, FILES.status), null);
+  if (!isObj(had) || had.v !== 2 || !status.id || had.id !== status.id) return status;
+  const local = isObj(had.local) ? had.local : {};
+  const project = isObj(had.touching) ? redact.keep(had.touching.project, NAME_MAX) : '';
+  return { ...status, name: redact.keep(had.name, statusLib.CAPS.name), touching: { ...status.touching, project },
+    local: { ...status.local, task: redact.keep(local.task, statusLib.CAPS.task), title: redact.keep(local.title, statusLib.CAPS.title) } };
+}
+
 // An orb's space is the one current when it opened, and stays.
 function openTracker(state, rec) {
   if (!isObj(rec) || !str(rec.key) || !path.isAbsolute(str(rec.dir))) return null;
   if (state.trackers.has(rec.key)) return state.trackers.get(rec.key);
   const config = configOf(state);
-  const status = statusLib.empty({ id: str(rec.orbId), owner: str(personOf(state).id), computer: str(config.computer), model: modelFor(state.ctx, rec.id),
-    workspace: str(config.space) || 'personal' });
+  const status = restored(statusLib.empty({ id: str(rec.orbId), owner: str(personOf(state).id), computer: str(config.computer), model: modelFor(state.ctx, rec.id),
+    workspace: str(config.space) || 'personal' }), rec);
   const t = {
     rec, status, shown: status, events: createTail(path.join(rec.dir, FILES.events), { from: 'end' }), transcript: null, tp: '',
     echoes: [], replies: [], contexts: [], word: '', since: 0, lines: {}, written: {}, seen: {}, metas: new Map(),
