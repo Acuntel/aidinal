@@ -252,37 +252,53 @@ document.addEventListener('visibilitychange', () => run(SPEED.settle));
 /* ---------- the main orb and the sub orbs, from the home.state door ---------- */
 const hint = text => { $('#hint').textContent = text || ''; };
 const tellIf = r => { if (r && r.error) hint(r.error); return r; };
+// Text set only where it changed, so a refresh that changes nothing touches nothing a screen reader is reading.
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+const setLabel = (el, text) => { if (el.getAttribute('aria-label') !== text) el.setAttribute('aria-label', text); };
 function paintMain() {
   const m = H.main;
-  $('#mainName').textContent = m.name; $('#mainSay').textContent = m.say; $('#mainStatus').textContent = m.status; $('#mainStatus').hidden = m.needsCount > 0; $('#mainGo').textContent = m.button;
-  $('#needsCount').textContent = String(m.needsCount); $('#needsCount').classList.toggle('zero', !m.needsCount);
-  $('#mainOrb').setAttribute('aria-label', `${m.name}. ${m.status} ${m.button}.`);
+  setText($('#mainName'), m.name); setText($('#mainSay'), m.say); setText($('#mainStatus'), m.status); $('#mainStatus').hidden = m.needsCount > 0; setText($('#mainGo'), m.button);
+  setText($('#needsCount'), String(m.needsCount)); $('#needsCount').classList.toggle('zero', !m.needsCount);
+  setLabel($('#mainOrb'), `${m.name}. ${m.status} ${m.button}.`);
   drops.main.glow = m.glow === 'idle' ? 'needs' : m.glow; drops.main.alpha = m.glow === 'idle' ? IDLE_RING : 1;
 }
-function subRow(s, i) {
-  const li = node('li'), b = node('button', 'sub ' + s.state), drop = node('span', 'drop'), c = node('canvas'), words = node('span', 'words'), small = node('small');
-  b.type = 'button'; b.dataset.key = s.key; c.setAttribute('aria-hidden', 'true'); drop.append(c);
-  small.append(node('span', 'model', s.model), document.createTextNode(' · '), node('span', 'word', s.word));
-  words.append(node('b', '', s.name), small); b.append(drop, words); li.append(b);
-  b.setAttribute('aria-label', `${s.name}, ${s.model}, ${s.word}. Bring it forward.`);
-  const was = drops.subs.get(s.key), d = makeDrop(drop, c, s.color, i + 4, ROOM.sub);
-  if (was) d.skin = was.skin;
-  d.glow = s.state;
+// A sub orb's row is made once per orb, and kept while that orb runs; its drop rides along with it.
+function subRow(key) {
+  const li = node('li'), b = node('button', 'sub'), drop = node('span', 'drop'), c = node('canvas'), words = node('span', 'words'), small = node('small');
+  b.type = 'button'; b.dataset.key = key; c.setAttribute('aria-hidden', 'true'); drop.append(c);
+  small.append(node('span', 'model'), document.createTextNode(' · '), node('span', 'word'));
+  words.append(node('b'), small); b.append(drop, words); li.append(b);
+  const d = makeDrop(drop, c, '', 4, ROOM.sub);
   b.onpointerdown = e => { if (e.button === 0) dent(d, e); };
   b.onpointerup = () => letGo(d);
-  b.onclick = () => call('home.orb', { key: s.key }).then(tellIf);
-  return [li, d];
+  b.onclick = () => call('home.orb', { key }).then(tellIf);
+  return { li, d };
 }
+// What a sub orb's row says and how its drop looks, set in place.
+function fillSub(row, s, i) {
+  const b = row.li.firstChild;
+  b.className = 'sub ' + s.state;
+  setText(b.querySelector('b'), s.name); setText(b.querySelector('.model'), s.model); setText(b.querySelector('.word'), s.word);
+  setLabel(b, `${s.name}, ${s.model}, ${s.word}. Bring it forward.`);
+  row.d.color = s.color; row.d.glow = s.state; row.d.index = i + 4;
+}
+const subRows = new Map();                     // key: {li, d}, for every sub orb now in the list
 let subsDrawn = '';
 function paintSubs() {
-  const sig = JSON.stringify(H.subs);
-  $('#subCount').textContent = H.subs.length ? String(H.subs.length) : '';
-  $('#noSubs').hidden = H.subs.length > 0; $('#subs').hidden = !H.subs.length;
+  const sig = JSON.stringify(H.subs), list = $('#subs');
+  setText($('#subCount'), H.subs.length ? String(H.subs.length) : '');
+  $('#noSubs').hidden = H.subs.length > 0; list.hidden = !H.subs.length;
   if (sig === subsDrawn) return;
   subsDrawn = sig;
-  const rows = H.subs.map(subRow);
-  drops.subs = new Map(rows.map(([, d], i) => [H.subs[i].key, d]));
-  $('#subs').replaceChildren(...rows.map(([li]) => li));
+  const keys = new Set(H.subs.map(s => s.key));
+  for (const [key, row] of subRows) if (!keys.has(key)) { row.li.remove(); subRows.delete(key); }
+  H.subs.forEach((s, i) => {
+    if (!subRows.has(s.key)) subRows.set(s.key, subRow(s.key));
+    const row = subRows.get(s.key);
+    fillSub(row, s, i);
+    if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] || null);   // moved only when its place changed
+  });
+  drops.subs = new Map([...subRows].map(([key, row]) => [key, row.d]));
 }
 const ICONS = {
   account: '<circle cx="8" cy="5.6" r="2.6"/><path d="M2.8 14c.6-2.7 2.7-4.3 5.2-4.3s4.6 1.6 5.2 4.3"/>',
@@ -290,14 +306,29 @@ const ICONS = {
   devices: '<rect x="1.8" y="3" width="9.2" height="6.8" rx="1"/><path d="M1 12.4h11"/><rect x="11.6" y="6" width="3.6" height="7.4" rx=".9"/>',
   workspace: '<circle cx="5.6" cy="5.8" r="2.1"/><circle cx="11" cy="6.6" r="1.7"/><path d="M1.8 13.4c.5-2.3 2-3.6 3.8-3.6s3.3 1.3 3.8 3.6M10 9.9c1.9-.2 3.6.9 4.2 3.1"/>',
 };
+// Each entry is made once, the first time its section is known, and after that only its words change.
+function entryButton(e) {
+  const b = node('button', 'entry'); b.type = 'button'; b.dataset.section = e.section;
+  b.innerHTML = `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[e.id] || ''}</svg>`;
+  b.append(node('b'), node('span'));
+  return b;
+}
 function paintEntries() {
-  $('#entries').replaceChildren(...H.entries.map(e => {
-    const b = node('button', 'entry'); b.type = 'button'; b.dataset.section = e.section;
-    b.innerHTML = `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[e.id] || ''}</svg>`;
-    b.append(node('b', '', e.label), node('span', '', e.say));
-    b.setAttribute('aria-label', `${e.label} in Settings. ${e.say}`);
-    return b;
-  }));
+  const nav = $('#entries'), sections = new Set(H.entries.map(e => e.section));
+  for (const b of [...nav.children]) if (!sections.has(b.dataset.section)) b.remove();
+  H.entries.forEach(e => {
+    const b = [...nav.children].find(x => x.dataset.section === e.section) || nav.appendChild(entryButton(e));
+    setText(b.querySelector('b'), e.label); setText(b.querySelector('span'), e.say);
+    setLabel(b, `${e.label} in Settings. ${e.say}`);
+  });
+}
+// If a row ever has to move while it holds focus, the browser drops focus to the page; put it back on the same row or entry.
+function keepFocus(paintAll) {
+  const was = document.activeElement, key = was && was.dataset ? was.dataset.key || was.dataset.section : '';
+  paintAll();
+  if (!key || document.activeElement !== document.body) return;
+  const again = document.querySelector(`.sub[data-key="${CSS.escape(key)}"], .entry[data-section="${CSS.escape(key)}"]`);
+  if (again) again.focus({ preventScroll: true });
 }
 // The list of sub orbs, and the models under Start a new orb, fade at an edge where they hold more than they show.
 const FADING = ['#subs', '#nodes'];
@@ -310,7 +341,7 @@ function edges() {
 $('#subs').addEventListener('scroll', edges, { passive: true });
 $('#nodes').addEventListener('scroll', edges, { passive: true });
 FADING.forEach(s => new ResizeObserver(edges).observe($(s)));
-function render() { paintMain(); paintSubs(); paintEntries(); edges(); paint(); run(SPEED.settle); }
+function render() { keepFocus(() => { paintMain(); paintSubs(); paintEntries(); }); edges(); paint(); run(SPEED.settle); }
 let reading = null, again = false;
 async function refresh() {
   if (reading) { again = true; return reading; }
