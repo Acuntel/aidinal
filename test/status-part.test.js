@@ -670,8 +670,11 @@ test('a picker question is a line with its options that leaves once answered; a 
   t.beat(rec);
   const [fin] = H.needsOf(t, 'finished', rec);
   assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Yes, ship it is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')]);
+  const seen = () => t.ctx.called('send').filter(a => a[1] === 'seen');
+  assert.equal(seen().length, 0, 'nothing is opened yet');
   t.ctx.needs.act(fin.id, 'open-mock');
   assert.deepEqual(t.ctx.called('openMock').map(args => args[0]), [rec]);
+  assert.deepEqual(seen().map(a => [a[0], a[2]]), [[rec, {}]], 'opening the result from the list tells the orb, whose orange goes out');
 });
 
 test('Open orb on a failed line flips the orb to its terminal, and the next prompt clears the orb\'s lines', () => {

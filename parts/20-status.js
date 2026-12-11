@@ -735,10 +735,17 @@ function refusal(state, id, button) {
   return `${upperFirst(shortName(line.data.otherName)) || 'That orb'} is closed, so nothing was typed into it.`;
 }
 
+// A finished line acted on (its result opened, or put away) tells its orb, whose orange glow goes out (lib/orb-look.js).
+function seenFinished(state, line) {
+  const t = isObj(line) && line.kind === 'finished' ? trackerByOrb(state, line.orb) : null;
+  if (t) state.ctx.send(t.rec, 'seen', {});
+}
+
 function act(state, id, button, words) {
   const no = refusal(state, id, button);
   if (no) return { ok: false, why: no };
   const r = state.store.act(id, button, words);
+  if (r.ok) seenFinished(state, r.line);
   if (!r.ok || !Object.hasOwn(EFFECTS, button)) return r;
   try {
     return { ...r, did: EFFECTS[button](state, r.line, r.text) };
