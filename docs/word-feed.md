@@ -73,7 +73,7 @@ Pasted text does not move the water either.
 
 ## LocalFlow
 
-LocalFlow posts as `localflow` from one background thread, so dictation never waits for Covort. It sends hello when it starts and when it first finds voice.json, start with the foreground window at key-down, listen when the microphone opens, words after each live pass, and end with the reason. It should also send release the moment the talk key is let go (in `_finish_dictation`, before the full pass); until it does, Covort closes the microphone when its window sees the key go up, and otherwise at the end. It keeps its live passes going unless Covort answers `target` false. The text that lands is still its full pass after release, with its own cleanup.
+LocalFlow posts as `localflow` from one background thread, so dictation never waits for Covort. It sends hello when it starts and when it first finds voice.json, start with the foreground window at key-down, listen when the microphone opens, words after each live pass, release the moment the talk key is let go (before its full pass, so Covort closes the microphone at once), and end with the reason. In hands-free mode it sends release and then end together when it stops listening. It keeps its live passes going unless Covort answers `target` false. The text that lands is still its full pass after release, with its own cleanup.
 
 ## ptt-dictate: the brief
 
