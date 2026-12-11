@@ -142,7 +142,56 @@ test('the frames carry the time between them, so the level moves the same at any
   m.stop();
 });
 
+test('the meter\'s own microphone is opened raw, with no gain control, echo cancelling or noise suppression', async () => {
+  // Chromium's gain control may move the Windows input level of the microphone a dictation program records meanwhile.
+  assert.deepEqual(M.MIC, { autoGainControl: false, echoCancellation: false, noiseSuppression: false });
+  const asked = [], b = fakeBrowser();
+  const src = fs.readFileSync(path.join(ROOT, 'lib', 'voice-meter.js'), 'utf8');
+  const page = { navigator: { mediaDevices: { getUserMedia: c => { asked.push(c); return b.open(); } } } };
+  page.globalThis = page; page.window = page;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'lib', 'voice-level.js'), 'utf8'), page);
+  vm.runInNewContext(src, page, { filename: 'voice-meter.js' });
+  const deps = b.deps();
+  delete deps.open;
+  const m = page.AidinalVoiceMeter.createMeter(deps);
+  assert.equal(await m.ready, true);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(asked[0])), { audio: { autoGainControl: false, echoCancellation: false, noiseSuppression: false } });
+  m.stop();
+});
+
+test('a meter starts from a noise floor it is given, and tells the floor it learned', async () => {
+  const b = fakeBrowser(), steps = [];
+  const m = M.createMeter({ ...b.deps(), noiseDb: -45, onStep: s => steps.push(s), rng: () => 0.5 });
+  await m.ready;
+  b.level = Math.pow(10, -45 / 20); b.tick(60);
+  assert.ok(steps.every(s => s.push === null), 'a fan it already knows is silence from the first frame');
+  assert.ok(Math.abs(m.noise() - -45) < 0.5, 'the floor it holds is the fan ' + m.noise());
+  m.stop();
+  assert.ok(Math.abs(m.noise() - -45) < 0.5, 'and it still tells it after it stops');
+  const top = M.createMeter({ ...b.deps(), noiseDb: -10 });
+  assert.ok(top.noise() <= V.FLOOR_TOP_DB, 'a floor given too high is held under the top, so a voice still moves the water');
+  top.stop();
+});
+
 // ---------- the voice: who is talking into this window ----------
+
+test('the talk key carries the noise floor it learned from one talk to the next', async () => {
+  const b = fakeBrowser(), steps = [];
+  const voice = M.createVoice({ ...b.deps(), onStep: s => steps.push(s), rng: () => 0.5 });
+  b.level = Math.pow(10, -45 / 20);           // a steady fan, and nobody talking
+  voice.key(true);
+  await settled();
+  b.tick(60 * 8);                             // a long first talk learns the fan
+  voice.key(false);
+  steps.length = 0;
+  voice.key(true);
+  await settled();
+  b.tick(60 * 4);
+  const pushed = steps.filter(s => s.push).length;
+  assert.equal(pushed, 0, `the fan pushed the water on ${pushed} of ${steps.length} frames of the second talk`);
+  voice.key(false);
+});
 
 test('the talk key opens the microphone while it talks into the window, and closes it at the end', async () => {
   const b = fakeBrowser(), steps = [];
