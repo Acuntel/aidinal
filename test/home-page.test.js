@@ -57,6 +57,40 @@ test('the main orb\'s own window says Main orb and has a Home button that brings
   assert.doesNotMatch(HUB, />Updates</);
 });
 
+// The CSS rule for a selector, as written in the page's style block, alone or first in a list of selectors.
+const rule = (html, selector) => { const m = html.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\s*,[^{}]*)?\\s*\\{([^}]*)\\}')); return m ? m[1] : ''; };
+
+test('a cut list of sub orbs fades at the cut edge, and a short window gets the short main card so the list has room', () => {
+  for (const sel of ['.sub-list.fade-bottom', '.sub-list.fade-top']) assert.match(rule(APP, sel), /mask-image:linear-gradient/, sel);
+  assert.match(APP, /@media \(max-width: 900px\), \(max-height: 700px\)/, 'a narrow or a short window gets the short main card');
+  assert.match(script(APP), /function edges\(/);
+  assert.match(script(APP), /classList\.toggle\('fade-bottom'/);
+  assert.match(script(APP), /\$\('#subs'\)\.addEventListener\('scroll', edges/, 'the fade follows the list as it scrolls');
+});
+
+test('a refresh keeps the entries and the sub rows in the page, so focus and a press in progress survive it', () => {
+  const s = script(APP), body = name => { const at = s.indexOf(`function ${name}(`); return at < 0 ? '' : s.slice(at, s.indexOf('\n}', at)); };
+  assert.ok(body('paintEntries'), 'paintEntries is there');
+  assert.doesNotMatch(body('paintEntries'), /replaceChildren/, 'the entries are not rebuilt on each refresh');
+  assert.ok(body('paintSubs'), 'paintSubs is there');
+  assert.doesNotMatch(body('paintSubs'), /replaceChildren/, 'the sub rows are not rebuilt when one orb changes');
+  assert.match(s, /function keepFocus\(/, 'focus goes back to the same entry or row if a move ever drops it');
+});
+
+test('the main orb is marked by a steel rim that is no state colour, drawn the same way on the home and on its own window', () => {
+  const home = rule(APP, '.main-orb::before'), own = rule(HUB, '.blob::before');
+  assert.ok(home && own, 'both pages draw the rim');
+  for (const css of [home, own]) {
+    assert.match(css, /var\(--main-rim\)/);
+    assert.doesNotMatch(css, /#ff8a1f|#c2efd0|255,\s*138,\s*31|194,\s*239,\s*208/i, 'the rim is not orange or mint');
+  }
+  const token = html => (html.match(/--main-rim:\s*([^;]+);/) || [])[1];
+  assert.ok(token(APP), 'the home sets --main-rim');
+  assert.equal(token(APP), token(HUB), 'one rim colour on both pages');
+  assert.doesNotMatch(script(APP), /IDLE_RING/, 'the quiet main orb is not drawn with an orange ring');
+  assert.match(script(APP), /drops\.main\.glow = m\.glow;/, 'the main orb glows for its state only');
+});
+
 test('neither page uses an em dash or an exclamation mark in what a person reads', () => {
   for (const [name, html] of [['app.html', APP], ['hub.html', HUB]]) {
     const words = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');

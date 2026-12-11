@@ -59,7 +59,12 @@
   .subs { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; border-top:1px solid var(--line); padding-top:14px; }
   .subs h2 { flex:none; display:flex; align-items:baseline; gap:8px; font-size:16px; }
   .subs h2 .num { font-size:12px; color:var(--dim); }
-  .sub-list { list-style:none; margin:6px 0 0; padding:4px 4px 6px 0; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
+  /* the padding is the room each drop's glow takes past its row, so a list that fits never scrolls for a glow */
+  .sub-list { list-style:none; margin:0; padding:10px 4px 14px 0; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
+  /* a list that holds more than it shows fades at that edge, as the main orb's Needs you does, so a cut row reads as more */
+  .sub-list.fade-bottom, .grid.fade-bottom { mask-image:linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+  .sub-list.fade-top, .grid.fade-top { mask-image:linear-gradient(to bottom, transparent, #000 22px); }
+  .sub-list.fade-top.fade-bottom, .grid.fade-top.fade-bottom { mask-image:linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 30px), transparent); }
   .sub { width:100%; display:flex; align-items:center; gap:12px; padding:5px 8px 5px 16px; border-radius:12px; transition:background .15s ease-out; }
   .sub:hover { background:rgba(255,255,255,.04); }
   .sub .drop { position:relative; flex:none; width:30px; aspect-ratio:1; border-radius:50%; }
@@ -116,16 +121,30 @@
   .grid::-webkit-scrollbar-thumb, .sub-list::-webkit-scrollbar-thumb { background:transparent; }
   .grid:hover::-webkit-scrollbar-thumb, .sub-list:hover::-webkit-scrollbar-thumb { background:#2a3733; }
 
-  /* a small window: one column that scrolls, the main orb still first, beside its words */
-  @media (max-width: 900px) {
-    .home { grid-template-columns:minmax(0, 1fr); grid-template-rows:none; grid-template-areas:'lead' 'entries' 'new'; overflow-y:auto; padding:6px 26px 18px; gap:0; }
-    .entries { grid-template-columns:1fr 1fr; }
-    .lead, .subs { min-height:auto; }
+  /* a narrow or a short window: the main orb still first and still the largest drop, beside its words, so the orbs
+     running under it keep their room */
+  @media (max-width: 900px), (max-height: 700px) {
     .main-card { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:24px; align-items:center; text-align:left; padding-bottom:16px; --main:108px; }
     .main-orb { grid-row:1 / 6; margin:14px 14px 14px 18px; }
     .main-card .say { max-width:none; }
     .asks-row { justify-content:flex-start; }
     .go { justify-self:start; }
+  }
+  /* a short window that is still wide: the main card's words are set a size down to sit beside the drop */
+  @media (min-width: 901px) and (max-height: 700px) {
+    .main-card { column-gap:18px; padding-bottom:12px; }
+    .main-orb { margin:12px 6px 12px 12px; }
+    .main-name { font-size:28px; }
+    .main-card .say { margin-top:5px; font-size:13px; }
+    .asks-row { margin-top:8px; }
+    .go { margin-top:10px; }
+  }
+
+  /* a small window: one column that scrolls */
+  @media (max-width: 900px) {
+    .home { grid-template-columns:minmax(0, 1fr); grid-template-rows:none; grid-template-areas:'lead' 'entries' 'new'; overflow-y:auto; padding:6px 26px 18px; gap:0; }
+    .entries { grid-template-columns:1fr 1fr; }
+    .lead, .subs { min-height:auto; }
     .sub-list { overflow:visible; }
     .new { padding-top:16px; margin-top:10px; border-top:1px solid var(--line); }
     .grid { overflow:visible; padding-bottom:56px; --drop:54px; grid-template-columns:repeat(auto-fill, minmax(116px, 1fr)); }
@@ -280,7 +299,18 @@ function paintEntries() {
     return b;
   }));
 }
-function render() { paintMain(); paintSubs(); paintEntries(); paint(); run(SPEED.settle); }
+// The list of sub orbs, and the models under Start a new orb, fade at an edge where they hold more than they show.
+const FADING = ['#subs', '#nodes'];
+function edges() {
+  for (const el of FADING.map($)) {
+    const below = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
+    el.classList.toggle('fade-top', el.scrollTop > 1); el.classList.toggle('fade-bottom', below);
+  }
+}
+$('#subs').addEventListener('scroll', edges, { passive: true });
+$('#nodes').addEventListener('scroll', edges, { passive: true });
+FADING.forEach(s => new ResizeObserver(edges).observe($(s)));
+function render() { paintMain(); paintSubs(); paintEntries(); edges(); paint(); run(SPEED.settle); }
 let reading = null, again = false;
 async function refresh() {
   if (reading) { again = true; return reading; }
@@ -370,7 +400,7 @@ function paintOrbs() {
     d.glow = S.pulls[m.id] !== undefined ? 'working' : 'idle';
     b.setAttribute('aria-label', `${m.full}. ${it.goodAt || m.note || ''} ${it.connected ? 'Pick it to put it on your desktop.' : word + '.'}`.replace(/\s+/g, ' ').trim());
   });
-  paint(); run();
+  edges(); paint(); run();
 }
 function paintTop() {
   const live = models.filter(m => S.ollama.live[m.tag] !== undefined).map(m => m.name);
