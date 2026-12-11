@@ -277,6 +277,7 @@ tailscale serve --https=8443 off
 | `test/viewer-page.test.js` | The viewer's drawing, the account menu and the Live panel. |
 | `test/viewer-part.test.js` | The viewer part. |
 | `test/views-part.test.js` | The orb face's part and its drawing. |
+| `test/water-box.test.js` | The open orb's water on its rounded rectangle. |
 | `test/water-loop.test.js` | The water's frame loop. |
 | `test/water-parity.test.js` | The water drop against Brady's own mock code. |
 | `test/voice-level.test.js` | The loudness math that moves the water while someone talks. |
