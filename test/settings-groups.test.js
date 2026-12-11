@@ -68,3 +68,133 @@ test('a row may carry a person\'s dot, a color the page draws beside its label, 
   assert.deepEqual(m.sections()[0].rows.map(r => [r.key, r.dot]), [['devices.peer.n0', '#e3a6ff']]);
   assert.equal(problems.length, 1);
 });
+
+// ---------- the parts: each section in its group, and the deep link ----------
+
+const os = require('node:os');
+const path = require('node:path');
+const { fakeCtx } = require('../test-support/fake-ctx');
+const settingsPart = require('../parts/70-settings');
+const devicesPart = require('../parts/65-devices');
+const deviceRows = require('../lib/device-rows');
+const { lastSeenText } = require('../lib/phone-view');
+
+const ROOT = path.join(__dirname, '..');
+const noHelper = Object.freeze({ findAhk: () => '', listProcesses: async () => [], spawn: () => { throw new Error('The key helper must not start here.'); } });
+const door = (ctx, name, payload, kind = 'settings') => ctx.doors.run(name, payload, { kind });
+const MINUTE_MS = 60 * 1000;
+
+function fakeWindow() {
+  const win = { destroyed: false, calls: [], handlers: {}, isDestroyed: () => win.destroyed, on: (n, f) => { win.handlers[n] = f; },
+    show: () => win.calls.push('show'), focus: () => win.calls.push('focus'), isMinimized: () => false, restore: () => win.calls.push('restore') };
+  return win;
+}
+
+async function settingsApp(overrides = {}) {
+  const opened = [];
+  const ctx = fakeCtx({ ROOT, config: configLib.validate({ v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' } }).config,
+    openWindow: spec => { const w = fakeWindow(); opened.push({ spec, w }); return w; }, ...overrides });
+  await settingsPart.start(ctx, { home: os.tmpdir(), ...noHelper });
+  return { ctx, opened };
+}
+
+test('the settings part puts who you are in Account, and the look, the orb switches, the work folder, the keys and live on screen in Preferences', async () => {
+  const { ctx } = await settingsApp();
+  const sections = await door(ctx, 'settings.sections');
+  assert.deepEqual(sections.map(s => [s.id, s.group]), [['you', 'account'], ['look', 'preferences'], ['orbs', 'preferences'], ['keys', 'preferences'], ['live', 'preferences']]);
+  const keysOf = id => sections.find(s => s.id === id).rows.map(r => r.key);
+  assert.deepEqual(keysOf('you'), ['person']);
+  assert.deepEqual(keysOf('orbs'), ['workdir', 'orb.userSettings', 'orb.hookNotices', 'orb.todoTools'], 'the work folder moved beside the orb switches');
+});
+
+test('settings.open opens Settings at a group for the picker, the main orb, an orb and the page itself, and settings.start says which', async () => {
+  const { ctx, opened } = await settingsApp();
+  for (const kind of ['picker', 'hub', 'orb', 'settings']) assert.equal((await door(ctx, 'settings.open', { section: 'devices' }, kind)).ok, true, kind);
+  assert.match((await door(ctx, 'settings.open', { section: 'devices' }, 'viewer')).error, /not open to this window/);
+  assert.equal(opened.length, 1, 'one window, used again');
+  assert.deepEqual([opened[0].spec.kind, opened[0].spec.show], ['settings', true]);
+  assert.deepEqual(await door(ctx, 'settings.start'), { view: 'settings', section: 'devices' });
+  const views = () => ctx.called('send').filter(a => a[0] === opened[0].w && a[1] === 'settings.view').map(a => a[2]);
+  assert.deepEqual(views()[0], { view: 'settings', section: 'devices' }, 'an open page moves to the group');
+  assert.deepEqual(opened[0].w.calls.slice(0, 2), ['show', 'focus'], 'and comes up');
+});
+
+test('settings.open lands on a section inside its group, opens Commands, and refuses what it does not know with a sentence', async () => {
+  const { ctx } = await settingsApp();
+  assert.deepEqual(await door(ctx, 'settings.open', { section: 'keys' }, 'hub'), { ok: true, view: 'settings', section: 'preferences', anchor: 'keys' });
+  assert.deepEqual(await door(ctx, 'settings.start'), { view: 'settings', section: 'preferences', anchor: 'keys' });
+  assert.deepEqual(await door(ctx, 'settings.open', { section: 'commands' }, 'orb'), { ok: true, view: 'commands' });
+  assert.deepEqual(await door(ctx, 'settings.start'), { view: 'commands' });
+  assert.deepEqual(await door(ctx, 'settings.open', {}, 'hub'), { ok: true, view: 'settings', section: 'account' }, 'no section opens at Account');
+  for (const bad of [{ section: 'nope' }, { section: 7 }, 'devices', null, { section: 'x'.repeat(200) }]) {
+    assert.match((await door(ctx, 'settings.open', bad, 'hub')).error, /^Settings has no section called |^The settings door needs /, JSON.stringify(bad));
+  }
+  assert.deepEqual(await door(ctx, 'settings.start'), { view: 'settings', section: 'account' }, 'a refused link changes nothing');
+});
+
+test('the tray opens Settings where the page was, with no section named', async () => {
+  const { ctx, opened } = await settingsApp();
+  await door(ctx, 'settings.open', { section: 'workspace' }, 'picker');
+  ctx.menus.tray.find(i => i.label === 'Settings').click();
+  assert.deepEqual(await door(ctx, 'settings.start'), { view: 'settings' });
+  const last = ctx.called('send').filter(a => a[0] === opened[0].w && a[1] === 'settings.view').pop();
+  assert.deepEqual(last[2], { view: 'settings' });
+});
+
+test('in the self-check settings.open never shows or focuses the window', async () => {
+  const { ctx, opened } = await settingsApp({ SMOKE: true });
+  await door(ctx, 'settings.open', { section: 'devices' }, 'hub');
+  await door(ctx, 'settings.open', { section: 'account' }, 'hub');
+  assert.deepEqual(opened[0].w.calls, []);
+});
+
+// ---------- Devices ----------
+
+const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
+const PEERS = Object.freeze([
+  { person: 'brady', name: 'Brady', color: '#e3a6ff', computer: 'bradyarm1', online: true, working: true, beat: NOW - MINUTE_MS },
+  { person: 'lee', name: 'Lee', color: '#8ccbff', computer: 'leepc2', online: false, working: false, beat: NOW - 3 * 60 * MINUTE_MS },
+]);
+
+test('this computer shows its name, its id, who uses it with their dot, and the dictation program that said hello', () => {
+  const rows = deviceRows.computerRows({ hostname: 'DESK-7', computer: 'sampc0a1', person: { name: 'Sam', color: '#8ccbff' }, engine: { engine: 'localflow' } });
+  const by = Object.fromEntries(rows.map(r => [r.key, r]));
+  assert.deepEqual([by['devices.computer.name'].value, by['devices.computer.name'].dot], ['DESK-7', '#8ccbff']);
+  assert.match(by['devices.computer.name'].say, /^Sam uses this computer\./);
+  assert.equal(by['devices.computer.id'].value, 'sampc0a1');
+  assert.equal(by['devices.computer.dictation'].value, 'LocalFlow');
+  const bare = deviceRows.computerRows({});
+  assert.deepEqual(bare.map(r => r.value), ['This computer', 'Not set yet', 'Not connected']);
+  for (const r of [...rows, ...bare]) assert.equal(model.validateRow(r), '', r.key);
+});
+
+test('teammates\' computers are online or offline, with when each was last seen, and the person\'s dot', () => {
+  const rows = deviceRows.teammateRows(PEERS, NOW);
+  assert.deepEqual(rows.map(r => [r.label, r.value, r.dot]), [["Brady's computer", 'Online, working', '#e3a6ff'], ["Lee's computer", 'Offline', '#8ccbff']]);
+  assert.match(rows[0].say, /bradyarm1/);
+  assert.ok(rows[1].say.includes(lastSeenText(NOW - 3 * 60 * MINUTE_MS, NOW)), rows[1].say);
+  const none = deviceRows.teammateRows([], NOW);
+  assert.deepEqual(none.map(r => [r.key, r.value]), [['devices.peers.none', 'None yet']]);
+  const odd = deviceRows.teammateRows([null, { person: 'x' }, { name: 'Pat', computer: 'patpc', online: false, beat: 0, color: 'red' }], NOW);
+  assert.deepEqual(odd.map(r => [r.label, r.value, r.dot]), [["Pat's computer", 'Offline', undefined]]);
+  assert.match(odd[0].say, /Not seen yet\./);
+  for (const r of [...rows, ...none, ...odd]) assert.equal(model.validateRow(r), '', r.key);
+});
+
+test('the devices part adds This computer and Teammates\' computers to Devices, reading every workspace\'s mailbox', () => {
+  const asked = [];
+  const mail = { peers: space => { asked.push(space); return space === 'shop' ? PEERS : space === 'home' ? [PEERS[0], { ...PEERS[0], beat: NOW - 2 * MINUTE_MS }] : 'not a list'; } };
+  const config = { ...configLib.validate({ v: 1 }).config, computer: 'sampc0a1', workspaces: [{ id: 'shop' }, { id: 'home' }, { id: 'odd' }] };
+  const ctx = fakeCtx({ ROOT, config, mail, engine: { engine: 'localflow' } });
+  devicesPart.start(ctx, { now: () => NOW, hostname: () => 'DESK-7' });
+  const sections = model.of(ctx).sections();
+  assert.deepEqual(sections.map(s => [s.id, s.group]), [['computer', 'devices'], ['teammates', 'devices']]);
+  const peers = sections.find(s => s.id === 'teammates').rows;
+  assert.deepEqual(peers.map(r => r.label), ["Brady's computer", "Lee's computer"], 'one line for each computer, online first');
+  assert.deepEqual(asked.sort(), ['home', 'odd', 'shop']);
+  const quiet = fakeCtx({ ROOT });
+  devicesPart.start(quiet, { now: () => NOW, hostname: () => { throw new Error('no name'); } });
+  const rows = model.of(quiet).sections().flatMap(s => s.rows);
+  assert.equal(rows.find(r => r.key === 'devices.computer.name').value, 'This computer');
+  assert.equal(rows.find(r => r.key === 'devices.peers.none').value, 'None yet', 'with no mailbox it says none yet');
+});

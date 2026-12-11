@@ -694,3 +694,25 @@ test('accounts.ps1 status -Json prints the slots and whether each is signed in, 
   assert.equal(m.status, 0, m.stderr);
   assert.deepEqual(JSON.parse(m.stdout), all);
 });
+
+test('the Accounts section is in the Account group, and each sign-in says whether it is yours or pooled and what each model used on it', async () => {
+  const t = setup();
+  const rec = openOrb(t);
+  await t.ctx.doors.run('orb.switchAccount', { account: 'pat-1' }, { kind: 'orb', rec });
+  meterAt(rec, rec.startedAt + 10, { tokens: 12300, costUsd: 0.4, limits: weekAt(42) });
+  t.api.tick();
+  const section = settingsModel.of(t.ctx).sections().find(s => s.id === 'accounts');
+  assert.equal(section.group, 'account');
+  const signin = section.rows.find(r => r.key === 'accounts.slot.a_pat_1');
+  assert.equal(signin.label, 'Account 1');
+  assert.match(signin.say, /^Yours\. /);
+  assert.match(signin.say, /Weekly limit: 42 percent used\./);
+  assert.match(signin.say, /Used so far: Sonnet, 12,300 tokens\./);
+  const main = section.rows.find(r => r.key === 'accounts.slot.a_pat_main');
+  assert.match(main.say, /Nothing is counted on it yet\.$/);
+  leeLinked(t);
+  const lee = settingsModel.of(t.ctx).sections().find(s => s.id === 'accounts').rows.find(r => r.key === 'accounts.slot.a_lee_1');
+  assert.ok(lee, 'a teammate\'s pooled sign-in has its own line');
+  assert.match(lee.say, /^Pooled, from Lee\. /);
+  for (const r of section.rows) assert.equal(settingsModel.validateRow(r), '', r.key);
+});

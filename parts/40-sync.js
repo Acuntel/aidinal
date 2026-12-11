@@ -657,7 +657,7 @@ function rowsFor(state, w, many) {
 
 function addSettings(state) {
   const all = () => configured(state);
-  settingsModel.of(state.ctx).addSection({ id: 'workspace', title: 'Workspace', order: 60, say: SAY.section, rows: () => all().flatMap(w => rowsFor(state, w, all().length > 1)) });
+  settingsModel.of(state.ctx).addSection({ id: 'workspace', title: 'Workspace', group: 'workspace', order: 60, say: SAY.section, rows: () => all().flatMap(w => rowsFor(state, w, all().length > 1)) });
 }
 
 // ---------- start ----------

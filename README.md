@@ -23,7 +23,7 @@ npx electron .
 
 `aidinal.vbs` starts it without a console window, and `aidinal-quiet.vbs` starts it in the background with the orbs that were open. `watchdog.vbs` runs `watchdog.ps1` every five minutes with no window; `powershell -NoProfile -File watchdog.ps1 -Plan` prints what the watchdog would do, as JSON, and starts nothing.
 
-Settings and Commands are in the tray menu. This computer's own settings are in `%APPDATA%\aidinal\config.json`, and orbs work in the Claude folder in your home folder unless Settings names another.
+Settings and Commands are in the tray menu. Settings has four sections, listed on its left: Account, Preferences, Devices and Workspace. This computer's own settings are in `%APPDATA%\aidinal\config.json`, and orbs work in the Claude folder in your home folder unless Settings names another.
 
 ## Test
 
@@ -112,6 +112,7 @@ tailscale serve --https=8443 off
 | `lib/config.js` | This computer's own settings, config.json, with a default and a check for every key. |
 | `lib/context-block.js` | The small capped block every orb is given about the other orbs and its main orb. |
 | `lib/copy.js` | The copy rules for words a model wrote, applied where they are shown: no em dashes, no exclamation marks, no emoji. |
+| `lib/device-rows.js` | The Devices rows in settings: this computer, and each teammate's computer online or offline. |
 | `lib/doctor.js` | The start gate, and `npm run doctor`: what orbs need on this computer, each in one sentence. |
 | `lib/doors.js` | The doors between pages and the shell: named, open only to the window kinds they list, and capped at 64 KB. |
 | `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
@@ -141,7 +142,7 @@ tailscale serve --https=8443 off
 | `lib/rules-file.js` | The rules files, style.md and hub.md, filled in from their placeholders. |
 | `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
 | `lib/satellite-model.js` | Every satellite as a water drop around its orb: its words, its colour and where it sits. |
-| `lib/settings-model.js` | The settings page's data, in sections that parts add. |
+| `lib/settings-model.js` | The settings page's data, in sections that parts add, each in one of four groups. |
 | `lib/shortcuts.js` | The shortcuts file, and the key helper it writes for AutoHotkey. |
 | `lib/slots.js` | Keeps the person's own Claude Code setup in every sign-in slot. |
 | `lib/status.js` | An orb's hook lines folded into the status it publishes: its main agent, satellites, plan and state. |
@@ -176,7 +177,8 @@ tailscale serve --https=8443 off
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
 | `parts/60-phone.js` | The phone: its listener, its place in the tailnet, and pairing. |
-| `parts/70-settings.js` | The settings page, its sections and the keys. |
+| `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
+| `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
 
@@ -243,6 +245,7 @@ tailscale serve --https=8443 off
 | `test/satellite-tools.test.js` | Satellites in the status, their transcripts, and how one is stopped. |
 | `test/seams.test.js` | Parts, doors, events, and main.js started under plain Node. |
 | `test/server.test.js` | The loopback server. |
+| `test/settings-groups.test.js` | Settings in four groups, the Devices rows, and the door that opens Settings at a section. |
 | `test/settings.test.js` | The settings page and its part. |
 | `test/shortcuts-keys.test.js` | The shortcuts file and the orb's keys. |
 | `test/smoke-runner.test.js` | The hidden self-check's runner and launcher, without Electron. |
