@@ -48,6 +48,24 @@ test('a short reply keeps the orb\'s task and name, and a new piece of work rena
   assert.equal(s3.name, 'Add the storm items to the price book');
 });
 
+test('a new request that opens with reply words, on the next line or after a full stop, is named without them', () => {
+  const { keep } = require('../lib/redact.js');
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const s1 = fold([ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
+  const cases = [
+    ['yes\nalso make sure the totals include tax', 'Make sure the totals include tax'],
+    ['Sounds good\nNow add the storm items to the price book', 'Add the storm items to the price book'],
+    ['Thanks. Now add the storm items to the price book', 'Add the storm items to the price book'],
+    ['Yes, add the storm items to the price book', 'Add the storm items to the price book'],
+  ];
+  for (const [prompt, name] of cases) {
+    const s2 = fold([ev('prompt', { task: keep(prompt, 160) }), ev('stop', {})], s1);
+    assert.deepEqual([s2.name, s2.local.task !== work], [name, true], prompt);
+  }
+  const kept = fold([ev('prompt', { task: keep('Do it\nThen run the tests', 160) }), ev('stop', {})], s1);
+  assert.deepEqual([kept.name, kept.local.task], [s1.name, work], 'a reply on two lines keeps the task, as it would after a full stop');
+});
+
 test('Covort\'s own typed lines keep the orb\'s task and name: Stop, a fresh-start account switch and Suggest', () => {
   const { keep } = require('../lib/redact.js');
   const work = 'Fix the layout of the estimates tab so it matches the scan';

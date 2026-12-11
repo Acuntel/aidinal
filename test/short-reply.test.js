@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { isReply, taskAfter } = require('../lib/short-reply.js');
+const { isReply, taskAfter, taskIdea } = require('../lib/short-reply.js');
 
 const WORK = 'Fix the layout of the estimates tab so it matches the scan';
 
@@ -48,7 +48,7 @@ test('a short request with a verb and its own object is new work', () => {
 
 test('a request verb with its own object reads as a new request, at any length', () => {
   for (const work of [WORK, 'Yes, add the storm items to the price book', 'Fix the tax row. Then run the tests.',
-    'Let\'s add the storm items', 'ok so now rewrite the summary']) {
+    'Let\'s add the storm items', 'ok so now rewrite the summary', 'Take the photos off the summary page', 'Pick a way']) {
     assert.equal(isReply(work), false, work);
   }
 });
@@ -62,7 +62,7 @@ test('a sentence of more than eight words that is not a question reads as a new 
 test('questions and choices in natural words are replies, however many words they have', () => {
   for (const reply of ['Did the tests pass?', 'Why did that fail?', 'Is it done yet?', 'Did you run the tests?',
     'Go with option 2', 'Let\'s go with B', 'Yes, go with option 2', 'Go with the second one', 'I\'ll take option B.',
-    'Use option 2', 'Pick the first one', 'Why does the summary show a different total than the estimate tab does?',
+    'Use option 2', 'Pick the first one', 'Take option B', 'Choose b', 'Why does the summary show a different total than the estimate tab does?',
     'What happens to the tax row when the carrier rules change the overhead and profit?']) {
     assert.equal(isReply(reply), true, reply);
   }
@@ -73,6 +73,46 @@ test('a question that asks for work politely, with a verb and its own object, is
     assert.equal(isReply(work), false, work);
   }
   assert.equal(isReply('Can you check?'), true, 'a polite ask with nothing of its own names no new work');
+});
+
+test('line breaks never decide: the prompt comes as the hook gives it, and a full stop and a line break judge alike', () => {
+  const { keep } = require('../lib/redact.js');
+  const pairs = [
+    ['yes\nalso make sure the totals include tax', 'Yes. Also make sure the totals include tax', false],
+    ['Sounds good\nNow add the storm items to the price book', 'Sounds good. Now add the storm items to the price book', false],
+    ['Thanks\nNow add the storm items to the price book', 'Thanks. Now add the storm items to the price book', false],
+    ['Do it\nThen run the tests', 'Do it. Then run the tests.', true],
+    ['\n\n  go ahead\nwith care', 'Go ahead. With care.', true],
+    ['Yes\nDid the tests pass?', 'Yes. Did the tests pass?', true],
+  ];
+  for (const [broken, stopped, verdict] of pairs) {
+    assert.equal(isReply(keep(broken, 160)), verdict, broken);
+    assert.equal(isReply(broken), verdict, `${broken} as typed`);
+    assert.equal(isReply(stopped), verdict, stopped);
+  }
+});
+
+test('sentences of only reply words or no letters are passed over, and the first that says something decides', () => {
+  assert.equal(isReply('1. Fix the tax row'), false);
+  assert.equal(isReply('2. Sounds good.'), true);
+  assert.equal(isReply('Thanks! Perfect. Go with option 2.'), true);
+  assert.equal(isReply('**Add the storm items** to the price book'), false, 'markdown marks do not hide the words');
+});
+
+test('taskIdea: what a prompt asks, without the reply words and openers it starts with', () => {
+  const { keep } = require('../lib/redact.js');
+  assert.equal(taskIdea('Yes, add the storm items to the price book'), 'Add the storm items to the price book');
+  assert.equal(taskIdea(keep('yes\nalso make sure the totals include tax', 160)), 'Make sure the totals include tax');
+  assert.equal(taskIdea(keep('Sounds good\nNow add the storm items to the price book', 160)), 'Add the storm items to the price book');
+  assert.equal(taskIdea('Thanks. Now add the storm items to the price book.'), 'Add the storm items to the price book');
+  assert.equal(taskIdea('Can you fix the tax row?'), 'Fix the tax row');
+  assert.equal(taskIdea('ok, iPhone layout for the field app'), 'iPhone layout for the field app', 'a word that starts small on purpose stays so');
+  assert.equal(taskIdea(WORK), WORK);
+  assert.equal(taskIdea('Pick a way'), 'Pick a way', 'a request verb is never taken off');
+  assert.equal(taskIdea('No-show report for the crews'), 'No-show report for the crews', 'a joined word is one word');
+  assert.equal(taskIdea('Yes.'), 'Yes', 'a prompt of only reply words gives its first sentence');
+  assert.equal(taskIdea('2'), '2');
+  assert.equal(taskIdea(null), '');
 });
 
 test('a routine step such as running the tests or the build names no new work', () => {
