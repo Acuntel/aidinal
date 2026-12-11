@@ -28,7 +28,7 @@
      rounded corner just outside the state line, faint while the pointer is on the orb and whole on the grip itself. */
   .grip { position:absolute; width:20px; height:20px; padding:0; z-index:2; touch-action:none; }
   .grip::after { content:''; position:absolute; width:calc(var(--round) + 16px); height:calc(var(--round) + 16px); border:0 solid #e5f2ea; opacity:0; transition:opacity .16s ease-out; pointer-events:none; }
-  .blob:hover .grip::after { opacity:.28; } .grip:hover::after, .grip.on::after { opacity:.95; } body.small .grip { display:none; }
+  :where(.blob:hover) .grip::after { opacity:.28; } .grip:hover::after, .grip.on::after { opacity:.95; } body.small .grip { display:none; }
   .grip[data-corner="nw"] { left:-6px; top:-6px; cursor:nwse-resize; } .grip[data-corner="nw"]::after { left:-4px; top:-4px; border-width:2px 0 0 2px; border-top-left-radius:calc(var(--round) + 10px); }
   .grip[data-corner="ne"] { right:-6px; top:-6px; cursor:nesw-resize; } .grip[data-corner="ne"]::after { right:-4px; top:-4px; border-width:2px 2px 0 0; border-top-right-radius:calc(var(--round) + 10px); }
   .grip[data-corner="sw"] { left:-6px; bottom:-6px; cursor:nesw-resize; } .grip[data-corner="sw"]::after { left:-4px; bottom:-4px; border-width:0 0 2px 2px; border-bottom-left-radius:calc(var(--round) + 10px); }

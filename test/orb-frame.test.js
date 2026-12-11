@@ -230,6 +230,24 @@ test('orb.html: the head row keeps the title whole, the title sits clear of the 
   assert.doesNotMatch(page, /\$\('#meter'\)\.textContent = [^;\n]*\.meter;/, 'every meter line goes through meterOf');
 });
 
+test('the corner mark is one design on a sub orb, the main orb and a helper\'s view: round with the glass, faint on it, whole on its grip', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+  const pages = { 'orb.html': read('orb.html'), 'hub.html': read('hub.html'), 'viewer.html': read('viewer.html') };
+  for (const [name, page] of Object.entries(pages)) {
+    // Faint while the pointer is on the glass, at no more weight than a grip's own hover, so the grip's whole mark wins.
+    assert.match(page, /:where\([^)]*:hover\) \.grip::after \{ opacity:\.28; \}/, `${name}: a faint hint while the pointer is on it`);
+    assert.doesNotMatch(page, /(?:^|[\s}])\.blob:hover \.grip::after/m, `${name}: the hint never out-ranks the grip's own hover`);
+  }
+  // The L follows the glass's rounded corner 10 px outside it: as wide as the corner and 16 px, its curve the corner's and 10 px.
+  assert.match(pages['orb.html'], /\.grip::after \{[^}]*width:calc\(var\(--round\) \+ 16px\); height:calc\(var\(--round\) \+ 16px\)/);
+  assert.match(pages['orb.html'], /border-top-left-radius:calc\(var\(--round\) \+ 10px\)/);
+  assert.match(pages['hub.html'], /--arm-round: calc\(var\(--round\) \+ 10px\); --arm: calc\(var\(--round\) \+ 16px\);/, 'the main orb\'s mark sits inside its rim, not on it');
+  assert.match(pages['hub.html'], /\.grip\[data-corner="nw"\]::after \{ left:2px; top:2px;/, 'its grip is 12 px out, so the mark starts 10 px out');
+  assert.match(pages['viewer.html'], /\.grip::after \{[^}]*width:calc\(var\(--round\) \+ 16px\); height:calc\(var\(--round\) \+ 16px\)/);
+  assert.match(pages['viewer.html'], /\.grip\.nw::after \{ left:0; top:0; border-width:2px 0 0 2px; border-top-left-radius:calc\(var\(--round\) \+ 10px\); \}/);
+  assert.match(pages['viewer.html'], /px\('--round', open\.box\.round\)/, 'the helper\'s view gives its marks the glass\'s corner');
+});
+
 test('padAfterResize: the window shows the new pad once it grew by twice the change both ways', () => {
   assert.equal(F.padAfterResize({ asked: 20, shown: 0, from: { w: 588, h: 618 }, to: { w: 628, h: 658 } }), 20);
   assert.equal(F.padAfterResize({ asked: 20, shown: 0, from: { w: 588, h: 618 }, to: { w: 600, h: 618 } }), 0, 'a corner drag is not a pad');

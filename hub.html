@@ -24,7 +24,7 @@
      It is no state colour, so the glow alone says working or needs you. Round the open glass it is a rounded rectangle
      whose corner keeps the glass's own curve, the rim gap further out. */
   .blob { --main-rim: rgba(208, 224, 233, .78); --main-rim-soft: rgba(208, 224, 233, .3); --rim-gap: 14px;
-          --arm-round: calc(var(--round) + var(--rim-gap)); --arm: calc(var(--round) + var(--rim-gap) + 18px); --grip-mark: rgba(238, 248, 242, .94); }
+          --arm-round: calc(var(--round) + 10px); --arm: calc(var(--round) + 16px); --grip-mark: rgba(238, 248, 242, .94); }
   .blob::before { content:""; position:absolute; inset:calc(var(--rim-gap) * -1); border-radius:calc(var(--round) + var(--rim-gap)); border:1.5px solid var(--main-rim); outline:1px solid var(--main-rim-soft); outline-offset:3px; pointer-events:none; }
   .blob.dragging { cursor:grabbing; }
   /* the water is drawn larger than the glass (its margin on each side, from lib/water.js) so its waves and glow have
@@ -35,8 +35,8 @@
           background:radial-gradient(ellipse at 50% 30%, #142019 0%, #0b100f 58%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), inset 0 10px 40px rgba(0,0,0,.55); }
   .inner { position:absolute; inset:16px 20px 16px; display:flex; flex-direction:column; min-height:0; container:inner / inline-size; }
 
-  /* the four corner grips: a 20 px hit area on each corner of the glass. On hover, and while one is dragged, the rim's
-     corner lights as an L, so the corner reads as the handle */
+  /* the four corner grips: a 20 px hit area on each corner of the glass. An L round the glass's corner, 10 px out (past the
+     state line, inside the rim), shows faintly while the pointer is on the orb and whole on a grip and while it is dragged */
   .grip { position:absolute; z-index:2; width:20px; height:20px; touch-action:none; }
   .grip[data-corner="nw"] { left:-12px; top:-12px; cursor:nwse-resize; }
   .grip[data-corner="ne"] { right:-12px; top:-12px; cursor:nesw-resize; }
@@ -44,11 +44,11 @@
   .grip[data-corner="se"] { right:-12px; bottom:-12px; cursor:nwse-resize; }
   .grip::after { content:""; position:absolute; width:var(--arm); height:var(--arm); border:0 solid var(--grip-mark); opacity:0; pointer-events:none;
                  filter:drop-shadow(0 0 3px rgba(208, 224, 233, .55)); transition:opacity .18s cubic-bezier(.16, 1, .3, 1); }
-  .grip[data-corner="nw"]::after { left:-2px; top:-2px; border-left-width:2px; border-top-width:2px; border-top-left-radius:var(--arm-round); }
-  .grip[data-corner="ne"]::after { right:-2px; top:-2px; border-right-width:2px; border-top-width:2px; border-top-right-radius:var(--arm-round); }
-  .grip[data-corner="sw"]::after { left:-2px; bottom:-2px; border-left-width:2px; border-bottom-width:2px; border-bottom-left-radius:var(--arm-round); }
-  .grip[data-corner="se"]::after { right:-2px; bottom:-2px; border-right-width:2px; border-bottom-width:2px; border-bottom-right-radius:var(--arm-round); }
-  .grip:hover::after, .grip.on::after { opacity:1; }
+  .grip[data-corner="nw"]::after { left:2px; top:2px; border-left-width:2px; border-top-width:2px; border-top-left-radius:var(--arm-round); }
+  .grip[data-corner="ne"]::after { right:2px; top:2px; border-right-width:2px; border-top-width:2px; border-top-right-radius:var(--arm-round); }
+  .grip[data-corner="sw"]::after { left:2px; bottom:2px; border-left-width:2px; border-bottom-width:2px; border-bottom-left-radius:var(--arm-round); }
+  .grip[data-corner="se"]::after { right:2px; bottom:2px; border-right-width:2px; border-bottom-width:2px; border-bottom-right-radius:var(--arm-round); }
+  :where(.blob:hover) .grip::after { opacity:.28; } .grip:hover::after, .grip.on::after { opacity:1; }
 
   /* the head row along the top: Home, the name, the space it shows (and in a workspace whose orbs), and Hide. The
      space sits under the name until the glass is wide enough to hold them in one row */

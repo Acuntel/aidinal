@@ -107,8 +107,9 @@
   .gone button { padding:4px 13px 5px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; }
   .face .gone { padding:28px; }
 
-  /* ---------- a helper's corners: a 20 px grip on each corner of its glass, its L-shaped mark shown on hover and while
-     it is held. Dragging one resizes the window from the opposite corner. ---------- */
+  /* ---------- a helper's corners: a 20 px grip on each corner of its glass. Its L follows the glass's corner 10 px out,
+     as the orbs' do: faint while the pointer is on the view, whole on the grip and while it is held. Dragging one
+     resizes the window from the opposite corner. ---------- */
   .grip { position:absolute; z-index:3; width:20px; height:20px; touch-action:none; -webkit-app-region:no-drag; }
   .grip.nw { left:calc(var(--pad) - 10px); top:calc(var(--pad) - 10px); }
   .grip.ne { right:calc(var(--pad) - 10px); top:calc(var(--pad) - 10px); }
@@ -116,12 +117,13 @@
   .grip.se { right:calc(var(--pad) - 10px); bottom:calc(var(--pad) - 10px); }
   .grip.nw, .grip.se { cursor:nwse-resize; }
   .grip.ne, .grip.sw { cursor:nesw-resize; }
-  .grip::after { content:''; position:absolute; width:13px; height:13px; border:0 solid rgba(238,242,237,.92); opacity:0; transition:opacity .16s cubic-bezier(.16,1,.3,1);
-                 filter:drop-shadow(0 1px 1.5px rgba(4,14,23,.75)); }
-  .grip.nw::after { left:5px; top:5px; border-width:2px 0 0 2px; border-top-left-radius:5px; }
-  .grip.ne::after { right:5px; top:5px; border-width:2px 2px 0 0; border-top-right-radius:5px; }
-  .grip.sw::after { left:5px; bottom:5px; border-width:0 0 2px 2px; border-bottom-left-radius:5px; }
-  .grip.se::after { right:5px; bottom:5px; border-width:0 2px 2px 0; border-bottom-right-radius:5px; }
+  .grip::after { content:''; position:absolute; width:calc(var(--round) + 16px); height:calc(var(--round) + 16px); border:0 solid rgba(238,242,237,.92); opacity:0;
+                 transition:opacity .16s cubic-bezier(.16,1,.3,1); filter:drop-shadow(0 1px 1.5px rgba(4,14,23,.75)); pointer-events:none; }
+  .grip.nw::after { left:0; top:0; border-width:2px 0 0 2px; border-top-left-radius:calc(var(--round) + 10px); }
+  .grip.ne::after { right:0; top:0; border-width:2px 2px 0 0; border-top-right-radius:calc(var(--round) + 10px); }
+  .grip.sw::after { left:0; bottom:0; border-width:0 0 2px 2px; border-bottom-left-radius:calc(var(--round) + 10px); }
+  .grip.se::after { right:0; bottom:0; border-width:0 2px 2px 0; border-bottom-right-radius:calc(var(--round) + 10px); }
+  :where(body.as-sat:hover) .grip::after { opacity:.28; }
   .grip:hover::after, .grip.held::after { opacity:1; }
   body.resizing.nwse, body.resizing.nwse * { cursor:nwse-resize !important; }
   body.resizing.nesw, body.resizing.nesw * { cursor:nesw-resize !important; }
@@ -228,7 +230,7 @@ function sizeGlass() {
   const w = Math.max(GLASS_LEAST, innerWidth - 2 * PAD), h = Math.max(GLASS_LEAST, innerHeight - 2 * PAD), open = WATER.boxView({ look, w, h, room: PAD });
   const band = WATER.bandOf(w, h), margin = Math.min(open.margin, PAD);
   view = { box: open.box, depth: open.depth, range: open.range, margin };
-  px('--pad', PAD); px('--m', margin); px('--band', band); px('--face-round', Math.max(FACE_ROUND_LEAST, open.box.round - band));
+  px('--pad', PAD); px('--m', margin); px('--band', band); px('--round', open.box.round); px('--face-round', Math.max(FACE_ROUND_LEAST, open.box.round - band));
 }
 // Nothing is drawn until the first answer gives the glass its colour.
 function drawWater() {
