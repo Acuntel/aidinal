@@ -23,7 +23,7 @@ const {
 test('the part opens sat.open to orbs, the viewer doors to viewers, peer.open to the main orb too, and serves the viewer page', t => {
   const r = rig(t);
   for (const name of ['sat.open', 'sat.view', 'sat.terminal', 'sat.stop', 'sat.stopOrb', 'sat.resume', 'peer.open', 'peer.state', 'peer.suggest', 'peer.startMine', 'viewer.fit',
-    'viewer.through']) {
+    'viewer.through', 'viewer.resize']) {
     assert.ok(r.ctx.doors.has(name), name);
   }
   assert.equal(r.ctx.pages.file('viewer'), path.join(__dirname, '..', 'viewer.html'));

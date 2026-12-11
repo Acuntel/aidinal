@@ -11,11 +11,13 @@
 // process tree (taskkill /T) and offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column
 // while the workspace shows Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start
 // mine; only their public view ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go
-// to what is behind it when its page says so (viewer.through). people.colors gives an orb page each person's dot
-// colour for its account menu. Every door answers only the window it opened, and nothing a door sees is logged.
+// to what is behind it when its page says so (viewer.through). A helper's viewer is a square of water, resized from its
+// corners (viewer.resize, lib/viewer-drag.js) to the size the next one opens at. people.colors gives an orb page each
+// person's dot colour for its account menu. Every door answers only the window it opened, and nothing it sees is logged.
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const viewerDrag = require('../lib/viewer-drag.js');
 const stopPlan = require('../lib/stop-plan.js');
 const stopNow = require('../lib/stop-now.js');
 const bgOutput = require('../lib/bg-output.js');
@@ -106,7 +108,7 @@ const absFile = p => (typeof p === 'string' && p && path.isAbsolute(p) && isFile
 
 function register(state, win, target) {
   state.wins.set(win, Object.freeze(target));
-  win.on('closed', () => state.wins.delete(win));
+  win.on('closed', () => { state.wins.delete(win); state.drags.delete(win); });
 }
 
 function findWin(state, pick) {
@@ -141,9 +143,11 @@ function workAreaAt(state, point) {
   return isObj(a) && [a.x, a.y, a.width, a.height].every(Number.isFinite) ? a : { x: 0, y: 0, width: 1280, height: 720 };
 }
 
+const centreOf = rect => ({ x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) });
+
 // Beside a window: to its right when there is room, else to its left, inside the work area.
 function beside(state, rect, size) {
-  const area = workAreaAt(state, { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) });
+  const area = workAreaAt(state, centreOf(rect));
   const right = rect.x + rect.width + GAP;
   const x = right + size.width <= area.x + area.width ? right : rect.x - size.width - GAP;
   const y = rect.y + (rect.height - size.height) / 2;
@@ -196,7 +200,8 @@ function openSat(state, payload, caller) {
   if (!found) return { error: SAY.gone };
   const have = findWin(state, t => t.type === 'sat' && t.orbKey === rec.key && (satIn(status, t.satId) || {}).id === found.id);
   if (have) { bringUp(state, have); return { ok: true }; }
-  openViewer(state, 'sat', beside(state, rec.win.getBounds(), SIZES.sat), { type: 'sat', orbKey: rec.key, satId: found.id }, true);
+  const orbRect = rec.win.getBounds(), size = viewerDrag.openSize(state.satSize, SIZES.sat, workAreaAt(state, centreOf(orbRect)));
+  openViewer(state, 'sat', beside(state, orbRect, size), { type: 'sat', orbKey: rec.key, satId: found.id }, true);
   return { ok: true };
 }
 
@@ -718,6 +723,25 @@ function through(state, payload, caller) {
   return { ok: true, on };
 }
 
+// A helper's viewer resized from a corner: the page sends a drag's start, at most one move a frame, then its end.
+function resizeSat(state, payload, caller) {
+  const win = viewerWin(state, caller);
+  if (!win) return { error: SAY.notViewer };
+  if (state.wins.get(win).type !== 'sat') return { error: viewerDrag.SAY.notResizable };
+  const said = viewerDrag.readDrag(payload);
+  if (said.error) return said;
+  if (said.phase === 'start') {
+    const b = win.getBounds();
+    state.drags.set(win, viewerDrag.begin(b, said.corner, workAreaAt(state, centreOf(b))));
+    return { ok: true, width: b.width, height: b.height };
+  }
+  const r = viewerDrag.boundsFor(state.drags.get(win), said);
+  if (r.error) return r;
+  win.setBounds({ x: r.x, y: r.y, width: r.width, height: r.height });
+  if (said.phase === 'end') { state.drags.delete(win); state.satSize = Object.freeze({ width: r.width, height: r.height }); }
+  return { ok: true, ...r };
+}
+
 // ---------- start ----------
 
 function defaultWorkArea(point) {
@@ -740,6 +764,7 @@ function openDoors(state) {
   doors.handle('peer.startMine', V, (payload, caller) => startMine(state, caller));
   doors.handle('viewer.fit', V, (payload, caller) => fit(state, payload, caller));
   doors.handle('viewer.through', V, (payload, caller) => through(state, payload, caller));
+  doors.handle('viewer.resize', V, (payload, caller) => resizeSat(state, payload, caller));
   doors.handle('people.colors', ['orb'], () => peopleColors(state));
 }
 
@@ -754,7 +779,7 @@ function start(ctx, deps) {
   const given = isObj(deps) ? deps : {};
   const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync, readRange,
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
-  const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), stopped: false, timer: null };
+  const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), drags: new Map(), satSize: null, stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));
   openDoors(state);
   ctx.bus.on('config', () => syncPeers(state));
