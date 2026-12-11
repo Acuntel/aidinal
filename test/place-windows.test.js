@@ -84,6 +84,93 @@ test('place: bounds never change the rec or the layouts it is given', () => {
   const rec = Object.freeze({ mode: 'open', cx: 10, cy: 10, size: 540, small: Object.freeze({ w: 1, h: 1 }) });
   const layouts = Object.freeze({});
   assert.doesNotThrow(() => place.bounds(rec, Object.freeze({ ...AREA }), layouts));
+  const sized = Object.freeze({ mode: 'open', cx: 10, cy: 10, size: 640, sides: Object.freeze({ w: 700, h: 420 }) });
+  assert.doesNotThrow(() => place.bounds(sized, Object.freeze({ ...AREA })));
+  assert.doesNotThrow(() => place.scaledSides(sized, 1, AREA));
+  assert.doesNotThrow(() => place.squaredSides(sized, AREA));
+});
+
+// ---------- place: the open orb is a square or a rectangle (SQ) ----------
+
+test('place: an open orb with sides is that wide and high plus 48, and 30 more for its title; its glass is each side less 22', () => {
+  const rec = { mode: 'open', cx: 900, cy: 500, size: 640, sides: { w: 700, h: 420 } };
+  assert.deepEqual(place.bounds(rec, AREA), { x: 526, y: 251, width: 748, height: 498 });
+  assert.deepEqual(place.sidesOf(rec), { w: 700, h: 420 }, 'the sides win over an old size');
+  assert.deepEqual(place.glassOf(rec), { w: 678, h: 398 });
+  assert.equal(place.glassWidth(rec), 678, 'the mode door still answers the glass\'s width');
+  assert.deepEqual(place.glassOf({ ...rec, mode: 'small' }), { w: 116, h: 116 }, 'a small orb keeps its round glass');
+  // An old rec with only a size is a square of that side, and nothing at all is today's 540.
+  assert.deepEqual(place.sidesOf({ size: 460 }), { w: 460, h: 460 });
+  assert.deepEqual(place.sidesOf({ sides: { w: -1, h: 300 } }), { w: 540, h: 540 }, 'sides that are not lengths are ignored');
+  assert.deepEqual(place.sidesOf({}), { w: 540, h: 540 });
+  assert.deepEqual(place.glassOf({ mode: 'open' }), { w: 518, h: 518 });
+});
+
+test('place: a remembered size comes back as {w, h}, an old one as a square, held to the smallest glass and the display', () => {
+  assert.deepEqual(place.sidesFrom({ cx: 1, cy: 2, w: 700, h: 420 }, AREA), { w: 700, h: 420 });
+  assert.deepEqual(place.sidesFrom({ cx: 1, cy: 2, size: 640 }, AREA), { w: 640, h: 640 }, 'an old record is a square of its side');
+  assert.deepEqual(place.sidesFrom({}, AREA), { w: 540, h: 540 }, 'nothing remembered is today\'s 540');
+  assert.deepEqual(place.sidesFrom(null, AREA), { w: 540, h: 540 });
+  assert.deepEqual(place.sidesFrom({ w: 100, h: 50 }, AREA), { w: 362, h: 282 }, 'never under the smallest glass, 340 by 260');
+  // A work area of 1200 by 700: the glass is at most 1200 less 70 wide and 700 less 100 high.
+  assert.deepEqual(place.sidesFrom({ w: 5000, h: 5000 }, { x: 0, y: 0, width: 1200, height: 700 }), { w: 1152, h: 622 });
+  assert.deepEqual(place.sidesFrom({ w: 900, h: 'tall' }, AREA), { w: 540, h: 540 }, 'one side alone is not a size');
+});
+
+test('place: bigger and smaller scale both sides with the ratio kept, and square makes both sides their average', () => {
+  const rec = { mode: 'open', cx: 900, cy: 500, sides: { w: 540, h: 540 } };
+  const up = place.scaledSides(rec, 1, AREA), down = place.scaledSides(rec, -1, AREA);
+  assert.deepEqual(up, { w: 633, h: 633 }, 'one step of 1.18 on the glass, 518 to 611');
+  assert.deepEqual(down, { w: 461, h: 461 });
+  const wide = { ...rec, sides: { w: 762, h: 452 } };
+  const bigger = place.scaledSides(wide, 1, AREA);
+  assert.ok(Math.abs((bigger.w - 22) / (bigger.h - 22) - 740 / 430) < 0.01, `the ratio is kept: ${JSON.stringify(bigger)}`);
+  assert.deepEqual(place.scaledSides({ ...rec, sides: { w: 362, h: 282 } }, -1, AREA), { w: 362, h: 282 }, 'the smallest stays the smallest');
+  assert.deepEqual(place.scaledSides({ ...rec, sides: { w: 1900, h: 1000 } }, 1, AREA), { w: 1827, h: 962 }, 'never past the display, the ratio kept');
+  assert.deepEqual(place.squaredSides(wide, AREA), { w: 607, h: 607 }, 'the glass 740 by 430 becomes 585 square');
+  assert.deepEqual(place.squaredSides({ ...rec, sides: { w: 1872, h: 300 } }, { x: 0, y: 0, width: 1920, height: 600 }), { w: 522, h: 522 }, 'held to the display');
+  assert.equal(place.isSquare(rec), true);
+  assert.equal(place.isSquare(wide), false);
+});
+
+test('place: a corner drag is read only when it names a phase, one of the four corners and finite moves within reason', () => {
+  assert.deepEqual(place.readDrag({ phase: 'start', corner: 'se' }), { phase: 'start', corner: 'se', dx: 0, dy: 0, keepSquare: false });
+  assert.deepEqual(place.readDrag({ phase: 'move', corner: 'nw', dx: -12.5, dy: 40, keepSquare: true }), { phase: 'move', corner: 'nw', dx: -12.5, dy: 40, keepSquare: true });
+  assert.deepEqual(place.readDrag({ phase: 'end', corner: 'ne', dx: 3, dy: 4, keepSquare: 'yes' }).keepSquare, false, 'only true keeps it square');
+  for (const bad of [null, 'se', [], 7, { corner: 'se' }, { phase: 'drag', corner: 'se' }]) {
+    assert.match(place.readDrag(bad).error, /could not be read/, JSON.stringify(bad));
+  }
+  for (const corner of ['n', 'SE', '', undefined, 'constructor', '__proto__']) {
+    assert.equal(place.readDrag({ phase: 'move', corner, dx: 1, dy: 1 }).error, 'That corner is not one of the four, so the orb was left as it was.', String(corner));
+  }
+  for (const [dx, dy] of [[NaN, 0], [0, Infinity], ['5', 0], [0, null], [20001, 0], [0, -20001], [undefined, 1]]) {
+    assert.equal(place.readDrag({ phase: 'move', corner: 'se', dx, dy }).error, 'The drag did not say how far it moved, so the orb was left as it was.', `${dx} ${dy}`);
+  }
+});
+
+test('place: the glass inside an open window, and a corner drag gives the new sides, middle and bounds', () => {
+  const win = { x: 630, y: 215, width: 588, height: 618 };
+  const glass = place.glassIn(win, 48);
+  assert.deepEqual(glass, { x: 665, y: 250, width: 518, height: 518 }, '35 px in from each side, and the title row under it');
+  const drag = { corner: 'se', dx: 120, dy: -60, keepSquare: false };
+  const got = place.dragTo({ start: glass, drag, area: AREA, pad: 48 });
+  assert.deepEqual(got.sides, { w: 660, h: 480 });
+  assert.equal(got.square, false);
+  assert.deepEqual(got.bounds, { x: 630, y: 215, width: 708, height: 558 }, 'the top left corner stays put');
+  assert.deepEqual([got.cx, got.cy], [630 + 708 / 2, 215 + 558 / 2], 'the middle is the window\'s middle');
+  // The top left corner, dragged in: the bottom right corner stays put, and the drag snaps to square within 12 px.
+  const nw = place.dragTo({ start: glass, drag: { corner: 'nw', dx: 40, dy: 50, keepSquare: false }, area: AREA, pad: 48 });
+  assert.equal(nw.square, true);
+  assert.equal(nw.bounds.x + nw.bounds.width, win.x + win.width);
+  assert.equal(nw.bounds.y + nw.bounds.height, win.y + win.height);
+  // Held to the smallest glass and to the work area less the room around the glass.
+  const tiny = place.dragTo({ start: glass, drag: { corner: 'se', dx: -900, dy: -900, keepSquare: false }, area: AREA, pad: 48 });
+  assert.deepEqual(tiny.sides, { w: 362, h: 282 });
+  const huge = place.dragTo({ start: glass, drag: { corner: 'se', dx: 5000, dy: 5000, keepSquare: false }, area: AREA, pad: 48 });
+  assert.deepEqual([huge.bounds.x + huge.bounds.width, huge.bounds.y + huge.bounds.height], [AREA.width, AREA.height], 'the window stays on the display');
+  // More room for drops round the glass keeps the glass in from the window's edge by that much more.
+  assert.deepEqual(place.glassIn({ x: 0, y: 0, width: 640, height: 670 }, 100), { x: 61, y: 61, width: 518, height: 518 });
+  assert.match(place.dragTo({ start: null, drag, area: AREA, pad: 48 }).error, /could not be read/);
 });
 
 // ---------- windows ----------

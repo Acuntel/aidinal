@@ -17,9 +17,9 @@ contextBridge.exposeInMainWorld('aidinal', {
   pick: id => ipcRenderer.send('pick', id),                 // picker: put this model on the desktop
   move: (dx, dy) => ipcRenderer.send('move', dx, dy),       // orb: drag the orb's window
   settle: () => ipcRenderer.send('settle'),                 // orb: remember where it was dropped
-  mode: m => ipcRenderer.invoke('mode', m),                 // orb: 'open' or 'small'; answers the window's side in pixels
+  mode: m => ipcRenderer.invoke('mode', m),                 // orb: 'open' or 'small'; answers the glass's width in pixels
   close: () => ipcRenderer.send('close'),                   // orb: close this orb and its terminal
-  through: on => ipcRenderer.send('through', on),           // orb: let clicks outside the circle fall through
+  through: on => ipcRenderer.send('through', on),           // orb: let clicks outside it fall through
   menu: () => ipcRenderer.send('menu'),                     // orb: right-click menu
   termStart: (cols, rows) => ipcRenderer.send('term-start', cols, rows),
   termWrite: data => ipcRenderer.send('term-write', data),

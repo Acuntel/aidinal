@@ -3,11 +3,15 @@
 //   states-small.png  small orbs idle, working, done, has a question, failed and listening, each with its title
 //   states-long.png   small orbs whose titles are too long: the ellipsis, and the whole title kept for hover; the last
 //                     one is an orb brought back after a restart, which keeps its title
-//   states-open.png   open orbs working and done, with the title under the glass
-// It reads back, from each page, the title shown, the whole title kept for hover and screen readers, and the state
-// look the page drew, and fails the run when a title is missing or a state looks wrong.
+//   states-open-working.png  an open square working, with the title in its head row and under the glass
+//   states-open-done.png     an open rectangle (a corner dragged) that finished, its orange line following the rectangle
+// Small orbs stay round drops (SQ, 2026-12-11); open ones are squares or rectangles. It reads back, from each page, the
+// title shown, the whole title kept for hover and screen readers, and the state look the page drew, and fails the run
+// when a title is missing or a state looks wrong.
 const SMALL = Object.freeze({ width: 230, height: 204, gap: 16 });
-const OPEN = Object.freeze({ size: 420 });
+// main.js: an open orb's window is its glass plus 70 by its glass plus 100.
+const SQUARE = Object.freeze({ width: 420 + 48, height: 420 + 78, glass: 398 });
+const RECT = Object.freeze({ width: 640 + 70, height: 400 + 100, glass: 640 });
 // [model id, state the status gives, the orb's title in live status]
 const SHEET = Object.freeze([
   ['sonnet', 'idle', 'Owner report: email draft'], ['fable', 'working', 'Estimates: room quantities'], ['opus', 'done', 'Calendar: sync button'],
@@ -77,12 +81,13 @@ async function sheet(kit, name, rows) {
   return { shot: shot.file, read, dragged };
 }
 
-async function openOrb(kit, row, file) {
-  const page = await kit.open({ path: '/orb?id=' + row[0] + '&open&test', width: OPEN.size + 48, height: OPEN.size + 78, transparent: true, inject: [kit.shell({ glass: OPEN.size - 22 })] });
+async function openOrb(kit, row, file, win) {
+  const page = await kit.open({ path: '/orb?id=' + row[0] + '&open&test', width: win.width, height: win.height, transparent: true, inject: [kit.shell({ glass: win.glass })] });
   await page.until("!document.body.classList.contains('small') && document.querySelector('#water').width > 0 && !!window.__render");
   await page.js('window.__render.emit("status", ' + JSON.stringify(statusOf(row)) + '); window.__render.emit("state", ' + JSON.stringify(row[1]) + '); true');
   await page.wait(900);
   const shot = await page.shot(file), read = await page.js('(' + readOrb.toString() + ')(window)');
+  read.head = await page.js("document.querySelector('#otitle').textContent");
   const after = row[1] === 'done' ? await page.js('(' + openedResult.toString() + ')(' + JSON.stringify(statusOf(row)) + ', ' + dragGlass.toString() + ')') : null;
   page.close();
   return { shot: shot.file, read, after };
@@ -122,10 +127,11 @@ module.exports = async function orbStates(kit) {
   kit.route('GET /__render/sheet-small', url => sheetHtml(url.searchParams.get('__render'), SHEET));
   kit.route('GET /__render/sheet-long', url => sheetHtml(url.searchParams.get('__render'), LONG));
   const small = await sheet(kit, 'small', SHEET), long = await sheet(kit, 'long', LONG);
-  const working = await openOrb(kit, ['fable', 'working', 'Estimates: room quantities'], 'states-open-working.png');
-  const done = await openOrb(kit, ['opus', 'done', 'Calendar: sync button'], 'states-open-done.png');
+  const working = await openOrb(kit, ['fable', 'working', 'Estimates: room quantities'], 'states-open-working.png', SQUARE);
+  const done = await openOrb(kit, ['opus', 'done', 'Calendar: sync button'], 'states-open-done.png', RECT);
   const problems = [...problemsOf(SHEET, small.read), ...problemsOf(LONG, long.read),
     ...problemsOf([['fable', 'working', 'Estimates: room quantities'], ['opus', 'done', 'Calendar: sync button']], [working.read, done.read])];
+  for (const [o, want] of [[working, 'Estimates: room quantities'], [done, 'Calendar: sync button']]) if (o.read.head !== want) problems.push('the head row shows ' + JSON.stringify(o.read.head) + ', not the title');
   if (!long.read[0].cut) problems.push('the long title is not cut with an ellipsis');
   // pressed once, dragged, the same done again, the next turn, its end, seen, then a double tap that opens the mock
   const seenLooks = ['needs', 'needs', 'needs', 'needs', 'working', 'needs', 'idle', 'idle'];

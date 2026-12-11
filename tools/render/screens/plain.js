@@ -1,23 +1,29 @@
 'use strict';
-// The orb's Plain face and its satellite drops, rendered hidden (see tools/render/harness.js):
-//   plain-460.png, plain-540.png, plain-640.png  the open orb in Plain while it works through a plan, at each size
+// The orb's Plain face and its satellite drops, rendered hidden (see tools/render/harness.js). An open orb is a square
+// by default and a rectangle once a corner is dragged (SQ, 2026-12-11); the small orb stays a round drop.
+//   plain-460.png, plain-540.png, plain-640.png  the open square in Plain while it works through a plan, at each size
+//   plain-rect.png, plain-least.png              the same in a wide rectangle (760 by 430) and the smallest glass (340 by 260)
 //   plain-question.png, plain-failed.png        a question asked in words, and Claude Code ended, with Restart
 //   terminal-keys.png                            the real terminal, which opens by itself when Claude Code needs keys
-//   sats-open.png, sats-small.png                3 running, 2 done and 30 workflow drops round the open and small orb
+//   sats-open.png, sats-rect.png, sats-small.png 3 running, 2 done and 30 workflow drops round the open square, the
+//                                                rectangle (on rounded-rectangle rings) and the small orb (on circles)
 //   say-460.png, say-small.png                   the longest sentence the orb says for a moment, open at 460 and small
-//   bench.json                                   300 frames of the open 540 orb with its 35 drops, dragged while a voice
-//                                                talks into it: the talk key's listening, and the page's own meter on a
-//                                                made-up microphone (voice.js), so it measures the per-frame meter too
-// Every line of words on the face must sit inside the face's circle, and nothing in Plain may be cut off. Every sentence
-// the orb says for a moment (tell) fits whole in its line, open at 460 and under the small orb.
-const SAT = require('../../../lib/satellite-model');
+//   bench.json                                   300 frames of the open 540 square with its 35 drops, dragged while a
+//                                                voice talks into it: the talk key's listening, and the page's own meter
+//                                                on a made-up microphone (voice.js), so it measures the per-frame meter too
+// Every line of words on the face must sit inside the face, and nothing in Plain may be cut off. Every sentence the orb
+// says for a moment (tell) fits whole in its line, open at 460 and under the small orb.
+const W = require('../../../lib/water');
 const VOICE = require('./voice');
 
 const SIZES = Object.freeze([460, 540, 640]);
 const BENCH = Object.freeze({ frames: 300, warmup: 60, dragUntil: 240, jsMean: 6, jsP99: 12 });
 const AREA = Object.freeze({ width: 1920, height: 1040 });
-// main.js: an open orb's window is its size plus 48 by its size plus 78, and its glass is the size less 22.
-const openWindow = size => ({ width: size + 48, height: size + 78, glass: size - 22 });
+// main.js: an open orb's window is its glass plus 70 wide and plus 100 high (the 30 px title row); a square's side is
+// its glass plus 22.
+const rectWindow = (w, h) => ({ width: w + 70, height: h + 100, glass: w, box: { w, h, round: W.roundOf(w, h) } });
+const openWindow = size => rectWindow(size - 22, size - 22);
+const RECT = Object.freeze(rectWindow(760, 430)), LEAST = Object.freeze(rectWindow(340, 260));
 const SMALL = Object.freeze({ width: 230, height: 204, glass: 116 });
 
 const MODEL = Object.freeze({ id: 'fable', name: 'Fable' });
@@ -48,47 +54,55 @@ const STATE_EXTRAS = Object.freeze({ meter: METER, status: null, view: 'plain' }
 // Runs in the page: the status part's event, timed after this page started Claude Code, so Plain can show it.
 const emitStatus = status => `window.__render.emit('status', Object.assign(${JSON.stringify(status)}, { at: Date.now() + 600000 })); true`;
 
-// Runs in the page: every line of words on the face, as the rectangles it is drawn in, that leaves the face's circle,
-// and every line Plain cuts off at its bottom.
+// Runs in the page: every line of words on the face, as the rectangles it is drawn in, that leaves the face (the open
+// glass inset by the water band, its corners rounded), every line Plain cuts off at its bottom, and lines that overlap.
 function wordsOutside() {
-  const face = document.querySelector('#face').getBoundingClientRect(), cx = face.left + face.width / 2, cy = face.top + face.height / 2, R = face.width / 2;
-  const plain = document.querySelector('#plain').getBoundingClientRect(), out = [], cut = [];
+  const face = document.querySelector('#face').getBoundingClientRect(), round = parseFloat(getComputedStyle(document.querySelector('#face')).borderTopLeftRadius) || 0;
+  const inFace = (x, y) => { const qx = Math.max(face.left + round - x, x - face.right + round, 0), qy = Math.max(face.top + round - y, y - face.bottom + round, 0);
+    return x >= face.left - 0.5 && x <= face.right + 0.5 && y >= face.top - 0.5 && y <= face.bottom + 0.5 && Math.hypot(qx, qy) <= round + 0.5; };
+  const plain = document.querySelector('#plain').getBoundingClientRect(), out = [], cut = [], boxes = [];
   let lines = 0;
-  for (const root of document.querySelectorAll('#face .cap, #face .views, #face .plainwrap, #face .meter, #face .say')) {
-    if (!root.getClientRects().length) continue;
+  for (const root of document.querySelectorAll('#face .cap, #face .plainwrap, #face .foot, #face .say')) {
+    if (!root.getClientRects().length || getComputedStyle(root).visibility === 'hidden') continue;
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      if (!n.textContent.trim()) continue;
-      const range = document.createRange();
+      if (!n.textContent.trim() || getComputedStyle(n.parentElement).visibility === 'hidden') continue;
+      const range = document.createRange(), host = n.parentElement, clip = getComputedStyle(host).overflow === 'hidden' ? host.getBoundingClientRect() : null;
       range.selectNodeContents(n);
-      for (const b of range.getClientRects()) {
+      for (const r of range.getClientRects()) {
+        // A line cut with an ellipsis is drawn only inside its own box.
+        const b = clip ? { left: Math.max(r.left, clip.left), right: Math.min(r.right, clip.right), top: Math.max(r.top, clip.top), bottom: Math.min(r.bottom, clip.bottom) } : r;
+        if (b.right <= b.left || b.bottom <= b.top) continue;
         lines++;
-        const corners = [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]];
-        if (corners.some(([x, y]) => Math.hypot(x - cx, y - cy) > R + 0.5)) out.push(n.textContent.trim().slice(0, 40));
-        if (root.matches('.plainwrap') && n.parentElement.closest('#plain') && b.bottom > plain.bottom + 0.5) cut.push(n.textContent.trim().slice(0, 40));
+        if ([[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].some(([x, y]) => !inFace(x, y))) out.push(n.textContent.trim().slice(0, 40));
+        if (root.matches('.plainwrap') && host.closest('#plain') && b.bottom > plain.bottom + 0.5) cut.push(n.textContent.trim().slice(0, 40));
+        if (!root.matches('.plainwrap')) boxes.push({ node: n, text: n.textContent.trim().slice(0, 24), b });
       }
     }
   }
+  const across = (a, c) => a.left < c.right - 0.5 && c.left < a.right - 0.5 && a.top < c.bottom - 0.5 && c.top < a.bottom - 0.5;
+  const overlap = boxes.flatMap((a, i) => boxes.slice(i + 1).filter(c => c.node !== a.node && across(a.b, c.b)).map(c => a.text + ' over ' + c.text));
   const box = document.querySelector('#box').getBoundingClientRect(), boxOut = document.body.classList.contains('plain') &&
-    [[box.left, box.top], [box.right, box.top], [box.left, box.bottom], [box.right, box.bottom]].some(([x, y]) => Math.hypot(x - cx, y - cy) > R + 0.5);
-  return { lines, out, cut, boxOut, view: document.body.classList.contains('plain') ? 'plain' : 'terminal' };
+    [[box.left, box.top], [box.right, box.top], [box.left, box.bottom], [box.right, box.bottom]].some(([x, y]) => !inFace(x, y));
+  return { lines, out, cut, overlap, boxOut, view: document.body.classList.contains('plain') ? 'plain' : 'terminal' };
 }
 const CHECK = '(' + wordsOutside.toString() + ')()';
 const OPENED = "!document.body.classList.contains('small') && document.querySelector('#water').width > 0 && typeof term === 'object' && !!term";
 
-async function openAt(kit, size, extra = 0, inject = []) {
-  const w = openWindow(size);
+// An open orb's page in a window of w (a square's or a rectangle's), with extra px of room on each side for its drops.
+async function openWin(kit, w, extra = 0, inject = []) {
   const page = await kit.open({ path: '/orb?id=fable&open&test', width: w.width + 2 * extra, height: w.height + 2 * extra, transparent: true, inject: [kit.shell({ glass: w.glass }), ...inject] });
   await page.until(OPENED);
   return page;
 }
+const openAt = (kit, size, extra, inject) => openWin(kit, openWindow(size), extra, inject);
 
-// One view of the open orb: its picture and whether every line sits inside the face.
+// One view of the open orb: its picture and whether every line sits inside the face, apart from every other.
 async function look(kit, page, name, want) {
   await page.wait(250);
   const got = await page.js(CHECK), shot = await page.shot(name);
-  const problems = [...got.out.map(t => 'outside the face: ' + t), ...got.cut.map(t => 'cut off: ' + t), ...(got.boxOut ? ['the box leaves the face'] : []),
-    ...(got.view === want ? [] : ['it shows ' + got.view + ', not ' + want]), ...(got.lines > 4 ? [] : ['only ' + got.lines + ' lines of words'])];
+  const problems = [...got.out.map(t => 'outside the face: ' + t), ...got.cut.map(t => 'cut off: ' + t), ...got.overlap.map(t => 'overlapping: ' + t),
+    ...(got.boxOut ? ['the box leaves the face'] : []), ...(got.view === want ? [] : ['it shows ' + got.view + ', not ' + want]), ...(got.lines > 4 ? [] : ['only ' + got.lines + ' lines of words'])];
   if (problems.length) kit.fail(name + ': ' + problems.join('; ') + '.');
   return { shot: shot.file, view: got.view, lines: got.lines, problems };
 }
@@ -100,6 +114,12 @@ async function sizes(kit) {
     await page.js(emitStatus(WORKING));
     out.push({ size, ...(await look(kit, page, 'plain-' + size + '.png', 'plain')) });
     if (size === 540) out.push(...(await states(kit, page)));
+    page.close();
+  }
+  for (const [name, w] of [['rect', RECT], ['least', LEAST]]) {
+    const page = await openWin(kit, w);
+    await page.js(emitStatus(WORKING));
+    out.push({ size: w.box.w + ' by ' + w.box.h, ...(await look(kit, page, 'plain-' + name + '.png', 'plain')) });
     page.close();
   }
   return out;
@@ -167,26 +187,51 @@ const sorted = list => [...list].sort((a, b) => a - b);
 const at = (list, q) => (list.length ? sorted(list)[Math.min(list.length - 1, Math.floor(q * list.length))] : 0);
 const round = n => Math.round(n * 1000) / 1000;
 
-// Runs in the page: where the drops are, and whether each sits inside the window and outside the glass.
+// Runs in the page: where the drops are, and whether each sits inside the window and outside the glass (an open orb's
+// rounded rectangle, from the page's own frame; a small orb's circle).
 function dropsDrawn() {
-  const glass = document.querySelector('#blob').getBoundingClientRect(), R = glass.width / 2, cx = glass.left + R, cy = glass.top + R;
+  const glass = document.querySelector('#blob').getBoundingClientRect(), R = glass.width / 2, cx = glass.left + R, cy = glass.top + glass.height / 2;
   const canvases = [...document.querySelectorAll('#sats canvas')], buttons = [...document.querySelectorAll('#satbtns .sat')];
   const outside = buttons.filter(b => { const r = b.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; }).length;
-  const onGlass = buttons.filter(b => { const r = b.getBoundingClientRect(); return Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) < R; }).length;
-  return { canvases: canvases.length, drawn: canvases.filter(c => c.width > 0).length, buttons: buttons.length, outside, onGlass, pad: sats.pad, rings: new Set(sats.drops.map(d => d.ring)).size };
+  const on = (x, y) => (pane ? window.AidinalOrbFrame.onGlass(x, y, pane.glass, 0) : Math.hypot(x, y) < R);
+  const onGlass = buttons.filter(b => { const r = b.getBoundingClientRect(); return on(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy); }).length;
+  return { canvases: canvases.length, drawn: canvases.filter(c => c.width > 0).length, buttons: buttons.length, outside, onGlass, pad: sats.pad, shown: padShown,
+    glass: pane ? [pane.glass.w, pane.glass.h] : [R * 2, R * 2], rings: new Set(sats.drops.map(d => d.ring)).size };
 }
 
-function padFor(win, sats) {
-  const base = { width: win.width, height: win.height }, center = { x: win.width / 2, y: win.height / 2 - 15 };
-  return SAT.layout(sats, { glass: win.glass, base, center, area: AREA }).pad + 8;
+// An offscreen window's screen is the window itself; a page with drops is given a 1920 by 1040 display's work area, as
+// the one the orbs run on, before its own scripts run, so it asks for the room its drops need.
+const DISPLAY = '(() => { for (const [k, v] of [["availWidth", ' + AREA.width + '], ["availHeight", ' + AREA.height + ']]) Object.defineProperty(screen, k, { configurable: true, get: () => v }); })();';
+
+// What the shell does with an orb's views.pad (parts/35-views.js): its window grows by twice the pad the page asked for,
+// and the page sees its glass keep its size. Answers the pad.
+async function givePad(page, win) {
+  const asked = "window.__render.calls.filter(c => c[0] === 'call' && c[1] === 'views.pad').map(c => c[2].pad)";
+  await page.until(asked + '.length > 0');
+  const pad = (await page.js(asked)).pop();
+  page.win.setContentSize(win.width + 2 * pad, win.height + 2 * pad);
+  return pad;
+}
+
+// Drops round an open rectangle: they sit on rounded-rectangle rings just outside it, inside the window.
+async function rectDrops(kit) {
+  const list = satellites(), page = await openWin(kit, RECT, 0, [DISPLAY]);
+  await page.js(emitStatus(withSats(WORKING)));
+  await givePad(page, RECT);
+  await page.wait(1800);
+  const drawn = await page.js('(' + dropsDrawn.toString() + ')()'), shot = await page.shot('sats-rect.png');
+  page.close();
+  if (drawn.buttons !== list.length || drawn.outside || drawn.onGlass || drawn.glass.join() !== [RECT.box.w, RECT.box.h].join()) kit.fail('The open rectangle drew its drops wrong: ' + JSON.stringify(drawn) + '.');
+  return { shot: shot.file, drawn };
 }
 
 async function drops(kit) {
-  const list = satellites(), open = openWindow(540), pad = padFor(open, list);
-  const page = await openAt(kit, 540, pad, [VOICE.micScript(VOICE.trackOf(VOICE.LEVELS.normal))]);
+  const list = satellites(), page = await openAt(kit, 540, 0, [DISPLAY, VOICE.micScript(VOICE.trackOf(VOICE.LEVELS.normal))]);
   await page.js(emitStatus(withSats(WORKING)));
+  await givePad(page, openWindow(540));
   await page.wait(1800);   // the drops arrive with a small knock each, and settle
   const drawn = await page.js('(' + dropsDrawn.toString() + ')()');
+  if (drawn.glass.join() !== '518,518') kit.fail('With room for its drops the open square\'s glass was ' + drawn.glass.join(' by ') + ', not 518 by 518.');
   const shot = await page.shot('sats-open.png');
   await page.js('(' + benchScript.toString() + ')(' + JSON.stringify(BENCH) + '); true');
   await page.js("window.__render.emit('listening', { on: true }); true");
@@ -257,11 +302,12 @@ async function toldSentences(kit, page, name) {
   return { shot: shot.file, longest, lines: (fits.find(f => f.text === longest) || {}).lines, told: fits.length, problems: bad };
 }
 
+// Drops round the small round orb: on circles round its glass, its window grown by the room they need.
 async function smallDrops(kit) {
-  const list = satellites(), pad = padFor(SMALL, list);
-  const page = await kit.open({ path: '/orb?id=fable&test', width: SMALL.width + 2 * pad, height: SMALL.height + 2 * pad, transparent: true, inject: [kit.shell({})] });
+  const list = satellites(), page = await kit.open({ path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, transparent: true, inject: [kit.shell({}), DISPLAY] });
   await page.until("!!document.querySelector('#title') && document.querySelector('#title').textContent.length > 0");
   await page.js(emitStatus(withSats(WORKING)));
+  await givePad(page, SMALL);
   await page.wait(1800);
   const drawn = await page.js('(' + dropsDrawn.toString() + ')()'), shot = await page.shot('sats-small.png');
   const asked = await page.js("window.__render.calls.filter(c => c[0] === 'call' && c[1] === 'views.pad').map(c => c[2].pad)");
@@ -274,5 +320,5 @@ async function smallDrops(kit) {
 module.exports = async function plain(kit) {
   kit.route('GET /api/state', () => kit.state(STATE_EXTRAS));
   const shots = await sizes(kit);
-  return { shots, open: await drops(kit), small: await smallDrops(kit), told: await tells(kit) };
+  return { shots, open: await drops(kit), rect: await rectDrops(kit), small: await smallDrops(kit), told: await tells(kit) };
 };

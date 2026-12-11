@@ -149,6 +149,70 @@ test('the window pad grows with the rings, inside the work area', () => {
   assert.ok(M.layout(many(30), { glass: 116 }).pad > 0, 'with no window given, the room is all the rings need');
 });
 
+// ---------- around an open square or rectangle (SQ): rounded-rectangle rings just outside the glass ----------
+
+// The open 540 orb is a square glass of 518 with a 28 px corner; a corner dragged makes it 760 by 430.
+const SQUARE = Object.freeze({ glass: 518, box: { w: 518, h: 518, round: 28 }, base: { width: 588, height: 618 }, center: { x: 294, y: 294 }, area: { width: 1920, height: 1040 } });
+const RECT = Object.freeze({ glass: 430, box: { w: 760, h: 430, round: 28 }, base: { width: 830, height: 530 }, center: { x: 415, y: 250 }, area: { width: 1920, height: 1040 } });
+// How far a point is outside a rounded rectangle centred on 0, 0 (below 0 inside).
+function edgeOf(x, y, b) {
+  const qx = Math.abs(x) - (b.w / 2 - b.round), qy = Math.abs(y) - (b.h / 2 - b.round);
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - b.round;
+}
+
+test('around an open square or rectangle the drops sit on rounded-rectangle rings just outside the glass, with today\'s counts and sizes', () => {
+  for (const geometry of [SQUARE, RECT]) {
+    const { drops } = M.layout(many(100), geometry), round = M.layout(many(100), { ...geometry, box: undefined, glass: Math.min(geometry.box.w, geometry.box.h) }).drops;
+    const rings = drops.reduce((acc, d) => { acc[d.ring] = (acc[d.ring] || 0) + 1; return acc; }, []);
+    assert.deepEqual(rings, [10, 16, 22, 28, 24], 'the same rings as round the circle');
+    assert.deepEqual(drops.map(d => d.r), round.map(d => d.r), 'the same sizes, ring by ring');
+    const b = geometry.box, first = M.SIZE.most;
+    for (const d of drops.filter(x => x.ring === 0)) assert.ok(Math.abs(edgeOf(d.x, d.y, b) - (M.GAP.glass + first)) < 1e-6, `ring 0 sits ${M.GAP.glass + first} px off the glass: ${edgeOf(d.x, d.y, b)}`);
+    const off = k => edgeOf(drops.find(d => d.ring === k).x, drops.find(d => d.ring === k).y, b);
+    for (let k = 1; k < rings.length; k++) assert.ok(off(k) > off(k - 1), `ring ${k} is further out than ring ${k - 1}`);
+    const placed = M.layout(many(60), geometry).drops;
+    assert.ok(placed.every(d => edgeOf(d.x, d.y, b) - d.r > 0), 'every drop is outside the glass');
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) assert.ok(dist(placed[i], placed[j]) >= placed[i].r + placed[j].r - 1e-9, `drops ${i} and ${j} do not overlap`);
+    }
+    assert.ok(placed.every(d => d.y < b.h / 2), 'the side under the glass, where the title is, stays clear');
+    assert.deepEqual(placed.map(d => d.slot), placed.map((d, i) => i));
+  }
+  // On a rectangle the first ring follows the edge, not a circle: the top's drops are nearer the middle than the sides'.
+  const wide = M.layout(many(10), RECT).drops, away = d => Math.hypot(d.x, d.y);
+  assert.ok(Math.max(...wide.map(away)) - Math.min(...wide.map(away)) > 100, 'the ring is not round');
+  assert.ok(wide.every(d => d.angle === Math.atan2(d.x, -d.y)), 'angle 0 is straight up, as round the circle');
+});
+
+test('around an open square the window pad grows with the rings, and a tight work area draws the drops closer and smaller', () => {
+  assert.equal(M.layout([], SQUARE).pad, 0);
+  const pads = [1, 11, 27, 49, 77].map(count => M.layout(many(count), SQUARE).pad);
+  assert.ok(pads[0] > 0, 'even one ring reaches past the open window\'s 35 px of room');
+  pads.slice(1).forEach((p, i) => assert.ok(p > pads[i], `${JSON.stringify(pads)} grows with each ring`));
+  const inWindow = (g, pad) => d => g.center.x + d.x - d.r >= -pad - 1e-9 && g.center.x + d.x + d.r <= g.base.width + pad + 1e-9 &&
+    g.center.y + d.y - d.r >= -pad - 1e-9 && g.center.y + d.y + d.r <= g.base.height + pad + 1e-9;
+  for (const geometry of [SQUARE, RECT]) {
+    for (const count of [1, 10, 26, 48, 76]) {
+      const { drops, pad } = M.layout(many(count), geometry);
+      assert.ok(drops.every(inWindow(geometry, pad)), `${count}: every drop is inside the window`);
+    }
+  }
+  const tight = { ...SQUARE, area: { width: 700, height: 700 } }, { drops, pad } = M.layout(many(120), tight);
+  assert.ok(SQUARE.base.width + 2 * pad <= 700 && SQUARE.base.height + 2 * pad <= 700, `pad ${pad}`);
+  assert.equal(drops.length, 120);
+  assert.ok(drops.every(inWindow(SQUARE, pad)), 'squeezed, every drop is inside the window');
+  assert.ok(drops.every(d => edgeOf(d.x, d.y, SQUARE.box) - d.r > 0), 'and still outside the glass');
+  for (let i = 0; i < drops.length; i++) {
+    for (let j = i + 1; j < drops.length; j++) assert.ok(dist(drops[i], drops[j]) >= drops[i].r + drops[j].r - 1e-6, `squeezed drops ${i} and ${j} do not overlap`);
+  }
+  assert.ok(M.layout(many(30), { glass: 518, box: SQUARE.box }).pad > 0, 'with no window given, the room is all the rings need');
+  const hits = M.layout(many(12), SQUARE).drops;
+  for (const d of hits) assert.equal(M.hit(hits, d.x, d.y).id, d.id, 'hit finds a drop round a square too');
+  // A box that is not one (no sides) is the circle of the glass.
+  const five = many(5);
+  assert.deepEqual(M.layout(five, { ...SQUARE, box: { w: 0, h: 'tall' } }), M.layout(five, { ...SQUARE, box: undefined }));
+});
+
 test('view: a satellite\'s Plain fields', () => {
   const now = 1000 + 3 * 60000 + 1000;
   const v = M.view(sat({ say: `Look through the code — all of it!`, startedAt: 1000 }), now);
