@@ -50,14 +50,17 @@ $script:PlainScriptRx = New-Regex '^[^;&|`$<>(){}\r\n]+$'
 # no such script (nothing runs). --fix among the arguments writes. A package.json the guard cannot read keeps the
 # command a writer, and so does a test script: tests run code that a listed check covers (R9).
 function Test-PackageScriptReads($words, [int]$i) {
-  $rest = @(foreach ($x in (Get-WordsFrom $words ($i + 1))) { ConvertFrom-RuleText ([string]$x) })
-  $k = 0
-  while ($k -lt $rest.Count -and $rest[$k].StartsWith('-')) { $k++ }
-  if ($k -ge $rest.Count -or $rest[$k].ToLowerInvariant() -notin 'run', 'run-script', 'rum', 'urn') { return $false }
+  # Each word becomes rule text only when it is read, so a command with thousands of options before a word that is not
+  # run pays for none of them (converting them all took about half a second for 3,000 options).
+  $rest = Get-WordsFrom $words ($i + 1)
+  $k = 0; $w = ''
+  while ($k -lt $rest.Count) { $w = [string](ConvertFrom-RuleText ([string]$rest[$k])); if (-not $w.StartsWith('-')) { break }; $k++ }
+  if ($k -ge $rest.Count -or $w.ToLowerInvariant() -notin 'run', 'run-script', 'rum', 'urn') { return $false }
   $k++
-  if ($k -ge $rest.Count -or $rest[$k] -match '^test(?::|$)') { return $false }
-  $script0 = $rest[$k]
-  $args2 = @(foreach ($x in (Get-WordsFrom $rest ($k + 1))) { if ($x -ne '--') { $x } })
+  if ($k -ge $rest.Count) { return $false }
+  $script0 = [string](ConvertFrom-RuleText ([string]$rest[$k]))
+  if ($script0 -match '^test(?::|$)') { return $false }
+  $args2 = @(foreach ($x in (Get-WordsFrom $rest ($k + 1))) { $t = [string](ConvertFrom-RuleText ([string]$x)); if ($t -ne '--') { $t } })
   foreach ($a in $args2) { if ($a -match '^--fix(?:-type)?(?:=|$)') { return $false } }
   if (-not $script:RunDir) { return $false }
   $pkg = Read-JsonFile (Join-Path $script:RunDir 'package.json')

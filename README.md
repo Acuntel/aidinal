@@ -235,6 +235,7 @@ tailscale serve --https=8443 off
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |
 | `test/plain-model.test.js` | An orb's Plain face. |
 | `test/preload.test.js` | Every channel preload.js uses is one main.js handles or sends. |
+| `test/product-name.test.js` | A person reads Covort everywhere, and every outside name keeps aidinal. |
 | `test/readme-map.test.js` | This map names every tracked file and nothing else. |
 | `test/routes-auth.test.js` | The checks every request passes, and the route table. |
 | `test/rules-file.test.js` | The rules files filled in. |
@@ -295,6 +296,7 @@ tailscale serve --https=8443 off
 | `tools/scrub-fixture.js` | Replaces user paths, ids, emails and tokens in a captured input with made-up values. |
 | `tools/feed-check.js` | Checks a dictation engine against the word feed without Covort running. |
 | `tools/resume-probe.js` | Checks by hand whether a chat resumes across two sign-in slots. |
+| `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |

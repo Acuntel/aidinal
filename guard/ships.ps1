@@ -433,20 +433,23 @@ $script:ShipLeftRx = New-Regex '(?:^|[;&|(\n])\s*(?:(?:then|do|else|elif|time|!|
 # --search "vercel --prod", a commit message) runs nowhere: that word's own command is no command before the ship, so
 # the text stops where that command starts.
 $script:StatementBreaks = ";&|(`n"
+# One .NET pass over the text before the ship, not a PowerShell loop per character (a command with 3,000 options is
+# about 49,000 characters): double-quoted words with their escapes, single-quoted words, escapes, and the statement
+# breaks outside them (captured as b). It stops early only at a quote that does not close before the ship.
+$script:ShipBeforeScanRx = New-Regex '^(?:"(?:[^"\\]|\\[\s\S])*"|''[^'']*''|\\[\s\S]?|(?<b>[;&|(\n])|[^"''\\;&|(\n]+)*'
 function Get-ShipBeforeText([string]$cmd, [int]$index) {
-  $start = 0; $q = [char]0
-  for ($p = 0; $p -lt $index; $p++) {
-    $ch = $cmd[$p]
-    if ($q -ne [char]0) { if ($ch -eq $q) { $q = [char]0 } elseif ($ch -eq '\' -and $q -eq '"') { $p++ }; continue }
-    if ($ch -eq '"' -or $ch -eq "'") { $q = $ch; continue }
-    if ($ch -eq '\') { $p++; continue }
-    if ($script:StatementBreaks.IndexOf($ch) -ge 0) { $start = $p + 1 }
+  $pre = $cmd.Substring(0, $index)
+  # A scan that runs out of time keeps the whole text before the ship, so the ship counts as unchecked: the safe side.
+  try { $m = $script:ShipBeforeScanRx.Match($pre) } catch { return $pre }
+  if ($m.Length -lt $pre.Length) {
+    $breaks = $m.Groups['b'].Captures
+    $start = $(if ($breaks.Count) { $breaks[$breaks.Count - 1].Index + 1 } else { 0 })
+    return $cmd.Substring(0, $start)
   }
-  if ($q -ne [char]0) { return $cmd.Substring(0, $start) }
   # A ship inside a heredoc's body is text for the command the heredoc feeds: the text stops where that command starts.
   $h = Get-HeredocStart $cmd $index
-  if ($h -ge 0) { $pre = Get-ShipBeforeText $cmd $h; return $pre.Substring(0, $pre.LastIndexOfAny($script:StatementBreaks.ToCharArray()) + 1) }
-  return $cmd.Substring(0, $index)
+  if ($h -ge 0) { $fed = Get-ShipBeforeText $cmd $h; return $fed.Substring(0, $fed.LastIndexOfAny($script:StatementBreaks.ToCharArray()) + 1) }
+  return $pre
 }
 
 $script:HeredocOpenRx = New-Regex '<<-?\s*(?<q>[''"]?)(?<w>[A-Za-z_][\w.-]*)\k<q>'
