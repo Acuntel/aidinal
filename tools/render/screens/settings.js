@@ -1,33 +1,40 @@
 'use strict';
 // The settings page, rendered hidden (see tools/render/harness.js):
-//   settings.png       the settings sections as parts/70-settings.js gives them, for Sam on a computer without
-//                      AutoHotkey, as the window shows them when it opens
-//   settings-end.png   the same page scrolled to its end
+//   settings-<group>-900.png  each of the four groups (account, preferences, devices, workspace) in a window 900 px
+//                      wide, the list of groups on the left, as the window shows it when it opens at that group
+//   settings-<group>-600.png  the same at 600 px, the narrowest width that keeps the list on the left
+//   settings-tabs-520.png     the Devices group at 520 px, where the list becomes tabs along the top
 //   commands.png       the Commands list, with the talk key LocalFlow reported in its hello
 //   commands-end.png   the same list scrolled to its end
-//   settings-refused.png  the settings view after two refused changes: a work folder that does not exist, typed in
-//                      its box, and a switch that could not be saved because the settings file could not be read
-// The data comes from the real part, started on a small stand-in shell: nothing is written to disk, no program starts
-// and no window opens (the refused work folder is a folder that does not exist, and the part only looks for it). The
-// page gets the data through a stand-in window.aidinal that answers the settings doors. Each view is drawn at the
-// window's own size (a window cannot be taller than the screen, so the rest of the page is a second picture), and
-// checked at its narrowest width for overflow.
+//   settings-refused.png  Preferences after two refused changes: a work folder that does not exist, typed in its box,
+//                      and a switch that could not be saved because the settings file could not be read
+// The data comes from the real parts where they need nothing on disk: parts/70-settings.js, parts/65-devices.js (with a
+// made-up computer name and two made-up teammates) and parts/60-phone.js (in the self-check, so it never listens or
+// asks Tailscale, with a temp data folder that is removed after). The Accounts and Workspace sections need sign-ins
+// and a private repo, so stand-ins give rows in the shape parts/30-accounts.js and parts/40-sync.js give them. Nothing
+// is written outside the temp folder, no program starts and no window opens. The page gets the data through a
+// stand-in window.aidinal that answers the settings doors. Each view is checked for overflow and cut-off words.
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const configLib = require('../../../lib/config');
 const { createDoors } = require('../../../lib/doors');
 const { createBus } = require('../../../lib/parts');
+const settingsModel = require('../../../lib/settings-model');
 const part = require('../../../parts/70-settings');
+const devicesPart = require('../../../parts/65-devices');
+const phonePart = require('../../../parts/60-phone');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
-const WIDTH = 600;            // parts/70-settings.js opens the page 600 by 820
 const HEIGHT = 820;
-const NARROW = 440;           // and lets it shrink to 440 by 520
-const NARROW_HEIGHT = 520;
+const WIDTHS = Object.freeze([900, 600]);
+const TABS_WIDTH = 520;
 const SETTLE_MS = 450;        // the panel's arrival takes 280 ms
 const SCROLL_MS = 200;
+const MINUTE_MS = 60 * 1000;
 const LOCALFLOW = Object.freeze({ v: 1, engine: 'localflow', type: 'hello', talkKey: 'LeftAlt', askKey: 'RightAlt' });
-const VIEWS = Object.freeze([{ view: 'settings', file: 'settings.png', rows: 12 }, { view: 'commands', file: 'commands.png', rows: 18 }]);
+const GROUPS = Object.freeze(settingsModel.GROUPS.map(g => g.id));
+const COMMANDS = Object.freeze({ view: 'commands', file: 'commands.png', rows: 18, width: 600 });
 const REFUSED_FILE = 'settings-refused.png';
 // A work folder that does not exist on any computer, at the top of the drive the temp folder is on.
 const MISSING = path.join(path.parse(os.tmpdir()).root, 'Covort render', 'No such folder');
@@ -35,15 +42,55 @@ const SWITCH = 'orb.userSettings';
 // The render screen saves nothing: its setConfig refuses as main.js does when the settings file could not be read.
 const READ_ONLY = 'Covort could not read your settings file when it started, so it saves no settings until it starts again.';
 
-// The sections and the Commands list as the part answers them, and what the part says to the two refused changes.
-async function pageData() {
-  const config = configLib.validate({ v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' } }).config;
+// Stand-ins in the shape the accounts and workspace parts give their rows, with made-up accounts and a made-up repo.
+function standIns(model) {
+  model.addSection({ id: 'accounts', title: 'Accounts', group: 'account', order: 50,
+    say: 'Each account is a sign-in on this computer. Orbs keep your own settings, rules, skills, agents and memory on every one.', rows: [
+      { key: 'accounts.switchAutomatically', label: 'Switch account by itself', kind: 'toggle', value: true,
+        say: 'When an account runs out, an orb moves to the next account that still has its model, yours first and then pooled. Off, it asks first. It never changes the model.' },
+      { key: 'accounts.slotsDir', label: 'Sign-in slots folder', kind: 'text', value: '', placeholder: 'The .claude-accounts folder in your home folder',
+        say: 'Each extra account signs in once in its own folder here. Run .\\accounts.ps1 to make one.' },
+      { key: 'accounts.slot.a_sam_main', label: 'Main', kind: 'shown', value: 'Signed in and ready.',
+        say: 'Yours. Weekly limit: 42 percent used. Used so far: Opus, 1,204,300 tokens; Sonnet, 88,120 tokens.' },
+      { key: 'accounts.slot.a_sam_2', label: 'Sam Max 2', kind: 'shown', value: 'Signed in and ready.', say: 'Yours, pooled. Weekly limit: 8 percent used. Nothing is counted on it yet.' },
+      { key: 'accounts.slot.a_brady_1', label: 'Brady Max', kind: 'shown', value: 'Signed in and ready.', say: 'Pooled, from Brady. Used so far: Sonnet, 22,400 tokens.' },
+      { key: 'accounts.pool.a_sam_2', label: 'Pool Sam Max 2', kind: 'toggle', value: true, say: 'Your teammates in this workspace can use it once you sign in to it on their computer.' },
+    ] });
+  const options = (...pairs) => pairs.map(([value, label]) => ({ value, label }));
+  model.addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you and the chat. New orbs join the space it shows.', rows: [
+    { key: 'main.space', label: 'Space', kind: 'choice', value: 'restomo', options: options(['personal', 'Personal'], ['restomo', 'Restomo']) },
+  ] });
+  model.addSection({ id: 'workspace', title: 'Workspace', group: 'workspace', order: 60,
+    say: 'The private repo keeps a workspace in step: who is working on what, suggestions, the shared rules, notes and the ship gate.', rows: [
+      { key: 'workspace.restomo.remote', label: 'Private repo', kind: 'text', value: 'github.com/example/restomo-space', placeholder: 'github.com/owner/repo' },
+      { key: 'workspace.restomo.connect', label: 'Connect', kind: 'button', value: 'Connect again', say: 'Copies the private repo to this computer and starts syncing it.' },
+      { key: 'workspace.restomo.state', label: 'Sync', kind: 'shown', value: 'Synced at 9:41.' },
+      { key: 'workspace.restomo.gate', label: 'Ship gate', kind: 'choice', value: 'checks', options: options(['checks', 'When checks pass'], ['ask', 'Always ask'], ['owner', 'Each owner']) },
+      { key: 'workspace.restomo.show', label: 'Show', kind: 'choice', value: 'everyone', options: options(['everyone', 'Everyone'], ['mine', 'Mine']) },
+      { key: 'workspace.restomo.syncOn', label: 'Sync on this computer', kind: 'toggle', value: true },
+    ] });
+}
+
+function peers(now) {
+  return [
+    { person: 'brady', name: 'Brady', color: '#e3a6ff', computer: 'bradyarm1', online: true, working: true, beat: now - MINUTE_MS },
+    { person: 'lee', name: 'Lee', color: '#9fe0c8', computer: 'leepc2', online: false, working: false, beat: now - 3 * 60 * MINUTE_MS },
+  ];
+}
+
+// The sections and the Commands list as the parts answer them, and what the part says to the two refused changes.
+async function pageData(dataDir) {
+  const config = { ...configLib.validate({ v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' } }).config, computer: 'sampc0a1', workspaces: [{ id: 'restomo' }] };
   const ctx = {
-    ROOT, SMOKE: true, config, engine: LOCALFLOW, dataDir: '', tools: {}, menus: { tray: [], orb: [] }, problems: [], notices: [],
+    ROOT, SMOKE: true, config, engine: LOCALFLOW, dataDir, tools: {}, menus: { tray: [], orb: [] }, problems: [], notices: [],
     notice(line) { this.notices.push(line); }, send: () => 0, bus: createBus(), doors: createDoors({ kindOf: s => (s && s.kind) || null }),
     openWindow() { throw new Error('The render screen opens no windows.'); },
     setConfig() { throw new Error(READ_ONLY); },
+    mail: { peers: space => (space === 'restomo' ? peers(Date.now()) : []) },
   };
+  standIns(settingsModel.of(ctx));
+  phonePart.start(ctx, { runner: () => { throw new Error('The render screen never asks Tailscale.'); } });
+  devicesPart.start(ctx, { hostname: () => 'STUDIO-PC' });
   const noProgram = () => { throw new Error('The render screen starts no programs.'); };
   await part.start(ctx, { home: os.tmpdir(), findAhk: () => '', listProcesses: async () => [], spawn: noProgram });
   const ask = (name, payload) => ctx.doors.run(name, payload, { kind: 'settings' });
@@ -53,15 +100,16 @@ async function pageData() {
   const folder = await ask('settings.set', { key: 'workdir', value: MISSING });
   const toggle = await ask('settings.set', { key: SWITCH, value: !(flip && flip.value) });
   const refused = { workdir: folder.error || '', [SWITCH]: toggle.error || '' };
+  ctx.bus.emit('quit');
   return { sections, commands, refused, problems: [...ctx.problems] };
 }
 
 // A stand-in for preload.js's window.aidinal that answers the settings doors from data, and refuses the two changes
 // with the part's own sentences.
-function shellScript(data, view) {
-  const json = JSON.stringify({ data, view }).replace(/</g, '\\u003c');
-  return `(() => { const { data, view } = ${json}; const listeners = {};
-    const answers = { 'settings.start': { view }, 'settings.sections': data.sections, 'settings.commands': data.commands };
+function shellScript(data, start) {
+  const json = JSON.stringify({ data, start }).replace(/</g, '\\u003c');
+  return `(() => { const { data, start } = ${json}; const listeners = {};
+    const answers = { 'settings.start': start, 'settings.sections': data.sections, 'settings.commands': data.commands };
     const has = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
     const refuse = p => ({ error: p && has(data.refused, p.key) ? data.refused[p.key] : 'The render screen saves no settings.' });
     window.aidinal = {
@@ -72,26 +120,27 @@ function shellScript(data, view) {
   })();`;
 }
 
-const drawn = (view, rows) => `document.querySelectorAll('#${view} .row').length >= ${rows} && !document.getElementById('${view}').hidden`;
+const drawnCommands = rows => `document.querySelectorAll('#commands .row').length >= ${rows} && !document.getElementById('commands').hidden`;
+const drawnGroup = group => `(() => { const p = document.getElementById('g-${group}'); return Boolean(p && !p.hidden && p.querySelector('.row, .empty')); })()`;
 
-// What the page looks like once drawn: its height, overflow, title and errors.
+// What the page looks like once drawn: its height, overflow, title, which group is in view, where the list is, and
+// any words cut off in the part on screen.
 async function measure(page, view) {
   return page.js(`(() => {
     const doc = document.documentElement, pane = document.getElementById('${view}');
+    const shown = [...pane.querySelectorAll('.pane:not([hidden]), .group')].filter(e => e.offsetParent !== null);
+    const side = document.querySelector('.side'), sideBox = side ? side.getBoundingClientRect() : null;
+    const selected = document.querySelector('.side-item[aria-selected="true"]');
     return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth, title: document.getElementById('title').textContent,
-      rows: pane.querySelectorAll('.row').length, status: document.getElementById('status').textContent,
-      clipped: [...pane.querySelectorAll('.label, .cap, .shown, .opt')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent) };
+      rows: shown.reduce((n, e) => n + e.querySelectorAll('.row').length, 0), status: document.getElementById('status').textContent,
+      group: selected ? selected.dataset.section : '', listOnTop: Boolean(sideBox && sideBox.width > innerWidth / 2),
+      clipped: [...pane.querySelectorAll('.label, .cap, .shown, .opt, .side-name')].filter(e => e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent) };
   })()`);
 }
 
-async function shoot(kit, data, { view, file, rows }) {
-  const inject = [shellScript(data, view)];
-  const narrow = await kit.open({ path: '/settings', width: NARROW, height: NARROW_HEIGHT, inject });
-  await narrow.until(drawn(view, rows));
-  const tight = await measure(narrow, view);
-  narrow.close();
-  const page = await kit.open({ path: '/settings', width: WIDTH, height: HEIGHT, inject });
-  await page.until(drawn(view, rows));
+async function shoot(kit, data, { view, section, width, file, ready }) {
+  const page = await kit.open({ path: '/settings', width, height: HEIGHT, inject: [shellScript(data, section ? { view, section } : { view })] });
+  await page.until(ready);
   await page.wait(SETTLE_MS);
   const seen = await measure(page, view);
   const shot = await page.shot(file);
@@ -103,17 +152,20 @@ async function shoot(kit, data, { view, file, rows }) {
   }
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
-  return { view, shot, end, seen, tight, errors };
+  return { view, section: section || '', width, shot, end, seen, errors };
 }
 
 function judge(kit, result) {
-  const { view, seen, tight, errors } = result;
+  const { view, section, width, seen, errors } = result;
+  const what = `The ${section || view} view at ${width} px`;
   const wanted = view === 'commands' ? 'Commands' : 'Settings';
-  if (seen.title !== wanted) kit.fail(`The ${view} view is headed ${JSON.stringify(seen.title)}, not ${wanted}.`);
-  if (seen.overflow || tight.overflow) kit.fail(`The ${view} view is wider than its window at ${seen.overflow ? WIDTH : NARROW} px.`);
-  if (seen.clipped.length || tight.clipped.length) kit.fail(`The ${view} view cuts off ${[...seen.clipped, ...tight.clipped].join(', ')}.`);
-  if (seen.status) kit.fail(`The ${view} view says ${JSON.stringify(seen.status)} instead of nothing.`);
-  if (errors.length) kit.fail(`The ${view} view logged errors: ${errors.join(' ')}`);
+  if (seen.title !== wanted) kit.fail(`${what} is headed ${JSON.stringify(seen.title)}, not ${wanted}.`);
+  if (section && seen.group !== section) kit.fail(`${what} shows the ${seen.group} group.`);
+  if (section && seen.listOnTop !== (width < 600)) kit.fail(`${what} has the list of groups ${seen.listOnTop ? 'along the top' : 'on the left'}.`);
+  if (seen.overflow) kit.fail(`${what} is wider than its window.`);
+  if (seen.clipped.length) kit.fail(`${what} cuts off ${seen.clipped.join(', ')}.`);
+  if (seen.status) kit.fail(`${what} says ${JSON.stringify(seen.status)} instead of nothing.`);
+  if (errors.length) kit.fail(`${what} logged errors: ${errors.join(' ')}`);
 }
 
 // The two refused changes, made as the person makes them: the path typed in the work folder box, then the switch.
@@ -130,54 +182,54 @@ async function measureRefused(page) {
     const box = document.querySelector('.field[data-key="workdir"]'), flip = document.querySelector('.switch[data-key="${SWITCH}"]');
     const reasonOf = e => { const r = e && document.getElementById(e.getAttribute('aria-describedby') || ''); return r ? r.textContent : ''; };
     const inView = e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.top >= 0 && r.bottom <= innerHeight; };
-    return { height: Math.ceil(doc.scrollHeight), rows: document.querySelectorAll('#settings .row').length, overflow: doc.scrollWidth > innerWidth,
+    return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth,
       value: box ? box.value : '', invalid: box ? box.getAttribute('aria-invalid') : '', tied: [reasonOf(box), reasonOf(flip)],
       onScreen: [...document.querySelectorAll('#settings .refused')].filter(inView).map(e => e.textContent),
       status: status.textContent, statusShown: at.width > 1 && at.height > 1 };
   })()`);
 }
 
-async function refuseBoth(page) {
-  await page.until(drawn('settings', VIEWS[0].rows));
+async function shootRefused(kit, data) {
+  const page = await kit.open({ path: '/settings', width: WIDTHS[0], height: HEIGHT, inject: [shellScript(data, { view: 'settings', section: 'preferences' })] });
+  await page.until(drawnGroup('preferences'));
   await page.js(typeMissing);
   await page.until(reasons(1));
   await page.js(pressSwitch);
   await page.until(reasons(2));
   await page.wait(SETTLE_MS);
-  return measureRefused(page);
-}
-
-async function shootRefused(kit, data) {
-  const inject = [shellScript(data, 'settings')];
-  const narrow = await kit.open({ path: '/settings', width: NARROW, height: NARROW_HEIGHT, inject });
-  const tight = await refuseBoth(narrow);
-  narrow.close();
-  const page = await kit.open({ path: '/settings', width: WIDTH, height: HEIGHT, inject });
-  const seen = await refuseBoth(page);
+  const seen = await measureRefused(page);
   const shot = await page.shot(REFUSED_FILE);
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
-  return { view: 'refused', shot, end: null, seen, tight, errors };
+  return { view: 'refused', section: 'preferences', width: WIDTHS[0], shot, end: null, seen, errors };
 }
 
-function judgeRefused(kit, data, { seen, tight, errors }) {
+function judgeRefused(kit, data, { seen, errors }) {
   const said = [data.refused.workdir, data.refused[SWITCH]];
   if (!said[0].includes(MISSING) || said[1] !== READ_ONLY) kit.fail(`The settings part did not refuse the two changes as expected: ${JSON.stringify(said)}.`);
   if (seen.value !== MISSING || seen.invalid !== 'true') kit.fail('The refused work folder is not kept in its box, marked as refused.');
   if (seen.tied.join('|') !== said.join('|')) kit.fail(`The refused controls do not point at their reasons: ${JSON.stringify(seen.tied)}.`);
   if (said.some(s => !seen.onScreen.includes(s))) kit.fail('A refusal is not on screen, by its setting, when the window is at its top.');
   if (seen.status !== said[1] || seen.statusShown) kit.fail('The status line shows the refusal on screen a second time, or does not keep it for screen readers.');
-  if (seen.overflow || tight.overflow) kit.fail(`The refused settings are wider than their window at ${seen.overflow ? WIDTH : NARROW} px.`);
+  if (seen.overflow) kit.fail('The refused settings are wider than their window.');
   if (errors.length) kit.fail(`The refused settings logged errors: ${errors.join(' ')}`);
 }
 
+function specs() {
+  const groups = GROUPS.flatMap(section => WIDTHS.map(width => ({ view: 'settings', section, width, file: `settings-${section}-${width}.png`, ready: drawnGroup(section) })));
+  const tabs = { view: 'settings', section: 'devices', width: TABS_WIDTH, file: `settings-tabs-${TABS_WIDTH}.png`, ready: drawnGroup('devices') };
+  return [...groups, tabs, { ...COMMANDS, ready: drawnCommands(COMMANDS.rows) }];
+}
+
 module.exports = async function settingsScreen(kit) {
-  const data = await pageData();
-  if (data.problems.length) kit.fail(`The settings part named problems: ${data.problems.join(' ')}`);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'covort-render-settings-'));
+  let data;
+  try { data = await pageData(dataDir); } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
+  if (data.problems.length) kit.fail(`The settings parts named problems: ${data.problems.join(' ')}`);
   const talk = data.commands.groups.flatMap(g => g.rows).find(r => r.id === 'talk');
   if (!talk || talk.keys[0] !== 'Hold Left Alt') kit.fail('The Commands list does not show the talk key LocalFlow reported.');
   const results = [];
-  for (const spec of VIEWS) {
+  for (const spec of specs()) {
     const result = await shoot(kit, data, spec);
     judge(kit, result);
     results.push(result);
@@ -185,8 +237,8 @@ module.exports = async function settingsScreen(kit) {
   const refusedResult = await shootRefused(kit, data);
   judgeRefused(kit, data, refusedResult);
   results.push(refusedResult);
-  const summary = results.map(r => ({ view: r.view, files: [r.shot, r.end].filter(Boolean).map(s => path.basename(s.file)), width: r.shot.width, height: r.shot.height,
-    pageHeight: r.seen.height, rows: r.seen.rows, narrowHeight: r.tight.height }));
-  kit.write('settings.json', { views: summary, sections: data.sections.map(s => s.title) });
+  const summary = results.map(r => ({ view: r.view, section: r.section, files: [r.shot, r.end].filter(Boolean).map(s => path.basename(s.file)), width: r.width,
+    pageHeight: r.seen.height, rows: r.seen.rows }));
+  kit.write('settings.json', { views: summary, sections: data.sections.map(s => `${s.group}: ${s.title}`) });
   return { views: summary };
 };

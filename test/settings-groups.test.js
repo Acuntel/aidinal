@@ -198,3 +198,120 @@ test('the devices part adds This computer and Teammates\' computers to Devices, 
   assert.equal(rows.find(r => r.key === 'devices.computer.name').value, 'This computer');
   assert.equal(rows.find(r => r.key === 'devices.peers.none').value, 'None yet', 'with no mailbox it says none yet');
 });
+
+// ---------- the page: a list of the groups beside the one in view ----------
+
+const page = require('../web/settings');
+
+const PAGE_SECTIONS = Object.freeze([
+  { id: 'you', title: 'You', group: 'account', rows: [{ key: 'person', label: 'Who you are', kind: 'choice', value: 'sam', options: [{ value: 'sam', label: 'Sam', color: '#8ccbff' }] }] },
+  { id: 'look', title: 'Look <b>', group: 'preferences', rows: [{ key: 'look.jiggle', label: 'Jiggle', kind: 'slider', min: 0, max: 1.2, step: 0.05, value: 0.4 }] },
+  { id: 'computer', title: 'This computer', group: 'devices', rows: [{ key: 'devices.computer.name', label: 'This computer', kind: 'shown', value: 'DESK-7', dot: '#8ccbff' }] },
+  { id: 'phone', title: 'Phone', group: 'devices', say: 'Your phone.', rows: [{ key: 'phone.enabled', label: 'Phone page', kind: 'toggle', value: false }] },
+  { id: 'odd', title: 'Odd', group: 'nowhere', rows: [{ key: 'odd.one', label: 'Odd one', kind: 'toggle', value: true }] },
+]);
+
+const paneOf = (html, id) => new RegExp(`<section class="pane" role="tabpanel" id="g-${id}"[^>]*>([\\s\\S]*?)</section><!--/g-${id}-->`).exec(html);
+
+test('the page knows the same four groups as the model, in the same order', () => {
+  assert.deepEqual(page.GROUPS.map(g => [g.id, g.title]), model.GROUPS.map(g => [g.id, g.title]));
+  for (const g of page.GROUPS) assert.match(`${g.hint} ${g.empty}`, /^[A-Z][^!\u2014]*\.? [A-Z][^!\u2014]*\.$/, g.id);
+});
+
+test('groupsHtml draws a list of the four groups and every group\'s pane, with only the current one in view', () => {
+  const html = page.groupsHtml(PAGE_SECTIONS, {}, 'devices');
+  const tabs = [...html.matchAll(/<button type="button" class="side-item" role="tab" id="t-(\w+)" aria-selected="(true|false)" aria-controls="g-\1" tabindex="(0|-1)" data-section="\1">/g)];
+  assert.deepEqual(tabs.map(m => [m[1], m[2], m[3]]), [['account', 'false', '-1'], ['preferences', 'false', '-1'], ['devices', 'true', '0'], ['workspace', 'false', '-1']]);
+  assert.match(html, /role="tablist" aria-orientation="vertical" aria-label="Settings sections"/);
+  const devices = paneOf(html, 'devices');
+  assert.ok(devices && !/hidden/.test(devices[0].slice(0, devices[0].indexOf('>'))), 'the current pane is in view');
+  assert.match(devices[1], /<h2 class="pane-title"[^>]*>Devices<\/h2>/);
+  assert.match(devices[1], /<h3 id="s-computer">This computer<\/h3>[\s\S]*<h3 id="s-phone">Phone<\/h3>/, 'sections keep their order, as smaller headings');
+  assert.match(devices[1], /<span class="dot" aria-hidden="true" style="--dot:#8ccbff"><\/span>/, 'a person\'s dot beside the label');
+  assert.match(paneOf(html, 'account')[0], /^<section class="pane"[^>]*hidden>/, 'other panes are drawn but hidden');
+  assert.match(paneOf(html, 'preferences')[1], /Look &lt;b&gt;[\s\S]*data-key="odd\.one"/, 'a section in a group the page does not know goes in Preferences');
+  assert.match(paneOf(html, 'workspace')[1], /<p class="empty">[^<]+<\/p>/, 'an empty group says so');
+  assert.equal(page.groupsHtml(PAGE_SECTIONS, {}, 'nope'), page.groupsHtml(PAGE_SECTIONS, {}, 'account'), 'an unknown group shows Account');
+  assert.ok(!html.includes('<b>'));
+});
+
+function pageEl({ classes = [], dataset = {}, attrs = {} } = {}) {
+  const listeners = {}, attributes = { ...attrs }, found = {};
+  const el = {
+    textContent: '', innerHTML: '', hidden: false, dataset: { ...dataset }, found, focused: 0, scrolled: 0,
+    classList: { contains: c => classes.includes(c) },
+    setAttribute(n, v) { attributes[n] = String(v); }, getAttribute: n => (n in attributes ? attributes[n] : null), removeAttribute(n) { delete attributes[n]; },
+    addEventListener(n, f) { (listeners[n] = listeners[n] || []).push(f); }, fire(n, e) { (listeners[n] || []).forEach(f => f(e)); },
+    closest: sel => (sel === '[data-section]' && el.dataset.section ? el : sel === '[data-key]' && el.dataset.key ? el : null),
+    querySelector: sel => found[sel] || null, focus() { el.focused += 1; }, scrollIntoView() { el.scrolled += 1; },
+  };
+  return el;
+}
+
+function livePage(start) {
+  const els = { settings: pageEl(), commands: pageEl(), status: pageEl(), title: pageEl() };
+  els.commands.hidden = true;
+  const extra = {};
+  const tabs = ['settings', 'commands'].map(view => pageEl({ dataset: { view } }));
+  const doc = { title: '', readyState: 'complete', activeElement: null, getElementById: id => els[id] || extra[id] || null, querySelectorAll: sel => (sel === '[data-view]' ? tabs : []) };
+  const events = {}, scrolls = [];
+  const answers = { 'settings.start': start, 'settings.sections': PAGE_SECTIONS, 'settings.commands': { groups: [] } };
+  const shell = { call: async name => answers[name], on(name, cb) { events[name] = cb; return () => {}; } };
+  const root = { aidinal: shell, addEventListener() {}, scrollTo: (x, y) => scrolls.push([x, y]) };
+  return { els, extra, doc, events, root, scrolls, shown: () => /aria-selected="true"[^>]*data-section="(\w+)"/.exec(els.settings.innerHTML)[1] };
+}
+const settled = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+test('the live page opens at the group settings.start names, and a click on the list shows another group from its top', async () => {
+  const p = livePage({ view: 'settings', section: 'devices' });
+  page.boot(p.root, p.doc);
+  await settled();
+  assert.equal(p.shown(), 'devices');
+  p.els.settings.fire('click', { target: pageEl({ dataset: { section: 'workspace' } }) });
+  assert.equal(p.shown(), 'workspace');
+  assert.deepEqual(p.scrolls.pop(), [0, 0]);
+  p.els.settings.fire('click', { target: pageEl({ dataset: { section: 'made-up' } }) });
+  assert.equal(p.shown(), 'workspace', 'a group the page does not know changes nothing');
+  const plain = livePage({ view: 'settings' });
+  page.boot(plain.root, plain.doc);
+  await settled();
+  assert.equal(plain.shown(), 'account', 'with no section named it opens at Account');
+});
+
+test('a deep link while the page is open moves it to the group and brings the section into view', async () => {
+  const p = livePage({ view: 'commands' });
+  page.boot(p.root, p.doc);
+  await settled();
+  const phone = pageEl();
+  p.extra['s-phone'] = phone;
+  p.events['settings.view']({ view: 'settings', section: 'devices', anchor: 'phone' });
+  await settled();
+  assert.deepEqual([p.shown(), p.els.settings.hidden, p.els.commands.hidden, phone.scrolled], ['devices', false, true, 1]);
+  p.events['settings.changed']();
+  await settled();
+  assert.deepEqual([p.shown(), phone.scrolled], ['devices', 1], 'a redraw keeps the group and does not scroll again');
+  p.events['settings.view']({ view: 'settings' });
+  await settled();
+  assert.equal(p.shown(), 'devices', 'the tray, naming no section, leaves the page where it was');
+});
+
+test('the arrow keys, Home and End move along the list and the keyboard follows', async () => {
+  const p = livePage({ view: 'settings', section: 'account' });
+  page.boot(p.root, p.doc);
+  await settled();
+  const tab = section => pageEl({ dataset: { section } });
+  const next = pageEl();
+  p.els.settings.found['[data-section="preferences"]'] = next;
+  const press = (key, section) => { const e = { key, target: tab(section), prevented: 0, preventDefault() { this.prevented += 1; } }; p.els.settings.fire('keydown', e); return e; };
+  assert.equal(press('ArrowDown', 'account').prevented, 1);
+  assert.deepEqual([p.shown(), next.focused], ['preferences', 1]);
+  press('ArrowRight', 'preferences');
+  assert.equal(p.shown(), 'devices');
+  press('ArrowUp', 'account');
+  assert.equal(p.shown(), 'workspace', 'up from the first goes round to the last');
+  press('Home', 'workspace');
+  assert.equal(p.shown(), 'account');
+  press('End', 'account');
+  assert.equal(p.shown(), 'workspace');
+  assert.equal(press('a', 'workspace').prevented, 0, 'other keys are left alone');
+});
