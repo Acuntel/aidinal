@@ -491,6 +491,18 @@ test('words a line only shows lose the characters no one can see, so the line is
   assert.ok(note && note.detail.length <= 600 && !needsLib.HIDDEN.test(note.detail), 'a cut never leaves half a pair');
 });
 
+test('Suggest with no words of its own types the words lib/needs.js gives, which the reply rule knows as Covort\'s own', () => {
+  const t = H.setup();
+  const { b, held } = overlapPair(t);
+  held();
+  t.beat(b);
+  const [line] = H.needsOf(t, 'overlap', b);
+  t.ctx.needs.act(line.id, 'suggest', '');
+  assert.equal(t.typed.length, 1);
+  assert.equal(t.typed[0].words, needsLib.suggestWords(line.orbName));
+  assert.equal(require('../lib/short-reply.js').isReply(t.typed[0].words), true);
+});
+
 test('Suggest needs another of your own orbs that is open: for a closed one the line stays and says so, and a teammate\'s line has no Suggest', () => {
   const t = H.setup();
   const { a, b, held } = overlapPair(t);
@@ -669,7 +681,9 @@ test('a picker question is a line with its options that leaves once answered; a 
   H.hookLines(rec, prompt(tr.tp, t0 + 80, 'Yes, ship it.'), stop(tr.tp, t0 + 90, { did: ['Shipped it.'] }));
   t.beat(rec);
   const [fin] = H.needsOf(t, 'finished', rec);
-  assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Yes, ship it is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')]);
+  assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Pick a way is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')],
+    'the answer "Yes, ship it." is a reply, so the line still names the task');
+  assert.equal(t.ctx.board.read().orbs[rec.key].task, 'Pick a way', 'the board keeps the task through the reply');
   const seen = () => t.ctx.called('send').filter(a => a[1] === 'seen');
   assert.equal(seen().length, 0, 'nothing is opened yet');
   t.ctx.needs.act(fin.id, 'open-mock');
@@ -754,6 +768,10 @@ test('an orb brought back after a restart keeps its name, project, task and titl
   H.hookLines(back, prompt(tr.tp, Date.now(), 'Continue where you left off.'));
   after.beat(back);
   assert.equal(H.statusOf(back).name, had.name, 'the line typed into an orb brought back does not become its name');
+  assert.equal(after.ctx.board.read().orbs[back.key].task, had.local.task, 'the emptied board takes the status\'s task, not the restore line');
+  H.hookLines(back, prompt(tr.tp, Date.now() + 10, 'yes'));
+  after.beat(back);
+  assert.equal(after.ctx.board.read().orbs[back.key].task, had.local.task, 'nor a first yes after the restart');
 });
 
 test('a status.json of another orb, an older version or a broken file gives the orb nothing back', () => {

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const T = require('../lib/touching.js');
 const { nameFor, shouldRename, isReply } = require('../lib/orb-name.js');
+const { keep } = require('../lib/redact.js');
 
 const DIR = Symbol('dir');
 const DRIVE = path.parse(process.cwd()).root;
@@ -101,7 +102,16 @@ test('nameFor names the orb project then idea, idea from the title then the task
   assert.equal(nameFor({ model: 'qwen-coder' }), 'Qwen coder');
   assert.equal(nameFor({}), 'New orb');
   assert.equal(nameFor(), 'New orb');
-  assert.equal(nameFor({ project: 'restomo', task: '## Fix the *tax* row\nand more' }), 'Restomo: fix the tax row');
+  assert.equal(nameFor({ project: 'restomo', task: '## Fix the *tax* row.\nAnd more' }), 'Restomo: fix the tax row');
+  assert.equal(nameFor({ project: 'restomo', task: keep('## Fix the *tax* row\nand more', 160) }), 'Restomo: fix the tax row and more',
+    'the hook gives a prompt on one line, so a line break ends no sentence');
+});
+
+test('an orb is named by what its prompt asks, without the reply words it starts with', () => {
+  assert.equal(nameFor({ task: keep('Yes, add the storm items to the price book', 160) }), 'Add the storm items to the price book');
+  assert.equal(nameFor({ task: keep('Sounds good\nNow add the storm items to the price book', 160) }), 'Add the storm items to the price book');
+  assert.equal(nameFor({ project: 'restomo', task: keep('Thanks. Now add the storm items', 160) }), 'Restomo: add the storm items');
+  assert.equal(nameFor({ title: 'Yes or no survey' }), 'Yes or no survey', 'a conversation title is named as it is');
 });
 
 test('a name is 48 characters or fewer and never ends on a small word', () => {
@@ -125,11 +135,12 @@ test('shouldRename on a new prompt, a new title or a new project only', () => {
   assert.equal(shouldRename(null, {}), false);
 });
 
-test('a reply is a prompt whose first sentence has fewer than three words or no letters, or the line typed into an orb brought back', () => {
-  for (const reply of ['yes', 'Yes.', '1', '2)', 'Ok, go', '  ', '', '42 / 7 = 6', 'Continue where you left off.', 'continue where you left off', 'Do it. Then run the tests.']) {
+test('a reply is a prompt whose first sentence proves no new request, has no letters, or is the line typed into an orb brought back', () => {
+  for (const reply of ['yes', 'Yes.', '1', '2)', 'Ok, go', '  ', '', '42 / 7 = 6', 'Continue where you left off.', 'continue where you left off', 'Do it. Then run the tests.',
+    'Continue the estimates tab layout']) {
     assert.equal(isReply(reply), true, reply);
   }
-  for (const work of ['Fix the layout of the estimates tab', 'Add storm items', 'Fix the tax row. Then run the tests.', 'Continue the estimates tab layout']) {
+  for (const work of ['Fix the layout of the estimates tab', 'Add storm items', 'Fix the tax row. Then run the tests.']) {
     assert.equal(isReply(work), false, work);
   }
   assert.equal(isReply(null), true);

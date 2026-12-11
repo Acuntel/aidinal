@@ -220,7 +220,7 @@ function withSeen(seen, runId, ids) {
 function foldOne(state, t, ev) {
   t.status = statusLib.reduce(t.status, ev, REDUCE_OPTS);
   const forBoard = ev.e === 'stop' ? { ...ev, reply: replyFor(t, ev.t) } : ev;
-  state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t) }, forBoard));
+  state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t), task: str(t.status.local.task) }, forBoard));
   if (RESOLVES.has(ev.e)) state.store.resolveFor(str(t.rec.orbId), ev);
   if (ev.e === 'prompt') {
     t.lines = {};
@@ -712,7 +712,7 @@ function seeOrb(state, line) {
 function suggest(state, line, words) {
   const t = line.data.own === true ? trackerByOrb(state, str(line.data.other)) : null;
   if (!t) return '';
-  const said = plain(words, WORDS_MAX) || `Another of my orbs, ${shortName(line.orbName) || 'one of yours'}, needs the same files. Tell me when they are free.`;
+  const said = plain(words, WORDS_MAX) || needsLib.suggestWords(shortName(line.orbName));
   return state.ctx.typeWhenReady(t.rec, said, {});
 }
 

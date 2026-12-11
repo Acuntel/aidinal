@@ -38,12 +38,45 @@ test('a short reply keeps the orb\'s task and name, and a new piece of work rena
   const work = 'Fix the layout of the estimates tab so it matches the scan';
   const s1 = fold([ev('session', { session: 's1', source: 'startup' }), ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
   assert.equal(s1.name, 'Fix the layout of the estimates tab so it');
-  for (const reply of ['yes', '1', 'Continue where you left off.']) {
+  for (const reply of ['yes', '1', 'Continue where you left off.', 'yes do it', 'ok, go ahead please', '/compact', 'Option B', 'Ship it.',
+    'Did the tests pass?', 'Why did that fail?', 'Is it done yet?', 'Go with option 2', 'Let\'s go with B', 'Yes, go with option 2',
+    'Go with the second one']) {
     const s2 = fold([ev('prompt', { task: reply }), ev('stop', {})], s1);
     assert.deepEqual([s2.name, s2.local.task], [s1.name, work], reply);
   }
   const s3 = fold([ev('prompt', { task: 'Add the storm items to the price book' })], s1);
   assert.equal(s3.name, 'Add the storm items to the price book');
+});
+
+test('a new request that opens with reply words, on the next line or after a full stop, is named without them', () => {
+  const { keep } = require('../lib/redact.js');
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const s1 = fold([ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
+  const cases = [
+    ['yes\nalso make sure the totals include tax', 'Make sure the totals include tax'],
+    ['Sounds good\nNow add the storm items to the price book', 'Add the storm items to the price book'],
+    ['Thanks. Now add the storm items to the price book', 'Add the storm items to the price book'],
+    ['Yes, add the storm items to the price book', 'Add the storm items to the price book'],
+  ];
+  for (const [prompt, name] of cases) {
+    const s2 = fold([ev('prompt', { task: keep(prompt, 160) }), ev('stop', {})], s1);
+    assert.deepEqual([s2.name, s2.local.task !== work], [name, true], prompt);
+  }
+  const kept = fold([ev('prompt', { task: keep('Do it\nThen run the tests', 160) }), ev('stop', {})], s1);
+  assert.deepEqual([kept.name, kept.local.task], [s1.name, work], 'a reply on two lines keeps the task, as it would after a full stop');
+});
+
+test('Covort\'s own typed lines keep the orb\'s task and name: Stop, a fresh-start account switch and Suggest', () => {
+  const { keep } = require('../lib/redact.js');
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const s1 = fold([ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
+  const stop = require('../lib/stop-plan.js').planStop({ id: 's1', kind: 'shell', state: 'running', bg: true, taskId: 'bash_7' }, { id: 'o1', satellites: [] });
+  const moved = require('../lib/account-switch.js').plan({ canResume: false, status: { name: s1.name, done: ['Moved the tax row.'] } });
+  const suggest = require('../lib/needs.js').suggestWords('Shop');
+  for (const line of [stop.text, moved.words, suggest]) {
+    const s2 = fold([ev('prompt', { task: keep(line, 160) }), ev('stop', {})], s1);
+    assert.deepEqual([s2.name, s2.local.task], ['Fix the layout of the estimates tab so it', work], line);
+  }
 });
 
 test('main agent: pre gives doing and post counts a step', () => {
