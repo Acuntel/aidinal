@@ -456,3 +456,25 @@ test('publicView keeps timestamped migration files in touching and drops token-n
   assert.deepEqual(v.touching.areas, ['supabase/migrations', 'db/migrate']);
   assert.ok(S.text.isRelPath('supabase/migrations/20241201123456_add_estimates_table.sql'));
 });
+
+// An orb brought back after a restart keeps what names it (parts/20-status.js reads its old status.json for this).
+test('carry keeps the name, project, task and title of the same orb from a v2 status', () => {
+  const fresh = S.empty(ORB);
+  const had = { v: 2, id: ORB.id, name: 'Wire the room quantities', touching: { project: 'restomo' }, local: { task: 'Estimate lines', title: 'Room quantities' }, state: 'done' };
+  const back = S.carry(fresh, had, 40);
+  assert.equal(back.name, 'Wire the room quantities');
+  assert.equal(back.touching.project, 'restomo');
+  assert.equal(back.local.task, 'Estimate lines');
+  assert.equal(back.local.title, 'Room quantities');
+  assert.equal(back.state, fresh.state);
+  assert.equal(fresh.name, S.empty(ORB).name, 'the fresh status is not changed');
+});
+
+test('carry ignores another orb, an older version, a broken file and a secret-looking name', () => {
+  const fresh = S.empty(ORB);
+  assert.equal(S.carry(fresh, { v: 2, id: 'pc1_other', name: 'Other' }, 40), fresh);
+  assert.equal(S.carry(fresh, { v: 1, id: ORB.id, name: 'Old' }, 40), fresh);
+  assert.equal(S.carry(fresh, null, 40), fresh);
+  assert.equal(S.carry({ ...fresh, id: '' }, { v: 2, id: '', name: 'No id' }, 40).name, fresh.name);
+  assert.equal(S.carry(fresh, { v: 2, id: ORB.id, name: fakeKey(ANT + '-api03-', 60) }, 40).name, '');
+});

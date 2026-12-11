@@ -28,7 +28,6 @@ const needsLib = require('../lib/needs.js');
 const gates = require('../lib/hook-prewrite.js');
 const doors = require('../lib/doors.js');
 const orbName = require('../lib/orb-name.js');
-const redact = require('../lib/redact.js');
 
 const FILES = Object.freeze({ events: 'events.jsonl', status: 'status.json', context: 'context.txt', needs: 'needs.json', shells: 'shells' });
 const SWEEP_MS = 1000;                  // problems and notices are looked at this often, even with no orb open
@@ -132,16 +131,8 @@ function modelFor(ctx, id) {
   return { id: str(id), name: m ? str(m.name) : str(id) };
 }
 
-// An orb brought back after a restart keeps what names it: the name, project, task and title its own status.json held
-// (format v2, the same orb id). Everything else starts fresh, as its hooks will say again what it does.
-function restored(status, rec) {
-  const had = atomic.readJson(path.join(rec.dir, FILES.status), null);
-  if (!isObj(had) || had.v !== 2 || !status.id || had.id !== status.id) return status;
-  const local = isObj(had.local) ? had.local : {};
-  const project = isObj(had.touching) ? redact.keep(had.touching.project, NAME_MAX) : '';
-  return { ...status, name: redact.keep(had.name, statusLib.CAPS.name), touching: { ...status.touching, project },
-    local: { ...status.local, task: redact.keep(local.task, statusLib.CAPS.task), title: redact.keep(local.title, statusLib.CAPS.title) } };
-}
+// An orb brought back after a restart keeps its name, project, task and title from its own status.json (lib/status.js carry).
+const restored = (status, rec) => statusLib.carry(status, atomic.readJson(path.join(rec.dir, FILES.status), null), NAME_MAX);
 
 // An orb's space is the one current when it opened, and stays.
 function openTracker(state, rec) {
