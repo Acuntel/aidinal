@@ -160,6 +160,41 @@ test('loud speech moves the skin more than normal speech, and silence not at all
   assert.ok(loud < 0.2, 'and never a spike ' + loud);
 });
 
+// How far the skin strays from round, on average, over 4 seconds of a speech-shaped track at a frame of dt 60 fps
+// frames, averaged over several seeds so one lucky draw does not decide it.
+function meanMotionAt(dt, peakDb) {
+  const seconds = 4, frames = Math.round(seconds * 60 / dt);
+  let total = 0, count = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    let state = V.initial(), body = { ...W.waterBody(), x: 0, y: 0 }, k = seed * 7919;
+    const rng = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
+    for (let f = 0; f < frames; f++) {
+      const t = f * dt / 60, syllable = Math.pow(Math.abs(Math.sin(Math.PI * 4.3 * t)), 1.5);
+      const out = V.step(state, dbToRms(-62 + (peakDb + 62) * (0.55 + 0.45 * syllable)), { dt, jiggle: 0.4, rng }); state = out.state;
+      body = W.stepBody(V.apply(W, body, out.push), { x: 0, y: 0 }, dt, { jiggle: 0.4 });
+      if (t > 0.5) { total += Math.max(...W.skinPoints(body, W.ANGLES, { paused: true }).map(([x, y]) => Math.abs(Math.hypot(x, y) - 1))) * dt; count += dt; }
+    }
+  }
+  return total / count;
+}
+
+test('the water moves about the same with the same voice at 30, 60, 120 and 144 frames a second', () => {
+  for (const peak of [-24, -12]) {
+    const at60 = meanMotionAt(1, peak);
+    for (const dt of [2, 0.5, 60 / 144]) {
+      const ratio = meanMotionAt(dt, peak) / at60;
+      assert.ok(ratio > 0.85 && ratio < 1.18, `at ${Math.round(60 / dt)} fps the skin moved ${ratio.toFixed(2)} times as much as at 60, peak ${peak} dB`);
+    }
+  }
+});
+
+test('a long frame pushes no harder than two short ones, so a stall makes no spike', () => {
+  const at = dt => V.pushOf(0.9, 0.4, half, dt).power;
+  assert.ok(Math.abs(at(0.5) - at(1) * Math.SQRT1_2) < 1e-12, 'a half frame pushes by the square root of its share');
+  assert.equal(at(undefined), at(1), 'a push without a frame length is one frame');
+  assert.ok(at(4) <= at(1) * Math.SQRT2 + 1e-12, 'a stalled frame pushes at most as two frames would');
+});
+
 test('voice-level is page-safe and loads as window.AidinalVoiceLevel', () => {
   const src = fs.readFileSync(path.join(ROOT, 'lib', 'voice-level.js'), 'utf8');
   assert.equal(src.split(/\r?\n/, 1)[0], '// page-safe');
