@@ -329,12 +329,14 @@ test('the light, the ribbons and the rim are laid over the box, stretched to it,
   const radial = water.find(e => e[0] === 'createRadialGradient');
   assert.deepEqual(radial.slice(4, 8), [0.02, 0.08, 0.18, 1.36], 'Brady\'s own fill, in the stretched space');
   assert.ok(water.some(e => e[0] === 'addColorStop' && e[3] === 'rgba(226,98,14,.65)'), 'the glass is the model\'s colour');
-  const ribbons = water.filter(e => e[0] === 'path.bezierCurveTo');
-  assert.equal(ribbons.length, 6, 'three ribbons');
+  const band = W.bandOf(760, 430);
+  assert.equal(water.filter(e => e[0] === 'path.bezierCurveTo').length, 0, 'the ribbons are traced point by point, not as the drop\'s curves');
+  const ribbons = water.filter(e => e[0] === 'path.lineTo');
+  assert.ok(ribbons.length >= 3 * 40, `three ribbons traced finely (${ribbons.length} points)`);
   assert.ok(!water.some(e => e[0] === 'rotate'), 'the ribbons are laid out on the box, not turned in a stretched space');
-  assert.ok(ribbons.some(e => Math.abs(e[6]) > 300), 'and reach across it');
+  assert.ok(ribbons.some(e => Math.abs(e[2]) > 300), 'and reach across it');
   const widths = water.filter(e => e[0] === 'set' && e[1] === 'lineWidth').map(e => e[2]);
-  assert.deepEqual(widths, [0.105 * 215, 0.027 * 215, 0.027 * 215, 0.13 * 215, 0.014 * 215], 'ribbons, rim and outer line in CSS px of half the short side');
+  assert.deepEqual(widths, [0.105 * 2 * band, 0.027 * 2 * band, 0.027 * 2 * band, 0.13 * 215, 0.014 * 215], 'ribbons as wide as the band takes them; rim and outer line in CSS px of half the short side');
   const rim = water.filter(e => e[0] === 'createLinearGradient').pop();
   const k = Math.SQRT2, want = [-0.8 * 380 * k, -0.95 * 215 * k, 380 * k, 215 * k];
   rim.slice(2).forEach((v, n) => assert.ok(Math.abs(v - want[n]) < 1e-9, 'the rim\'s light runs corner to corner, its corners where the drop\'s edge is at 45 degrees'));
@@ -343,6 +345,31 @@ test('the light, the ribbons and the rim are laid over the box, stretched to it,
   assert.ok(clip >= 0 && clip < fill, 'everything inside the skin');
   const square = drawn(open(518, 518)).water.find(e => e[0] === 'scale');
   assert.equal(square[1], square[2], 'a square is not stretched');
+});
+
+test('on a box the ribbons run in the band round the face, the main swoosh along its lower right, as it hugs the drop\'s rim', () => {
+  for (const [w, h] of [[518, 518], [760, 430], [1530, 900]]) {
+    const rec = makeRecorder(), box = { w, h, round: W.roundOf(w, h) }, band = W.bandOf(w, h);
+    W.drawWater(rec.ctx, still(), { box, margin: 40, phase: 0, index: 0, Path2D: rec.Path2D, paused: true });
+    // The ribbons are the three traced paths: a moveTo, then its points.
+    const traced = [];
+    rec.log.forEach(e => { if (e[0] === 'path.moveTo' && traced.length < 4) traced.push([]); if (e[0] === 'path.lineTo') traced[traced.length - 1].push([e[2], e[3]]); });
+    const main = traced.find(p => p.length) || [], at = `${w}x${h}`;
+    const seen = main.filter(([x, y]) => edgeDistance(x, y, box) > -band && edgeDistance(x, y, box) < 0);
+    assert.ok(seen.length >= 8, `${at}: the main swoosh shows in the band (${seen.length} points)`);
+    assert.ok(seen.every(([x, y]) => edgeDistance(x, y, box) >= -band), `${at}: what shows of it is in the band, never a sliver under the face`);
+    const alongBottom = seen.filter(([x, y]) => x > 0 && y > h / 2 - band && x < w / 2 - box.round).length;
+    assert.ok(alongBottom >= 3, `${at}: it runs along the bottom band toward the lower right corner (${alongBottom} points)`);
+    // Deeper than the band is under the face: a point there is never within a few pixels of the face's edge only.
+    const near = main.filter(([x, y]) => { const d = edgeDistance(x, y, box); return d < -band && d > -band - 2; }).length;
+    assert.ok(near <= main.length * 0.2, `${at}: the swoosh crosses the face's edge, it does not run along under it`);
+    // Round a corner it turns with the glass's rounded corner: no crease between neighbouring points in the band, where
+    // the band is still round (a band wider than the corner's radius meets the face's own tight corner, as it should).
+    const inBand = ([x, y]) => { const d = edgeDistance(x, y, box); return d > -Math.min(band, box.round - 4) && d < 0; };
+    const bends = main.slice(1, -1).map((p, k) => [main[k], p, main[k + 2]]).filter(t => t.every(inBand))
+      .map(([a, b, c]) => { const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]]; return Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])); });
+    assert.ok(bends.length > 4 && Math.max(...bends) < 0.45, `${at}: its sharpest bend in the band is ${Math.max(...bends).toFixed(2)} rad`);
+  }
 });
 
 test('a box that cannot be read still draws a square: from the diameter, or a one pixel one', () => {
