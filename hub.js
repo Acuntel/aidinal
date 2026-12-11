@@ -521,10 +521,13 @@ module.exports = function startHub(S) {
   }
   const middleOf = b => ({ cx: b.x + b.width / 2, cy: b.y + b.height / 2 });
   const sizeOfArea = area => ({ w: area.width, h: area.height });
-  // The size the window opens at: the one it was left at in this run, else the one kept beside its place (an old place
-  // with none is today's square), held between the window round the smallest glass and the work area.
+  // The size the person left the window at: the one chosen in this run, else the one kept beside its place (an old
+  // place with none is today's square).
+  const askedSize = () => hub.size || resize.sizeFrom(chat.meta().pos, SIDE) || { w: SIDE, h: SIDE };
+  // The size the window opens at: the size it was left at, fitted with its ratio kept (a square stays a square)
+  // between the window round the smallest glass and the work area. The fitted size is never kept in its place.
   function sizeIn(area) {
-    const held = resize.within(hub.size || resize.sizeFrom(chat.meta().pos, SIDE), { min: MIN, max: sizeOfArea(area) });
+    const held = resize.fitted(askedSize(), { min: MIN, max: sizeOfArea(area) });
     return held.error ? { w: SIDE, h: SIDE } : held;
   }
   function placeFor() {
@@ -558,12 +561,15 @@ module.exports = function startHub(S) {
     hub.win.setBounds({ x: Math.round(b.x + q.dx), y: Math.round(b.y + q.dy), width: b.width, height: b.height });
     return { ok: true };
   }
-  // The place and the size are kept together: the size beside the place in the chat state.
-  function settle() {
+  // The place and the size are kept together: the size beside the place in the chat state. Only a size the person chose
+  // (a corner dragged, or made square) is taken from the window; a move keeps the size it was left at, so a window
+  // fitted to a smaller display never shrinks what is kept.
+  function settle(chosen = false) {
     if (!live()) return { ok: false };
     const b = hub.win.getBounds();
-    hub.size = { w: b.width, h: b.height };
-    chat.set({ pos: { ...middleOf(b), w: b.width, h: b.height } });
+    if (chosen) hub.size = { w: b.width, h: b.height };
+    const size = askedSize();
+    chat.set({ pos: { ...middleOf(b), w: size.w, h: size.h } });
     return { ok: true };
   }
 
@@ -591,7 +597,7 @@ module.exports = function startHub(S) {
   function resizeEnd() {
     const was = hub.resizing;
     hub.resizing = null;
-    return was ? settle() : { ok: false };
+    return was ? settle(true) : { ok: false };
   }
   // Bounds moved onto the work area along each side where they fit.
   function heldIn(b, area) {
@@ -607,7 +613,7 @@ module.exports = function startHub(S) {
     const s = resize.squared({ w: b.width, h: b.height }, { min: MIN, max: sizeOfArea(area) });
     if (s.error) return { error: s.error };
     hub.win.setBounds(heldIn({ x: Math.round(mid.cx - s.w / 2), y: Math.round(mid.cy - s.h / 2), width: s.w, height: s.h }, area));
-    return settle();
+    return settle(true);
   }
   function openLink(p) {
     const link = str(isObj(p) ? p.link : '');

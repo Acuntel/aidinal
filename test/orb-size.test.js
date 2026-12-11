@@ -68,6 +68,20 @@ test('the menu scales both sides with the ratio kept, and squares an orb only wh
   assert.equal(size.sizeItems(least)[1].enabled, false, 'the smallest orb cannot be made smaller');
 });
 
+test('on a display smaller than its size, the menu works from the size it shows, and a drag answers the glass it has', () => {
+  const placed = [], kept = [], small = { x: 0, y: 0, width: 1366, height: 728 };
+  const size = createOrbSize({ place: r => placed.push({ ...r.sides }), remember: r => kept.push({ ...r.sides }), areaAt: () => small });
+  const rec = fakeOrb({ sides: { w: 1872, h: 954 }, size: 1872 });
+  const items = size.sizeItems(rec);
+  assert.deepEqual(labels(items), ['Make this orb bigger', 'Make this orb smaller', 'Make this orb square']);
+  assert.equal(items[0].enabled, false, 'it already shows as big as the display allows (1269 by 650)');
+  items[1].click();
+  assert.deepEqual(rec.sides, { w: 1079, h: 554 }, 'one step smaller than the 1247 by 628 glass it showed, the ratio kept');
+  const square = fakeOrb({ sides: { w: 633, h: 633 }, size: 633 });
+  assert.deepEqual(labels(size.sizeItems(square)), ['Make this orb bigger', 'Make this orb smaller'], 'a square shown smaller is still a square');
+  assert.deepEqual(size.cornerDrag(rec, { phase: 'start', corner: 'se' }), { ok: true, w: 518, h: 518, square: true }, 'the glass in the window it has now');
+});
+
 test('a folded orb keeps a new size for when it opens, without being placed', () => {
   const { size, placed, kept } = made(), rec = fakeOrb({ mode: 'small' });
   size.sizeItems(rec)[1].click();

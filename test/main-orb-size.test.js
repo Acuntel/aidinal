@@ -63,9 +63,29 @@ test('a size kept beside the place in hub.json opens at that size at the next st
   const kept = startWith(t, { cx: 800, cy: 450, w: 760, h: 520 });
   assert.deepEqual(boundsOf(kept.hub.window()), { x: 420, y: 190, width: 760, height: 520 });
   const tiny = startWith(t, { cx: 800, cy: 450, w: 100, h: 90 });
-  assert.deepEqual([tiny.hub.window().bounds.width, tiny.hub.window().bounds.height], [488, 448], 'never below the smallest glass');
+  assert.deepEqual([tiny.hub.window().bounds.width, tiny.hub.window().bounds.height], [498, 448], 'never below the smallest glass, its ratio kept');
   const huge = startWith(t, { cx: 800, cy: 450, w: 9000, h: 9000 });
-  assert.deepEqual([huge.hub.window().bounds.width, huge.hub.window().bounds.height], [AREA.width, AREA.height], 'never past the work area');
+  assert.deepEqual([huge.hub.window().bounds.width, huge.hub.window().bounds.height], [AREA.height, AREA.height], 'never past the work area, and a square stays a square');
+  const wide = startWith(t, { cx: 800, cy: 450, w: 2400, h: 1200 });
+  assert.deepEqual([wide.hub.window().bounds.width, wide.hub.window().bounds.height], [1600, 800], 'a rectangle keeps its ratio');
+});
+
+test('a size fitted to a smaller display is not written back: moving it keeps the size it was left at', async t => {
+  const { S, hub, dir } = startWith(t, { cx: 800, cy: 450, w: 1200, h: 1200 });
+  assert.deepEqual([hub.window().bounds.width, hub.window().bounds.height], [900, 900], 'it opens as large a square as the display holds');
+  await door(S, 'hub.move', { dx: 40, dy: -20 });
+  await door(S, 'hub.settle');
+  const pos = disk(dir).pos;
+  assert.deepEqual([pos.cx, pos.cy], centre(boundsOf(hub.window())), 'the place is the new middle');
+  assert.deepEqual([pos.w, pos.h], [1200, 1200], 'and the size is still the one it was left at');
+  await dragCorner(S, 'se', [[-100, -60]]);
+  const b = boundsOf(hub.window());
+  assert.deepEqual([disk(dir).pos.w, disk(dir).pos.h], [b.width, b.height], 'a size the person drags is the one kept');
+  const win = hub.window();
+  win.destroyed = true;
+  win.emit('closed');
+  const again = boundsOf(hub.show());
+  assert.deepEqual([again.width, again.height], [b.width, b.height], 'and the one it opens at again');
 });
 
 test('a corner drag resizes from the opposite corner, which stays put, and answers the size it took', async t => {

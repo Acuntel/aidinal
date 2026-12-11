@@ -164,6 +164,20 @@ test('squared makes both sides their average, inside the limits', () => {
   assert.equal(JSON.stringify(size), before);
 });
 
+test('fitted makes a size fit the limits with its ratio kept, so a square stays a square, and leaves one that fits alone', () => {
+  const limits = { min: MIN, max: { w: 1023, h: 474 } };
+  assert.deepEqual(R.fitted({ w: 611, h: 611 }, limits), { w: 474, h: 474 }, 'a square too tall for the display stays a square');
+  assert.deepEqual(R.fitted({ w: 1850, h: 932 }, { min: MIN, max: { w: 1296, h: 628 } }), { w: 1247, h: 628 }, 'a rectangle keeps its ratio');
+  assert.deepEqual(R.fitted({ w: 700, h: 400 }, limits), { w: 700, h: 400 }, 'a size that fits is left as it is');
+  assert.deepEqual(R.fitted({ w: 100, h: 50 }, limits), { w: 520, h: 260 }, 'never under the smallest size, grown with its ratio kept');
+  assert.deepEqual(R.fitted({ w: 1800, h: 260 }, { min: MIN, max: { w: 1296, h: 628 } }), { w: 1296, h: 260 }, 'a side the ratio would push under the smallest is held to it');
+  assert.deepEqual(R.fitted({ w: 900, h: 900 }), { w: 900, h: 900 }, 'no limits given');
+  assert.match(R.fitted({ w: 0, h: 5 }, limits).error, /could not be read/);
+  const size = { w: 1850, h: 932 }, before = JSON.stringify(size);
+  R.fitted(size, limits);
+  assert.equal(JSON.stringify(size), before, 'the size given is left alone');
+});
+
 test('sizeFrom reads a remembered size: both sides, else an old side as a square, else the fallback', () => {
   const fallback = { w: 518, h: 518 };
   assert.deepEqual(R.sizeFrom({ cx: 1, cy: 2, w: 700, h: 400, size: 540 }, fallback), { w: 700, h: 400 });

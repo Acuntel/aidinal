@@ -39,8 +39,8 @@ test('place: an open orb is pulled inside the work area on every edge', () => {
   const area = { x: 100, y: 50, width: 1200, height: 800 };
   assert.deepEqual(place.bounds({ mode: 'open', cx: 110, cy: 60, size: 540 }, area), { x: 100, y: 50, width: 588, height: 618 });
   assert.deepEqual(place.bounds({ mode: 'open', cx: 1290, cy: 840, size: 540 }, area), { x: 712, y: 232, width: 588, height: 618 });
-  // A display smaller than the orb keeps its top left corner in view.
-  assert.deepEqual(place.bounds({ mode: 'open', cx: 300, cy: 300, size: 640 }, { x: 0, y: 0, width: 500, height: 400 }), { x: 0, y: 0, width: 688, height: 718 });
+  // A display smaller than the orb opens it as large as fits, inside the display.
+  assert.deepEqual(place.bounds({ mode: 'open', cx: 300, cy: 300, size: 640 }, { x: 0, y: 0, width: 500, height: 400 }), { x: 90, y: 0, width: 410, height: 400 });
 });
 
 test('place: rec.small and rec.pad are used when set, and values that are not sizes are ignored', () => {
@@ -115,6 +115,31 @@ test('place: a remembered size comes back as {w, h}, an old one as a square, hel
   // A work area of 1200 by 700: the glass is at most 1200 less 70 wide and 700 less 100 high.
   assert.deepEqual(place.sidesFrom({ w: 5000, h: 5000 }, { x: 0, y: 0, width: 1200, height: 700 }), { w: 1152, h: 622 });
   assert.deepEqual(place.sidesFrom({ w: 900, h: 'tall' }, AREA), { w: 540, h: 540 }, 'one side alone is not a size');
+  // Read with no display, as the shell reads it, a size is held only to the smallest glass: the display it opens on
+  // fits it when it opens (shownSides), and the size itself is kept for a larger display.
+  assert.deepEqual(place.sidesFrom({ w: 1872, h: 954 }), { w: 1872, h: 954 });
+  assert.deepEqual(place.sidesFrom({ w: 100, h: 50 }), { w: 362, h: 282 });
+});
+
+test('place: an open orb never opens larger than the work area it opens on, and the size it was given is kept', () => {
+  // Sized on a 1920 by 1032 display, then opened on a 1366 by 728 one to its right.
+  const rec = Object.freeze({ mode: 'open', cx: 2603, cy: 384, sides: Object.freeze({ w: 1872, h: 954 }) }), small = { x: 1920, y: 0, width: 1366, height: 728 };
+  const b = place.bounds(rec, small);
+  assert.ok(b.x >= small.x && b.y >= small.y && b.x + b.width <= small.x + small.width && b.y + b.height <= small.y + small.height, `inside the work area: ${JSON.stringify(b)}`);
+  assert.deepEqual(place.shownSides(rec, small), { w: 1269, h: 650 }, 'the glass 1850 by 932 fits as 1247 by 628, its ratio kept');
+  assert.deepEqual(rec.sides, { w: 1872, h: 954 }, 'the size it was given is kept for a larger display');
+  assert.deepEqual(place.shownSides(rec, AREA), { w: 1872, h: 954 }, 'on a display it fits, it opens as it was left');
+  assert.equal(place.glassWidth(rec, small), 1247, 'the mode door answers the glass it shows');
+  assert.deepEqual(place.glassOf(rec, small), { w: 1247, h: 628 });
+  // A square that has to shrink stays a square, the default 540 one included.
+  const laptop = { x: 0, y: 0, width: 1093, height: 574 };
+  assert.deepEqual(place.shownSides({ mode: 'open', sides: { w: 633, h: 633 } }, laptop), { w: 496, h: 496 });
+  assert.deepEqual(place.shownSides({ mode: 'open' }, laptop), { w: 496, h: 496 });
+  assert.equal(place.isSquare({ mode: 'open', sides: { w: 633, h: 633 } }, laptop), true);
+  assert.deepEqual(place.shownSides(rec), { w: 1872, h: 954 }, 'no work area, no fitting');
+  // Bigger, smaller and square start from the size it shows.
+  assert.deepEqual(place.scaledSides(rec, -1, small), place.scaledSides({ ...rec, sides: { w: 1269, h: 650 } }, -1, small));
+  assert.deepEqual(place.squaredSides(rec, small), { w: 650, h: 650 });
 });
 
 test('place: bigger and smaller scale both sides with the ratio kept, and square makes both sides their average', () => {

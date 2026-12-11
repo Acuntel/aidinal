@@ -105,6 +105,37 @@ test('the menu scales both sides by one step with the ratio kept, and squares an
   });
 });
 
+test('a remembered size opens fitted to the display the orb is on, still square, and the smaller size is never written back', TIMEOUT, async t => {
+  const orbsJson = { opus: { cx: 700, cy: 400, w: 633, h: 633, pin: false } };
+  await withApp(t, { smoke: false, orbsJson }, async app => {
+    const { ctx, electron } = app;
+    // A laptop at 150 percent: its work area is 1093 by 574, and the cursor is on it as the orb opens.
+    const laptop = { x: 0, y: 0, width: 1093, height: 574 }, big = { x: 0, y: 0, width: 1920, height: 1040 };
+    let area = laptop;
+    electron.screen.getDisplayNearestPoint = () => ({ workArea: { ...area } });
+    electron.screen.getCursorScreenPoint = () => ({ x: 500, y: 300 });
+    const rec = ctx.openOrb('opus', { quiet: true });
+    assert.deepEqual(rec.sides, { w: 633, h: 633 }, 'the size it was left at is kept as it is');
+    assert.equal(await electron.ipc.invoke('mode', rec.win, 'open'), 474, 'the mode door answers the glass it shows');
+    const b = rec.win.getBounds();
+    assert.deepEqual([b.width - 48, b.height - 78], [496, 496], 'it opens as a square that fits the display');
+    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= laptop.width && b.y + b.height <= laptop.height, `inside the work area: ${JSON.stringify(b)}`);
+    // Moved, pinned and closed there, it still remembers the size it was given, not the smaller one it showed.
+    electron.ipc.send('settle', rec.win);
+    assert.deepEqual([saved(app).opus.w, saved(app).opus.h], [633, 633], 'a move keeps the size');
+    const menu = menuOf(electron, rec);
+    assert.equal(menu.find(i => i.label === 'Make this orb bigger').enabled, false, 'it is already as big as this display allows');
+    assert.ok(!labels(menu).includes('Make this orb square'), 'and it is square');
+    // On the larger display it opens at its own size again.
+    area = big;
+    await electron.ipc.invoke('mode', rec.win, 'small');
+    await electron.ipc.invoke('mode', rec.win, 'open');
+    assert.equal(rec.win.getBounds().width, 633 + 48);
+    rec.win.close();
+    assert.deepEqual([saved(app).opus.w, saved(app).opus.h], [633, 633]);
+  });
+});
+
 test('a remembered rectangle comes back as it was, an old size as a square, and closing remembers the size', TIMEOUT, async t => {
   const orbsJson = { opus: { cx: 700, cy: 500, w: 700, h: 420, pin: false }, sonnet: { cx: 900, cy: 500, size: 460, pin: false } };
   await withApp(t, { smoke: false, orbsJson }, async app => {

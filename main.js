@@ -280,14 +280,15 @@ function showPicker() {
 
 // Where a new orb goes and how big it opens: given, else where this model's orb was last (unless one is already open),
 // else the middle of the screen, a little further along for each orb already open. It opens at this model's last size
-// ({w, h}; an old size is a square), else a 540 square.
+// ({w, h}; an old size is a square), else a 540 square. That size is kept as it was left: the display the orb opens on
+// fits it each time it opens (lib/place.js shownSides), so a smaller display never shrinks what is remembered.
 function orbPlace(id, opt) {
   const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const was = asObject(saved[id]), twin = [...orbs.values()].some(o => o.id === id), n = orbs.size;
   const pick = (given, before, fallback) => (Number.isFinite(given) ? given : Number.isFinite(before) && !twin ? before : fallback);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
   return {
-    sides: placeLib.sidesFrom(was, wa), pin: !!was.pin,
+    sides: placeLib.sidesFrom(was), pin: !!was.pin,
     cx: clamp(pick(opt.cx, was.cx, wa.x + wa.width / 2 + n * 44), wa.x + 60, wa.x + wa.width - 60),
     cy: clamp(pick(opt.cy, was.cy, wa.y + wa.height / 2 + n * 26), wa.y + 60, wa.y + wa.height - 60),
   };
@@ -644,7 +645,7 @@ ipcMain.handle('mode', (e, mode) => {
   r.autoOpen = false;
   r.mode = next; place(r);
   if (asked && !SMOKE) r.win.focus();
-  return placeLib.glassWidth(r);
+  return placeLib.glassWidth(r, areaAt(r));
 });
 ipcMain.on('picker', () => showPicker());
 // "Sonnet, check the login page" said into any orb goes to the Sonnet orb, opening one if there is none. The words
