@@ -129,6 +129,15 @@ test('a saved file keeps only what it understands', () => {
   assert.deepEqual(chat.normalize('x'), chat.empty());
 });
 
+test('the main orb\'s place keeps its window size only when both sides are positive numbers', () => {
+  const posOf = pos => chat.normalize({ v: 2, pos, chat: [], queue: [] }).pos;
+  assert.deepEqual(posOf({ cx: 900, cy: 500, w: 760, h: 520 }), { cx: 900, cy: 500, w: 760, h: 520 });
+  assert.deepEqual(posOf({ cx: 900, cy: 500 }), { cx: 900, cy: 500 }, 'an old place with no size stays as it was');
+  for (const bad of [{ w: 760 }, { w: 0, h: 520 }, { w: -1, h: 520 }, { w: 760, h: Infinity }, { w: '760', h: 520 }, { w: 760, h: null }]) {
+    assert.deepEqual(posOf({ cx: 900, cy: 500, ...bad }), { cx: 900, cy: 500 }, `a size of ${JSON.stringify(bad)} is left out`);
+  }
+});
+
 test('the queue holds at most 100 messages', t => {
   const c = chat.createChat({ file: path.join(tempDir(t), 'hub.json') });
   for (let i = 0; i < chat.QUEUE_MAX; i++) assert.ok(c.enqueue('person', `Job ${i}.`));

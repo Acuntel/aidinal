@@ -59,7 +59,7 @@ test('a saved place with no size opens today\'s square, and a remembered size op
   assert.deepEqual(centre(again), centre(left), 'and its place');
 });
 
-test('a size kept beside the place in hub.json opens at that size at the next start, held to the smallest and the display', { todo: 'lib/hub-chat.js cleanPos must keep pos.w and pos.h (see SQ3 notes)' }, t => {
+test('a size kept beside the place in hub.json opens at that size at the next start, held to the smallest and the display', t => {
   const kept = startWith(t, { cx: 800, cy: 450, w: 760, h: 520 });
   assert.deepEqual(boundsOf(kept.hub.window()), { x: 420, y: 190, width: 760, height: 520 });
   const tiny = startWith(t, { cx: 800, cy: 450, w: 100, h: 90 });
