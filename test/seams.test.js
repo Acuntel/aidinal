@@ -615,7 +615,7 @@ test('an old orbs.json loads, and saved.open keeps each orb\'s id', TIMEOUT, asy
     ctx.menus.tray.push({ label: 'From a part', click: () => ctx.notice('Clicked.') });
     electron.trays[0].emit('right-click');
     const menu = electron.templates.pop();
-    assert.deepEqual(menu.map(i => i.label || '-'), [SONNET.full, '-', 'From a part', '-', 'Show the Updates orb', 'Open a model', '-', 'Quit Covort']);
+    assert.deepEqual(menu.map(i => i.label || '-'), [SONNET.full, '-', 'From a part', '-', 'Show the main orb', 'Open the Covort home', '-', 'Quit Covort']);
     menu[2].click();
     assert.ok(ctx.notices.includes('Clicked.'));
   });

@@ -1,10 +1,11 @@
 'use strict';
-// The picker lists the models and marks as ready to pick only the ones that are connected now; a click on a local model
-// that is not on this computer asks first, and nothing is downloaded before a Yes. For that, Ollama is a stand-in on
-// 127.0.0.1 for this step only, with one small model on its disk. Picking a model closes the picker and puts that orb on
-// the desktop, open, with Claude Code running in it. The orb's name never names a program, the star pins it and lets
-// it go, folding keeps Claude Code running, and its own close button closes it. Nothing is typed into Claude Code: with
-// the real one, the orb meets its first question in a temp folder and leaves it unanswered.
+// The home (the picker window) lists the models under Start a new orb and marks as ready to pick only the ones that are
+// connected now; a click on a local model that is not on this computer asks first, and nothing is downloaded before a
+// Yes. For that, Ollama is a stand-in on 127.0.0.1 for this step only, with one small model on its disk. Picking a model
+// hides the home, which stays there to come back, and puts that orb on the desktop, open, with Claude Code running in it.
+// The orb's name never names a program, the star pins it and lets it go, folding keeps Claude Code running, and its own
+// close button closes it. Nothing is typed into Claude Code: with the real one, the orb meets its first question in a
+// temp folder and leaves it unanswered.
 const http = require('http');
 const { isProgramTitle } = require('../../lib/windows');
 
@@ -79,10 +80,17 @@ async function pick(h) {
     h.assert(ctx.kindOf(picker) === 'picker', 'The picker window was not made by the window factory.');
     const count = await h.until(() => h.js(picker, "document.querySelectorAll('.orb').length").catch(() => 0), { what: 'the picker to list the models' });
     h.note(`The picker lists ${count} models.`);
+    // The home leads with the main orb, from the real home.state door through the preload, and reaches Settings.
+    const lead = await h.until(() => h.js(picker, "window.aidinal.call('home.state').then(s => s && s.main ? [s.main.name, s.entries.map(e => e.section).join(' ')].join(', ') : '')"),
+      { what: 'the home to read its state' });
+    h.assert(lead === 'Main orb, account preferences devices workspace', `The home state was: ${lead}`);
+    h.assert(await h.js(picker, "document.querySelector('#mainName').textContent") === 'Main orb', 'The home does not lead with the main orb.');
+    h.note(`The home leads with ${lead}.`);
     await asksBeforeDownload(h, picker, ollama);
     await h.js(picker, `window.aidinal.pick(${JSON.stringify(MODEL)}); 1`);
     const rec = await h.until(() => [...ctx.orbs.values()].find(r => r.id === MODEL), { what: 'the picked orb' });
-    await h.until(() => picker.isDestroyed(), { what: 'the picker to close' });
+    // The home steps aside for the new orb but stays reachable: the same window comes back from the tray or Home.
+    h.assert(!picker.isDestroyed() && ctx.showPicker() === picker, 'Picking a model closed the home for good.');
     h.assert(ctx.kindOf(rec.win) === 'orb', 'The orb window was not made by the window factory.');
     return rec;
   } finally {

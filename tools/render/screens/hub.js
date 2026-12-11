@@ -100,7 +100,7 @@ function judge(kit, file, seen, errors) {
   if (!(a > 30 && r > g && g > b)) kit.fail(`${file} does not glow orange just past its glass, though something needs the person (${seen.glow.join(',')}).`);
   if (seen.over.length) kit.fail(`${file} is wider than its room in: ${seen.over.join(', ')}.`);
   if (seen.cut && !seen.fades) kit.fail(`${file} cuts a line at the edge of Needs you with no fade to say there is more.`);
-  if (seen.title !== 'Updates') kit.fail(`${file} is headed ${JSON.stringify(seen.title)}.`);
+  if (seen.title !== 'Main orb') kit.fail(`${file} is headed ${JSON.stringify(seen.title)}.`);
   if (errors.length) kit.fail(`${file} logged errors: ${errors.join(' ')}`);
 }
 

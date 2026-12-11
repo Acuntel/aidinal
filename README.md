@@ -58,7 +58,7 @@ tailscale serve --https=8443 off
 
 | File | What it is |
 |---|---|
-| `main.js` | The desktop shell: the picker, each orb's window and its Claude Code, the tray, the start gate, and the ctx that parts add to. |
+| `main.js` | The desktop shell: the Covort home's window, each orb's window and its Claude Code, the tray, the start gate, and the ctx that parts add to. |
 | `preload.js` | The only way a page reaches the shell: call and on for the doors, and the orb's and the picker's own channels. |
 | `server.js` | The loopback server on 127.0.0.1: the pages, their state and events, the routes parts add, and the word feed. |
 | `hook.js` | What Claude Code runs from its hooks inside an orb, one step word at a time; lib/hook-run.js does the work. |
@@ -66,7 +66,7 @@ tailscale serve --https=8443 off
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
 | `orb.html` | One orb: a small water drop at rest, and opened, a ring of the same water around Plain and the real terminal. |
 | `hub.html` | The main orb's page: Needs you and the chat inside its water ring. |
-| `app.html` | The picker: every model as a water drop, with what it is good at. |
+| `app.html` | The Covort home: the main orb first, the running orbs as sub orbs, Settings and its sections, and Start a new orb with every model as a water drop. |
 | `viewer.html` | The read-only viewer: a helper's Plain and Terminal, a teammate's orb and its card, and Suggest. |
 | `settings.html` | The settings page and the Commands list. |
 | `phone.html` | The phone page, built at phone width. |
@@ -116,6 +116,7 @@ tailscale serve --https=8443 off
 | `lib/doctor.js` | The start gate, and `npm run doctor`: what orbs need on this computer, each in one sentence. |
 | `lib/doors.js` | The doors between pages and the shell: named, open only to the window kinds they list, and capped at 64 KB. |
 | `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
+| `lib/home.js` | What the Covort home shows: the main orb first, the running orbs as sub orbs, and the entries into Settings. |
 | `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
 | `lib/hook-prewrite.js` | The gates before a write and before a prompt: Covort's own files wait for the guard, and another orb's work is held. |
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
@@ -181,6 +182,7 @@ tailscale serve --https=8443 off
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
+| `parts/85-home.js` | The Covort home's doors: its state, bringing the main orb or a sub orb forward, Settings at a section, and Home. |
 
 ### web/
 
@@ -213,6 +215,10 @@ tailscale serve --https=8443 off
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
 | `test/git-sync.test.js` | The workspace repo kept in step. |
 | `test/guard.test.js` | The Approve guard, run without a window. |
+| `test/home-model.test.js` | What the Covort home shows, and how it opens Settings at a section. |
+| `test/home-page.test.js` | The Covort home's page and the main orb's name and Home button, read as text. |
+| `test/home-part.test.js` | The Covort home's doors and the changes that tell it to read again. |
+| `test/home-shell.test.js` | The Covort home opens at the start, comes back from the tray, and only steps aside when a model is picked. |
 | `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
@@ -303,8 +309,9 @@ tailscale serve --https=8443 off
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |
-| `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the picker asking before a download. |
-| `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the picker's drops and Brady's own mock, and a bench of 300 frames. |
+| `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
+| `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
+| `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |

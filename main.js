@@ -1,5 +1,5 @@
-// Covort's desktop shell. The picker shows the orbs. Pick one and the picker goes away: that orb then lives on the
-// desktop as its own small window, always on top. Tap it and it opens into a round terminal that runs the real
+// Covort's desktop shell. The Covort home (app.html) leads with the main orb, lists the orbs now running, and starts new
+// ones. Pick a model there and the home steps aside: that orb then lives on the desktop as its own small window. Tap it and it opens into a round terminal that runs the real
 // Claude Code, the same program a terminal tab runs, so everything a tab can do works here.
 // Later packages add to the shell through ctx instead of editing this file: parts in parts/, doors, pages, routes,
 // menus, layouts and the bus. Every window comes from lib/windows.js.
@@ -267,8 +267,10 @@ function rulesFor(rec) {
   return generated.rules;
 }
 
+// The Covort home: one window, shown again wherever it was left. It opens at the start, from the tray icon, from the main
+// orb's Home button and from an orb's menu; picking a model only hides it.
 function showPicker() {
-  if (picker && !picker.isDestroyed()) { if (!SMOKE) { picker.show(); picker.focus(); } return picker; }
+  if (picker && !picker.isDestroyed()) { if (!SMOKE) { if (picker.isMinimized()) picker.restore(); picker.show(); picker.focus(); } return picker; }
   picker = openWindow({ kind: 'picker', path: '/?pick', show: true, opts: { width: 1180, height: 720, minWidth: 760, minHeight: 520 } });
   picker.on('closed', () => { picker = null; });
   return picker;
@@ -623,12 +625,12 @@ function trayMenu() {
   const running = [...orbs.values()].map(o => ({ label: (o.name || modelOf(o.id).full || o.id) + (o.win.isMinimized() ? '  (minimized)' : ''), click: () => bringUp(o) }));
   const added = partItems(ctx.menus.tray, null);
   return Menu.buildFromTemplate([...running, ...(orbs.size ? [separator()] : []), ...(added.length ? [...added, separator()] : []),
-    { label: 'Show the Updates orb', click: () => hub.show() }, { label: 'Open a model', click: showPicker }, separator(), { label: 'Quit Covort', click: quit }]);
+    { label: 'Show the main orb', click: () => hub.show() }, { label: 'Open the Covort home', click: showPicker }, separator(), { label: 'Quit Covort', click: quit }]);
 }
 
 // ---------- what pages ask the shell (the doors in lib/doors.js are the way for new ones) ----------
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-ipcMain.on('pick', (e, id) => { if (!cfg.models.some(m => m.id === id)) return; openOrb(id); if (picker && !picker.isDestroyed()) picker.close(); });
+ipcMain.on('pick', (e, id) => { if (!cfg.models.some(m => m.id === id)) return; openOrb(id); if (picker && !picker.isDestroyed()) picker.hide(); });
 ipcMain.on('move', (e, dx, dy) => { const r = byWin(e); if (!r || !isNum(dx) || !isNum(dy)) return; r.cx += dx; r.cy += dy; const b = r.win.getBounds(); r.win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height }); });
 ipcMain.on('settle', e => { const r = byWin(e); if (!r) return; const b = r.win.getBounds(); r.cx = b.x + b.width / 2; r.cy = b.y + b.height / 2; remember(r); });
 // Answers the glass's width in pixels. An orb takes the keyboard only as it opens because the person asked: never when
@@ -719,17 +721,17 @@ async function runSmoke() {
   quit();
 }
 
-// With every orb closed and no picker, Covort stays in the tray by the clock so a model is one click away.
+// Covort stays in the tray by the clock: a click on its icon brings the home back, and a right-click lists the orbs.
 function startTray() {
   tray = new Tray(icon()); tray.setToolTip('Covort');
   tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
-  tray.on('click', () => { if (orbs.size) tray.popUpContextMenu(trayMenu()); else showPicker(); });
+  tray.on('click', () => showPicker());
   try { fs.unlinkSync(STOPPED); } catch { }
   setInterval(() => { if (!quitting) saveOpen(); }, SAVE_EVERY_MS);
-  setTimeout(() => hub.show(), HUB_AFTER_MS);                // the Updates orb is always there, in the middle
-  // Bring back the orbs that were open when Covort last stopped. With none, show the picker, unless this is a quiet start.
+  setTimeout(() => hub.show(), HUB_AFTER_MS);                // the main orb is always there, in the middle
+  // Bring back the orbs that were open when Covort last stopped, and open the home beside them unless this is a quiet start.
   const again = reopenable();
-  setTimeout(() => { if (again.length) again.forEach(o => openOrb(o.id, o)); else if (!process.argv.includes('--background')) showPicker(); }, RESTORE_AFTER_MS);
+  setTimeout(() => { again.forEach(o => openOrb(o.id, o)); if (!process.argv.includes('--background')) showPicker(); }, RESTORE_AFTER_MS);
 }
 
 async function start() {
@@ -740,7 +742,7 @@ async function start() {
   port = await freePort(); token = crypto.randomBytes(18).toString('hex');
   await startServer();                                       // the pages, their state and events, parts' routes, the word feed
   process.env.AIDINAL_PORT = String(port); process.env.AIDINAL_TOKEN = token;   // the main orb's hubctl.js reaches the server with these
-  hub = ctx.hub = require('./hub.js')(ctx);                  // the Updates orb
+  hub = ctx.hub = require('./hub.js')(ctx);                  // the main orb
   guardPages();
   ctx.doors.attach(ipcMain);
   startParts();
