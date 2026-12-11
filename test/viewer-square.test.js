@@ -196,7 +196,7 @@ test('the page lays the helper\'s glass out from its own window, with the same s
   assert.match(PAGE, /innerWidth - 2 \* PAD/);
   assert.match(PAGE, /innerHeight - 2 \* PAD/);
   assert.match(PAGE, /addEventListener\('resize'/, 'it lays itself out again when the shell sets its bounds');
-  assert.match(PAGE, /WATER\.boxView\(\{ look, w, h \}\)/, 'its water is the open square of lib/water.js');
+  assert.match(PAGE, /WATER\.boxView\(\{ look, w, h, room: PAD \}\)/, 'its water is the open square of lib/water.js, its swell held inside the window');
   assert.match(PAGE, /WATER\.bandOf\(w, h\)/);
   assert.match(PAGE, /margin = Math\.min\(open\.margin, PAD\)/, 'the canvas never reaches past the window');
   assert.match(css('body.as-sat .blob'), /left:var\(--pad\); top:var\(--pad\); right:var\(--pad\); bottom:var\(--pad\)/);

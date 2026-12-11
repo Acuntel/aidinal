@@ -85,7 +85,9 @@ test('boxView: an open square at the open depth, its edge between a dent short o
     assert.equal(v.margin, Math.ceil(v.range[1] + 6 + 26), `${at}: room for the swell, the 6 px gap and the 26 px light`);
     assert.ok(Object.isFrozen(v) && Object.isFrozen(v.box) && Object.isFrozen(v.range));
   }
-  assert.deepEqual(Object.keys(open(518, 518)).sort(), ['box', 'depth', 'margin', 'range']);
+  assert.deepEqual(Object.keys(open(518, 518)).sort(), ['box', 'depth', 'margin', 'range', 'reach']);
+  const v518 = open(518, 518);
+  assert.ok(Math.abs(v518.reach - (v518.range[1] + 6 + 1.5)) < 1e-9, 'reach: the swell, the 6 px gap and half the widest state line');
   assert.equal(W.boxView({ look: { openDepth: 0.5 }, w: 518, h: 518 }).depth, 0.5, 'the look sets the open depth');
   assert.equal(W.boxView({ look: { openDepth: 'deep' } }).depth, 0.3);
   assert.deepEqual(W.boxView().box, { w: 518, h: 518, round: 28 }, 'no size is the open orb\'s own square');
@@ -93,6 +95,42 @@ test('boxView: an open square at the open depth, its edge between a dent short o
   assert.deepEqual(W.boxView({ w: 'x', h: 90 }).box, { w: 90, h: 90, round: 8 }, 'one good side makes a square of it');
   assert.deepEqual(W.boxView({ w: 99999, h: 500 }).box.w, 8192, 'no side past 8192 px');
   assert.deepEqual(W.boxView({ w: 10, h: 10 }).box, { w: 10, h: 10, round: 5 }, 'a corner is never more than half a side');
+});
+
+test('boxView with the room the window has round the glass holds the swell so the edge and its state line stay inside it', () => {
+  for (const [w, h, room] of [[1530, 900, 35], [1532, 932, 34], [721, 721, 35], [851, 851, 35], [1000, 700, 30]]) {
+    const v = W.boxView({ look: W.readLook({}), w, h, room }), own = open(w, h), at = `${w}x${h} in ${room} px`;
+    assert.ok(v.range[1] <= room - 6 - 1.5 - 1 + 1e-9, `${at}: the swell (${v.range[1]}) leaves the gap and the line inside the room`);
+    assert.equal(v.range[1], Math.min(own.range[1], room - 8.5), `${at}: and no more is taken from it than that`);
+    assert.equal(v.range[0], own.range[0], `${at}: the dent is the box's own`);
+    assert.ok(v.reach <= room - 1 + 1e-9, `${at}: the line's outer edge (${v.reach}) stays a pixel inside the window`);
+    assert.equal(v.margin, Math.ceil(v.range[1] + 6 + 26));
+    // Shaken as hard as it goes, the skin never leaves that range.
+    for (let seed = 1; seed <= 4; seed++) {
+      const d = W.skinPoints(hard(seed), null, { ...v, phase: seed }).map(([x, y]) => edgeDistance(x, y, v.box));
+      assert.ok(Math.max(...d) <= v.range[1] + 1e-9, `${at} seed ${seed}: ${Math.max(...d).toFixed(2)} px out`);
+    }
+  }
+  const small = W.boxView({ w: 518, h: 518, room: 35 }), own = open(518, 518);
+  assert.deepEqual([...small.range], [...own.range], 'today\'s 518 square already fits its 35 px and is unchanged');
+  assert.equal(small.margin, own.margin);
+  assert.ok(W.boxView({ w: 518, h: 518, room: 2 }).range[1] > 0, 'a room too small for a line still leaves the edge a little swell');
+  for (const bad of [-5, NaN, 'wide', null]) assert.deepEqual([...W.boxView({ w: 900, h: 900, room: bad }).range], [...open(900, 900).range], String(bad));
+});
+
+test('a large open box draws on a canvas of at most 1.6 million device pixels, at any display scale', () => {
+  for (const [w, h, margin, dpr] of [[1530, 900, 65, 1.5], [1532, 932, 34, 1.5], [2400, 1300, 65, 1.8], [1530, 900, 65, 1]]) {
+    const rec = makeRecorder();
+    W.drawWater(rec.ctx, still(), { box: { w, h }, margin, dpr, Path2D: rec.Path2D });
+    const cw = w + 2 * margin, ch = h + 2 * margin;
+    assert.ok(rec.canvas.width * rec.canvas.height <= 1.6e6 * 1.01, `${w}x${h} at ${dpr}: ${rec.canvas.width} by ${rec.canvas.height}`);
+    assert.ok(Math.abs(rec.canvas.width / cw - rec.canvas.height / ch) < 0.01, 'the same scale both ways');
+    const tf = rec.log.find(e => e[0] === 'setTransform');
+    assert.deepEqual(tf.slice(1), [rec.canvas.width / cw, 0, 0, rec.canvas.height / ch, rec.canvas.width / 2, rec.canvas.height / 2], 'still drawn in CSS px');
+  }
+  const today = makeRecorder(), v = open(518, 518);
+  W.drawWater(today.ctx, still(), { ...v, dpr: 1.8, Path2D: today.Path2D });
+  assert.equal(today.canvas.width, Math.ceil((518 + 2 * v.margin) * 1.8), 'today\'s open orb keeps its full sharpness');
 });
 
 test('inBox is the rounded rectangle, grown by the slop, and answers false to anything it cannot read', () => {

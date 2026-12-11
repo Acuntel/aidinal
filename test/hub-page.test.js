@@ -134,12 +134,14 @@ test('the glass is the window less 34 px on each side, square by default, and th
   assert.deepEqual({ ...glassOf(580, 580) }, { w: 512, h: 512 }, 'the 580 window holds today\'s 512 glass, now a square');
   assert.deepEqual({ ...glassOf(828, 588) }, { w: 760, h: 520 }, 'a rectangle after a corner drag');
   assert.deepEqual({ ...glassOf(90, 120) }, { w: 200, h: 200 }, 'never smaller than 200 px a side');
-  for (const [w, h] of [[580, 580], [828, 588], [488, 448], [1600, 900]]) {
-    const l = layoutOf(w, h, LOOK), g = glassOf(w, h), want = WATER.boxView({ look: LOOK, w: g.w, h: g.h });
-    assert.deepEqual(JSON.parse(JSON.stringify(l.view)), JSON.parse(JSON.stringify(want)), `${w} by ${h}: the water is lib/water.js's box`);
+  for (const [w, h] of [[580, 580], [828, 588], [488, 448], [1600, 900], [1600, 1000]]) {
+    const l = layoutOf(w, h, LOOK), g = glassOf(w, h), want = WATER.boxView({ look: LOOK, w: g.w, h: g.h, room: 34 }), margin = Math.min(want.margin, 34);
+    assert.deepEqual(JSON.parse(JSON.stringify(l.view)), JSON.parse(JSON.stringify({ ...want, margin })), `${w} by ${h}: the water is lib/water.js's box, its swell held inside the window`);
+    assert.ok(l.view.reach <= 34 - 1, `${w} by ${h}: the state line stays inside the window (${l.view.reach})`);
     assert.equal(l.band, WATER.bandOf(g.w, g.h));
     assert.equal(l.faceRound, Math.max(4, want.box.round - l.band), 'the face\'s corner is the glass\'s less the band, at least 4 px');
-    assert.deepEqual({ ...l.canvas }, { w: g.w + 2 * want.margin, h: g.h + 2 * want.margin }, 'the canvas is the glass and its margin on each side');
+    assert.deepEqual({ ...l.canvas }, { w: g.w + 2 * margin, h: g.h + 2 * margin }, 'the canvas is the glass and its margin on each side, never past the window');
+    assert.ok(l.canvas.w <= w && l.canvas.h <= h, `${w} by ${h}: the canvas is no larger than the window`);
   }
   const square = layoutOf(580, 580, LOOK);
   assert.deepEqual([square.view.box.w, square.view.box.h, square.view.box.round, square.band, square.faceRound], [512, 512, 28, 23, 5]);

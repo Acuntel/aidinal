@@ -225,7 +225,7 @@ function sizeGlass() {
     px('--d', PEER_DIAMETER); document.body.style.setProperty('--x', String(view.extent));
     return;
   }
-  const w = Math.max(GLASS_LEAST, innerWidth - 2 * PAD), h = Math.max(GLASS_LEAST, innerHeight - 2 * PAD), open = WATER.boxView({ look, w, h });
+  const w = Math.max(GLASS_LEAST, innerWidth - 2 * PAD), h = Math.max(GLASS_LEAST, innerHeight - 2 * PAD), open = WATER.boxView({ look, w, h, room: PAD });
   const band = WATER.bandOf(w, h), margin = Math.min(open.margin, PAD);
   view = { box: open.box, depth: open.depth, range: open.range, margin };
   px('--pad', PAD); px('--m', margin); px('--band', band); px('--face-round', Math.max(FACE_ROUND_LEAST, open.box.round - band));

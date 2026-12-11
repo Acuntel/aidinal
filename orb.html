@@ -247,11 +247,11 @@ function sizeWater(d) {
   setVars({ '--gw': d + 'px', '--gh': d + 'px', '--ww': d * view.extent + 'px', '--wh': d * view.extent + 'px' });
   draw();
 }
-// Open, the glass is a square or a rectangle laid out from the window (lib/orb-frame.js), and its water rests on that
-// rounded rectangle (lib/water.js boxView) on a canvas no further past it than the window reaches under the glass.
+// Open, the glass is a square or a rectangle laid out from the window (lib/orb-frame.js); its water rests on that rounded
+// rectangle (lib/water.js boxView), swelling only inside the window's room beside it, on a canvas no further past it than the window.
 function layoutOpen() {
   pane = FRAME.openFrame({ width: innerWidth, height: innerHeight, room: room.open, pad: padShown });
-  const g = pane.glass; view = WATER.boxView({ look, w: g.w, h: g.h }); margin = Math.min(view.margin, (room.open.trim + room.open.pad) / 2 + padShown + room.open.label);
+  const g = pane.glass, side = (room.open.trim + room.open.pad) / 2; view = WATER.boxView({ look, w: g.w, h: g.h, room: side }); margin = Math.min(view.margin, side + padShown + room.open.label);
   setVars({ '--gw': g.w + 'px', '--gh': g.h + 'px', '--ww': g.w + 2 * margin + 'px', '--wh': g.h + 2 * margin + 'px', '--band': pane.band + 'px', '--fr': pane.face.round + 'px',
     '--round': g.round + 'px', '--k': String(pane.k) });
   document.body.classList.toggle('narrow', pane.narrow); lastWin = { w: innerWidth, h: innerHeight };

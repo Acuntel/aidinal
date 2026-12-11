@@ -194,12 +194,14 @@ const glowNow = () => (listening ? 'listening' : H && H.glow === 'needs' ? 'need
 function glassOf(width, height) {
   return { w: Math.max(LEAST, Math.round(width - 2 * MARGIN)), h: Math.max(LEAST, Math.round(height - 2 * MARGIN)) };
 }
-// How the page lays itself out in a window this size: the glass's box of water (lib/water.js boxView), the band of
-// water round the face, the face's corner (the glass's less the band, at least FACE_LEAST px), and the canvas's CSS
-// size, the glass with the water's margin on each side.
+// How the page lays itself out in a window this size: the glass's box of water (lib/water.js boxView, its swell held
+// inside the MARGIN px the window has round the glass), the band of water round the face, the face's corner (the
+// glass's less the band, at least FACE_LEAST px), and the canvas's CSS size, the glass with the water's margin on each
+// side, never past the window.
 function layoutOf(width, height, l) {
-  const g = glassOf(width, height), v = WATER.boxView({ look: l, w: g.w, h: g.h }), band = WATER.bandOf(g.w, g.h);
-  return { view: v, band, faceRound: Math.max(FACE_LEAST, v.box.round - band), canvas: { w: g.w + 2 * v.margin, h: g.h + 2 * v.margin } };
+  const g = glassOf(width, height), own = WATER.boxView({ look: l, w: g.w, h: g.h, room: MARGIN }), band = WATER.bandOf(g.w, g.h);
+  const margin = Math.min(own.margin, MARGIN), v = { ...own, margin };
+  return { view: v, band, faceRound: Math.max(FACE_LEAST, v.box.round - band), canvas: { w: g.w + 2 * margin, h: g.h + 2 * margin } };
 }
 function sizeWater() {
   const l = layoutOf(innerWidth, innerHeight, look), px = { '--w': l.view.box.w, '--h': l.view.box.h, '--round': l.view.box.round, '--band': l.band,
