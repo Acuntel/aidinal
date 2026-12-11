@@ -768,6 +768,10 @@ test('an orb brought back after a restart keeps its name, project, task and titl
   H.hookLines(back, prompt(tr.tp, Date.now(), 'Continue where you left off.'));
   after.beat(back);
   assert.equal(H.statusOf(back).name, had.name, 'the line typed into an orb brought back does not become its name');
+  assert.equal(after.ctx.board.read().orbs[back.key].task, had.local.task, 'the emptied board takes the status\'s task, not the restore line');
+  H.hookLines(back, prompt(tr.tp, Date.now() + 10, 'yes'));
+  after.beat(back);
+  assert.equal(after.ctx.board.read().orbs[back.key].task, had.local.task, 'nor a first yes after the restart');
 });
 
 test('a status.json of another orb, an older version or a broken file gives the orb nothing back', () => {

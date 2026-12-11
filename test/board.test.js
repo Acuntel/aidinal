@@ -59,6 +59,19 @@ test('a short reply to an orb that has a task keeps the task, and a new request 
   assert.equal(next.orbs.k1.task, 'Add the storm items to the price book');
 });
 
+test('after a restart the board takes the status\'s task, never the restore line or a first reply', () => {
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const empty = { orbs: {}, inbox: {}, notes: [] };
+  const restored = board.apply(empty, 'k1', { name: 'Shop', task: work }, { t: T + 1, e: 'prompt', task: 'Continue where you left off.' });
+  assert.deepEqual([restored.orbs.k1.task, restored.orbs.k1.status], [work, 'working']);
+  const yes = board.apply(empty, 'k1', { name: 'Shop', task: work }, { t: T + 2, e: 'prompt', task: 'yes' });
+  assert.equal(yes.orbs.k1.task, work);
+  const fresh = board.apply(empty, 'k1', { name: 'Shop', task: '' }, { t: T + 3, e: 'prompt', task: 'yes' });
+  assert.equal(fresh.orbs.k1.task, 'yes', 'with no status task the board works it out as before');
+  const long = board.apply(empty, 'k1', { name: 'Shop', task: 'x'.repeat(400) }, { t: T + 4, e: 'prompt', task: 'yes' });
+  assert.ok(long.orbs.k1.task.length <= 200, 'the status task is capped as the board caps any task');
+});
+
 test('a Stop gives the last result from Did, or from the reply, and the orb goes idle', () => {
   const did = board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 5, e: 'stop', did: ['Wired the totals.', 'Moved the tax row.'], reply: REPLY });
   assert.deepEqual([did.orbs.k1.last, did.orbs.k1.status, did.orbs.k1.at], ['Wired the totals.; Moved the tax row.', 'idle', T + 5]);

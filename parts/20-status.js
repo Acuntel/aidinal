@@ -220,7 +220,7 @@ function withSeen(seen, runId, ids) {
 function foldOne(state, t, ev) {
   t.status = statusLib.reduce(t.status, ev, REDUCE_OPTS);
   const forBoard = ev.e === 'stop' ? { ...ev, reply: replyFor(t, ev.t) } : ev;
-  state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t) }, forBoard));
+  state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t), task: str(t.status.local.task) }, forBoard));
   if (RESOLVES.has(ev.e)) state.store.resolveFor(str(t.rec.orbId), ev);
   if (ev.e === 'prompt') {
     t.lines = {};
