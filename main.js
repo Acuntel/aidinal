@@ -20,6 +20,7 @@ const rulesFile = require('./lib/rules-file');
 const atomic = require('./lib/atomic');
 const windows = require('./lib/windows');
 const placeLib = require('./lib/place');
+const { createOrbSize } = require('./lib/orb-size');
 const parts = require('./lib/parts');
 const { createDoors, createSender } = require('./lib/doors');
 
@@ -123,7 +124,7 @@ const ctx = {
   openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, flipToTerminal, hub: null,
 };
 ctx.doors.handle('app.ping', '*', () => 'pong');
-ctx.doors.handle('orb.resize', ['orb'], (payload, caller) => cornerDrag(caller && caller.rec, payload));
+ctx.doors.handle('orb.resize', ['orb'], (payload, caller) => orbSize.cornerDrag(caller && caller.rec, payload));
 
 // ---------- windows: what kind each one is, and which orb it belongs to ----------
 function hubWindow() { try { return ctx.hub && typeof ctx.hub.window === 'function' ? ctx.hub.window() : null; } catch { return null; } }
@@ -588,43 +589,9 @@ function openMock(rec) {
 
 function setPin(rec, on) { rec.pin = !!on; rec.win.setAlwaysOnTop(rec.pin, 'floating'); remember(rec); if (!rec.win.isDestroyed()) rec.win.webContents.send('orb-pin', rec.pin); }
 
-// ---------- an open orb's size: square by default, a rectangle once a corner is dragged (lib/place.js, lib/resize.js) ----------
-const sameSides = (a, b) => a.w === b.w && a.h === b.h;
-// New sides for an orb (rec.size keeps its width for older readers): an open one takes them at once; both remember them.
-function setSides(rec, sides) {
-  if (sameSides(sides, placeLib.sidesOf(rec))) return;
-  Object.assign(rec, { sides, size: sides.w });
-  if (rec.mode === 'open') place(rec);
-  remember(rec);
-}
-// The menu's bigger (+1) and smaller (-1) scale both sides, the ratio kept; square makes both their average.
-const resize = (rec, step) => setSides(rec, placeLib.scaledSides(rec, step, areaAt(rec)));
-const squareUp = rec => setSides(rec, placeLib.squaredSides(rec, areaAt(rec)));
-
-const RESIZE_SAY = Object.freeze({ notOpen: 'Only an open orb can be resized, so it was left as it was.', notSizing: 'The orb was not being resized from that corner, so it was left as it was.',
-  noOrb: 'This door answers only an orb\'s own window.' });
-// The orb.resize door: the page sends a corner drag (start, then moves at most once a frame, then end, each with the
-// screen px moved since the press); the shell sets the window's bounds, keeps rec.cx and rec.cy its middle, and
-// remembers the size at the end. Answers the glass's new size.
-function cornerDrag(rec, payload) {
-  if (!rec || rec.win.isDestroyed()) return { error: RESIZE_SAY.noOrb };
-  if (rec.mode !== 'open') return { error: RESIZE_SAY.notOpen };
-  const drag = placeLib.readDrag(payload);
-  if (drag.error) return drag;
-  if (drag.phase === 'start') {
-    const b = rec.win.getBounds();
-    Object.assign(rec, { cx: b.x + b.width / 2, cy: b.y + b.height / 2, sizing: { corner: drag.corner, start: placeLib.glassIn(b, rec.pad), area: areaAt(rec) } });
-    return { ok: true, ...placeLib.glassOf(rec), square: placeLib.isSquare(rec) };
-  }
-  const s = rec.sizing;
-  if (!s || s.corner !== drag.corner) return { error: RESIZE_SAY.notSizing };
-  const got = placeLib.dragTo({ start: s.start, drag, area: s.area, pad: rec.pad });
-  if (got.error) return got;
-  Object.assign(rec, { sides: got.sides, size: got.sides.w, cx: got.cx, cy: got.cy });
-  rec.win.setBounds(got.bounds);
-  if (drag.phase === 'end') { rec.sizing = null; remember(rec); }
-  return { ok: true, ...placeLib.glassOf(rec), square: got.square };
-}
+// An open orb's size: square by default, a rectangle once a corner is dragged (the orb.resize door), and the menu's
+// bigger, smaller and square (lib/orb-size.js).
+const orbSize = createOrbSize({ place: rec => place(rec), remember: rec => remember(rec), areaAt: rec => areaAt(rec) });
 const modeFor = mode => (mode === 'open' || mode === 'small' ? mode : typeof mode === 'string' && typeof ctx.layouts[mode] === 'function' ? mode : 'small');
 
 // ---------- menus: today's items, then the ones parts add to ctx.menus ----------
@@ -641,22 +608,13 @@ function partItems(list, rec) {
   return items.filter(good).map(item => menuItem(item, rec));
 }
 const separator = () => ({ type: 'separator' });
-// Bigger and smaller scale both sides by one step; "Make this orb square" shows only when it is not square.
-function sizeItems(r) {
-  const area = areaAt(r), now = placeLib.sidesOf(r), can = step => !sameSides(placeLib.scaledSides(r, step, area), now);
-  return [
-    { label: 'Make this orb bigger', enabled: can(1), click: () => resize(r, 1) },
-    { label: 'Make this orb smaller', enabled: can(-1), click: () => resize(r, -1) },
-    ...(placeLib.isSquare(r) ? [] : [{ label: 'Make this orb square', click: () => squareUp(r) }]),
-  ];
-}
 function orbMenu(r) {
   const added = partItems(ctx.menus.orb, r);
   return [
     { label: 'Keep on top of other windows', type: 'checkbox', checked: r.pin, click: () => setPin(r, !r.pin) },
     { label: 'Minimize to the taskbar', click: () => { if (!r.win.isDestroyed()) r.win.minimize(); } },
     separator(),
-    ...sizeItems(r),
+    ...orbSize.sizeItems(r),
     ...(added.length ? [separator(), ...added] : []),
     separator(),
     { label: 'Open another model', click: showPicker },

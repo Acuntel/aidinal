@@ -132,6 +132,7 @@ tailscale serve --https=8443 off
 | `lib/orb-keys.js` | What a key press in an orb does, from the shortcuts file and the dictation program's keys. |
 | `lib/orb-look.js` | An orb's title under its glass, and how its state looks on its outline: mint breathing while it works, orange when it needs you. |
 | `lib/orb-name.js` | An orb's name, project then current idea, and when it changes. |
+| `lib/orb-size.js` | An open orb's size as the shell changes it: a corner drag, and the menu's bigger, smaller and square. |
 | `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
 | `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
 | `lib/paths.js` | The tools and folders Covort needs, found on whatever computer it runs on. |
@@ -200,7 +201,7 @@ tailscale serve --https=8443 off
 | `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
 | `web/phone-icon-180.png` | The phone's home screen icon. |
 | `web/plain.js` | An orb's Plain face, drawn from data. |
-| `web/satellites.js` | A button over each satellite drop, so it can be clicked and found by a screen reader. |
+| `web/satellites.js` | The satellite drops' water, and a button over each drop, so it can be clicked and found by a screen reader. |
 | `web/settings.js` | The settings page and the Commands list, drawn from data. |
 | `web/viewer.js` | The viewer, the orb's account menu and the Live panel, drawn from data. |
 
@@ -244,6 +245,7 @@ tailscale serve --https=8443 off
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
 | `test/orb-resize.test.js` | An open orb resized from a corner and from its menu, and its size remembered. |
+| `test/orb-size.test.js` | An open orb's corner drag and size items, with a made-up window. |
 | `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
 | `test/no-user-paths.test.js` | No user folder path in any tracked file. |
 | `test/paths.test.js` | Tools and folders found on any computer. |
