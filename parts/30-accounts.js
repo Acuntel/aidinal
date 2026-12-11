@@ -34,6 +34,7 @@ const OUTPUT_KEEP = 4000;
 const LABEL_IN_TEXT = 30;
 const ORBS_KEPT = 200;
 const SECTION_ORDER = 50;
+const USAGE_SAY_MAX = 400;                  // the settings model's longest say line
 const DEFAULT_GRID = Object.freeze({ cols: 100, rows: 30 });
 const CONTINUE = 'Continue where you left off.';
 const LINK = 'link:';
@@ -554,6 +555,17 @@ function whoseRow(state, item, items) {
   };
 }
 
+// What one sign-in has used, for its row: whose it is, its usage windows, and the tokens each model counted on it.
+function usageSay(state, item) {
+  const entry = state.usage.accounts[item.id] || { windows: [] };
+  const now = Date.now();
+  const windows = (Array.isArray(entry.windows) ? entry.windows : []).filter(w => !(w.resetsAt && w.resetsAt <= now));
+  const lines = usageLib.linesFor(windows, models(state), usageLib.perModel(state.usage, item.id));
+  const used = lines.models.filter(m => m.tokens > 0).map(m => `${m.name}, ${m.tokens.toLocaleString('en-US')} tokens`);
+  const counted = used.length ? `Used so far: ${used.join('; ')}.` : 'Nothing is counted on it yet.';
+  return clip([`${item.tag}.`, ...lines.windows.map(w => w.say), counted].join(' '), USAGE_SAY_MAX);
+}
+
 function settingsRows(state) {
   const config = state.ctx.config;
   const a = isObj(config.accounts) ? config.accounts : {};
@@ -566,7 +578,8 @@ function settingsRows(state) {
       say: 'When an account runs out, an orb moves to the next account that still has its model, yours first and then pooled. Off, it asks first. It never changes the model.' },
     { key: 'accounts.slotsDir', label: 'Sign-in slots folder', kind: 'text', value: str(a.slotsDir), placeholder: 'The .claude-accounts folder in your home folder',
       say: `Each extra account signs in once in its own folder here. Run ${accountsLib.signinCommand('', givenSlotsDir(state))} to make one.` },
-    ...own.map(i => ({ key: `accounts.slot.${rowKey(i.id)}`, label: i.label, kind: 'shown', value: shownStatus(state, i) })),
+    ...[...own, ...items.filter(i => i.group === 'pooled')]
+      .map(i => ({ key: `accounts.slot.${rowKey(i.id)}`, label: i.label, kind: 'shown', value: shownStatus(state, i), say: usageSay(state, i) })),
     ...items.filter(i => i.group === 'yours' && found(i.id)).map(i => whoseRow(state, i, items)),
     ...(accountsLib.inWorkspace(config.space) ? own.map(i => ({
       key: `accounts.pool.${rowKey(i.id)}`, label: `Pool ${i.label}`, kind: 'toggle', value: pooled(i.id), run: on => setPooled(state, i.id, on),
@@ -673,7 +686,7 @@ function start(ctx, deps = {}) {
   ctx.orbEnv(rec => orbEnvFor(state, rec));
   wrapAct(state);
   openDoors(state);
-  settingsModel.of(ctx).addSection({ id: 'accounts', title: 'Accounts', order: SECTION_ORDER, rows: () => settingsRows(state),
+  settingsModel.of(ctx).addSection({ id: 'accounts', title: 'Accounts', group: 'account', order: SECTION_ORDER, rows: () => settingsRows(state),
     say: 'Each account is a sign-in on this computer. Orbs keep your own settings, rules, skills, agents and memory on every one.' });
   listen(state);
   const every = deps.tickMs === undefined ? TICK_MS : deps.tickMs;

@@ -222,7 +222,7 @@ function start(ctx, deps = {}) {
     revoke: id => revoke(state, id),
     setup: () => (state.setup ? { ...state.setup } : null),
   });
-  settingsModel.of(ctx).addSection({ id: 'phone', title: 'Phone', order: 80, say: SAY.section, rows: () => rows(state) });
+  settingsModel.of(ctx).addSection({ id: 'phone', title: 'Phone', group: 'devices', order: 80, say: SAY.section, rows: () => rows(state) });
   ctx.bus.on('config', () => { follow(state); });
   ctx.bus.on('quit', () => { state.stopped = true; schedule(state, 0); close(state); });
   follow(state);

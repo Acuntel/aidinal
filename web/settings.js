@@ -22,6 +22,21 @@
   const TITLES = Object.freeze({ settings: ['Settings', 'Covort settings'], commands: ['Commands', 'Covort commands'] });
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const HEX = /^#[0-9a-f]{6}$/i;
+  // The four groups the list on the left shows, as lib/settings-model.js GROUPS has them (a test holds the two equal):
+  // a line under each name to scan by, the sentence at the top of its pane, and what an empty one says.
+  const GROUPS = Object.freeze([
+    { id: 'account', title: 'Account', hint: 'You and your sign-ins', say: 'Who you are, the accounts orbs sign in with, and what each one has used.',
+      empty: 'There is nothing about your account to show yet.' },
+    { id: 'preferences', title: 'Preferences', hint: 'Look, orbs and keys', say: 'How the orbs look and behave, the keys, and the work folder.',
+      empty: 'There are no preferences to show yet.' },
+    { id: 'devices', title: 'Devices', hint: 'Computers and phones', say: "This computer, your phones, and your teammates' computers.",
+      empty: 'There are no devices to show yet.' },
+    { id: 'workspace', title: 'Workspace', hint: 'The space and its repo', say: 'The space new orbs join, and the private repo a team shares.',
+      empty: 'No workspace is set up on this computer yet. Covort sets one up when you join a team.' },
+  ].map(g => Object.freeze(g)));
+  const GROUP_IDS = GROUPS.map(g => g.id);
+  const FALLBACK_GROUP = 'preferences';
+  const STEPS = Object.freeze({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 });
 
   const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const has = (table, key) => isPlain(table) && Object.prototype.hasOwnProperty.call(table, key);
@@ -81,7 +96,9 @@
     const said = refusalOf(refused, row.key);
     const reason = said ? `<span class="refused" id="${reasonId(row.key)}">${esc(said.error)}</span>` : '';
     const under = row.kind === 'text';
-    const words = `<div class="what"><span class="label" id="${id}">${esc(row.label)}</span>${row.say ? `<span class="say">${esc(row.say)}</span>` : ''}`
+    const dot = HEX.test(String(row.dot)) ? `<span class="dot" aria-hidden="true" style="--dot:${row.dot}"></span>` : '';
+    const label = dot ? `<span class="label with-dot" id="${id}">${dot}${esc(row.label)}</span>` : `<span class="label" id="${id}">${esc(row.label)}</span>`;
+    const words = `<div class="what">${label}${row.say ? `<span class="say">${esc(row.say)}</span>` : ''}`
       + `${row.note ? `<span class="note">${esc(row.note)}</span>` : ''}${under ? '' : reason}</div>`;
     return `<li class="row kind-${slug(row.kind)}" data-row="${esc(row.key)}">${words}<div class="control">${controlHtml(row, id, said)}</div>${under ? reason : ''}</li>`;
   }
@@ -91,16 +108,50 @@
    * @param {Array<{id: string, title: string, say?: string, rows: object[]}>} sections
    * @param {Object<string, {error: string, value?: string}>} [refused] what the shell refused, by key: the reason, and
    *   for a text row the text that was typed
+   * @param {{level?: 2|3, empty?: string}} [o] the level of each section's heading, and what an empty list says
    * @returns {string}
    */
-  function sectionsHtml(sections, refused) {
+  function sectionsHtml(sections, refused, o = {}) {
+    const h = o.level === 3 ? 'h3' : 'h2';
     const list = (Array.isArray(sections) ? sections : []).filter(s => isPlain(s) && Array.isArray(s.rows));
-    if (!list.length) return `<p class="empty">${NO_SETTINGS}</p>`;
+    if (!list.length) return `<p class="empty">${esc(o.empty || NO_SETTINGS)}</p>`;
     return list.map(s => {
       const id = `s-${slug(s.id)}`;
-      return `<section class="group" aria-labelledby="${id}"><h2 id="${id}">${esc(s.title)}</h2>${s.say ? `<p class="group-say">${esc(s.say)}</p>` : ''}`
+      return `<section class="group" aria-labelledby="${id}"><${h} id="${id}">${esc(s.title)}</${h}>${s.say ? `<p class="group-say">${esc(s.say)}</p>` : ''}`
         + `<ul class="rows">${s.rows.filter(isPlain).map(row => rowHtml(row, refused)).join('')}</ul></section>`;
     }).join('');
+  }
+
+  const groupOf = s => (GROUP_IDS.includes(s.group) ? s.group : FALLBACK_GROUP);
+  const knownGroup = id => (GROUP_IDS.includes(id) ? id : GROUP_IDS[0]);
+
+  function sideHtml(current) {
+    const items = GROUPS.map(g => {
+      const on = g.id === current;
+      return `<button type="button" class="side-item" role="tab" id="t-${g.id}" aria-selected="${on}" aria-controls="g-${g.id}" tabindex="${on ? 0 : -1}" data-section="${g.id}">`
+        + `<span class="side-name">${esc(g.title)}</span><span class="side-hint">${esc(g.hint)}</span></button>`;
+    });
+    return `<nav class="side" role="tablist" aria-orientation="vertical" aria-label="Settings sections">${items.join('')}</nav>`;
+  }
+
+  /**
+   * The settings view: the list of the four groups, and each group's pane with its sections, only the current one in
+   * view. A section whose group the page does not know is shown in Preferences.
+   * @param {Array<{id: string, title: string, group?: string, say?: string, rows: object[]}>} sections
+   * @param {object} [refused] as sectionsHtml takes it
+   * @param {string} [current] the group in view; Account when it is not one of the four
+   * @returns {string}
+   */
+  function groupsHtml(sections, refused, current) {
+    const now = knownGroup(current);
+    const list = (Array.isArray(sections) ? sections : []).filter(s => isPlain(s) && Array.isArray(s.rows));
+    const panes = GROUPS.map(g => {
+      const mine = list.filter(s => groupOf(s) === g.id);
+      return `<section class="pane" role="tabpanel" id="g-${g.id}" aria-labelledby="t-${g.id}"${g.id === now ? '' : ' hidden'}>`
+        + `<header class="pane-head"><h2 class="pane-title" id="h-${g.id}">${esc(g.title)}</h2><p class="pane-say">${esc(g.say)}</p></header>`
+        + `${sectionsHtml(mine, refused, { level: 3, empty: g.empty })}</section><!--/g-${g.id}-->`;
+    });
+    return `<div class="split">${sideHtml(now)}<div class="panes">${panes.join('')}</div></div>`;
   }
 
   function commandRow(r) {
@@ -139,6 +190,7 @@
     const data = active && active.dataset ? active.dataset : {};
     const typing = isField(active) ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     pane.innerHTML = html;
+    if (data.section && !data.key && pane.querySelector) { focusOn(pane, `[data-section="${data.section}"]`); return; }
     if (!data.key || !pane.querySelector) return;
     const again = pane.querySelector(`[data-key="${data.key}"]${data.index ? `[data-index="${data.index}"]` : ''}`);
     if (!again) return;
@@ -147,15 +199,53 @@
     if (typing && isNum(typing.start) && typeof again.setSelectionRange === 'function') again.setSelectionRange(typing.start, typing.end);
   }
 
+  function focusOn(pane, selector) {
+    const el = pane.querySelector(selector);
+    if (el && typeof el.focus === 'function') el.focus();
+  }
+
+  // section is the group in view; anchor is a section a deep link asked to bring into view once it is drawn.
   function newPage(root, doc, shell) {
     const el = id => doc.getElementById(id);
     return { root, doc, shell, panes: { settings: el('settings'), commands: el('commands') }, status: el('status'), title: el('title'),
-      state: Object.freeze({ view: 'settings', sections: [], commands: null, seq: 0, refused: Object.freeze({}) }) };
+      state: Object.freeze({ view: 'settings', section: GROUP_IDS[0], anchor: '', sections: [], commands: null, seq: 0, refused: Object.freeze({}) }) };
   }
 
   const update = (page, change) => { page.state = Object.freeze({ ...page.state, ...change }); };
   const rowOf = (page, key) => page.state.sections.flatMap(s => (Array.isArray(s.rows) ? s.rows : [])).find(r => r.key === key);
-  const drawSettings = page => redraw(page.doc, page.panes.settings, sectionsHtml(page.state.sections, page.state.refused));
+
+  // Draws the settings view, then brings a deep link's section into view, once.
+  function drawSettings(page) {
+    redraw(page.doc, page.panes.settings, groupsHtml(page.state.sections, page.state.refused, page.state.section));
+    const anchor = page.state.anchor;
+    if (!anchor) return;
+    update(page, { anchor: '' });
+    const target = page.doc.getElementById(`s-${slug(anchor)}`);
+    if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+  }
+
+  // Shows another group, from the top of the page, and gives it the keyboard when the list had it.
+  function select(page, id, keyboard) {
+    if (!GROUP_IDS.includes(id) || page.state.view !== 'settings') return;
+    update(page, { section: id, anchor: '' });
+    drawSettings(page);
+    if (typeof page.root.scrollTo === 'function') page.root.scrollTo(0, 0);
+    if (keyboard) focusOn(page.panes.settings, `[data-section="${id}"]`);
+  }
+
+  // Up and Left go to the group before, Down and Right to the next, round the ends; Home and End to the first and last.
+  function onSideKey(page, e) {
+    const tab = e.target && e.target.closest ? e.target.closest('[data-section]') : null;
+    if (!tab) return false;
+    const at = GROUP_IDS.indexOf(tab.dataset && tab.dataset.section);
+    if (at < 0) return false;
+    const n = GROUP_IDS.length;
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : has(STEPS, e.key) ? (at + STEPS[e.key] + n) % n : -1;
+    if (to < 0) return false;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    select(page, GROUP_IDS[to], true);
+    return true;
+  }
 
   // inRow: the sentence is in the row it is about, so the status line keeps it for screen readers only.
   function say(page, text, tone, inRow) {
@@ -178,10 +268,12 @@
     if (Array.isArray(sections)) { update(page, { sections }); drawSettings(page); } else say(page, errorOf(sections), 'error');
   }
 
-  function show(page, next) {
+  // A place names a group (section) and maybe a section in it (anchor); without one the page stays at its group.
+  function show(page, next, place) {
     const view = next === 'commands' ? 'commands' : 'settings';
     const [heading, tab] = TITLES[view];
-    update(page, { view });
+    const at = isPlain(place) && GROUP_IDS.includes(place.section) ? { section: place.section, anchor: typeof place.anchor === 'string' ? place.anchor : '' } : {};
+    update(page, { view, ...at });
     page.title.textContent = heading;
     page.doc.title = tab;
     page.doc.querySelectorAll('[data-view]').forEach(t => t.setAttribute('aria-pressed', String(t.dataset.view === view)));
@@ -221,6 +313,8 @@
   }
 
   function onClick(page, e) {
+    const tab = e.target && e.target.closest ? e.target.closest('[data-section]') : null;
+    if (tab && tab.dataset && tab.dataset.section) { select(page, tab.dataset.section, false); return; }
     const target = e.target && e.target.closest ? e.target.closest('[data-key]') : null;
     if (!target || target.disabled) return;
     const key = target.dataset.key;
@@ -256,10 +350,13 @@
     panes.settings.addEventListener('click', e => onClick(page, e));
     panes.settings.addEventListener('input', e => onInput(page, e));
     panes.settings.addEventListener('change', e => onChange(page, e));
-    panes.settings.addEventListener('keydown', e => { if (e.key === 'Enter' && isField(e.target)) e.target.blur(); });
+    panes.settings.addEventListener('keydown', e => {
+      if (onSideKey(page, e)) return;
+      if (e.key === 'Enter' && isField(e.target)) e.target.blur();
+    });
     doc.querySelectorAll('[data-view]').forEach(t => t.addEventListener('click', () => show(page, t.dataset.view)));
     if (typeof shell.on === 'function') {
-      shell.on('settings.view', p => show(page, isPlain(p) ? p.view : 'settings'));
+      shell.on('settings.view', p => show(page, isPlain(p) ? p.view : 'settings', p));
       shell.on('settings.changed', () => load(page, page.state.view));
     }
     // The talk key and the key helper can change while the page is away, so it looks again when it comes back.
@@ -271,7 +368,7 @@
     async function start() {
       wire(page);
       const answer = await call(page, 'settings.start');
-      await show(page, isPlain(answer) ? answer.view : 'settings');
+      await show(page, isPlain(answer) ? answer.view : 'settings', answer);
     }
     return { start, show: next => show(page, next), set: (key, value, typed) => save(page, key, value, typed), load: view => load(page, view) };
   }
@@ -291,5 +388,5 @@
     return page;
   }
 
-  return Object.freeze({ sectionsHtml, commandsHtml, boot });
+  return Object.freeze({ sectionsHtml, groupsHtml, commandsHtml, boot, GROUPS });
 }));

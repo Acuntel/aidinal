@@ -1,6 +1,7 @@
 'use strict';
 // The settings page and the keys. This part adds the sections this package owns to the settings model (who you are, the
-// look, the orb switches, the keys, live on screen), opens settings.html from the tray menu through ctx.openWindow,
+// look, the orb switches, the keys, live on screen), opens settings.html from the tray menu through ctx.openWindow or
+// at a group or section through the settings.open door (the picker, the main orb and an orb may call it),
 // answers the page's doors, tells orbs, the main orb, viewers and the picker when the look changes, gives orb pages
 // their keys from shortcuts.json, and writes the key helper for AutoHotkey v2 into <userData>/generated/aidinal.ahk.
 // The helper starts only when AutoHotkey v2 is installed, it is turned on in settings, and Brady's own key scripts are
@@ -22,7 +23,13 @@ const PAGE_FILE = 'settings.html';
 const VIEWS = Object.freeze(['settings', 'commands']);
 const LOOK_TARGETS = Object.freeze(['orb', 'hub', 'viewer', 'picker']);
 const KEY_PAGES = Object.freeze(['orb', 'hub', 'viewer', 'settings']);
-const WINDOW = Object.freeze({ width: 600, height: 820, minWidth: 440, minHeight: 520, title: 'Covort settings' });
+// The pages that may open Settings at a section: the kinds picker, the main orb, an orb, and the page itself.
+const OPEN_FROM = Object.freeze(['picker', 'hub', 'orb', 'settings']);
+const FIRST_GROUP = settingsModel.GROUPS[0].id;
+const SECTION_MAX = 40;
+const NEEDS_SECTION = 'The settings door needs the name of a section, such as devices.';
+// Wide enough for the list of sections beside the one in view; below 600 px the list becomes tabs along the top.
+const WINDOW = Object.freeze({ width: 860, height: 820, minWidth: 440, minHeight: 520, title: 'Covort settings' });
 const HELPER_FILE = path.join('generated', 'aidinal.ahk');
 const NOTIFY_FLAG = 'CLAUDE_NOTIFY_DRY';
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -126,13 +133,15 @@ function liveRows(config) {
     say: 'While an orb works the mouse and keyboard for you, it becomes a small panel in a corner, so it does not cover its work.' }];
 }
 
+// Who you are is in Account; the rest of this part's sections are Preferences, with the work folder beside the orb
+// switches, since orbs start in it.
 function addSections(model, ctx, home, facts) {
   const config = () => ctx.config;
-  model.addSection({ id: 'you', title: 'You', order: 10, rows: () => [personRow(config()), workdirRow(config(), home)] });
-  model.addSection({ id: 'look', title: 'Look', order: 20, rows: () => lookRows(config()) });
-  model.addSection({ id: 'orbs', title: 'Orbs', order: 30, rows: () => orbRows(config()) });
-  model.addSection({ id: 'keys', title: 'Keys', order: 40, rows: () => keyRows(config(), facts()) });
-  model.addSection({ id: 'live', title: 'Live on screen', order: 90, rows: () => liveRows(config()) });
+  model.addSection({ id: 'you', title: 'You', group: 'account', order: 10, rows: () => [personRow(config())] });
+  model.addSection({ id: 'look', title: 'Look', group: 'preferences', order: 20, rows: () => lookRows(config()) });
+  model.addSection({ id: 'orbs', title: 'Orbs', group: 'preferences', order: 30, rows: () => [workdirRow(config(), home), ...orbRows(config())] });
+  model.addSection({ id: 'keys', title: 'Keys', group: 'preferences', order: 40, rows: () => keyRows(config(), facts()) });
+  model.addSection({ id: 'live', title: 'Live on screen', group: 'preferences', order: 90, rows: () => liveRows(config()) });
 }
 
 // ---------- the key helper ----------
@@ -284,10 +293,14 @@ function validPayload(p) {
   return typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= TEXT_MAX);
 }
 
+// The page's window, the view it shows, and where a deep link put it: {section, anchor?} or null when nothing named a
+// section, so the page stays where it was.
 function createPage(ctx) {
   let win = null;
   let view = VIEWS[0];
+  let place = null;
   const alive = () => win && !(typeof win.isDestroyed === 'function' && win.isDestroyed());
+  const where = () => ({ view, ...(view === 'settings' && place ? place : {}) });
   function bringUp() {
     if (ctx.SMOKE) return;
     try {
@@ -296,10 +309,11 @@ function createPage(ctx) {
       win.focus();
     } catch { /* a window closing as it is asked for is left alone */ }
   }
-  function open(next) {
+  function open(next, at = null) {
     view = VIEWS.includes(next) ? next : VIEWS[0];
+    place = isPlain(at) ? Object.freeze({ ...at }) : null;
     if (alive()) {
-      ctx.send(win, 'settings.view', { view });
+      ctx.send(win, 'settings.view', where());
       bringUp();
       return win;
     }
@@ -308,7 +322,19 @@ function createPage(ctx) {
     if (opened && typeof opened.on === 'function') opened.on('closed', () => { if (win === opened) win = null; });
     return win;
   }
-  return { open, view: () => view };
+  return { open, where };
+}
+
+// The settings.open door: Settings at a group or a section, or the Commands view. With no section it opens at Account.
+function openAt(page, model, payload) {
+  const named = isPlain(payload) ? payload.section : undefined;
+  if (!isPlain(payload) || (named !== undefined && (typeof named !== 'string' || named.length > SECTION_MAX))) return { error: NEEDS_SECTION };
+  const id = named || FIRST_GROUP;
+  if (id === 'commands') { page.open('commands'); return { ok: true, view: 'commands' }; }
+  const place = model.placeOf(id);
+  if (!place) return { error: `Settings has no section called ${id.replace(/[^\w -]/g, '')}.` };
+  page.open('settings', place);
+  return { ok: true, view: 'settings', ...place };
 }
 
 // ---------- start ----------
@@ -327,7 +353,8 @@ function engineOf(ctx) {
 // The page reads its sections or the Commands list when it opens and whenever its window gets focus, so each read also
 // has the key helper look again; what that finds reaches the page as settings.changed.
 function openDoors(ctx, model, page, getKeys, helper) {
-  ctx.doors.handle('settings.start', [KIND], () => ({ view: page.view() }));
+  ctx.doors.handle('settings.start', [KIND], () => page.where());
+  ctx.doors.handle('settings.open', [...OPEN_FROM], payload => openAt(page, model, payload));
   ctx.doors.handle('settings.sections', [KIND], () => { helper.lookAgain(); return model.sections(); });
   ctx.doors.handle('settings.set', [KIND], async payload => {
     if (!validPayload(payload)) return { error: NEEDS_KEY };
