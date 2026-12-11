@@ -1,7 +1,12 @@
 'use strict';
 // The viewer window, teammates' orbs, the orb's account menu and Live on screen, rendered hidden (see
 // tools/render/harness.js). The doors answer made-up people and numbers; nothing real is read.
-//   sat-plain.png       a helper's viewer in Plain: what it was asked, its step, what it has done, whose it is, Stop
+//   sat-plain.png       a helper's viewer in Plain, a square of its water: what it was asked, its step, what it has
+//                       done, whose it is, Stop
+//   sat-rect.png        the same after a corner drag made it a rectangle (760 by 460 glass), laid out as a rectangle
+//   sat-small.png       the same at the smallest glass an open orb may have (340 by 260)
+//   sat-drag.png        a corner held: its L-shaped mark, while the drag goes to the shell once a frame
+//   sat-resized.png     the window the shell made bigger: the glass followed, and the Terminal fitted its columns again
 //   sat-terminal.png    the same viewer's read-only Terminal, with a shell's exact command and its output
 //   sat-stop.png        what Stop answered for a helper that cannot be stopped alone, with what can be stopped instead
 //   sat-waiting.png     a helper whose orb waits on a menu: Stop says it cannot ask now, and offers the whole orb
@@ -14,15 +19,20 @@
 //   orb-limits.png      the same menu with its Limits open, each limit on its own line
 //   orb-switched-460.png  after a switch the menu has closed, and the orb's own line says what the switch did
 //   live.png            the orb as the Live on screen panel
-// Every line of words on a round face must sit inside its circle, and nothing in Plain may be cut off. The pages are
-// also driven: an answer that changes nothing changes nothing on screen, the keyboard keeps its place through a redraw,
-// the water moves while it works, clicks go through the see-through part, the Terminal reads once at a time and tries
-// again after a refusal, Enter sends one suggestion, the account menu shows every account whole each time it opens
-// (after a look at its limits, and after a switch), the orb's page tells what waits unsent in Claude Code's prompt, and
-// the Live panel keeps its Stop while its words change.
+// Every line of words must sit inside its face (a round face's circle, a square face's rounded rectangle), nothing in
+// Plain may be cut off, and on a helper's face nothing may sit on anything else. The pages are also driven: an answer
+// that changes nothing changes nothing on screen, the keyboard keeps its place through a redraw, the water moves while it
+// works, clicks go through the see-through part (and not on a helper's square corners or its grips), a corner drag goes
+// to the shell at most once a frame, the glass and the Terminal follow a window the shell resized, the Terminal reads
+// once at a time and tries again after a refusal, Enter sends one suggestion, the account menu shows every account whole
+// each time it opens (after a look at its limits, and after a switch), the orb's page tells what waits unsent in Claude
+// Code's prompt, and the Live panel keeps its Stop while its words change.
 
 const NOW = Date.UTC(2026, 11, 9, 14, 30);
 const FACE = Object.freeze({ sat: { width: 500, height: 500 }, peer: { width: 230, height: 204 }, card: { width: 380, height: 440 } });
+// A helper's window is its glass and 30 px of see-through room on each side (lib/viewer-drag.js PAD).
+const SAT_PAD = 30;
+const satWindow = (w, h) => ({ width: w + 2 * SAT_PAD, height: h + 2 * SAT_PAD });
 // main.js: an open orb's window is its size plus 48 by its size plus 78, and its glass is the size less 22.
 const openWindow = size => ({ width: size + 48, height: size + 78, glass: size - 22 });
 const PANEL = Object.freeze({ width: 300, height: 96 });
@@ -102,10 +112,19 @@ function doorsScript(answers, opts) {
 }
 const doors = (answers, opts) => '(' + doorsScript.toString() + ')(' + JSON.stringify(answers) + ', ' + JSON.stringify(opts || {}) + ');';
 
-// Runs in the page: each line of words shown inside a round face (or the glass) that leaves its circle, and each Plain
-// line cut off.
-function wordsOutside(sel, circle) {
-  const face = document.querySelector(circle || '#face').getBoundingClientRect(), cx = face.left + face.width / 2, cy = face.top + face.height / 2, R = face.width / 2;
+// Runs in the page: each line of words shown inside the face (or the glass) that leaves it, and each Plain line cut off.
+// A face drawn round (its corners half its side) holds its words in its circle; any other in its rounded rectangle, the
+// glass's corners being the face's and the band round it.
+function wordsOutside(sel, glass) {
+  const el = document.querySelector(glass || '#face'), face = el.getBoundingClientRect(), cx = face.left + face.width / 2, cy = face.top + face.height / 2, R = face.width / 2;
+  const own = document.querySelector('#face') || el, of = own.getBoundingClientRect(), said = getComputedStyle(own).borderTopLeftRadius || '0';
+  const radius = /%$/.test(said) ? parseFloat(said) / 100 * Math.min(of.width, of.height) : parseFloat(said) || 0;
+  const round = radius >= Math.min(of.width, of.height) / 2 - 0.5, corner = Math.max(0, radius + (face.width - of.width) / 2);
+  const inside = (x, y) => {
+    if (round) return Math.hypot(x - cx, y - cy) <= R + 0.5;
+    const ax = Math.abs(x - cx), ay = Math.abs(y - cy), qx = Math.max(ax - (face.width / 2 - corner), 0), qy = Math.max(ay - (face.height / 2 - corner), 0);
+    return ax <= face.width / 2 + 0.5 && ay <= face.height / 2 + 0.5 && Math.hypot(qx, qy) <= corner + 0.5;
+  };
   const plain = document.querySelector('#plain'), pb = plain ? plain.getBoundingClientRect() : null, out = [], cut = [];
   let lines = 0;
   for (const root of document.querySelectorAll(sel)) {
@@ -119,21 +138,37 @@ function wordsOutside(sel, circle) {
       for (const b of range.getClientRects()) {
         if (clip && (b.bottom <= clip.top + 0.5 || b.top >= clip.bottom - 0.5)) continue;
         lines++;
-        if ([[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].some(([x, y]) => Math.hypot(x - cx, y - cy) > R + 0.5)) out.push(n.textContent.trim().slice(0, 40));
+        if ([[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].some(([x, y]) => !inside(x, y))) out.push(n.textContent.trim().slice(0, 40));
         if (pb && plain.contains(n) && b.bottom > pb.bottom + 0.5) cut.push(n.textContent.trim().slice(0, 40));
       }
     }
   }
   return { lines, out, cut };
 }
-const check = (sel, circle) => '(' + wordsOutside.toString() + ')(' + JSON.stringify(sel) + ', ' + JSON.stringify(circle || '#face') + ')';
+const check = (sel, glass) => '(' + wordsOutside.toString() + ')(' + JSON.stringify(sel) + ', ' + JSON.stringify(glass || '#face') + ')';
 
-async function look(kit, page, name, sel, least = 4, circle = '#face') {
+// Runs in the page: each two of a helper's face's parts that sit on each other (by more than half a px).
+function partsOverlap() {
+  const sels = ['.cap .name', '.views', '.cap .rnd', '.ro', '#plain', '#screen', '.meta', '.from', '.stoprow button', '.stopsay'];
+  const boxes = sels.map(s => [s, document.querySelector('#face ' + s)]).filter(([, el]) => el && el.getClientRects().length).map(([s, el]) => [s, el.getBoundingClientRect()]);
+  const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  return boxes.flatMap(([s, a], i) => boxes.slice(i + 1).filter(([, b]) => meet(a, b)).map(([t]) => s + ' on ' + t));
+}
+
+async function look(kit, page, name, sel, least = 4, glass = '#face') {
   await page.wait(300);
-  const got = await page.js(check(sel, circle)), shot = await page.shot(name);
+  const got = await page.js(check(sel, glass)), shot = await page.shot(name);
   const problems = [...got.out.map(t => 'outside the face: ' + t), ...got.cut.map(t => 'cut off: ' + t), ...(got.lines >= least ? [] : ['only ' + got.lines + ' lines of words'])];
   if (problems.length) kit.fail(name + ': ' + problems.join('; ') + '.');
   return { shot: shot.file, lines: got.lines, problems };
+}
+
+// A helper's face: its words inside it, and none of its parts on another.
+async function lookSat(kit, page, name, sel = '#face > *') {
+  const shot = await look(kit, page, name, sel);
+  const overlap = await page.js('(' + partsOverlap.toString() + ')()');
+  if (overlap.length) kit.fail(name + ': ' + overlap.join('; ') + '.');
+  return { ...shot, overlap };
 }
 
 // Whether a canvas's picture changes over STILL_MS: its water moves.
@@ -143,18 +178,24 @@ const moves = sel => `(async () => { const c = document.querySelector(${JSON.str
 const pointerAt = points => `(() => { for (const [x, y] of ${JSON.stringify(points)}) window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y })); ` +
   "return window.__render.calls.filter(c => c[1] === 'viewer.through').map(c => c[2] && c[2].on); })()";
 const terminalText = "Array.from({ length: term.buffer.active.length }, (_, i) => term.buffer.active.getLine(i).translateToString(true)).join('\\n')";
-const satPage = (kit, answers, opts) => kit.open({ path: '/viewer?as=sat&test', ...FACE.sat, transparent: true, inject: [kit.shell({}), doors(answers, opts)] });
+const satPage = (kit, answers, opts, size = FACE.sat) => kit.open({ path: '/viewer?as=sat&test', ...size, transparent: true, inject: [kit.shell({}), doors(answers, opts)] });
+// The calls the page made to a door, with what it sent.
+const sentTo = name => `window.__render.calls.filter(c => c[1] === ${JSON.stringify(name)}).map(c => c[2])`;
 
 async function until(kit, page, code, ms, sentence) {
   try { await page.until(code, ms); return true; } catch { kit.fail(sentence); return false; }
 }
 
 // A helper in Plain: an answer that changes nothing leaves the face as it is, a change keeps the keyboard's place, the
-// water moves while it runs and stops for reduced motion, and clicks go through outside the glass.
+// water moves while it runs and stops for reduced motion, and clicks go through outside the glass but not on its square
+// corners or its grips.
 async function satPlain(kit) {
   const page = await satPage(kit, { 'sat.view': [AGENT, AGENT, AGENT, { ...AGENT, minutes: 5 }] });
   await page.until("!!document.querySelector('#plain .head')");
-  const shot = await look(kit, page, 'sat-plain.png', '#face > *');
+  const shot = await lookSat(kit, page, 'sat-plain.png');
+  const square = await page.js("(() => { const b = document.querySelector('#blob').getBoundingClientRect(), f = getComputedStyle(document.querySelector('#face')); " +
+    "return { w: Math.round(b.width), h: Math.round(b.height), face: f.borderTopLeftRadius, grips: document.querySelectorAll('.grip').length }; })()");
+  if (square.w !== 440 || square.h !== 440 || square.face === '50%' || square.grips !== 4) kit.fail('The helper\'s viewer is not a 440 px square of water with four grips: ' + JSON.stringify(square));
   await page.js("window.__stop = document.querySelector('[data-act=\"stop\"]'); window.__stop.focus(); true");
   await page.wait(2400);
   if (!(await page.js("document.querySelector('[data-act=\"stop\"]') === window.__stop && document.activeElement === window.__stop"))) {
@@ -168,10 +209,72 @@ async function satPlain(kit) {
   await page.wait(100);
   const calm = !(await page.js(moves('#water')));
   if (!calm) kit.fail('The helper\'s water kept moving with reduced motion on.');
-  const through = await page.js(pointerAt([[8, 8], [250, 250], [495, 495]]));
-  if (JSON.stringify(through) !== '[true,false,true]') kit.fail('The helper\'s viewer did not let clicks through outside its glass: ' + JSON.stringify(through));
+  // off the glass, on the top left grip, off again, on the square's corner (outside the old circle), off, in the middle
+  const through = await page.js(pointerAt([[8, 8], [22, 22], [8, 8], [45, 45], [495, 495], [250, 250]]));
+  if (JSON.stringify(through) !== '[true,false,true,false,true,false]') kit.fail('The helper\'s viewer did not let clicks through outside its square and grips only: ' + JSON.stringify(through));
   page.close();
-  return { name: 'sat-plain', ...shot, moving, calm, through };
+  return { name: 'sat-plain', ...shot, square, moving, calm, through };
+}
+
+// The helper as a rectangle once a corner was dragged, and at the smallest glass an open orb may have: laid out as a
+// rectangle, every word inside its face and nothing on anything else.
+async function satShapes(kit) {
+  const out = [];
+  for (const [name, w, h] of [['sat-rect', 760, 460], ['sat-small', 340, 260]]) {
+    const page = await satPage(kit, { 'sat.view': AGENT }, {}, satWindow(w, h));
+    await page.until("!!document.querySelector('#plain .head')");
+    const shot = await lookSat(kit, page, name + '.png');
+    const glass = await page.js("(() => { const b = document.querySelector('#blob').getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })()");
+    if (glass[0] !== w || glass[1] !== h) kit.fail(`The helper's glass came out ${glass.join(' by ')}, not ${w} by ${h}.`);
+    page.close();
+    out.push({ name, ...shot, glass });
+  }
+  return out;
+}
+
+// A grip held: its L-shaped mark shows, the drag goes to the shell at most once a frame (the last move), Shift says to
+// keep it square, and letting go sends the end with where the pointer is. Then the shell makes the window bigger: the
+// glass follows at once, and the Terminal fits its columns again.
+async function satDrag(kit) {
+  const page = await satPage(kit, { 'sat.view': SHELL, 'sat.terminal': { byFrom: READS }, 'viewer.resize': { ok: true } });
+  await page.until("!!document.querySelector('[role=tab]')");
+  const at = (type, x, y, more) => `document.querySelector('.grip.se').dispatchEvent(new PointerEvent(${JSON.stringify(type)}, Object.assign({ pointerId: 1, bubbles: true, ` +
+    `cancelable: true, button: 0, buttons: 1, screenX: ${x}, screenY: ${y}, clientX: 470, clientY: 470 }, ${JSON.stringify(more || {})})));`;
+  await page.js(at('pointerdown', 1000, 600) + [1, 2, 3, 4, 5].map(n => at('pointermove', 1000 + 30 * n, 600 + 8 * n)).join('') + ' true');
+  await page.wait(250);
+  const sent = await page.js(sentTo('viewer.resize'));
+  const mark = await page.js("({ held: document.querySelector('.grip.se').classList.contains('held'), shown: getComputedStyle(document.querySelector('.grip.se'), '::after').opacity })");
+  const drag = await page.shot('sat-drag.png');
+  await page.js(at('pointermove', 1210, 640, { shiftKey: true }) + ' true');
+  await page.wait(120);
+  await page.js(at('pointerup', 1220, 645, { shiftKey: true, buttons: 0 }) + ' true');
+  await page.wait(120);
+  const all = await page.js(sentTo('viewer.resize'));
+  const want = [{ phase: 'start', corner: 'se' }, { phase: 'move', corner: 'se', dx: 150, dy: 40, shift: false }, { phase: 'move', corner: 'se', dx: 210, dy: 40, shift: true },
+    { phase: 'end', corner: 'se', dx: 220, dy: 45, shift: true }];
+  if (JSON.stringify(sent) !== JSON.stringify(want.slice(0, 2))) kit.fail('Five moves in one frame did not go to the shell as one: ' + JSON.stringify(sent));
+  if (JSON.stringify(all) !== JSON.stringify(want)) kit.fail('The corner drag did not go to the shell as a start, a move a frame and an end: ' + JSON.stringify(all));
+  if (!mark.held || mark.shown !== '1') kit.fail('A held corner did not show its mark: ' + JSON.stringify(mark));
+  const resized = await satResized(kit, page);
+  page.close();
+  return [{ name: 'sat-drag', shot: drag.file, sent: all, mark }, resized];
+}
+
+// The shell set the window's bounds: the glass and the face follow, and the Terminal's columns and rows fit it again.
+async function satResized(kit, page) {
+  await page.js("window.__viewer.showTab('terminal'); true");
+  await until(kit, page, '!!(typeof term === \'object\' && term && /23 pages checked/.test(' + terminalText + '))', 6000, 'The Terminal did not show its output before the resize.');
+  await page.wait(200);
+  const before = await page.js('[term.cols, term.rows]'), size = satWindow(700, 520);
+  page.win.setContentSize(size.width, size.height);
+  await until(kit, page, `innerWidth === ${size.width} && innerHeight === ${size.height}`, 3000, 'The page never saw the window the shell resized.');
+  await page.wait(400);
+  const after = await page.js("({ cols: term.cols, rows: term.rows, glass: (b => [Math.round(b.width), Math.round(b.height)])(document.querySelector('#blob').getBoundingClientRect()), " +
+    "canvas: (c => [c.width, c.height])(document.querySelector('#water')) })");
+  if (after.glass[0] !== 700 || after.glass[1] !== 520) kit.fail('The glass did not follow the window the shell resized: ' + JSON.stringify(after.glass));
+  if (!(after.cols > before[0]) || !(after.rows > before[1])) kit.fail(`The Terminal did not fit itself to the bigger window: ${before.join(' by ')} then ${after.cols} by ${after.rows}.`);
+  const shot = await lookSat(kit, page, 'sat-resized.png', '#face .cap, #face .views, #face .ro, #face .meta, #face .from, #face .stoprow, #face .stopsay');
+  return { name: 'sat-resized', ...shot, before, after };
 }
 
 // The read-only Terminal: two reads asked at once write once, its output grows, and Stop answers in a sheet.
@@ -185,10 +288,10 @@ async function satTerminal(kit) {
   if (!once) kit.fail('Two reads asked at once both wrote the same output in the Terminal.');
   const native = await page.js("getComputedStyle(document.querySelector('.xterm-viewport')).overflowY");
   if (native !== 'hidden') kit.fail('The read-only Terminal shows the browser\'s own scrollbar beside xterm\'s.');
-  const shot = await look(kit, page, 'sat-terminal.png', '#face .cap, #face .views, #face .ro, #face .meta, #face .from, #face .stoprow, #face .stopsay', 4);
+  const shot = await lookSat(kit, page, 'sat-terminal.png', '#face .cap, #face .views, #face .ro, #face .meta, #face .from, #face .stoprow, #face .stopsay');
   await page.js("window.__viewer.showTab('plain'); document.querySelector('[data-act=\"stop\"]').click(); true");
   await page.until("!!document.querySelector('.sheet')");
-  const stop = await look(kit, page, 'sat-stop.png', '#face > *');
+  const stop = await lookSat(kit, page, 'sat-stop.png');
   page.close();
   const retry = await satPage(kit, { 'sat.view': SHELL, 'sat.terminal': { failFirst: 1, byFrom: READS } });
   await retry.until("!!document.querySelector('[role=tab]')");
@@ -206,7 +309,7 @@ async function satRefused(kit, name, view, why) {
   await page.until("!!document.querySelector('.stopsay')");
   await page.js("document.querySelector('[data-act=\"stop\"]').click(); true");
   await page.until("!!document.querySelector('.sheet [data-act=\"stop-orb\"]')");
-  const shot = await look(kit, page, name + '.png', '#face > *');
+  const shot = await lookSat(kit, page, name + '.png');
   page.close();
   return { name, ...shot };
 }
@@ -416,7 +519,7 @@ async function livePanel(kit) {
 }
 
 module.exports = async function viewer(kit) {
-  const sat = [await satPlain(kit), ...(await satTerminal(kit)), await satRefused(kit, 'sat-waiting', SHELL_WAITING, WAITING),
+  const sat = [await satPlain(kit), ...(await satShapes(kit)), ...(await satDrag(kit)), ...(await satTerminal(kit)), await satRefused(kit, 'sat-waiting', SHELL_WAITING, WAITING),
     await satRefused(kit, 'sat-unsent', SHELL_UNSENT, UNSENT)];
   const peer = [await peerSmall(kit), ...(await peerCard(kit))];
   const acc = await accounts(kit);

@@ -6,10 +6,11 @@
 <link rel="stylesheet" href="/x/xterm.css">
 <style>
   /* One read-only viewer, three ways (parts/36-viewer.js opens it and answers only about what it opened).
-     as=sat: a helper of one of your orbs, drawn like an open orb in its own model's water: Plain and a read-only
-     Terminal, how long it ran, which orb it belongs to, and Stop. as=peer: a teammate's orb at rest, a water drop with its
-     owner's dot under it; a click opens its card. as=card: that orb in Plain only, with Suggest and Start mine. The words
-     come from web/viewer.js; the water is Brady's drop from lib/water.js. The window is see-through around the glass. */
+     as=sat: a helper of one of your orbs, drawn like an open orb: a square of its own model's water (a rectangle once a
+     corner is dragged), with Plain and a read-only Terminal, how long it ran, which orb it belongs to, and Stop. as=peer:
+     a teammate's orb at rest, a small round water drop with its owner's dot under it; a click opens its card. as=card:
+     that orb in Plain only, with Suggest and Start mine. The words come from web/viewer.js; the water is Brady's, from
+     lib/water.js. The window is see-through around the glass. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
   body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:440px; --x:1.136; }
@@ -25,25 +26,35 @@
   ::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
   ::-webkit-scrollbar-button { display:none; width:0; height:0; }
 
-  /* ---------- the glass ---------- */
+  /* ---------- the glass: a teammate's orb at rest is a small round drop (--d across). A helper's glass is its window
+     less --pad on each side, a square of water until a corner is dragged; the water's canvas reaches --m past it, and
+     the face is the glass inset by the water band (--band), its corners the glass's less the band (--face-round). The
+     page sets these from lib/water.js as the window changes. ---------- */
   .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); }
   .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x));
            margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2); pointer-events:none; filter:drop-shadow(0 9px 8px #040e1780); }
-  .face { position:absolute; inset:4.5%; border-radius:50%; overflow:hidden;
-          background:radial-gradient(circle at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
+  body.as-sat { --pad:30px; --m:30px; --band:20px; --face-round:8px; }
+  body.as-sat .blob { left:var(--pad); top:var(--pad); right:var(--pad); bottom:var(--pad); width:auto; height:auto; margin:0; }
+  body.as-sat .water { left:calc(var(--m) * -1); top:calc(var(--m) * -1); width:calc(100% + 2 * var(--m)); height:calc(100% + 2 * var(--m)); margin:0; }
   .rnd { width:24px; height:24px; border-radius:50%; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; font:13px/1 "Segoe UI",sans-serif; }
   .rnd:hover { border-color:#fff; }
 
-  /* ---------- a helper: the open orb's face, read only. Top to bottom: what it is, the two views, Plain or the
-     Terminal, how long it ran and whose it is, Stop and what Stop does. ---------- */
-  .face .cap { position:absolute; left:0; right:0; top:7.5%; display:flex; align-items:center; justify-content:center; gap:8px; -webkit-app-region:drag; }
+  /* ---------- a helper: the open orb's face, read only, laid out as a rectangle. The head row along the top (what it
+     is on the left, the two views in the middle, close on the right), Plain or the Terminal filling the middle, and
+     along the bottom how long it ran, whose it is, and Stop with what Stop does beside it. ---------- */
+  .face { position:absolute; inset:var(--band); border-radius:var(--face-round); overflow:hidden; display:grid; grid-template-columns:auto minmax(0, 1fr);
+          grid-template-rows:auto auto minmax(0, 1fr) auto auto auto; padding:12px 18px 15px;
+          background:radial-gradient(130% 95% at 50% 30%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
+  .face .rnd { border-radius:7px; }
+  .face .cap { grid-row:1; grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:26px; -webkit-app-region:drag; }
   .face .cap button { -webkit-app-region:no-drag; }
-  .face .cap .name { padding:0 4px; font:normal 15px/1.1 Georgia,serif; letter-spacing:-.02em; }
-  .views { position:absolute; left:50%; top:14.5%; transform:translateX(-50%); display:flex; gap:2px; padding:2px; border-radius:13px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
+  .face .cap .name { min-width:0; max-width:calc(50% - 84px); padding:0 2px; font:normal 15px/1.1 Georgia,serif; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .views { grid-row:1; grid-column:1 / -1; justify-self:center; align-self:center; position:relative; z-index:1; display:flex; gap:2px; padding:2px; border-radius:13px;
+           border:1px solid #2a3a33; background:rgba(255,255,255,.03); -webkit-app-region:no-drag; }
   .views button { padding:2px 12px 3px; border-radius:10px; font-size:11.5px; line-height:1.3; color:#9fb4ac; }
   .views button:hover { color:#eef2ed; }
   .views button[aria-selected="true"] { background:#c2efd0; color:#13221a; }
-  .plain { position:absolute; left:13%; right:13%; top:23%; bottom:calc(6.5% + 98px); overflow:hidden; font-size:12.5px; line-height:1.38; overflow-wrap:anywhere;
+  .plain { grid-row:3; grid-column:1 / -1; min-height:0; margin:16px 0 12px; overflow:hidden; font-size:12.5px; line-height:1.38; overflow-wrap:anywhere;
            user-select:text; -webkit-user-select:text; }
   .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
   .plain .num { font-family:Consolas,monospace; font-size:10.5px; color:#9fb4ac; white-space:nowrap; }
@@ -60,20 +71,22 @@
   /* the done tick is drawn, a short stroke and a long one, as the board draws it */
   .plain .sofar li::before, .card .did li::before { content:''; position:absolute; left:.22em; top:.3em; width:.3em; height:.62em; border:solid #8fa59a; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
   .plain .touch { margin:8px 0 0; font-size:11.5px; color:#8fa59a; }
-  .ro { position:absolute; left:18%; right:18%; top:23%; margin:0; text-align:center; font-size:10.5px; line-height:1.3; color:#7d9188; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .screen { position:absolute; left:12%; right:12%; top:calc(23% + 19px); bottom:calc(6.5% + 98px); user-select:text; -webkit-user-select:text; }
+  .plain.tight .touch { display:none; }
+  .ro { grid-row:2; grid-column:1 / -1; margin:12px 0 0; font-size:10.5px; line-height:1.3; color:#7d9188; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .screen { grid-row:3; grid-column:1 / -1; min-height:0; margin:6px 0 12px; user-select:text; -webkit-user-select:text; }
   /* xterm draws its own thin scrollbar (the theme's slider colours); the viewport's own would be the browser's */
   .screen .xterm { height:100%; } .screen .xterm-viewport { background:transparent !important; overflow-y:hidden !important; }
   .screen .xterm-scrollable-element > .scrollbar.vertical > .slider { width:5px !important; left:auto !important; right:2px; border-radius:3px; }
-  .face .meta, .face .from { position:absolute; left:18%; right:18%; margin:0; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
-  .face .meta { bottom:calc(6.5% + 77px); color:#9fb4ac; }
+  .face .meta { grid-row:4; grid-column:1 / -1; margin:0; padding-top:11px; border-top:1px solid #1f2c27; color:#9fb4ac; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
   /* how long it ran is a measurement, set like the orb's meter */
   .face .meta.num { font:11px/1.3 Consolas,monospace; }
   .face .meta.run { color:#c2efd0; }
-  .face .from { bottom:calc(6.5% + 62px); font-size:10.5px; line-height:1.3; color:#7d9188; }
-  .stoprow { position:absolute; left:0; right:0; bottom:calc(6.5% + 31px); display:flex; justify-content:center; }
-  .stopsay { position:absolute; left:26%; right:26%; bottom:6.5%; margin:0; text-align:center; font-size:10.5px; line-height:1.3; color:#8fa59a;
-             display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+  .face .from { grid-row:5; grid-column:1 / -1; margin:3px 0 0; font-size:10.5px; line-height:1.3; color:#7d9188; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  .face .stoprow { grid-row:6; grid-column:1; margin-top:11px; display:flex; align-items:center; }
+  .face .stopsay { grid-row:6; grid-column:1 / -1; align-self:center; margin:11px 0 0; font-size:10.5px; line-height:1.3; color:#8fa59a;
+                   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+  /* what Stop will do sits beside it */
+  .face .stoprow + .stopsay { grid-column:2; margin-left:12px; }
   .acts button { padding:4px 13px 5px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; font-size:12px; }
   .acts button:hover { border-color:#fff; }
   button.danger { display:inline-flex; align-items:center; gap:7px; padding:4px 13px 5px 11px; border-radius:11px; border:1px solid #7a2a22; background:rgba(122,42,34,.3); color:#ffd2ca; font-size:12px; }
@@ -83,8 +96,8 @@
   .acts button.primary { background:#c2efd0; border-color:#c2efd0; color:#13221a; font-weight:600; }
   /* what Stop answered, over Plain, until it is answered back */
   .face:has(.sheet) .plain { visibility:hidden; }
-  .sheet { position:absolute; left:12%; right:12%; top:30%; padding:14px 16px 13px; border-radius:16px; border:1px solid #2f4239; background:rgba(11,16,15,.98);
-           box-shadow:0 14px 32px rgba(0,0,0,.6); text-align:center; }
+  .sheet { position:absolute; left:18px; right:18px; top:56px; z-index:2; max-height:calc(100% - 72px); overflow:auto; padding:14px 16px 13px; border-radius:16px;
+           border:1px solid #2f4239; background:rgba(11,16,15,.98); box-shadow:0 14px 32px rgba(0,0,0,.6); text-align:center; }
   .sheet p { margin:0 0 11px; font-size:12.5px; line-height:1.4; color:#d5e0d9; }
   .sheet p.ask { color:#eef2ed; }
   .sheet p.needs { color:#ff8a1f; }
@@ -92,6 +105,26 @@
   .gone { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; padding:22%; text-align:center; }
   .gone p { margin:0; color:#b8c8bf; }
   .gone button { padding:4px 13px 5px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; }
+  .face .gone { padding:28px; }
+
+  /* ---------- a helper's corners: a 20 px grip on each corner of its glass, its L-shaped mark shown on hover and while
+     it is held. Dragging one resizes the window from the opposite corner. ---------- */
+  .grip { position:absolute; z-index:3; width:20px; height:20px; touch-action:none; -webkit-app-region:no-drag; }
+  .grip.nw { left:calc(var(--pad) - 10px); top:calc(var(--pad) - 10px); }
+  .grip.ne { right:calc(var(--pad) - 10px); top:calc(var(--pad) - 10px); }
+  .grip.sw { left:calc(var(--pad) - 10px); bottom:calc(var(--pad) - 10px); }
+  .grip.se { right:calc(var(--pad) - 10px); bottom:calc(var(--pad) - 10px); }
+  .grip.nw, .grip.se { cursor:nwse-resize; }
+  .grip.ne, .grip.sw { cursor:nesw-resize; }
+  .grip::after { content:''; position:absolute; width:13px; height:13px; border:0 solid rgba(238,242,237,.92); opacity:0; transition:opacity .16s cubic-bezier(.16,1,.3,1);
+                 filter:drop-shadow(0 1px 1.5px rgba(4,14,23,.75)); }
+  .grip.nw::after { left:5px; top:5px; border-width:2px 0 0 2px; border-top-left-radius:5px; }
+  .grip.ne::after { right:5px; top:5px; border-width:2px 2px 0 0; border-top-right-radius:5px; }
+  .grip.sw::after { left:5px; bottom:5px; border-width:0 0 2px 2px; border-bottom-left-radius:5px; }
+  .grip.se::after { right:5px; bottom:5px; border-width:0 2px 2px 0; border-bottom-right-radius:5px; }
+  .grip:hover::after, .grip.held::after { opacity:1; }
+  body.resizing.nwse, body.resizing.nwse * { cursor:nwse-resize !important; }
+  body.resizing.nesw, body.resizing.nesw * { cursor:nesw-resize !important; }
 
   /* ---------- a teammate's orb at rest, as small as your own ---------- */
   body.as-peer { --d:116px; --x:1.65; }
@@ -163,13 +196,17 @@
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), AS = ['sat', 'peer', 'card'].includes(Q.get('as')) ? Q.get('as') : 'sat', shell = window.aidinal;
 const $ = s => document.querySelector(s), VIEW = window.AidinalViewerPage, WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
-const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, DIAMETER = { sat: 440, peer: 116 }, DONE_MOST = 8, HEX = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac';
+const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, PEER_DIAMETER = 116, DONE_MOST = 8, HEX = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac';
+// A helper's glass is its window less PAD px on each side (lib/viewer-drag.js PAD), never under GLASS_LEAST; its
+// face's corners at least FACE_ROUND_LEAST px; Plain and the terminal fit themselves at most every REFIT_MS.
+const PAD = 30, GLASS_LEAST = 120, FACE_ROUND_LEAST = 4, REFIT_MS = 100;
 let st = { as: AS, tab: 'plain', stop: null }, term = null, fit = null, offset = null, termTimer = 0, busy = false;
 document.body.classList.add('as-' + AS);
 if (Q.has('test')) document.body.classList.add('test');
 
-/* ---------- the water: Brady's drop from lib/water.js, in the helper's or the teammate's own glass, with its state's
-   light. As an orb's does, it moves while it works, and is still otherwise, while hidden, or with reduced motion. ---------- */
+/* ---------- the water: Brady's, from lib/water.js, in the helper's or the teammate's own glass, with its state's light:
+   a helper's is an open orb's square of water, a teammate's at rest a small round drop. As an orb's does, it moves while
+   it works, and is still otherwise, while hidden, or with reduced motion. ---------- */
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), pen = $('#water').getContext('2d'), angles = new Map();
 let look = WATER.readLook({}), reduce = 'system', drop = WATER.waterBody(), glass = { color: '', glow: '' }, view = null;
 let phase = 0, stamp = 0, frameId = 0, level = 0, counters = {}, listening = false;
@@ -179,16 +216,25 @@ const glowOf = s => (s === 'working' ? 'working' : ['question', 'keys', 'failed'
 const drawsGlass = () => AS !== 'card' || Boolean(document.getElementById('miniGlass'));   // a card's only glass is in its Suggest box
 const facts = () => ({ hidden: document.hidden, reducedMotion: still(), working: glass.glow === 'working' && drawsGlass(), listening: listening && drawsGlass(), energy: WATER.energy(drop) });
 const glowNow = () => (listening ? 'listening' : glass.glow);
+const px = (name, n) => document.body.style.setProperty(name, n + 'px');
+// A helper's glass from its own window: a square until a corner is dragged, its water band and its face's corners as
+// lib/water.js gives them, and its canvas no bigger than the window. A teammate's orb is the small round drop.
 function sizeGlass() {
-  const d = DIAMETER[AS] || DIAMETER.sat;
-  view = WATER.orbView({ open: AS === 'sat', look, diameter: d, side: Math.min(innerWidth, innerHeight) });
-  document.body.style.setProperty('--d', d + 'px'); document.body.style.setProperty('--x', String(view.extent));
+  if (AS !== 'sat') {
+    view = WATER.orbView({ open: false, look, diameter: PEER_DIAMETER, side: Math.min(innerWidth, innerHeight) });
+    px('--d', PEER_DIAMETER); document.body.style.setProperty('--x', String(view.extent));
+    return;
+  }
+  const w = Math.max(GLASS_LEAST, innerWidth - 2 * PAD), h = Math.max(GLASS_LEAST, innerHeight - 2 * PAD), open = WATER.boxView({ look, w, h });
+  const band = WATER.bandOf(w, h), margin = Math.min(open.margin, PAD);
+  view = { box: open.box, depth: open.depth, range: open.range, margin };
+  px('--pad', PAD); px('--m', margin); px('--band', band); px('--face-round', Math.max(FACE_ROUND_LEAST, open.box.round - band));
 }
 // Nothing is drawn until the first answer gives the glass its colour.
 function drawWater() {
   if (AS === 'card' || !glass.color) return;
-  const lv = LOOP.LEVELS[level], o = { ...view, diameter: DIAMETER[AS] || DIAMETER.sat, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color,
-    paused: still(), angles: anglesFor(lv.samples) };
+  const lv = LOOP.LEVELS[level], shape = AS === 'sat' ? view : { ...view, diameter: PEER_DIAMETER };
+  const o = { ...shape, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color, paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o);
   if (glowNow()) WATER.drawGlow(pen, drop, glowNow(), { ...o, points, halo: window.AidinalOrbLook.glowOf(glowNow(), phase, o.paused).halo });   // working breathes
 }
@@ -302,7 +348,12 @@ function paint() {
   drawMini(); run();
   if (AS === 'card') fitCard();
 }
-function fitDone() { for (let n = DONE_MOST, el = $('#plain'); el && n > 0 && el.scrollHeight > el.clientHeight + 1; el = $('#plain')) $('#face').innerHTML = VIEW.render({ ...st, doneShown: --n }); }
+// On a small glass, what it touches gives way after the done lines, never what it was asked.
+function fitDone() {
+  for (let n = DONE_MOST, el = $('#plain'); el && n > 0 && el.scrollHeight > el.clientHeight + 1; el = $('#plain')) $('#face').innerHTML = VIEW.render({ ...st, doneShown: --n });
+  const el = $('#plain');
+  if (el && el.scrollHeight > el.clientHeight + 1) el.classList.add('tight');
+}
 function focusOf(box) {
   const el = document.activeElement;
   if (!el || !box.contains(el)) return null;
@@ -419,17 +470,85 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target && e.target.id === 'words') { e.preventDefault(); if (!e.repeat) act('send'); }
   if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't') && AS === 'sat') { e.preventDefault(); showTab(st.tab === 'terminal' ? 'plain' : 'terminal'); }
 });
-// The window is see-through around its glass, its name and its card: there, clicks go to whatever is behind it.
+// The window is see-through around its glass, its grips, its name and its card: there, clicks go to whatever is behind
+// it. A helper's glass is its rounded rectangle; a teammate's orb at rest is its circle.
 const SLOP = 10;
-const inBox = (el, x, y) => { const r = el && el.getBoundingClientRect(); return Boolean(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+const inRect = (el, x, y) => { const r = el && el.getBoundingClientRect(); return Boolean(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+const onGrip = (x, y) => [...document.querySelectorAll('.grip')].some(el => inRect(el, x, y));
 function onGlass(x, y) {
-  if (AS === 'card') return [...document.querySelectorAll('.card, .gone')].some(el => inBox(el, x, y));
+  if (AS === 'card') return [...document.querySelectorAll('.card, .gone')].some(el => inRect(el, x, y));
   const r = $('#blob').getBoundingClientRect();
-  return Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) <= r.width / 2 + SLOP || (AS === 'peer' && inBox($('.tag > span'), x, y));
+  if (AS === 'sat') return WATER.inBox(x - r.left - r.width / 2, y - r.top - r.height / 2, view.box, SLOP) || onGrip(x, y);
+  return Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) <= r.width / 2 + SLOP || inRect($('.tag > span'), x, y);
 }
 if (shell) {
   let out = false;
   window.addEventListener('mousemove', e => { const o = !onGlass(e.clientX, e.clientY); if (o !== out && !e.buttons) { out = o; call('viewer.through', { on: o }); } });
+}
+
+/* ---------- a helper's corners: dragging a grip resizes the window from the opposite corner (the shell sets the bounds,
+   viewer.resize). The page sends the drag's start, then at most one move an animation frame (the last one), then its
+   end; each move counts from the press, in screen px, and Shift keeps it square. The frameless see-through window is not
+   natively resizable, so these grips are the only way. ---------- */
+let resizing = null;
+function makeGrips() {
+  for (const corner of ['nw', 'ne', 'sw', 'se']) {
+    const g = document.createElement('div');
+    g.className = 'grip ' + corner; g.dataset.corner = corner; g.setAttribute('aria-hidden', 'true');
+    g.addEventListener('pointerdown', gripDown);
+    document.body.append(g);
+  }
+}
+function gripDown(e) {
+  if (e.button !== 0 || resizing) return;
+  e.preventDefault(); e.stopPropagation();
+  const g = e.currentTarget, corner = g.dataset.corner;
+  try { g.setPointerCapture(e.pointerId); } catch { /* the window still hears the pointer while its button is down */ }
+  g.classList.add('held'); document.body.classList.add('resizing', corner === 'nw' || corner === 'se' ? 'nwse' : 'nesw');
+  resizing = { id: e.pointerId, corner, grip: g, x: e.screenX, y: e.screenY, dx: 0, dy: 0, shift: e.shiftKey, frame: 0 };
+  call('viewer.resize', { phase: 'start', corner });
+}
+function soon(change) {
+  resizing = { ...resizing, ...change };
+  if (!resizing.frame) resizing = { ...resizing, frame: requestAnimationFrame(sendResize) };
+}
+function sendResize() {
+  if (!resizing) return;
+  const r = resizing = { ...resizing, frame: 0 };
+  call('viewer.resize', { phase: 'move', corner: r.corner, dx: r.dx, dy: r.dy, shift: r.shift });
+}
+// The last move, then the end; with no pointer to read (a cancel, the window losing focus) the last move it had.
+function endResize(e) {
+  const r = resizing;
+  if (!r) return;
+  resizing = null;
+  if (r.frame) cancelAnimationFrame(r.frame);
+  r.grip.classList.remove('held'); document.body.classList.remove('resizing', 'nwse', 'nesw');
+  const last = e ? { dx: e.screenX - r.x, dy: e.screenY - r.y, shift: e.shiftKey } : r;
+  call('viewer.resize', { phase: 'end', corner: r.corner, dx: last.dx, dy: last.dy, shift: last.shift }).then(() => refit(true));
+}
+const mine = e => Boolean(resizing) && e.pointerId === resizing.id;
+window.addEventListener('pointermove', e => { if (mine(e)) soon({ dx: e.screenX - resizing.x, dy: e.screenY - resizing.y, shift: e.shiftKey }); });
+window.addEventListener('pointerup', e => { if (mine(e)) endResize(e); });
+window.addEventListener('pointercancel', e => { if (mine(e)) endResize(null); });
+window.addEventListener('blur', () => endResize(null));
+for (const type of ['keydown', 'keyup']) window.addEventListener(type, e => { if (resizing && e.key === 'Shift') soon({ shift: type === 'keydown' }); });
+
+// The shell sets the window's bounds as a corner is dragged: the glass follows at once, and Plain (how many done lines
+// fit) and the terminal (its columns and rows) fit themselves at most every REFIT_MS, and once more at the end.
+let refitAt = 0, refitTimer = 0;
+function refitNow() {
+  refitAt = performance.now(); refitTimer = 0;
+  if (st.tab === 'terminal' && term && term.element) { try { fit.fit(); } catch { /* not laid out yet */ } }
+  else if (st.sat) { drawn = ''; paint(); }
+}
+function refit(now) {
+  if (now) { clearTimeout(refitTimer); refitNow(); return; }
+  if (!refitTimer) refitTimer = setTimeout(refitNow, Math.max(0, REFIT_MS - (performance.now() - refitAt)));
+}
+if (AS === 'sat') {
+  makeGrips();
+  window.addEventListener('resize', () => { sizeGlass(); drawWater(); refit(false); });
 }
 
 /* ---------- what it shows, asked again now and then ---------- */

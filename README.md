@@ -1,6 +1,6 @@
 # Covort
 
-Model orbs that live on the desktop. Each orb is a real terminal running the real Claude Code (or a local model), drawn as a drop of water: Plain shows what it is doing in words, Terminal shows Claude Code itself. One main orb in the middle, Updates, holds a short Needs you list and a chat that runs the others in plain English. Nothing is sent to a person and no money is spent until someone presses Approve.
+Model orbs that live on the desktop. Each orb is a real terminal running the real Claude Code (or a local model), drawn in water. At rest it is a small round orb; opened, it is a square of the same water, a rectangle when you drag one of its corners, and it keeps the size you left it at until it is minimized back to the round orb. Plain shows what it is doing in words, Terminal shows Claude Code itself. One main orb in the middle, Updates, holds a short Needs you list and a chat that runs the others in plain English. Nothing is sent to a person and no money is spent until someone presses Approve.
 
 Windows 10 or 11, on Arm64 and x64, with Electron. The launchers and the watchdog find their own folder, so the repo can live anywhere.
 
@@ -64,10 +64,10 @@ tailscale serve --https=8443 off
 | `hook.js` | What Claude Code runs from its hooks inside an orb, one step word at a time; lib/hook-run.js does the work. |
 | `hub.js` | The main orb, Updates: its Needs you list and its chat, run one message at a time on its own account. |
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
-| `orb.html` | One orb: a small water drop at rest, and opened, a ring of the same water around Plain and the real terminal. |
-| `hub.html` | The main orb's page: Needs you and the chat inside its water ring. |
+| `orb.html` | One orb: a small round orb of water at rest, and opened, a square of the same water around Plain and the real terminal, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
+| `hub.html` | The main orb's page: Needs you and the chat inside its square of water, a rectangle when a corner is dragged, its size remembered. |
 | `app.html` | The Covort home: the main orb first, the running orbs as sub orbs, Settings and its sections, and Start a new orb with every model as a water drop. |
-| `viewer.html` | The read-only viewer: a helper's Plain and Terminal, a teammate's orb and its card, and Suggest. |
+| `viewer.html` | The read-only viewer: a helper's Plain and Terminal in a square of its water that a corner drag makes a rectangle, a teammate's small round orb and its card, and Suggest. |
 | `settings.html` | The settings page and the Commands list. |
 | `phone.html` | The phone page, built at phone width. |
 | `style.md` | The rules every orb reads, filled in at each start into a generated rules file. |
@@ -163,10 +163,11 @@ tailscale serve --https=8443 off
 | `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has. |
 | `lib/transcript-text.js` | A sub-agent's transcript as read-only terminal lines. |
 | `lib/usage.js` | Usage per model, from what Claude Code already reports. |
+| `lib/viewer-drag.js` | A helper's viewer resized from its corners: what the page may say of a drag, the window's bounds from it, and the size the next one opens at. |
 | `lib/voice-level.js` | The loudness math: the microphone's level each frame becomes a push on the water, or a gentle swell under reduced motion. |
 | `lib/voice-meter.js` | The page side of talking: the microphone metered only while a window is talked into, and a hold's recording as PCM. |
 | `lib/water-loop.js` | When an orb's frame loop runs, and the one step down it may take when frames are slow. |
-| `lib/water.js` | Brady's water drop, ported expression for expression from his mock. |
+| `lib/water.js` | Brady's water, ported expression for expression from his mock: a small orb's round drop, and an open orb's square of water on a rounded rectangle. |
 | `lib/windows.js` | The one window factory: every window starts hidden, has no menu bar, and is never named after a program. |
 | `lib/word-feed.js` | The main process's side of the word feed: the window the talk key talks into listens until the end. |
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
@@ -180,7 +181,7 @@ tailscale serve --https=8443 off
 | `parts/20-status.js` | The status part: every orb's status, its satellites, Needs you lines, the board and the context block. |
 | `parts/30-accounts.js` | Each orb's account, usage per model, and the offer of the next account when one runs out. |
 | `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
-| `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, and teammates' orbs with Suggest and Start mine. |
+| `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
 | `parts/60-phone.js` | The phone: its listener, its place in the tailnet, and pairing. |
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
@@ -281,6 +282,7 @@ tailscale serve --https=8443 off
 | `test/usage.test.js` | Usage per model. |
 | `test/viewer-page.test.js` | The viewer's drawing, the account menu and the Live panel. |
 | `test/viewer-part.test.js` | The viewer part. |
+| `test/viewer-square.test.js` | A helper's viewer as a square of water: its corner drag, its size for the session, and its page. |
 | `test/views-part.test.js` | The orb face's part and its drawing. |
 | `test/water-box.test.js` | The open orb's water on its rounded rectangle. |
 | `test/water-loop.test.js` | The water's frame loop. |
@@ -332,7 +334,7 @@ tailscale serve --https=8443 off
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
-| `tools/render/screens/viewer.js` | The viewer: a helper's Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
+| `tools/render/screens/viewer.js` | The viewer: a helper's square, a rectangle and the smallest, a corner dragged and the window resized, its Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
 
 ### Around the app
 
