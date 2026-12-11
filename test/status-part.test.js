@@ -751,6 +751,9 @@ test('an orb brought back after a restart keeps its name, project, task and titl
   assert.equal(first.name, had.name, 'the first evt:status after the restart carries the old name');
   const now = H.statusOf(back);
   assert.deepEqual([now.name, now.local.task, now.touching.project], [had.name, had.local.task, had.touching.project], 'status.json is not wiped');
+  H.hookLines(back, prompt(tr.tp, Date.now(), 'Continue where you left off.'));
+  after.beat(back);
+  assert.equal(H.statusOf(back).name, had.name, 'the line typed into an orb brought back does not become its name');
 });
 
 test('a status.json of another orb, an older version or a broken file gives the orb nothing back', () => {

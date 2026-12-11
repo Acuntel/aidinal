@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const T = require('../lib/touching.js');
-const { nameFor, shouldRename } = require('../lib/orb-name.js');
+const { nameFor, shouldRename, isReply } = require('../lib/orb-name.js');
 
 const DIR = Symbol('dir');
 const DRIVE = path.parse(process.cwd()).root;
@@ -123,4 +123,21 @@ test('shouldRename on a new prompt, a new title or a new project only', () => {
   assert.equal(shouldRename({ ...prev, title: 'Same' }, { ...prev, title: 'Same', task: 'Other task' }), false);
   assert.equal(shouldRename(null, { task: 'Start here' }), true);
   assert.equal(shouldRename(null, {}), false);
+});
+
+test('a reply is a prompt whose first sentence has fewer than three words or no letters, or the line typed into an orb brought back', () => {
+  for (const reply of ['yes', 'Yes.', '1', '2)', 'Ok, go', '  ', '', '42 / 7 = 6', 'Continue where you left off.', 'continue where you left off', 'Do it. Then run the tests.']) {
+    assert.equal(isReply(reply), true, reply);
+  }
+  for (const work of ['Fix the layout of the estimates tab', 'Add storm items', 'Fix the tax row. Then run the tests.', 'Continue the estimates tab layout']) {
+    assert.equal(isReply(work), false, work);
+  }
+  assert.equal(isReply(null), true);
+});
+
+test('a reply never renames the orb', () => {
+  const prev = { project: '', title: '', task: 'Fix the layout of the estimates tab so it matches' };
+  for (const task of ['yes', '1', 'Continue where you left off.']) assert.equal(shouldRename(prev, { ...prev, task }), false, task);
+  assert.equal(shouldRename(prev, { ...prev, task: 'Add the storm items to the price book' }), true);
+  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'Totals' }), true, 'an orb\'s first prompt names it, however short');
 });
