@@ -208,7 +208,8 @@
 <script src="/x/plain-model.js"></script>
 <script src="/x/satellite-model.js"></script>
 <script src="/x/orb-keys.js"></script>
-<script src="/x/word-schedule.js"></script>
+<script src="/x/voice-level.js"></script>
+<script src="/x/voice-meter.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/satellites.js"></script>
 <script src="/web/viewer.js"></script>
@@ -226,13 +227,12 @@ const nextFrame = () => new Promise(r => { let done = false; const go = () => { 
 // The window's room around the glass, as lib/place.js lays it out; views.state gives the shell's own numbers.
 let room = { small: { width: 230, height: 204 }, open: { trim: 22, pad: 48, label: 30 } };
 
-/* ---------- the water: Brady's drop from lib/water.js. It trails the window, shakes when moved, and takes each word ---------- */
+/* ---------- the water: Brady's drop from lib/water.js. It trails the window, shakes when moved, and moves with your voice ---------- */
 const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const SMALL = 116, TRAIL = .155, OPEN_ROOM = 1.13, WORDS_AT_ONCE = 12;   // a small drop trails by at most 18 px; an open one stays round the face
+const SMALL = 116, TRAIL = .155, OPEN_ROOM = 1.13;   // a small drop trails by at most 18 px; an open one stays round the face
 let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
-let diameter = SMALL, view = WATER.orbView({ open: false }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0;
-let pushes = 0, lastLiveAt = -1e9, lastPushAt = -1e9;
+let diameter = SMALL, view = WATER.orbView({ open: false }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0, pushes = 0;
 const angles = new Map();
 const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
 // Reduce motion from the settings: on, off, or as Windows says.
@@ -273,19 +273,13 @@ function frame(now) {
 function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: still() }); run(); }
 // The window moved by dx, dy under the pointer: the drop stays where it was for a moment, then follows.
 function trail(dx, dy) { if (still()) return; drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; held = true; run(); }
-// The word feed: each word's length pushes the skin once. Only lengths arrive, never the words themselves.
-const lengthsOf = p => (typeof p === 'number' ? [p] : Array.isArray(p) ? p : p && Array.isArray(p.lens) ? p.lens : p && typeof p.len === 'number' ? [p.len] : [])
-  .filter(n => typeof n === 'number' && Number.isFinite(n)).slice(0, WORDS_AT_ONCE);
-function push(lens) {
-  if (still()) return;
-  for (const len of lens) { drop = WATER.wordPush(drop, len, { strength: 1 }, Math.random); pushes++; }
-  run();
-}
-function words(payload) { lastLiveAt = lastPushAt = performance.now(); push(lengthsOf(payload)); }
-// Text pasted with no words coming from a dictation program moves the water one word at a time, as speech does.
-function pasteWords(text) {
-  const WS = window.AidinalWordSchedule, now = performance.now();
-  for (const p of WS.forPaste(text, lastLiveAt, lastPushAt, now, Math.random)) { lastPushAt = p.at; setTimeout(() => push(p.lens), Math.max(0, p.at - now)); }
+// While you talk into this orb, by its key or by holding it, its water moves with your voice's loudness frame by frame
+// (lib/voice-meter.js); under reduced motion the drop swells gently instead. Nothing is recorded for this.
+const VL = window.AidinalVoiceLevel;
+const voice = window.AidinalVoiceMeter.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound });
+function sound(s) {
+  if (s.push) { drop = VL.apply(WATER, drop, s.push); pushes++; run(); }
+  water.style.scale = s.scale === 1 ? '' : s.scale.toFixed(4);
 }
 function hear(on) { listening = !!on; document.body.classList.toggle('listening', listening); nameTag(); if (!(press && press.kind === 'voice')) paintTag(); draw(); run(); }
 document.addEventListener('visibilitychange', run);
@@ -371,7 +365,7 @@ const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage, VIEWER = win
 let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0;
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
 let talkKeys = [];
-const hintText = () => (talkKeys[0] ? 'Hold ' + keyLabel(talkKeys[0]) + ' to talk' : voiceOn ? 'Hold anywhere to talk' : '');
+const hintText = () => (talkKeys[0] ? 'Hold anywhere or hold ' + keyLabel(talkKeys[0]) + ' to talk' : voiceOn ? 'Hold anywhere to talk' : '');
 const letGo = () => (talkKeys[0] ? 'Let go of ' + keyLabel(talkKeys[0]) + ' to drop it in' : 'Listening.');
 // The name under the orb and on its window, with what it is doing; while it hears you, that it is listening.
 function nameTag() {
@@ -557,7 +551,7 @@ function copyOut() { const t = selectedText(); if (t && shell) shell.copy(t); if
 // Text pasted into the terminal goes in without the controls that would act as keys inside the paste (pasteText).
 async function pasteIn() {
   if (!shell) return; const c = (await shell.clip()) || {};
-  if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(P.pasteText(c.text)); pasteWords(c.text); }
+  if (c.text) { if (shownView === 'plain') intoBox(c.text); else if (term) term.paste(P.pasteText(c.text)); }
   else if (c.image && started) { shell.termWrite('\x1bv'); promptGot('\x1bv'); }   // Alt+V: Claude Code picks the picture up from the clipboard itself
 }
 // Ctrl+V in the terminal: the same paste as pasteIn's, in place of xterm's own, which keeps every control.
@@ -568,7 +562,7 @@ function pasteIntoTerm(e, text) {
 window.addEventListener('paste', e => {
   const d = e.clipboardData; if (!d) return;
   const text = d.getData('text/plain');
-  if (text) { pasteWords(text); pasteIntoTerm(e, text); return; }
+  if (text) { pasteIntoTerm(e, text); return; }
   if (![...d.items].some(i => i.kind === 'file' && /^image\//.test(i.type))) return;
   e.preventDefault(); e.stopPropagation();
   if (shell && started) { shell.termWrite('\x1bv'); promptGot('\x1bv'); tell(BOX_SAYS.picture, 'on'); }
@@ -616,14 +610,7 @@ function act(action, e) {
 window.addEventListener('keydown', onKey, true); window.addEventListener('keyup', onKey, true);
 
 /* ---------- talking: press and hold anywhere on the orb, small or large. The words are typed in, not sent ---------- */
-async function transcribe(b) {
-  const ac = new AudioContext(); let src; try { src = await ac.decodeAudioData(await b.arrayBuffer()); } finally { await ac.close(); }
-  const n = Math.min(720000, Math.ceil(src.duration * 16000)), off = new OfflineAudioContext(1, n, 16000), source = off.createBufferSource(); source.buffer = src; source.connect(off.destination); source.start();
-  const samples = (await off.startRendering()).getChannelData(0), pcm = new DataView(new ArrayBuffer(n * 2));
-  for (let i = 0; i < n; i++) pcm.setInt16(i * 2, Math.round(clamp(samples[i], -1, 1) * 32767), true);
-  const bytes = new Uint8Array(pcm.buffer); let str = ''; for (let i = 0; i < bytes.length; i += 16384) str += String.fromCharCode(...bytes.subarray(i, i + 16384));
-  return (await api('orb-transcribe', { pcm: btoa(str) })).text.trim();
-}
+const transcribe = async b => (await api('orb-transcribe', { pcm: await window.AidinalVoiceMeter.pcmOf(b) })).text.trim();
 // Words for this orb go into the box in Plain, and into Claude Code's own prompt in the terminal.
 function typeIn(text) {
   if (shownView === 'plain') { intoBox(text + ' '); say('Your words are in the box. Press Enter to send.', 'on'); }
@@ -642,7 +629,7 @@ async function dictate(p) {
         const to = routeOf(text);
         if (to && to.model.id !== ID && shell) { const name = await shell.route(to.model.id, to.rest); if (name) call('sat.prompt', { routed: to.model.id }); say('Sent to ' + name + '. Press Enter there.', 'on'); setTimeout(paintTag, 5000); return; }
         typeIn(to ? to.rest : text); } catch (err) { say(err.message, 'bad'); } };
-    rec.start(); hear(true); nudge(.04); say('Listening. Let go when you are done.', 'on'); p.limit = setTimeout(() => { if (press === p) finish(); }, 44500);
+    rec.start(); voice.hold(stream); hear(true); nudge(.04); say('Listening. Let go when you are done.', 'on'); p.limit = setTimeout(() => { if (press === p) finish(); }, 44500);
   } catch { p.stream?.getTracks().forEach(x => x.stop()); if (press === p) { p.failed = true; say('The microphone is not available. Type instead.', 'bad'); } }
 }
 // "Opus, ..." or "ask Qwen Coder to ..." at the start of what you say names the model it is for.
@@ -655,7 +642,7 @@ function routeOf(text) {
 }
 function finish(cancel = false) {
   if (!press) return; const p = press; press = null; clearTimeout(p.timer); clearTimeout(p.limit); p.cancel = cancel; blob.classList.remove('dragging');
-  held = false; if (p.kind === 'voice') hear(false);
+  held = false; if (p.kind === 'voice') { voice.release(); hear(false); }
   if (!p.inside) { drop = WATER.release(drop, { jiggle: look.jiggle, paused: still() }); run(); }   // letting go flicks the drop
   if (p.kind === 'voice') { if (p.rec?.state === 'recording') p.rec.stop(); else if (!p.failed) say('Keep holding until it says Listening.', 'on'); }
   else if (p.kind === 'drag') { shell && shell.settle(); }
@@ -671,7 +658,7 @@ function tapped() {
 async function showMock() { if (!shell) return; const f = await shell.mock(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
 // Pressing the glass can become a drag. Pressing the terminal or Plain can become a text selection. Holding still talks.
 blob.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || press || e.target.closest('button, #acwrap')) return;
+  if (e.button !== 0 || press || window.AidinalVoiceMeter.onControl(e.target) || e.target.closest('#acwrap')) return;
   const inside = !!e.target.closest('#screen, #plainwrap'), p = press = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
   if (!inside) {
     e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go before it could be held */ }
@@ -704,7 +691,8 @@ function paintPin(on) { document.body.classList.toggle('pinned', !!on); const b 
 $('#pin').onclick = async () => { if (shell) paintPin(await shell.pin(!document.body.classList.contains('pinned'))); };
 $('#mini').onclick = () => shell && shell.minimize();
 if (shell && shell.onPin) shell.onPin(paintPin);
-if (shell && shell.on) { shell.on('word', words); shell.on('listening', on => hear(on === true || !!(on && on.on))); }
+// The talk key: the word feed's listen opens the microphone for this orb, and its end closes it. Words move nothing.
+if (shell && shell.on) shell.on('listening', p => { const on = p === true || !!(p && p.on === true); if (voice.active() !== 'hold') hear(on); voice.key(on); });
 $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker(); $('#close').onclick = () => { if (shell) shell.close(); else window.close(); };
 
 /* ---------- the account: the accounts part's doors give the account this orb uses, the menu and the usage lines.

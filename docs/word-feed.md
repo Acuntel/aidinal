@@ -1,6 +1,6 @@
 # Word feed
 
-While a person holds the talk key and speaks into a Covort window, the orb's water moves once for each word heard. Any dictation program can make that happen: it tells Covort how long each new word is, and never what the word is. This page is the contract for those programs (engines). LocalFlow follows it today; the section on ptt-dictate is that program's brief. `tools/feed-check.js` checks an engine against this page without Covort running.
+While a person holds the talk key and speaks into a Covort window, the orb's water moves with their voice: Covort measures the microphone's loudness itself, frame by frame, while that window is the one being talked into. Any dictation program can make that happen: it tells Covort when the talk key goes down and up and which window it is for, and it may tell Covort how long each new word is, never what the word is. This page is the contract for those programs (engines). LocalFlow follows it today; the section on ptt-dictate is that program's brief. `tools/feed-check.js` checks an engine against this page without Covort running.
 
 ## Finding Covort
 
@@ -59,16 +59,15 @@ Lengths only: a body with a `text`, `words`, `word`, `transcript`, `partial` or 
 ## What Covort does with the words
 
 - start latches the window: an orb, the main orb or a viewer whose handle is `hwnd`. With `hwnd` 0 it is the focused Covort window, when one has focus.
-- listen turns on the window's listening look; end turns it off.
-- Each word is one push on the water, 240 to 500 ms after the push before it (the first as soon as that allows), so a pass that brings five words still moves like speech.
-- At most 12 words wait. When more come, the oldest waiting are dropped and the rest move up.
-- end with `final` delivers whatever still waits within 600 ms, in batches 240 ms apart, then listening goes off. Any other reason drops what waits and turns listening off at once.
+- listen turns on the window's listening look and opens the microphone for that window only. Its page measures the loudness with Web Audio (an AnalyserNode, the RMS of each animation frame); nothing is recorded, kept or sent for this.
+- While it listens the water moves by sound, the way Wispr Flow's bars move: each frame's loudness becomes a level from 0 to 1 that rises quickly and falls quickly, and the level gives one small push on the skin at a random side, jittered by a share of itself, so a louder voice moves it more. Silence and steady room noise (learned as the noise floor) leave it calm. Jiggle, 0.4 by default, scales every push. The math is `lib/voice-level.js`.
+- With reduced motion on, the drop swells a little with the loudness, slowly, and never jitters.
+- end, whatever its reason, turns the listening look off and closes the microphone at once. The microphone also closes after 60 seconds, and when the window closes.
+- words move nothing. Covort still takes them, so engines that send them keep working: each one keeps its utterance open and answers whether a window still watches.
 - At most 8 utterances stay open; one left open for 10 minutes without a post is forgotten.
 - The engine's hello is kept as `ctx.engine`, and the bus hears `engine`, so the talk key shows where the app names it.
 
-## Pasted words
-
-An engine without live words still moves the orbs: text pasted into an orb gives one push per word, counted the same way (`lensOf` in `lib/word-schedule.js`), but never when live words came in the last 10 seconds, so a word never moves the water twice.
+Pasted text does not move the water either.
 
 ## LocalFlow
 
@@ -80,7 +79,7 @@ ptt-dictate (Brady's push-to-talk program) joins the feed the same way:
 
 1. Read voice.json as above and post the same bodies with `"engine":"ptt-dictate"`: hello with its talk key at start, start at key-down with the foreground window's handle, listen once recording begins, end when the text has been typed (`final`) or the hold ended another way.
 2. When the foreground window's process is the pid in voice.json, skip its own overlay (the pill): the orb shows the listening instead. Everywhere else the pill stays as it is.
-3. Live words need live recognition. ptt-dictate records first and transcribes after release today, so it has no words to send while the key is held. Until it has a live recognizer of its own, it sends no words bodies; its pill stays, and orbs move only when its pasted text lands (see Pasted words). With a live recognizer, it sends words after each pass exactly as LocalFlow does.
+3. ptt-dictate needs no live recognizer for the orb to move: start, listen and end are enough, because Covort moves the water by the microphone's loudness. It may send words bodies after each pass, as LocalFlow does, and Covort takes them.
 4. Check it on Brady's PC with `tools/feed-check.js`, below.
 
 ## Checking an engine
@@ -97,7 +96,7 @@ node tools/feed-check.js --listen <voice.json> --expect <words> --out <result.js
 
 ## Holding an orb with the mouse
 
-The other way speech reaches an orb: hold the orb, talk, let go. Covort records up to 45 seconds (16 kHz mono 16-bit), writes it to a temp WAV file, and turns it into words with the first of these this computer has:
+The other way speech reaches an orb: hold it still anywhere in its circle, talk, let go. That works on every orb face (small, Plain and Terminal), on the main orb and on a teammate's Suggest card, everywhere but on a control (a button, a box to type in, a link, a menu or a tab); pressing and moving instead drags the orb, scrolls or selects, as before. While it records, the water moves with the recording's own loudness, as with the talk key. The words land in the orb's box, the main orb's open answer box or message box, or the Suggest box. Covort records up to 45 seconds (16 kHz mono 16-bit), writes it to a temp WAV file, and turns it into words with the first of these this computer has:
 
 1. The mouse-hold command from settings (`voice.transcribe`): `cmd` is the program and its arguments, `{wav}` among them is where the recording goes (added at the end when absent), `cwd` is the folder it runs in, and `tidy` asks for Covort's tidy-up. The program prints `{"text":"..."}`, as its whole output or its last line.
 2. Handy, at `%LOCALAPPDATA%\Handy\handy.exe`, run with `--transcribe-file <wav> --json`. Its words get the tidy-up: the word list in `box/words.json`, then the small local tidy-up model when it is on this computer.

@@ -95,7 +95,7 @@
 </style>
 </head>
 <body>
-<div class="blob" id="blob" aria-label="The main orb. Drag its rim to move it, or hold its rim to talk.">
+<div class="blob" id="blob" aria-label="The main orb. Drag its rim to move it, or hold it still anywhere to talk.">
   <canvas class="water" id="water" aria-hidden="true"></canvas>
   <div class="face" id="face">
     <div class="inner">
@@ -125,6 +125,8 @@
 </div>
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
+<script src="/x/voice-level.js"></script>
+<script src="/x/voice-meter.js"></script>
 <script>
 const T = '__TOKEN__', shell = window.aidinal, $ = s => document.querySelector(s), blob = $('#blob');
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
@@ -133,7 +135,7 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 if (new URLSearchParams(location.search).has('test')) document.body.classList.add('test');
 let H = null, drawn = {}, sayTimer = 0;
 
-/* ---------- the water: Brady's drop as an open orb's ring, round the face. It shakes when dragged and takes each word ---------- */
+/* ---------- the water: Brady's drop as an open orb's ring, round the face. It shakes when dragged and moves with your voice ---------- */
 const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const MARGIN = 34;                    // the room round the glass for its waves and glow, in the window's own pixels
@@ -167,12 +169,13 @@ function frame(now) {
   frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
 }
 function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: still() }); run(); }
-// Each word the dictation program hears pushes the skin once; only its length arrives, never the word.
-function words(p) {
-  if (still()) return;
-  const lens = (p && Array.isArray(p.lens) ? p.lens : Array.isArray(p) ? p : typeof p === 'number' ? [p] : []).filter(n => typeof n === 'number' && Number.isFinite(n)).slice(0, 12);
-  for (const len of lens) drop = WATER.wordPush(drop, len, { strength: 1 }, Math.random);
-  run();
+// While you talk into the main orb, by its key or by holding it, the water moves with your voice's loudness frame by
+// frame (lib/voice-meter.js); under reduced motion it swells gently instead. Nothing is recorded for this.
+const VOICE = window.AidinalVoiceMeter, VL = window.AidinalVoiceLevel;
+const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound });
+function sound(s) {
+  if (s.push) { drop = VL.apply(WATER, drop, s.push); run(); }
+  water.style.scale = s.scale === 1 ? '' : s.scale.toFixed(4);
 }
 function hear(on) { listening = !!on; draw(); run(); }
 function applyLook(l) {
@@ -207,7 +210,7 @@ function renderHead() {
   $('#space').value = H.space;
   $('#views').hidden = H.space === 'personal';
   document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === H.view)));
-  const key = H.talkKey ? `Hold ${H.talkKey} to talk, or type here` : 'Type here, and Enter sends it';
+  const key = H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk, or type here` : 'Hold anywhere to talk, or type here';
   $('#box').placeholder = key;
 }
 // A line: its name, the words it says, its detail in full where it has more, a picker's choices, and its buttons. Its
@@ -260,7 +263,7 @@ function tell(text, bad = false) {
 function openReply(id, button, value = '', focus = true) {
   document.querySelectorAll('.reply').forEach(r => r.remove()); document.querySelectorAll('.line.open').forEach(l => l.classList.remove('open'));
   const li = [...document.querySelectorAll('.line')].find(x => x.dataset.id === id); if (!li) return;
-  const line = H.needs.find(l => l.id === id) || {}, key = H.talkKey ? `Hold ${H.talkKey} to answer, or type` : 'Type your answer';
+  const line = H.needs.find(l => l.id === id) || {}, key = H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type';
   const form = document.createElement('form'); form.className = 'reply';
   form.innerHTML = `<input maxlength="4000" aria-label="${button === 'reword' ? 'The suggestion in your own words' : 'Your answer'}" placeholder="${esc(button === 'reword' ? 'Say it the way you want it' : key)}"><button type="submit" class="btn go">Send</button>`;
   li.append(form); li.classList.add('open'); replyOpen = { id, button };
@@ -301,33 +304,40 @@ $('#box').addEventListener('keydown', async e => {
   refresh();
 });
 
-/* ---------- the window: drag the rim or the head to move it; outside the circle clicks go to what is behind ---------- */
+/* ---------- the window: drag the rim or the head to move it; hold still anywhere in the circle to talk, except on a control.
+   Pressing the lists or the chat and moving scrolls or selects, as before. Outside the circle clicks go to what is behind ---------- */
 let press0 = null, moveDx = 0, moveDy = 0, movePending = false;
-const ON_FACE = 'button, input, select, form, .lines, .talk, .views';
+const NOT_BUBBLE = '.views, .reply';
 function sendMove() { movePending = false; const dx = moveDx, dy = moveDy; moveDx = moveDy = 0; if (dx || dy) call('hub.move', { dx, dy }); }
+// A press on a scroll bar is the scroll bar's: past the element's own width or height.
+const onScrollbar = e => e.target instanceof Element && e.target.clientWidth > 0 && (e.offsetX > e.target.clientWidth || e.offsetY > e.target.clientHeight);
+function inCircle(e) { const r = blob.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) <= r.width / 2; }
 blob.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || press0 || e.target.closest(ON_FACE)) return;
-  const onHead = !!e.target.closest('#head'), onFace = !!e.target.closest('#face');
-  if (onFace && !onHead) return;
-  e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ }
-  const r = blob.getBoundingClientRect();
-  drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
-  const p = press0 = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap' };
+  if (e.button !== 0 || press0 || VOICE.onControl(e.target) || e.target.closest(NOT_BUBBLE) || onScrollbar(e) || !inCircle(e)) return;
+  const inside = !!e.target.closest('#face') && !e.target.closest('#head');
+  if (!inside) {
+    e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ }
+    const r = blob.getBoundingClientRect();
+    drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
+  }
+  const p = press0 = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
   p.timer = setTimeout(() => talk(p), 450);
 });
 window.addEventListener('pointermove', e => {
   const p = press0; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
   if (p.kind === 'tap' && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 6) return;
-  clearTimeout(p.timer); p.kind = 'drag'; blob.classList.add('dragging'); held = true;
+  clearTimeout(p.timer);
+  if (p.inside) { press0 = null; return; }               // moving inside the face scrolls or selects, so leave it alone
+  p.kind = 'drag'; blob.classList.add('dragging'); held = true;
   const dx = e.screenX - p.lx, dy = e.screenY - p.ly; p.lx = e.screenX; p.ly = e.screenY;
   moveDx += dx; moveDy += dy; if (!movePending) { movePending = true; requestAnimationFrame(sendMove); }
   if (!still()) { drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; run(); }
 });
 function letGo(cancel) {
   const p = press0; if (!p) return; press0 = null; clearTimeout(p.timer); clearTimeout(p.limit); blob.classList.remove('dragging'); held = false;
-  drop = WATER.release(drop, { jiggle: look.jiggle, paused: still() }); run();
+  if (!p.inside) { drop = WATER.release(drop, { jiggle: look.jiggle, paused: still() }); run(); }   // letting go of the rim flicks the drop
   if (p.kind === 'drag') { sendMove(); call('hub.settle'); }
-  if (p.kind === 'voice') { hear(false); p.cancel = cancel; if (p.rec && p.rec.state === 'recording') p.rec.stop(); }
+  if (p.kind === 'voice') { voice.release(); hear(false); p.cancel = cancel; if (p.rec && p.rec.state === 'recording') p.rec.stop(); }
 }
 window.addEventListener('pointerup', e => { if (press0 && press0.id === e.pointerId) letGo(false); });
 window.addEventListener('pointercancel', () => letGo(true));
@@ -340,14 +350,10 @@ if (shell) {
   });
 }
 
-/* ---------- holding the rim still talks: the words land in the box, and Enter sends them ---------- */
+/* ---------- holding still anywhere in the circle talks: the words land in the open answer box or the message box ---------- */
 async function transcribe(b) {
-  const ac = new AudioContext(); let src; try { src = await ac.decodeAudioData(await b.arrayBuffer()); } finally { await ac.close(); }
-  const n = Math.min(720000, Math.ceil(src.duration * 16000)), off = new OfflineAudioContext(1, n, 16000), source = off.createBufferSource(); source.buffer = src; source.connect(off.destination); source.start();
-  const samples = (await off.startRendering()).getChannelData(0), pcm = new DataView(new ArrayBuffer(n * 2));
-  for (let i = 0; i < n; i++) pcm.setInt16(i * 2, Math.round(clamp(samples[i], -1, 1) * 32767), true);
-  const bytes = new Uint8Array(pcm.buffer); let str = ''; for (let i = 0; i < bytes.length; i += 16384) str += String.fromCharCode(...bytes.subarray(i, i + 16384));
-  const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm: btoa(str) }) });
+  const pcm = await VOICE.pcmOf(b);
+  const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'That did not work.');
   return String(j.text || '').trim();
@@ -361,11 +367,11 @@ async function talk(p) {
     rec.onstop = async () => {
       stream.getTracks().forEach(x => x.stop()); if (p.cancel || !chunks.length) { tell(''); return; }
       try { tell('Turning your words into text.'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType }));
-        if (!text) { tell('No speech was heard. Hold the rim again to talk.', true); return; }
-        const box = $('#box'); box.value = [box.value.trim(), text].filter(Boolean).join(' '); box.focus(); tell('Your words are in the box. Press Enter to send them.');
+        if (!text) { tell('No speech was heard. Hold anywhere to talk again.', true); return; }
+        const box = $('.reply input') || $('#box'); box.value = [box.value.trim(), text].filter(Boolean).join(' '); box.focus(); tell('Your words are in the box. Press Enter to send them.');
       } catch (err) { tell(err.message, true); }
     };
-    rec.start(); hear(true); tell('Listening. Let go when you are done.'); p.limit = setTimeout(() => { if (press0 === p) letGo(false); }, 44500);
+    rec.start(); voice.hold(stream); hear(true); tell('Listening. Let go when you are done.'); p.limit = setTimeout(() => { if (press0 === p) letGo(false); }, 44500);
   } catch { if (press0 === p) tell('The microphone is not available here. Type instead.', true); }
 }
 
@@ -374,8 +380,8 @@ let soon = 0;
 const refreshSoon = () => { if (soon) return; soon = requestAnimationFrame(() => { soon = 0; refresh(); }); };
 if (shell && shell.on) {
   shell.on('hub', refreshSoon);
-  shell.on('word', words);
-  shell.on('listening', on => hear(on === true || !!(on && on.on)));
+  // The talk key: the word feed's listen opens the microphone for the main orb, and its end closes it. Words move nothing.
+  shell.on('listening', p => { const on = p === true || !!(p && p.on === true); if (voice.active() !== 'hold') hear(on); voice.key(on); });
   shell.on('look', l => applyLook(l));
 }
 (async function boot() {

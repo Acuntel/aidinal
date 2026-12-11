@@ -143,7 +143,7 @@ test('/x serves a lib module only when its first line is // page-safe', t => {
 
 test('the real page-safe modules are served at /x and the rest of lib/ is not', () => {
   const table = routes.createRoutes({ root: ROOT });
-  for (const name of ['water', 'water-loop', 'copy', 'word-schedule']) assert.equal(table.match('GET', `/x/${name}.js`).kind, 'file', name);
+  for (const name of ['water', 'water-loop', 'copy', 'voice-level', 'voice-meter']) assert.equal(table.match('GET', `/x/${name}.js`).kind, 'file', name);
   for (const name of ['config', 'paths', 'word-feed', 'auth', 'routes', 'transcribe']) assert.equal(table.match('GET', `/x/${name}.js`), null, name);
 });
 

@@ -157,11 +157,12 @@ tailscale serve --https=8443 off
 | `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has. |
 | `lib/transcript-text.js` | A sub-agent's transcript as read-only terminal lines. |
 | `lib/usage.js` | Usage per model, from what Claude Code already reports. |
+| `lib/voice-level.js` | The loudness math: the microphone's level each frame becomes a push on the water, or a gentle swell under reduced motion. |
+| `lib/voice-meter.js` | The page side of talking: the microphone metered only while a window is talked into, and a hold's recording as PCM. |
 | `lib/water-loop.js` | When an orb's frame loop runs, and the one step down it may take when frames are slow. |
 | `lib/water.js` | Brady's water drop, ported expression for expression from his mock. |
 | `lib/windows.js` | The one window factory: every window starts hidden, has no menu bar, and is never named after a program. |
-| `lib/word-feed.js` | The main process's side of the word feed: each heard word moves the orb's water once. |
-| `lib/word-schedule.js` | When each word pushes the water, so the skin moves the way speech sounds. |
+| `lib/word-feed.js` | The main process's side of the word feed: the window the talk key talks into listens until the end. |
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
 
 ### parts/
@@ -263,6 +264,8 @@ tailscale serve --https=8443 off
 | `test/views-part.test.js` | The orb face's part and its drawing. |
 | `test/water-loop.test.js` | The water's frame loop. |
 | `test/water-parity.test.js` | The water drop against Brady's own mock code. |
+| `test/voice-level.test.js` | The loudness math that moves the water while someone talks. |
+| `test/voice-meter.test.js` | The microphone meter, who is talking into a window, and a recording as PCM. |
 | `test/water.test.js` | The water drop on its own. |
 | `test/word-feed.test.js` | The word feed. |
 | `test/workspace-notes.test.js` | The workspace file and saved notes. |

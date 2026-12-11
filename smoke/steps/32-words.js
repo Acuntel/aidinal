@@ -1,10 +1,11 @@
 'use strict';
-// Words move the orb's water (orb.html, lib/word-feed.js, lib/word-schedule.js). The look from the settings reaches an
-// orb at once, without a reload. Text pasted into an orb while no word feed runs pushes the skin once per word; three
-// word lengths posted to the word feed, as a dictation engine posts them, push it three times; and the orb looks like
-// it is listening from the feed's listen until its end. Nothing is spoken, typed or sent anywhere: the lengths go to
-// this run's own loopback server with the token its voice.json gives, and no Claude Code is started, so this step is
-// the same with the real one and with --no-prompt.
+// The talk key moves the orb's water by sound (orb.html, lib/word-feed.js, lib/voice-meter.js). The look from the
+// settings reaches an orb at once, without a reload. Pasted text moves nothing. The word feed's listen turns the
+// listening look on and opens the orb's microphone, whose loudness then pushes the water each frame; words posted
+// meanwhile move nothing; the end turns the look off and closes the microphone. The microphone here is a made-up one:
+// the page's getUserMedia is replaced with a tone made inside the page, so no real microphone is opened, and nothing
+// is spoken, typed or sent anywhere. The feed's posts go to this run's own loopback server with the token its
+// voice.json gives, and no Claude Code is started, so this step is the same with the real one and with --no-prompt.
 const fs = require('fs');
 const http = require('http');
 const S = require('./20-status.js');
@@ -15,14 +16,27 @@ const MODEL = 'sonnet';
 const VOICE_HEADER = 'x-aidinal-voice';
 const PASTED = 'Wire the quantities to the room size';
 const POSTED = Object.freeze([[4], [6], [3]]);
-const SETTLE_MS = 1500;                      // longer than the widest gap between two pushes, 500 ms, and the 600 ms flush
+const SETTLE_MS = 1500;
 const ENGINE = 'localflow';
 const UTTERANCE = 'smoke-32';
 const JIGGLE = 0.9;
+const TONE_GAIN = 0.1;                       // about -23 dBFS: a voice at a normal level
+const SOUND_PUSHES = 10;                     // frames of sound that must have pushed the water
 
 const PUSHES = 'pushes';
 const LISTENING = "document.body.classList.contains('listening') && / · listening/.test(document.querySelector('#state').textContent)";
-const wordCount = text => text.split(/\s+/).filter(Boolean).length;
+
+// Runs in the orb: getUserMedia answers a steady tone made in the page instead of the microphone, and counts its calls.
+function fakeMicrophone(gain) {
+  const mic = window.__mic = { opened: 0, streams: [] };
+  Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async () => {
+    const ac = new AudioContext(), tone = ac.createOscillator(), level = ac.createGain(), out = ac.createMediaStreamDestination();
+    level.gain.value = gain; tone.connect(level).connect(out); tone.start(); await ac.resume().catch(() => {});
+    mic.opened++; mic.streams.push(out.stream);
+    return out.stream;
+  } });
+  return true;
+}
 
 /** The look from the settings, with Jiggle and reduce motion changed, sent as the settings part sends it. */
 async function lookAtOnce(h, rec) {
@@ -33,13 +47,6 @@ async function lookAtOnce(h, rec) {
   return was;
 }
 
-/** Waits for the pushes to reach the number, then a while longer, and gives how many came. */
-async function pushesAfter(h, rec, before, want, what) {
-  await h.until(async () => (await h.js(rec.win, PUSHES)) - before >= want, { what });
-  await h.wait(SETTLE_MS);
-  return (await h.js(rec.win, PUSHES)) - before;
-}
-
 async function pasted(h, rec) {
   const before = await h.js(rec.win, PUSHES);
   await h.js(rec.win, `(() => {
@@ -47,9 +54,10 @@ async function pasted(h, rec) {
     document.querySelector('#box').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
     return true;
   })()`);
-  const want = wordCount(PASTED), got = await pushesAfter(h, rec, before, want, 'one push per pasted word');
-  h.assert(got === want, `Pasting ${want} words with no feed gave ${got} pushes.`);
-  h.note(`Pasting ${want} words with no word feed running gave ${got} pushes.`);
+  await h.wait(SETTLE_MS);
+  const got = (await h.js(rec.win, PUSHES)) - before;
+  h.assert(got === 0, `Pasting text gave ${got} pushes, and it should move nothing.`);
+  h.note('Pasting text moved nothing.');
 }
 
 /** Where this run's word feed listens, from the voice.json the self-check had written. */
@@ -79,20 +87,23 @@ function post(voice, body) {
 
 async function posted(h, rec) {
   const voice = voiceOf(h), send = body => post(voice, { utterance: UTTERANCE, ...body });
+  await h.js(rec.win, '(' + fakeMicrophone.toString() + ')(' + TONE_GAIN + ')');
   const start = await send({ type: 'start', hwnd: wordFeed.handleOf(rec.win) });
   h.assert(start.status === 200 && start.body.target === true, `The start was answered ${JSON.stringify(start)}.`);
   await send({ type: 'listen' });
-  await h.until(() => h.js(rec.win, LISTENING), { what: 'the orb to look like it is listening' });
+  await h.until(() => h.js(rec.win, LISTENING + " && voice.active() === 'key' && window.__mic.opened === 1"), { what: 'the orb to listen with its microphone open' });
   const before = await h.js(rec.win, PUSHES);
   for (const lens of POSTED) {
     const r = await send({ type: 'words', lens });
     h.assert(r.status === 200 && r.body.target === true, `Posting ${JSON.stringify(lens)} was answered ${JSON.stringify(r)}.`);
   }
-  const got = await pushesAfter(h, rec, before, POSTED.length, 'one push per posted word');
-  h.assert(got === POSTED.length, `${POSTED.length} posted word lengths gave ${got} pushes.`);
+  await h.until(async () => (await h.js(rec.win, PUSHES)) - before >= SOUND_PUSHES, { what: 'the sound to push the water frame by frame' });
+  const got = (await h.js(rec.win, PUSHES)) - before;
   await send({ type: 'end', reason: 'final' });
-  await h.until(async () => !(await h.js(rec.win, LISTENING)), { what: 'the listening look to go once the words ended' });
-  h.note(`${POSTED.length} posted word lengths gave ${got} pushes; the listening look came with the feed's listen and went with its end.`);
+  await h.until(async () => !(await h.js(rec.win, LISTENING)), { what: 'the listening look to go once the talk ended' });
+  const closed = await h.js(rec.win, "voice.active() === '' && window.__mic.streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))");
+  h.assert(closed, 'The microphone stayed open after the talk ended.');
+  h.note(`The talk key's listen opened the microphone once, its sound pushed the water ${got} times or more, words moved nothing of their own, and the end closed the microphone.`);
 }
 
 module.exports = {
