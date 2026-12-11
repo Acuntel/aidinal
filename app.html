@@ -6,131 +6,303 @@
 <title>Covort</title>
 <link rel="icon" href="/icon.svg">
 <style>
-  /* The picker: every model as a water drop. One that is connected goes to the desktop when picked; one that needs a
-     download asks first, and nothing is downloaded before Yes; one that cannot start says why. */
+  /* The Covort home. The main orb leads, larger than any other drop and ringed in its own glow; the orbs now running sit
+     under it as sub orbs; Start a new orb holds every model as a water drop; Settings and its four doors are always here.
+     A model that is connected goes to the desktop when picked; one that needs a download asks first, and nothing is
+     downloaded before Yes; one that cannot start says why. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
-  body { background:#090c0d; color:#eef2ed; font:15px/1.5 "Segoe UI",sans-serif; overflow:hidden; caret-color:#c2efd0; }
-  button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
-  button:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  body { background:#090c0d; color:#eef2ed; font:15px/1.5 "Segoe UI",sans-serif; overflow:hidden; caret-color:#c2efd0; --line:#26332e; --soft:#a8bdb1; --dim:#8fa59a; }
+  button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; padding:0; text-align:inherit; }
+  button:focus-visible { outline:2px solid #b9f4cf; outline-offset:3px; }
   ::selection { background:#3b5346; color:#fff; }
   [hidden] { display:none !important; }
   .fine { font:11.5px/1.4 "Segoe UI",sans-serif; letter-spacing:.01em; }
-  .num { font-family:Consolas,monospace; }                                              /* sizes and percentages */
+  .num { font-family:Consolas,monospace; }                                              /* sizes, percentages, counts */
+  svg.icon { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
 
-  .stage { position:fixed; inset:0; overflow:hidden; isolation:isolate; background:radial-gradient(ellipse at 50% 48%,#18302b 0%,#101c19 42%,#0a0e0e 82%); }
-  .stage::before { position:absolute; inset:0; content:""; background-image:radial-gradient(#abc6ba55 .65px,transparent .8px); background-size:19px 19px; opacity:.3; }
-  .mark { position:absolute; left:18px; top:14px; z-index:2; display:flex; align-items:center; gap:8px; font-size:19px; font-weight:600; letter-spacing:-1px; pointer-events:none; }
+  .stage { position:fixed; inset:0; overflow:hidden; isolation:isolate; display:flex; flex-direction:column;
+           background:radial-gradient(ellipse at 24% 34%,#18302b 0%,#101c19 38%,#0a0e0e 78%); }
+  .stage::before { position:absolute; inset:0; z-index:-1; content:""; background-image:radial-gradient(#abc6ba55 .65px,transparent .8px); background-size:19px 19px; opacity:.3; }
+
+  /* the top: the mark, memory, and Settings with its gear */
+  .top { flex:none; display:flex; align-items:center; gap:16px; padding:14px 22px 0 18px; }
+  .mark { display:flex; align-items:center; gap:8px; font-size:19px; font-weight:600; letter-spacing:-1px; }
   .mark img { width:28px; height:28px; }
-  .head { position:absolute; left:0; right:0; top:26px; z-index:2; text-align:center; pointer-events:none; }
-  .head h1 { margin:0; font:normal 34px/1.15 Georgia,serif; letter-spacing:-.02em; }
-  .head p { margin:6px 0 0; color:#b4c9bc; font-size:14px; }
-  .mem { position:absolute; right:18px; top:18px; z-index:2; color:#a8bdb1; pointer-events:none; text-align:right; }
-  .hint { position:absolute; left:0; right:0; bottom:14px; z-index:2; text-align:center; color:#a8bdb1; pointer-events:none; }
-  .layer { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .mem { margin-left:auto; color:var(--soft); text-align:right; }
+  .gear { display:flex; align-items:center; gap:7px; padding:6px 13px 7px 11px; border-radius:18px; border:1px solid #33463d; background:rgba(13,21,19,.7); font-size:13px; color:#d5e0d9;
+          transition:border-color .18s ease-out, color .18s ease-out; }
+  .gear:hover { border-color:#6f8f80; color:#eef2ed; }
 
-  .orb { pointer-events:auto; position:absolute; transform:translate(-50%,-50%); touch-action:none; user-select:none; -webkit-user-select:none; }
-  .orb { padding:0; border-radius:50%; aspect-ratio:1; display:grid; place-items:center; cursor:grab; z-index:3; }
-  .orb.dragging { cursor:grabbing; z-index:40; }
-  /* each orb is Brady's water drop (lib/water.js), drawn larger than the orb so its waves and glow have room; one shadow */
-  .orb canvas { position:absolute; left:-32.5%; top:-32.5%; width:165%; height:165%; pointer-events:none; filter:drop-shadow(0 9px 8px #040e1780); }
-  .orb:hover canvas { filter:drop-shadow(0 9px 8px #040e1780) brightness(1.12); }
+  .home { flex:1; min-height:0; display:grid; grid-template-columns:minmax(330px, 400px) minmax(0, 1fr); grid-template-rows:minmax(0, 1fr) auto; grid-template-areas:'lead new' 'entries entries';
+          gap:0 52px; padding:4px 40px 16px 40px; }
+  h2 { margin:0; font:normal 19px/1.2 Georgia,serif; letter-spacing:-.01em; color:#eef2ed; }
+
+  /* ---------- the main orb: first, larger, ringed ---------- */
+  .lead { grid-area:lead; min-height:0; display:flex; flex-direction:column; }
+  .main-card { flex:none; display:flex; flex-direction:column; align-items:center; text-align:center; padding:0 0 18px; }
+  .main-orb { position:relative; width:var(--main, 148px); aspect-ratio:1; border-radius:50%; margin:16px 0 16px; }
+  .main-orb canvas { position:absolute; left:-32.5%; top:-32.5%; width:165%; height:165%; pointer-events:none; filter:drop-shadow(0 12px 14px #040e1799); }
+  .main-orb:hover canvas { filter:drop-shadow(0 12px 14px #040e1799) brightness(1.1); }
+  .main-name { margin:0; font:normal 34px/1.1 Georgia,serif; letter-spacing:-.02em; }
+  .main-card .say { margin:7px 0 0; max-width:34ch; color:#b4c9bc; font-size:13.5px; line-height:1.45; text-wrap:balance; }
+  .asks-row { margin:12px 0 0; display:flex; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:#9fb4ac; }
+  .asks-row b { font-weight:600; color:#cfdcd5; }
+  .count { min-width:19px; height:19px; padding:0 5px; border-radius:10px; display:inline-grid; place-items:center; background:#ff8a1f; color:#1a0f02; font:700 11px/1 Consolas,monospace; }
+  .count.zero { background:var(--line); color:#9fb4ac; }
+  .go { margin-top:14px; padding:8px 18px 9px; border-radius:18px; background:#c2efd0; color:#13221a; font-weight:600; font-size:13.5px; box-shadow:0 8px 18px -10px #c2efd0aa;
+        transition:background .18s ease-out, transform .18s ease-out; }
+  .go:hover { background:#defde7; }
+  .go:active { transform:translateY(1px); }
+
+  /* ---------- sub orbs: the orbs now running, smaller, in a list ---------- */
+  .subs { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; border-top:1px solid var(--line); padding-top:14px; }
+  .subs h2 { flex:none; display:flex; align-items:baseline; gap:8px; font-size:16px; }
+  .subs h2 .num { font-size:12px; color:var(--dim); }
+  .sub-list { list-style:none; margin:6px 0 0; padding:4px 4px 6px 0; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
+  .sub { width:100%; display:flex; align-items:center; gap:12px; padding:5px 8px 5px 16px; border-radius:12px; transition:background .15s ease-out; }
+  .sub:hover { background:rgba(255,255,255,.04); }
+  .sub .drop { position:relative; flex:none; width:30px; aspect-ratio:1; border-radius:50%; }
+  /* a sub orb's drop is drawn on a wider canvas (extent 2.2), so its small glow has room and never meets the edge */
+  .sub canvas { position:absolute; left:-60%; top:-60%; width:220%; height:220%; pointer-events:none; }
+  .sub .words { min-width:0; display:flex; flex-direction:column; }
+  .sub b { font-weight:600; font-size:13px; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sub small { font-size:11.5px; line-height:1.3; color:var(--dim); white-space:nowrap; }
+  .sub.working .word { color:#c2efd0; }
+  .sub.waiting .word, .sub.done .word { color:#ff8a1f; }
+  .none { margin:8px 0 0; color:var(--dim); font-size:12.5px; }
+
+  /* ---------- the doors into Settings ---------- */
+  .entries { grid-area:entries; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px 14px; margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+  .entry { display:grid; grid-template-columns:16px minmax(0, 1fr); column-gap:9px; align-items:start; align-content:start; padding:7px 8px; border-radius:11px; transition:background .15s ease-out; }
+  .entry:hover { background:rgba(255,255,255,.04); }
+  .entry svg { margin-top:2px; color:#9fb4ac; }
+  .entry b { font-weight:600; font-size:13px; line-height:1.3; }
+  .entry span { grid-column:2; color:var(--dim); font-size:11.5px; line-height:1.35; }
+
+  /* ---------- Start a new orb: every model as a water drop ---------- */
+  .new { grid-area:new; position:relative; min-height:0; display:flex; flex-direction:column; padding-top:14px; }
+  .new .lede { margin:5px 0 0; color:#b4c9bc; font-size:13.5px; }
+  .grid { flex:1; min-height:0; overflow-y:auto; margin-top:6px; padding:8px 4px 30px; display:grid; grid-template-columns:repeat(auto-fill, minmax(128px, 1fr)); align-content:start; gap:6px 8px; }
+  .orb { position:relative; display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 6px 7px; border-radius:16px; touch-action:none; user-select:none; -webkit-user-select:none;
+         transition:background .15s ease-out; }
+  .orb:hover { background:rgba(255,255,255,.03); }
+  .orb .drop { position:relative; width:var(--drop, 58px); aspect-ratio:1; border-radius:50%; }
+  /* each drop is Brady's water (lib/water.js), drawn larger than the drop so its waves and glow have room; one shadow */
+  .orb canvas { position:absolute; left:-32.5%; top:-32.5%; width:165%; height:165%; pointer-events:none; filter:drop-shadow(0 8px 7px #040e1780); }
+  .orb:hover canvas { filter:drop-shadow(0 8px 7px #040e1780) brightness(1.12); }
   .orb.away canvas { opacity:.42; }
-  .orb.asked::after { content:""; position:absolute; inset:-5px; border:1px solid #d1f9d5; border-radius:50%; pointer-events:none; }
+  .orb.asked .drop::after { content:""; position:absolute; inset:-5px; border:1px solid #d1f9d5; border-radius:50%; pointer-events:none; }
   /* under each drop: its name, what it is good at in two lines at most (cut at a word), and what it is now */
-  .orb > span { position:absolute; top:calc(100% + 7px); width:var(--label, 184px); text-align:center; text-shadow:0 1px 4px #000; pointer-events:none; }
+  .orb > span { width:100%; text-align:center; pointer-events:none; }
   .orb > span b { display:block; font:600 13px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .orb > span .good { display:block; max-height:2.7em; overflow:hidden; margin-top:2px; color:#a8bdb1; font:11.5px/1.35 "Segoe UI",sans-serif; text-wrap:balance; }
+  .orb > span .good { display:block; max-height:2.7em; overflow:hidden; margin-top:2px; color:var(--soft); font:11.5px/1.35 "Segoe UI",sans-serif; text-wrap:balance; }
   .orb > span small { display:block; color:#b4c9bc; font:11px/1.3 "Segoe UI",sans-serif; margin-top:3px; white-space:nowrap; }
   .orb.away > span b { color:#c9d6cf; }
-  .orb.away > span .good, .orb.away > span small { color:#8fa59a; }
+  .orb.away > span .good, .orb.away > span small { color:var(--dim); }
   .orb.working > span small { color:#c2efd0; }                                          /* downloading */
+  .hint { position:absolute; left:0; right:0; bottom:0; text-align:center; color:var(--soft); pointer-events:none; padding:0 8px; }
 
   /* asking first: the one question before a download, with its two answers */
-  .ask { position:absolute; left:50%; bottom:46px; z-index:50; transform:translateX(-50%); width:min(460px, calc(100% - 32px)); padding:14px 16px 13px; border-radius:14px;
-         background:rgba(13,19,18,.96); border:1px solid #3b5346; box-shadow:0 18px 40px -18px #000; display:flex; flex-direction:column; gap:11px; }
+  .ask { position:absolute; left:50%; bottom:28px; z-index:50; transform:translateX(-50%); width:min(460px, calc(100% - 16px)); padding:14px 16px 13px; border-radius:14px;
+         background:rgba(13,19,18,.97); border:1px solid #3b5346; box-shadow:0 18px 40px -18px #000; display:flex; flex-direction:column; gap:11px; }
   .ask p { margin:0; font-size:14px; line-height:1.45; }
   .ask .row { display:flex; justify-content:flex-end; gap:8px; }
   .ask button { padding:5px 14px 6px; border-radius:10px; border:1px solid #3b5346; font-size:13px; }
   .ask button:hover { border-color:#b9f4cf; }
   .ask button.yes { background:#c2efd0; border-color:#c2efd0; color:#13221a; font-weight:600; }
-  ::-webkit-scrollbar { width:9px; } ::-webkit-scrollbar-thumb { background:#2a3733; border-radius:8px; } ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar { width:7px; } ::-webkit-scrollbar-thumb { background:#2a3733; border-radius:8px; } ::-webkit-scrollbar-track { background:transparent; }
+  /* the lists show their bar only while the pointer is over them, so a list that only just overflows stays quiet */
+  .grid::-webkit-scrollbar-thumb, .sub-list::-webkit-scrollbar-thumb { background:transparent; }
+  .grid:hover::-webkit-scrollbar-thumb, .sub-list:hover::-webkit-scrollbar-thumb { background:#2a3733; }
+
+  /* a small window: one column that scrolls, the main orb still first, beside its words */
+  @media (max-width: 900px) {
+    .home { grid-template-columns:minmax(0, 1fr); grid-template-rows:none; grid-template-areas:'lead' 'entries' 'new'; overflow-y:auto; padding:6px 26px 18px; gap:0; }
+    .entries { grid-template-columns:1fr 1fr; }
+    .lead, .subs { min-height:auto; }
+    .main-card { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:24px; align-items:center; text-align:left; padding-bottom:16px; --main:108px; }
+    .main-orb { grid-row:1 / 6; margin:14px 14px 14px 18px; }
+    .main-card .say { max-width:none; }
+    .asks-row { justify-content:flex-start; }
+    .go { justify-self:start; }
+    .sub-list { overflow:visible; }
+    .new { padding-top:16px; margin-top:10px; border-top:1px solid var(--line); }
+    .grid { overflow:visible; padding-bottom:56px; --drop:54px; grid-template-columns:repeat(auto-fill, minmax(116px, 1fr)); }
+    .ask { position:fixed; bottom:18px; }
+    .hint { position:static; margin-top:-36px; min-height:1.4em; }
+  }
 </style>
 </head>
 <body>
-<section class="stage" aria-label="Covort">
-  <div class="mark"><img src="/icon.svg" alt="">Covort</div>
-  <header class="head"><h1>Pick a model</h1><p>Or tell the main orb the job, and it picks one for you.</p></header>
-  <div class="mem fine" id="mem"></div>
-  <div class="layer" id="nodes"></div>
-  <div class="hint fine" id="hint">Pick a model. It moves to your desktop and this screen goes away.</div>
-  <div class="ask" id="ask" role="group" aria-labelledby="askSay" hidden><p id="askSay"></p><div class="row"><button type="button" id="askNo">Not now</button><button type="button" class="yes" id="askYes"></button></div></div>
-</section>
+<div class="stage">
+  <header class="top">
+    <div class="mark"><img src="/icon.svg" alt="">Covort</div>
+    <div class="mem fine" id="mem"></div>
+    <button class="gear" id="settings" type="button" title="Open Settings">
+      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M3.5 12.5l1.3-1.3M11.2 4.8l1.3-1.3"/><circle cx="8" cy="8" r="4.6"/></svg>
+      Settings
+    </button>
+  </header>
+  <main class="home">
+    <section class="lead" aria-labelledby="mainName">
+      <div class="main-card">
+        <button class="main-orb" id="mainOrb" type="button" aria-describedby="mainSay"><canvas id="mainWater" aria-hidden="true"></canvas></button>
+        <h1 class="main-name" id="mainName">Main orb</h1>
+        <p class="say" id="mainSay"></p>
+        <p class="asks-row"><b>Needs you</b><span class="count zero" id="needsCount">0</span><span id="mainStatus"></span></p>
+        <button class="go" id="mainGo" type="button"></button>
+      </div>
+      <section class="subs" aria-labelledby="subsHead">
+        <h2 id="subsHead">Running now <span class="num" id="subCount"></span></h2>
+        <ul class="sub-list" id="subs"></ul>
+        <p class="none" id="noSubs">No other orbs are running. Start one from the models.</p>
+      </section>
+    </section>
+    <nav class="entries" id="entries" aria-label="Settings by section"></nav>
+    <section class="new" aria-labelledby="newHead">
+      <h2 id="newHead">Start a new orb</h2>
+      <p class="lede">Pick a model. Its orb opens on your desktop, and this home is one click away on the tray icon.</p>
+      <div class="grid" id="nodes"></div>
+      <div class="hint fine" id="hint"></div>
+      <div class="ask" id="ask" role="group" aria-labelledby="askSay" hidden><p id="askSay"></p><div class="row"><button type="button" id="askNo">Not now</button><button type="button" class="yes" id="askYes"></button></div></div>
+    </section>
+  </main>
+</div>
+<script src="/x/home.js"></script>
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
 <script>
-const T = '__TOKEN__', Q = new URLSearchParams(location.search), still = Q.has('still'), picking = Q.has('pick') && !!window.aidinal;
+const T = '__TOKEN__', Q = new URLSearchParams(location.search), still = Q.has('still'), shell = window.aidinal, picking = Q.has('pick') && !!shell;
 const $ = s => document.querySelector(s);
-const S = { ollama:{up:false,live:{},disk:{}}, voice:{}, pulls:{}, memory:{} };
+const S = { ollama: { up: false, live: {}, disk: {} }, voice: {}, pulls: {}, memory: {} };
 const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That did not work.'); return j; });
+const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
 const node = (tag, cls = '', text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n)), distance = Math.hypot;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const HOME = window.AidinalHome, WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
+let H = HOME.homeState({});                    // what the home shows before the shell answers: the main orb, no sub orbs
 
-/* ---------- the orbs: Brady's water drops (lib/water.js). The board moves them; their skins feel it ---------- */
-const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
-const stage = $('.stage');
-const models = [], phys = [], orbs = [], skins = [], pens = [];
-let press = null, w = 1, h = 1, stamp = 0, phase = 0, info = {};
-let saved = {}; try { saved = JSON.parse(localStorage.getItem('aidinal-map-v4') || '{}') || {}; } catch {}
-const persist = () => { try { localStorage.setItem('aidinal-map-v4', JSON.stringify(saved)); } catch {} };
-const diameter = 96; let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let look = WATER.readLook({}), level = 0, counters = {}, frameId = 0, settle = 0;
-const SPEED_AT_REST = .02, FRAMES_TO_SETTLE = 2, TOP_ROOM = 124, BOTTOM_ROOM = 140, angles = new Map();   // the heading above, the question and hint below
-const LABEL_MAX = 184, LABEL_MIN = 96, LABEL_GAP = 14;                                   // a label's width, and the room between two
-const LABEL_H = 75, HEAD_ROOM = 96, ASK_ROOM = 150, ROW_GAP_MIN = 8;                     // a label's height under its drop; the heading above, the question below
-const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+/* ---------- the water: every drop is Brady's (lib/water.js); the loop runs only while something moves ---------- */
+const GLASS = [143, 163, 176];                 // the main orb's own glass is steel, so orange and mint stay the state's
+const IDLE_RING = .42;                         // the main orb's orange ring while nothing needs you: there, but quiet
+const SPEED = { press: 1, settle: 2 };
+let look = WATER.readLook({}), level = 0, counters = {}, frameId = 0, stamp = 0, phase = 0, settle = 0;
+let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const angles = new Map(), anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+// Every drop on the page: {el (its round box), pen, skin, color, glow, alpha, index, room}. The main orb is drops.main.
+// room is how the glow fits a small drop: its canvas's extent and the glow's gap, width and blur in CSS px.
+const ROOM = Object.freeze({ main: {}, sub: { extent: 2.2, gap: 3, width: 1.6, blur: 8 }, model: { gap: 4, width: 1.8, blur: 10 } });
+const drops = { main: null, subs: new Map(), models: [] };
+const allDrops = () => [drops.main, ...drops.subs.values(), ...drops.models].filter(Boolean);
+function makeDrop(el, canvas, color, index, room = ROOM.main) { return { el, pen: canvas.getContext('2d'), skin: { ...WATER.waterBody(), x: 0, y: 0 }, color, glow: 'idle', alpha: 1, index, room }; }
+function drawDrop(d) {
+  const lv = LOOP.LEVELS[level], diameter = d.el.clientWidth;
+  if (!diameter) return;
+  const o = { diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: d.index, color: d.color, paused, angles: anglesFor(lv.samples), ...(d.room.extent ? { extent: d.room.extent } : {}) };
+  WATER.drawGlow(d.pen, d.skin, d.glow, { ...o, ...d.room, alpha: d.alpha, points: WATER.drawWater(d.pen, d.skin, o) });
+}
+const paint = () => allDrops().forEach(drawDrop);
+function facts() {
+  return { hidden: document.hidden, reducedMotion: paused, dragging: false, working: Object.keys(S.pulls).length > 0 || H.main.glow === 'working',
+    moving: settle > 0, energy: Math.max(0, ...allDrops().map(d => WATER.energy(d.skin))) };
+}
+function run(frames = 0) {
+  settle = Math.max(settle, frames);
+  if (paused || still) { paint(); return; }
+  if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame);
+}
+function frame(now) {
+  const began = performance.now(), opts = { jiggle: look.jiggle };
+  let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; phase += dt / 60;
+  for (const d of allDrops()) { let left = dt; while (left > .001) { const s = Math.min(1, left); d.skin = WATER.stepBody(d.skin, { x: 0, y: 0, dragging: false }, s, opts); left -= s; } }
+  paint(); settle = Math.max(0, settle - 1);
+  const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
+  if (next.log) console.warn(next.log);
+  frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
+}
+// Pressing a drop dents it where it is touched, and letting go lets it ring, as in the water mock.
+function dent(d, e) {
+  const r = d.el.getBoundingClientRect();
+  d.skin = WATER.press(d.skin, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused }); paint(); run(SPEED.press);
+}
+function letGo(d) { d.skin = WATER.release(d.skin, { jiggle: look.jiggle, paused }); paint(); run(SPEED.settle); }
+document.addEventListener('visibilitychange', () => run(SPEED.settle));
+
+/* ---------- the main orb and the sub orbs, from the home.state door ---------- */
+const hint = text => { $('#hint').textContent = text || ''; };
+const tellIf = r => { if (r && r.error) hint(r.error); return r; };
+function paintMain() {
+  const m = H.main;
+  $('#mainName').textContent = m.name; $('#mainSay').textContent = m.say; $('#mainStatus').textContent = m.status; $('#mainStatus').hidden = m.needsCount > 0; $('#mainGo').textContent = m.button;
+  $('#needsCount').textContent = String(m.needsCount); $('#needsCount').classList.toggle('zero', !m.needsCount);
+  $('#mainOrb').setAttribute('aria-label', `${m.name}. ${m.status} ${m.button}.`);
+  drops.main.glow = m.glow === 'idle' ? 'needs' : m.glow; drops.main.alpha = m.glow === 'idle' ? IDLE_RING : 1;
+}
+function subRow(s, i) {
+  const li = node('li'), b = node('button', 'sub ' + s.state), drop = node('span', 'drop'), c = node('canvas'), words = node('span', 'words'), small = node('small');
+  b.type = 'button'; b.dataset.key = s.key; c.setAttribute('aria-hidden', 'true'); drop.append(c);
+  small.append(node('span', 'model', s.model), document.createTextNode(' · '), node('span', 'word', s.word));
+  words.append(node('b', '', s.name), small); b.append(drop, words); li.append(b);
+  b.setAttribute('aria-label', `${s.name}, ${s.model}, ${s.word}. Bring it forward.`);
+  const was = drops.subs.get(s.key), d = makeDrop(drop, c, s.color, i + 4, ROOM.sub);
+  if (was) d.skin = was.skin;
+  d.glow = s.state;
+  b.onpointerdown = e => { if (e.button === 0) dent(d, e); };
+  b.onpointerup = () => letGo(d);
+  b.onclick = () => call('home.orb', { key: s.key }).then(tellIf);
+  return [li, d];
+}
+let subsDrawn = '';
+function paintSubs() {
+  const sig = JSON.stringify(H.subs);
+  $('#subCount').textContent = H.subs.length ? String(H.subs.length) : '';
+  $('#noSubs').hidden = H.subs.length > 0; $('#subs').hidden = !H.subs.length;
+  if (sig === subsDrawn) return;
+  subsDrawn = sig;
+  const rows = H.subs.map(subRow);
+  drops.subs = new Map(rows.map(([, d], i) => [H.subs[i].key, d]));
+  $('#subs').replaceChildren(...rows.map(([li]) => li));
+}
+const ICONS = {
+  account: '<circle cx="8" cy="5.6" r="2.6"/><path d="M2.8 14c.6-2.7 2.7-4.3 5.2-4.3s4.6 1.6 5.2 4.3"/>',
+  preferences: '<path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.7"/><circle cx="10.5" cy="11.5" r="1.7"/>',
+  devices: '<rect x="1.8" y="3" width="9.2" height="6.8" rx="1"/><path d="M1 12.4h11"/><rect x="11.6" y="6" width="3.6" height="7.4" rx=".9"/>',
+  workspace: '<circle cx="5.6" cy="5.8" r="2.1"/><circle cx="11" cy="6.6" r="1.7"/><path d="M1.8 13.4c.5-2.3 2-3.6 3.8-3.6s3.3 1.3 3.8 3.6M10 9.9c1.9-.2 3.6.9 4.2 3.1"/>',
+};
+function paintEntries() {
+  $('#entries').replaceChildren(...H.entries.map(e => {
+    const b = node('button', 'entry'); b.type = 'button'; b.dataset.section = e.section;
+    b.innerHTML = `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[e.id] || ''}</svg>`;
+    b.append(node('b', '', e.label), node('span', '', e.say));
+    b.setAttribute('aria-label', `${e.label} in Settings. ${e.say}`);
+    return b;
+  }));
+}
+function render() { paintMain(); paintSubs(); paintEntries(); paint(); run(SPEED.settle); }
+let reading = null, again = false;
+async function refresh() {
+  if (reading) { again = true; return reading; }
+  reading = call('home.state').then(s => { if (s && s.v === 1 && s.main) { H = s; render(); } });
+  await reading; reading = null;
+  if (again) { again = false; refresh(); }
+}
+const openMain = () => call('home.main').then(tellIf);
+$('#mainGo').onclick = openMain;
+$('#mainOrb').onclick = openMain;
+$('#mainOrb').onpointerdown = e => { if (e.button === 0) dent(drops.main, e); };
+$('#mainOrb').onpointerup = () => letGo(drops.main);
+$('#settings').onclick = () => call('home.settings', {}).then(tellIf);
+$('#entries').addEventListener('click', e => { const b = e.target.closest('button[data-section]'); if (b) call('home.settings', { section: b.dataset.section }).then(tellIf); });
+
+/* ---------- Start a new orb: what each model can do now, from /api/models, else what /api/state says ---------- */
+const models = [], orbs = [];
+let info = {};
 // Sizes and percentages are numbers, set in Consolas; the words around them stay in Segoe UI.
 function setWords(el, text) {
   const parts = String(text).split(/(\d+(?:\.\d+)?\s?(?:GB|MB|%))/);
   el.replaceChildren(...parts.map((part, k) => (k % 2 ? node('span', 'num', part) : part ? document.createTextNode(part) : null)).filter(Boolean));
-}
-function drawDrop(i) {
-  const lv = LOOP.LEVELS[level], state = S.pulls[models[i].id] !== undefined ? 'working' : 'idle';
-  const o = { diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: i, color: models[i].rgb, paused, angles: anglesFor(lv.samples) };
-  WATER.drawGlow(pens[i], skins[i], state, { ...o, points: WATER.drawWater(pens[i], skins[i], o) });
-}
-// The loop runs only while something moves: a drag, a download, or water or orbs still settling.
-function facts() {
-  const speed = Math.max(0, ...phys.map(p => Math.abs(p.vx) + Math.abs(p.vy)));
-  return { hidden: document.hidden, reducedMotion: paused, dragging: !!(press && press.kind === 'drag'), working: Object.keys(S.pulls).length > 0,
-    moving: settle > 0 || speed > SPEED_AT_REST, energy: Math.max(0, ...skins.map(WATER.energy)) };
-}
-function run(frames = 0) {
-  settle = Math.max(settle, frames);
-  if (paused && !still) { stepPhys(1); paint(); return; }   // reduced motion: no frames, but every orb goes where it is put at once
-  if (frameId || still || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame);
-}
-document.addEventListener('visibilitychange', () => run(FRAMES_TO_SETTLE));
-function bounds() { return [diameter / 2 + 14, w - diameter / 2 - 14, TOP_ROOM + diameter / 2, Math.max(TOP_ROOM + diameter / 2, h - BOTTOM_ROOM - diameter / 2)]; }
-function layout(reset = false) {
-  w = stage.clientWidth; h = stage.clientHeight;
-  const [xmin, xmax, ymin, ymax] = bounds(), cols = w < 620 ? 2 : Math.min(5, Math.ceil(Math.sqrt(models.length * 1.9))), rows = Math.ceil(models.length / cols);
-  for (let i = 0; i < models.length; i++) {
-    const p = phys[i], s = saved[models[i].id], col = i % cols, row = Math.floor(i / cols), inRow = Math.min(cols, models.length - row * cols);
-    p.hx = clamp(s ? s[0] * w : xmin + (xmax - xmin) * (col + .5) / inRow, xmin, xmax); p.hy = clamp(s ? s[1] * h : rowY(row, rows, ymin, ymax), ymin, ymax);
-    if (reset || !Number.isFinite(p.x)) { p.x = p.hx; p.y = p.hy; p.vx = p.vy = 0; }
-    orbs[i].style.width = diameter + 'px';
-  }
-  stage.style.setProperty('--label', clamp(Math.floor((xmax - xmin) / cols) - LABEL_GAP, LABEL_MIN, LABEL_MAX) + 'px');
-  fitLabels(); paint(); run(FRAMES_TO_SETTLE);
-}
-// Where a row of drops sits until one is moved: each drop and its label spread evenly between the heading and the
-// question, or, in a window too short for that, the rows shared evenly between the bounds.
-function rowY(row, rows, ymin, ymax) {
-  const unit = diameter + 7 + LABEL_H, gap = (h - HEAD_ROOM - ASK_ROOM - rows * unit) / (rows + 1);
-  if (gap < ROW_GAP_MIN) return ymin + (ymax - ymin) * (row + .5) / rows;
-  return HEAD_ROOM + gap + row * (unit + gap) + diameter / 2;
 }
 // What a model is good at, in two lines of its label at most: a longer one is cut at a word, with three periods.
 function fitGood(el, text) {
@@ -139,32 +311,6 @@ function fitGood(el, text) {
   const words = text.split(' ');
   while (el.scrollHeight > el.clientHeight + 1 && words.length > 1) { words.pop(); el.textContent = words.join(' ').replace(/[\s,;:.]+$/, '') + '...'; }
 }
-function fitLabels() { models.forEach((m, i) => fitGood(orbs[i].querySelector('.good'), infoOf(m).goodAt || m.note || '')); }
-function paint() { phys.forEach((p, i) => { const el = orbs[i]; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; drawDrop(i); }); }
-function stepPhys(dt) {
-  const [xmin, xmax, ymin, ymax] = bounds();
-  for (let i = 0; i < phys.length; i++) {
-    const p = phys[i]; let fx = (p.hx - p.x) * .15, fy = (p.hy - p.y) * .15;
-    for (const q of phys) { if (q === p) continue; let dx = p.x - q.x, dy = p.y - q.y, d = distance(dx, dy); if (d < .01) { dx = i % 2 ? 1 : -1; d = 1; } if (d < diameter + 7) { const f = (diameter + 7 - d) * .19; fx += dx / d * f; fy += dy / d * f; } }
-    if (paused) { p.x = p.hx; p.y = p.hy; p.vx = p.vy = 0; continue; }
-    const ovx = p.vx, ovy = p.vy;
-    p.vx = (p.vx + fx * dt) * Math.pow(.78, dt); p.vy = (p.vy + fy * dt) * Math.pow(.78, dt);
-    p.x = clamp(p.x + p.vx * dt, xmin, xmax); p.y = clamp(p.y + p.vy * dt, ymin, ymax);
-    // speeding up and slowing down shake the skin, as in the water mock
-    skins[i] = WATER.integrateVoice(WATER.integrateSkin(skins[i], (p.vx - ovx) / dt, (p.vy - ovy) / dt, dt, { jiggle: look.jiggle }), dt);
-  }
-}
-function frame(now) {
-  const began = performance.now();
-  let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; if (!paused) phase += dt / 60;
-  while (dt > .001) { const s = Math.min(1, dt); stepPhys(s); dt -= s; }
-  paint(); settle = Math.max(0, settle - 1);
-  const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
-  if (next.log) console.warn(next.log);
-  frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
-}
-
-/* ---------- what each model can do now: /api/models from the models part, else what /api/state says ---------- */
 function guess(m) {
   const up = !!S.ollama.up, disk = S.ollama.disk[m.tag] !== undefined;
   if (m.kind === 'claude') return { connected: true, why: '', download: false };
@@ -188,8 +334,7 @@ function orbWord(m) {
   return m.kind === 'local' ? 'Ollama is off' : 'Not connected';
 }
 
-/* ---------- picking: a connected model goes to the desktop; anything else asks first, or says why ---------- */
-const hint = text => { $('#hint').textContent = text; };
+/* picking: a connected model goes to the desktop; anything else asks first, or says why */
 let askFor = -1, askRun = null;
 function ask(i, say, yes, runIt) {
   askFor = i; askRun = runIt;
@@ -208,20 +353,21 @@ async function pull(i) {
 function choose(i) {
   const m = models[i], it = infoOf(m);
   if (S.pulls[m.id] !== undefined) return hint(m.full + ' is downloading. Pick it again once it says On this computer.');
-  if (it.connected) { window.aidinal.pick(m.id); return undefined; }
+  if (it.connected) { shell.pick(m.id); return undefined; }
   if (it.download) return ask(i, `Download ${m.full}? It is a ${m.size} GB download, and free on this computer once it is here.`, 'Download', () => pull(i));
-  if (m.kind === 'claude' && /signed in/i.test(it.why)) return ask(i, `${it.why} Open ${m.name} to sign in there?`, 'Open to sign in', () => window.aidinal.pick(m.id));
+  if (m.kind === 'claude' && /signed in/i.test(it.why)) return ask(i, `${it.why} Open ${m.name} to sign in there?`, 'Open to sign in', () => shell.pick(m.id));
   return hint(it.why || `${m.full} cannot start on this computer now.`);
 }
 function paintOrbs() {
-  fitLabels();
   models.forEach((m, i) => {
-    const b = orbs[i], it = infoOf(m), word = orbWord(m);
+    const b = orbs[i], it = infoOf(m), word = orbWord(m), d = drops.models[i];
+    fitGood(b.querySelector('.good'), it.goodAt || m.note || '');
     setWords(b.querySelector('small'), word);
     b.classList.toggle('away', !it.connected && S.pulls[m.id] === undefined);
     b.classList.toggle('working', S.pulls[m.id] !== undefined);
     b.classList.toggle('asked', askFor === i);
     b.dataset.connected = it.connected ? '1' : '';
+    d.glow = S.pulls[m.id] !== undefined ? 'working' : 'idle';
     b.setAttribute('aria-label', `${m.full}. ${it.goodAt || m.note || ''} ${it.connected ? 'Pick it to put it on your desktop.' : word + '.'}`.replace(/\s+/g, ' ').trim());
   });
   paint(); run();
@@ -230,43 +376,44 @@ function paintTop() {
   const live = models.filter(m => S.ollama.live[m.tag] !== undefined).map(m => m.name);
   setWords($('#mem'), (S.memory.total ? 'Memory ' + S.memory.used + ' GB of ' + S.memory.total + ' GB' : '') + (live.length ? ' · in memory: ' + live.join(', ') : ''));
 }
-function finish(cancel = false) {
-  if (!press) return; const p = press; press = null; const orb = orbs[p.i], o = phys[p.i]; orb.classList.remove('dragging');
-  // Letting go flicks the drop with the orb's own speed. The board moves the orb, so its skin keeps no speed of its own.
-  skins[p.i] = { ...WATER.release({ ...skins[p.i], vx: o.vx, vy: o.vy }, { jiggle: look.jiggle, paused }), vx: 0, vy: 0 }; paint(); run(FRAMES_TO_SETTLE);
-  if (p.kind === 'drag') { if (cancel) { o.hx = p.homeX; o.hy = p.homeY; } else { saved[models[p.i].id] = [o.hx / w, o.hy / h]; persist(); o.x = o.hx; o.y = o.hy; } run(FRAMES_TO_SETTLE); }
-  else if (!cancel && picking) choose(p.i);
-}
 function build(list) {
-  models.push(...list.map(m => ({ ...m, rgb: [1, 3, 5].map(n => parseInt(m.color.slice(n, n + 2), 16)) })));
+  models.push(...list.map(m => ({ ...m, rgb: [1, 3, 5].map(n => parseInt(String(m.color).slice(n, n + 2), 16) || 0) })));
   models.forEach((m, i) => {
-    const b = node('button', 'orb'), c = node('canvas'); c.setAttribute('aria-hidden', 'true'); const label = node('span'); label.append(node('b', '', m.name), node('span', 'good', ''), node('small', '', '')); b.append(c, label);
-    b.dataset.track = 'aidinal-orb-' + m.id; b.dataset.model = m.id; orbs.push(b); phys.push({ x: NaN, y: NaN, vx: 0, vy: 0 }); $('#nodes').append(b);
-    skins.push({ ...WATER.waterBody(), x: 0, y: 0 }); pens.push(c.getContext('2d'));
-    b.onpointerdown = e => { if (e.button !== 0 || press) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* the pointer let go before it could be held */ }
-      const o = phys[i]; press = { i, id: e.pointerId, sx: e.clientX, sy: e.clientY, x: o.x, y: o.y, homeX: o.hx, homeY: o.hy, kind: 'tap' };
-      const r = b.getBoundingClientRect();   // pressing dents the drop where it is touched
-      skins[i] = WATER.press(skins[i], Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused }); paint(); run(); };
-    b.onpointermove = e => { const p = press; if (!p || p.id !== e.pointerId) return; const dx = e.clientX - p.sx, dy = e.clientY - p.sy; if (p.kind === 'tap' && distance(dx, dy) < 8) return;
-      p.kind = 'drag'; b.classList.add('dragging'); const [xmin, xmax, ymin, ymax] = bounds(); phys[i].hx = clamp(p.x + dx, xmin, xmax); phys[i].hy = clamp(p.y + dy, ymin, ymax); run(); };
-    b.onpointerup = e => { if (press?.id === e.pointerId) finish(); }; b.onpointercancel = e => { if (press?.id === e.pointerId) finish(true); }; b.oncontextmenu = e => e.preventDefault();
+    const b = node('button', 'orb'), drop = node('span', 'drop'), c = node('canvas'), label = node('span');
+    b.type = 'button'; c.setAttribute('aria-hidden', 'true'); drop.append(c);
+    label.append(node('b', '', m.name), node('span', 'good', ''), node('small', '', '')); b.append(drop, label);
+    b.dataset.track = 'aidinal-orb-' + m.id; b.dataset.model = m.id; orbs.push(b); $('#nodes').append(b);
+    const d = makeDrop(drop, c, m.rgb, i, ROOM.model); drops.models.push(d);
+    let pressed = -1;
+    b.onpointerdown = e => { if (e.button !== 0) return; e.preventDefault(); pressed = e.pointerId; dent(d, e); };
+    b.onpointerup = e => { if (pressed !== e.pointerId) return; pressed = -1; letGo(d); if (picking) choose(i); };
+    b.onpointercancel = () => { if (pressed >= 0) { pressed = -1; letGo(d); } };
     b.onclick = e => { if (e.detail === 0 && picking) choose(i); };   // the keyboard picks too
+    b.oncontextmenu = e => e.preventDefault();
   });
 }
-window.addEventListener('blur', () => { if (press) finish(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden) finish(true); });
 
 function listen() {
   const es = new EventSource('/api/events?t=' + T);
   es.onmessage = e => { const d = JSON.parse(e.data); if (d.type !== 'status') return;
     Object.assign(S, { ollama: d.ollama || S.ollama, voice: d.voice || S.voice, pulls: d.pulls || {}, memory: d.memory || S.memory }); paintOrbs(); paintTop(); loadModels(); };
 }
+const POLL_MS = 5000;                          // Needs you and the orbs' states are read again this often while shown
 (async function boot() {
+  drops.main = makeDrop($('#mainOrb'), $('#mainWater'), GLASS, 3);
+  render();
   const s = await api('state');
   Object.assign(S, { ollama: s.ollama || S.ollama, voice: s.voice || {}, pulls: s.pulls || {}, memory: s.memory || {} });
-  look = WATER.readLook(s); build(Array.isArray(s.models) ? s.models : []); layout(true); paintOrbs(); paintTop(); loadModels();
+  look = WATER.readLook(s); build(Array.isArray(s.models) ? s.models : []); paintOrbs(); paintTop(); loadModels();
   if (!picking) hint('Open Covort to pick a model.');
-  new ResizeObserver(() => layout()).observe(stage);
-  if (still) { paused = true; setInterval(() => { stepPhys(1); paint(); }, 120); } else { run(FRAMES_TO_SETTLE); listen(); }
+  new ResizeObserver(() => paintOrbs()).observe($('#nodes'));   // a scrollbar coming or going changes the labels' width too
+  if (shell && shell.on) {
+    shell.on('home.changed', () => refresh());
+    shell.on('look', l => { look = WATER.readLook({ look: l }); run(SPEED.settle); });
+    setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+  }
+  await refresh();
+  if (still) { paused = true; paint(); } else { run(SPEED.settle); listen(); }
 })();
 </script>
 </body>

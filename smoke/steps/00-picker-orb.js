@@ -80,6 +80,12 @@ async function pick(h) {
     h.assert(ctx.kindOf(picker) === 'picker', 'The picker window was not made by the window factory.');
     const count = await h.until(() => h.js(picker, "document.querySelectorAll('.orb').length").catch(() => 0), { what: 'the picker to list the models' });
     h.note(`The picker lists ${count} models.`);
+    // The home leads with the main orb, from the real home.state door through the preload, and reaches Settings.
+    const lead = await h.until(() => h.js(picker, "window.aidinal.call('home.state').then(s => s && s.main ? [s.main.name, s.entries.map(e => e.section).join(' ')].join(', ') : '')"),
+      { what: 'the home to read its state' });
+    h.assert(lead === 'Main orb, account preferences devices workspace', `The home state was: ${lead}`);
+    h.assert(await h.js(picker, "document.querySelector('#mainName').textContent") === 'Main orb', 'The home does not lead with the main orb.');
+    h.note(`The home leads with ${lead}.`);
     await asksBeforeDownload(h, picker, ollama);
     await h.js(picker, `window.aidinal.pick(${JSON.stringify(MODEL)}); 1`);
     const rec = await h.until(() => [...ctx.orbs.values()].find(r => r.id === MODEL), { what: 'the picked orb' });
