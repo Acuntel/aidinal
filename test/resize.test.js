@@ -92,6 +92,25 @@ test('given the work area itself, the dragged corner stays on the display, and t
   assert.deepEqual([edge.width, edge.height], [340, 300], 'a glass already past the edge keeps its smallest size');
 });
 
+test('a glass already running past the work area does not jump smaller when its corner is first moved', () => {
+  // Two displays: the right one's work area starts at x 1920, and the glass straddles the boundary.
+  const right2 = { x: 1920, y: 0, width: 1920, height: 1040 }, straddle = { x: 1735, y: 235, width: 518, height: 518 };
+  assert.equal(R.fromCorner({ start: straddle, corner: 'nw', dx: 1, dy: 0, min: MIN, max: right2 }).width, 518, 'one pixel in snaps back to its own square');
+  const one = R.fromCorner({ start: straddle, corner: 'nw', dx: 20, dy: 0, min: MIN, max: right2 });
+  assert.deepEqual([one.width, one.height], [498, 518], 'twenty pixels in is twenty smaller, not the smallest glass');
+  assert.equal(right(one), right(straddle), 'the opposite corner stays put');
+  const out = R.fromCorner({ start: straddle, corner: 'nw', dx: -60, dy: 0, min: MIN, max: right2 });
+  assert.equal(out.width, 518, 'a corner already off the display does not grow further off it');
+  const back = R.fromCorner({ start: straddle, corner: 'nw', dx: 100, dy: 100, min: MIN, max: right2 });
+  assert.deepEqual([back.width, back.height], [418, 418], 'and it shrinks as far as it is dragged');
+  // One display, the glass moved partly above its top.
+  const area = { x: 0, y: 0, width: 1920, height: 1040 }, high = { x: 600, y: -15, width: 518, height: 518 };
+  const top = R.fromCorner({ start: high, corner: 'nw', dx: 20, dy: 0, min: MIN, max: area });
+  assert.deepEqual([top.width, top.height, top.y], [498, 518, -15], 'moving a top grip sideways keeps the height it had');
+  const se = R.fromCorner({ start: high, corner: 'se', dx: 40, dy: 40, min: MIN, max: area });
+  assert.deepEqual([se.width, se.height], [558, 558], 'the corner on the display still grows as far as the display goes');
+});
+
 test('fromCorner answers a plain sentence for what it cannot read, and treats a bad move as none', () => {
   for (const start of [null, {}, { x: 0, y: 0, width: -5, height: 10 }, { x: NaN, y: 0, width: 10, height: 10 }, 'bounds']) {
     const out = R.fromCorner({ start, corner: 'se', dx: 1, dy: 1, min: MIN, max: MAX });
