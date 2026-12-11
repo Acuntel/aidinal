@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <title>Main orb</title>
 <style>
-  /* The main orb. Its window is the size of the orb and see-through; only the circle takes clicks. The glass is Brady's
-     water (lib/water.js), drawn round a dark face that holds two things: Needs you, and the chat. The glow is the
-     state: orange when something needs you, mint while the main orb works on a message, white while it listens. */
+  /* The main orb. Its window is the size of the orb and see-through; only the glass and its corner grips take clicks.
+     It is open, so it is a square of Brady's water (lib/water.js) by default and a rectangle once a corner is dragged,
+     laid out from its own window size, round a dark face that holds two things: Needs you, and the chat. The glow is
+     the state: orange when something needs you, mint while the main orb works on a message, white while it listens. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
-  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:512px; --x:1.13; caret-color:#c2efd0; }
+  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; caret-color:#c2efd0;
+         --w:512px; --h:512px; --round:28px; --band:23px; --face-round:5px; --cw:620px; --ch:620px; }
   body.test { background:#1b2a3a; }
   button, input, select { font:inherit; color:inherit; }
   button { cursor:pointer; background:none; border:0; padding:0; }
@@ -17,23 +19,47 @@
   ::selection { background:#3b5346; color:#fff; }
   [hidden] { display:none !important; }
 
-  .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); cursor:grab; }
+  .blob { position:absolute; left:50%; top:50%; width:var(--w); height:var(--h); margin:calc(var(--h) / -2) 0 0 calc(var(--w) / -2); border-radius:var(--round); cursor:grab; }
   /* the main orb's own mark, the same on the Covort home: a steel double rim just past its glow line, on no other orb.
-     It is no state colour, so the glow alone says working or needs you. */
-  .blob { --main-rim: rgba(208, 224, 233, .78); --main-rim-soft: rgba(208, 224, 233, .3); --rim-gap: 14px; }
-  .blob::before { content:""; position:absolute; inset:calc(var(--rim-gap) * -1); border-radius:50%; border:1.5px solid var(--main-rim); outline:1px solid var(--main-rim-soft); outline-offset:3px; pointer-events:none; }
+     It is no state colour, so the glow alone says working or needs you. Round the open glass it is a rounded rectangle
+     whose corner keeps the glass's own curve, the rim gap further out. */
+  .blob { --main-rim: rgba(208, 224, 233, .78); --main-rim-soft: rgba(208, 224, 233, .3); --rim-gap: 14px;
+          --arm-round: calc(var(--round) + var(--rim-gap)); --arm: calc(var(--round) + var(--rim-gap) + 18px); --grip-mark: rgba(238, 248, 242, .94); }
+  .blob::before { content:""; position:absolute; inset:calc(var(--rim-gap) * -1); border-radius:calc(var(--round) + var(--rim-gap)); border:1.5px solid var(--main-rim); outline:1px solid var(--main-rim-soft); outline-offset:3px; pointer-events:none; }
   .blob.dragging { cursor:grabbing; }
-  /* the water is drawn larger than the glass so its waves and glow have room; one soft shadow beneath it */
-  .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x)); margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2);
+  /* the water is drawn larger than the glass (its margin on each side, from lib/water.js) so its waves and glow have
+     room; one soft shadow beneath it */
+  .water { position:absolute; left:50%; top:50%; width:var(--cw); height:var(--ch); margin:calc(var(--ch) / -2) 0 0 calc(var(--cw) / -2);
            pointer-events:none; filter:drop-shadow(0 12px 14px #040e1799); }
-  .face { position:absolute; inset:4.5%; border-radius:50%; overflow:hidden; cursor:default;
-          background:radial-gradient(circle at 50% 34%, #142019 0%, #0b100f 58%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), inset 0 10px 40px rgba(0,0,0,.55); }
-  .inner { position:absolute; left:11.5%; right:11.5%; top:6.5%; bottom:9%; display:flex; flex-direction:column; min-height:0; }
+  .face { position:absolute; inset:var(--band); border-radius:var(--face-round); overflow:hidden; cursor:default;
+          background:radial-gradient(ellipse at 50% 30%, #142019 0%, #0b100f 58%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), inset 0 10px 40px rgba(0,0,0,.55); }
+  .inner { position:absolute; inset:16px 20px 16px; display:flex; flex-direction:column; min-height:0; container:inner / inline-size; }
 
-  /* the head: the name, the space it shows, and in a workspace whose orbs */
-  .head { flex:none; display:flex; flex-direction:column; align-items:center; gap:7px; padding-bottom:14px; cursor:grab; }
-  .title { margin:0; font:normal 21px/1.1 Georgia,serif; letter-spacing:-.02em; }
-  .where { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
+  /* the four corner grips: a 20 px hit area on each corner of the glass. On hover, and while one is dragged, the rim's
+     corner lights as an L, so the corner reads as the handle */
+  .grip { position:absolute; z-index:2; width:20px; height:20px; touch-action:none; }
+  .grip[data-corner="nw"] { left:-12px; top:-12px; cursor:nwse-resize; }
+  .grip[data-corner="ne"] { right:-12px; top:-12px; cursor:nesw-resize; }
+  .grip[data-corner="sw"] { left:-12px; bottom:-12px; cursor:nesw-resize; }
+  .grip[data-corner="se"] { right:-12px; bottom:-12px; cursor:nwse-resize; }
+  .grip::after { content:""; position:absolute; width:var(--arm); height:var(--arm); border:0 solid var(--grip-mark); opacity:0; pointer-events:none;
+                 filter:drop-shadow(0 0 3px rgba(208, 224, 233, .55)); transition:opacity .18s cubic-bezier(.16, 1, .3, 1); }
+  .grip[data-corner="nw"]::after { left:-2px; top:-2px; border-left-width:2px; border-top-width:2px; border-top-left-radius:var(--arm-round); }
+  .grip[data-corner="ne"]::after { right:-2px; top:-2px; border-right-width:2px; border-top-width:2px; border-top-right-radius:var(--arm-round); }
+  .grip[data-corner="sw"]::after { left:-2px; bottom:-2px; border-left-width:2px; border-bottom-width:2px; border-bottom-left-radius:var(--arm-round); }
+  .grip[data-corner="se"]::after { right:-2px; bottom:-2px; border-right-width:2px; border-bottom-width:2px; border-bottom-right-radius:var(--arm-round); }
+  .grip:hover::after, .grip.on::after { opacity:1; }
+
+  /* the head row along the top: Home, the name, the space it shows (and in a workspace whose orbs), and Hide. The
+     space sits under the name until the glass is wide enough to hold them in one row */
+  .head { flex:none; display:grid; grid-template-columns:22px minmax(0, 1fr) 22px; grid-template-areas:"home title hide" "where where where"; align-items:center;
+          column-gap:10px; row-gap:8px; padding-bottom:14px; cursor:grab; }
+  .title { grid-area:title; min-width:0; margin:0; text-align:center; font:normal 21px/1.1 Georgia,serif; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .where { grid-area:where; min-width:0; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
+  @container inner (min-width: 540px) {
+    .head { grid-template-columns:22px auto minmax(0, 1fr) 22px; grid-template-areas:"home title where hide"; column-gap:14px; }
+    .title { text-align:left; }
+  }
   .space { appearance:none; -webkit-appearance:none; cursor:pointer; padding:4px 26px 5px 12px; border-radius:12px; border:1px solid #33463d; color:#d5e0d9; font-size:12px;
            background:#0d1513 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23b4c9bc' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 10px center; }
   .space:hover { border-color:#6f8f80; }
@@ -42,10 +68,10 @@
   .views button { padding:4px 12px 5px; border-radius:13px; font-size:12px; line-height:1.3; color:#9fb4ac; }
   .views button:hover { color:#eef2ed; }
   .views button[aria-pressed="true"] { background:#c2efd0; color:#13221a; }
-  .hide { position:absolute; right:21%; top:7.4%; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
+  .hide { grid-area:hide; width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
   .hide:hover { border-color:#b9f4cf; color:#eef2ed; }
   /* Home: back to the Covort home, which lists every orb and opens Settings; it mirrors the hide button */
-  .home { position:absolute; left:21%; top:7.4%; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
+  .home { grid-area:home; width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
   .home:hover { border-color:#b9f4cf; color:#eef2ed; }
 
   /* Needs you: one line per thing that waits for the person, each with its buttons. It has the room first, and all of
@@ -93,8 +119,8 @@
   .say { flex:none; margin:12px 0 0; color:#8fa59a; font-size:11.5px; line-height:1.3; text-align:center; overflow-wrap:anywhere; }
   .say:empty { display:none; }
   .say.bad { color:#ffa9a0; }
-  /* the box stands apart from the chat; what the page says about it sits just above it */
-  .box { flex:none; align-self:center; width:84%; margin-top:12px; padding:8px 14px; border-radius:16px; border:1px solid #33463d; background:rgba(255,255,255,.04); color:#eef2ed;
+  /* the box stands apart from the chat, along the bottom; what the page says about it sits just above it */
+  .box { flex:none; align-self:stretch; margin-top:12px; padding:8px 14px; border-radius:16px; border:1px solid #33463d; background:rgba(255,255,255,.04); color:#eef2ed;
          user-select:text; -webkit-user-select:text; }
   .say:not(:empty) + .box { margin-top:6px; }
   .box:hover { border-color:#4a6357; }
@@ -107,6 +133,9 @@
   <div class="face" id="face">
     <div class="inner">
       <header class="head" id="head">
+        <button class="home" id="home" type="button" aria-label="Open the Covort home, with every orb and Settings." title="Open the Covort home, with every orb and Settings.">
+          <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="M1.5 5.2L5.5 1.8l4 3.4M2.6 4.4v5h5.8v-5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        </button>
         <h1 class="title">Main orb</h1>
         <div class="where">
           <select class="space" id="space" aria-label="The space the main orb shows"></select>
@@ -115,6 +144,9 @@
             <button type="button" data-view="mine" aria-pressed="false">Only mine</button>
           </div>
         </div>
+        <button class="hide" id="hide" type="button" aria-label="Hide the main orb. The tray icon brings it back." title="Hide the main orb. The tray icon brings it back.">
+          <svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true"><path d="M0 1h10" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
       </header>
       <section class="asks" aria-labelledby="asksHead">
         <h2 id="asksHead">Needs you <span class="count zero" id="count">0</span></h2>
@@ -125,13 +157,11 @@
       <p class="say" id="say" role="status"></p>
       <input class="box" id="box" maxlength="4000" autocomplete="off" spellcheck="true" aria-label="A message for the main orb. Enter sends it.">
     </div>
-    <button class="home" id="home" type="button" aria-label="Open the Covort home, with every orb and Settings." title="Open the Covort home, with every orb and Settings.">
-      <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="M1.5 5.2L5.5 1.8l4 3.4M2.6 4.4v5h5.8v-5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-    </button>
-    <button class="hide" id="hide" type="button" aria-label="Hide the main orb. The tray icon brings it back." title="Hide the main orb. The tray icon brings it back.">
-      <svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true"><path d="M0 1h10" stroke="currentColor" stroke-width="1.6"/></svg>
-    </button>
   </div>
+  <span class="grip" data-corner="nw" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
+  <span class="grip" data-corner="ne" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
+  <span class="grip" data-corner="sw" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
+  <span class="grip" data-corner="se" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
 </div>
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
@@ -145,26 +175,41 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 if (new URLSearchParams(location.search).has('test')) document.body.classList.add('test');
 let H = null, drawn = {}, sayTimer = 0;
 
-/* ---------- the water: Brady's drop as an open orb's ring, round the face. It shakes when dragged and moves with your voice ---------- */
+/* ---------- the water: Brady's water as an open square (a rectangle once a corner is dragged), round the face. It shakes
+   when dragged and moves with your voice ---------- */
 const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const MARGIN = 34;                    // the room round the glass for its waves and glow, in the window's own pixels
+const MARGIN = 34;
+const LEAST = 200;
+const FACE_LEAST = 4;
 const GLASS = [143, 163, 176];        // the main orb's own glass is steel, so orange and mint stay the state's
 let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
-let diameter = 512, view = WATER.orbView({ open: true, look, diameter, side: 580 }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0;
+let view = WATER.boxView({ look, w: 512, h: 512 }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0;
 const angles = new Map();
 const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
 const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
 const glowNow = () => (listening ? 'listening' : H && H.glow === 'needs' ? 'needs' : H && H.busy ? 'working' : 'idle');
+// The glass from the window's size: the window less MARGIN px on each side (the room for its rim ring, its waves and its
+// glow; hub.js makes the window that much larger), never smaller than LEAST px a side.
+function glassOf(width, height) {
+  return { w: Math.max(LEAST, Math.round(width - 2 * MARGIN)), h: Math.max(LEAST, Math.round(height - 2 * MARGIN)) };
+}
+// How the page lays itself out in a window this size: the glass's box of water (lib/water.js boxView), the band of
+// water round the face, the face's corner (the glass's less the band, at least FACE_LEAST px), and the canvas's CSS
+// size, the glass with the water's margin on each side.
+function layoutOf(width, height, l) {
+  const g = glassOf(width, height), v = WATER.boxView({ look: l, w: g.w, h: g.h }), band = WATER.bandOf(g.w, g.h);
+  return { view: v, band, faceRound: Math.max(FACE_LEAST, v.box.round - band), canvas: { w: g.w + 2 * v.margin, h: g.h + 2 * v.margin } };
+}
 function sizeWater() {
-  const side = Math.min(innerWidth, innerHeight);
-  diameter = Math.max(200, side - 2 * MARGIN);
-  view = WATER.orbView({ open: true, look, diameter, side });
-  document.body.style.setProperty('--d', diameter + 'px'); document.body.style.setProperty('--x', String(view.extent));
+  const l = layoutOf(innerWidth, innerHeight, look), px = { '--w': l.view.box.w, '--h': l.view.box.h, '--round': l.view.box.round, '--band': l.band,
+    '--face-round': l.faceRound, '--cw': l.canvas.w, '--ch': l.canvas.h };
+  view = l.view;
+  Object.entries(px).forEach(([k, v]) => document.body.style.setProperty(k, v + 'px'));
   draw();
 }
 function draw() {
-  const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 3, color: GLASS, paused: still(), angles: anglesFor(lv.samples) };
+  const lv = LOOP.LEVELS[level], o = { ...view, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 3, color: GLASS, paused: still(), angles: anglesFor(lv.samples) };
   WATER.drawGlow(pen, drop, glowNow(), { ...o, points: WATER.drawWater(pen, drop, o) });
 }
 const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: !!(H && H.busy), energy: WATER.energy(drop) });
@@ -318,21 +363,34 @@ $('#box').addEventListener('keydown', async e => {
   refresh();
 });
 
-/* ---------- the window: drag the rim or the head to move it; hold still anywhere in the circle to talk, except on a control.
-   Pressing the lists or the chat and moving scrolls or selects, as before. Outside the circle clicks go to what is behind ---------- */
+/* ---------- the window: drag the rim or the head to move it; hold still anywhere on it to talk, except on a control.
+   Pressing the lists or the chat and moving scrolls or selects, as before. Outside it clicks go to what is behind ---------- */
 let press0 = null, moveDx = 0, moveDy = 0, movePending = false;
-const NOT_BUBBLE = '.views, .reply';
+const NOT_BUBBLE = '.views, .reply, .grip';
+const SLOP = 10;
+const GRIP = Object.freeze({ half: 10, out: 2 });
+const GRIPS = Object.freeze([['nw', -1, -1], ['ne', 1, -1], ['sw', -1, 1], ['se', 1, 1]]);
 function sendMove() { movePending = false; const dx = moveDx, dy = moveDy; moveDx = moveDy = 0; if (dx || dy) call('hub.move', { dx, dy }); }
 // A press on a scroll bar is the scroll bar's: past the element's own width or height.
 const onScrollbar = e => e.target instanceof Element && e.target.clientWidth > 0 && (e.offsetX > e.target.clientWidth || e.offsetY > e.target.clientHeight);
-function inCircle(e) { const r = blob.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) <= r.width / 2; }
+// The corner whose grip holds (x, y), in CSS px from the glass's middle, or '': each grip is GRIP.half px each way
+// round a point GRIP.out px past the glass's corner, as the grips are drawn.
+function gripAt(x, y, box) {
+  const hit = GRIPS.find(([, sx, sy]) => Math.abs(x - sx * (box.w / 2 + GRIP.out)) <= GRIP.half && Math.abs(y - sy * (box.h / 2 + GRIP.out)) <= GRIP.half);
+  return hit ? hit[0] : '';
+}
+// Whether the main orb takes a pointer at (x, y) from the glass's middle: on its glass grown by SLOP px, or on a grip.
+function takes(x, y, box) {
+  return WATER.inBox(x, y, box, SLOP) || gripAt(x, y, box) !== '';
+}
+function fromMiddle(e) { const r = blob.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; }
 blob.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || press0 || VOICE.onControl(e.target) || e.target.closest(NOT_BUBBLE) || onScrollbar(e) || !inCircle(e)) return;
+  const [x, y] = fromMiddle(e);
+  if (e.button !== 0 || press0 || sizing || VOICE.onControl(e.target) || e.target.closest(NOT_BUBBLE) || onScrollbar(e) || !WATER.inBox(x, y, view.box, 0)) return;
   const inside = !!e.target.closest('#face') && !e.target.closest('#head');
   if (!inside) {
     e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ }
-    const r = blob.getBoundingClientRect();
-    drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
+    drop = WATER.press(drop, Math.atan2(y, x), { jiggle: look.jiggle, paused: still() }); run();
   }
   const p = press0 = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
   p.timer = setTimeout(() => talk(p), 450);
@@ -354,17 +412,52 @@ function letGo(cancel) {
   if (p.kind === 'voice') { voice.release(); hear(false); p.cancel = cancel; if (p.rec && p.rec.state === 'recording') p.rec.stop(); }
 }
 window.addEventListener('pointerup', e => { if (press0 && press0.id === e.pointerId) letGo(false); });
-window.addEventListener('pointercancel', () => letGo(true));
-window.addEventListener('blur', () => letGo(true));
+window.addEventListener('pointercancel', () => { letGo(true); endSize(); });
+window.addEventListener('blur', () => { letGo(true); endSize(); });
 if (shell) {
   let out = true;
   window.addEventListener('mousemove', e => {
-    const r = blob.getBoundingClientRect(), o = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > r.width / 2 + 10;
-    if (o !== out && !press0) { out = o; call('hub.through', { on: o }); }
+    const [x, y] = fromMiddle(e), o = !takes(x, y, view.box);
+    if (o !== out && !press0 && !sizing) { out = o; call('hub.through', { on: o }); }
   });
 }
 
-/* ---------- holding still anywhere in the circle talks: the words land in the open answer box or the message box ---------- */
+/* ---------- the corners: drag a grip to resize from the opposite corner; the shell sets the bounds and the page lays itself
+   out again from its new size. Each drag message is the whole way since the press (Shift keeps it square), at most one
+   a frame; a double-click on a grip makes it square ---------- */
+let sizing = null, sizePending = false;
+// Sends where the grip is now, unless that was sent already.
+function sendSize() {
+  sizePending = false;
+  const s = sizing, now = s ? [s.dx, s.dy, s.square] : null;
+  if (!s || (!s.dx && !s.dy) || now.every((v, i) => v === s.sent[i])) return;
+  sizing = { ...s, sent: now };
+  call('hub.resize.drag', { dx: s.dx, dy: s.dy, square: s.square });
+}
+function endSize() {
+  const s = sizing; if (!s) return;
+  sendSize(); sizing = null; s.grip.classList.remove('on');
+  call('hub.resize.end');
+}
+document.querySelectorAll('.grip').forEach(grip => {
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || press0 || sizing) return;
+    e.preventDefault(); e.stopPropagation();
+    try { grip.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ }
+    sizing = { id: e.pointerId, grip, sx: e.screenX, sy: e.screenY, dx: 0, dy: 0, square: e.shiftKey, sent: [0, 0, e.shiftKey] };
+    grip.classList.add('on');
+    call('hub.resize.start', { corner: grip.dataset.corner });
+  });
+  grip.addEventListener('dblclick', e => { e.preventDefault(); e.stopPropagation(); call('hub.resize.square'); });
+});
+window.addEventListener('pointermove', e => {
+  const s = sizing; if (!s || s.id !== e.pointerId) return;
+  sizing = { ...s, dx: e.screenX - s.sx, dy: e.screenY - s.sy, square: e.shiftKey };
+  if (!sizePending) { sizePending = true; requestAnimationFrame(sendSize); }
+});
+window.addEventListener('pointerup', e => { if (sizing && sizing.id === e.pointerId) endSize(); });
+
+/* ---------- holding still anywhere on it talks: the words land in the open answer box or the message box ---------- */
 async function transcribe(b) {
   const pcm = await VOICE.pcmOf(b);
   const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm }) });

@@ -500,7 +500,8 @@ test('the main orb\'s window comes from the factory, is the orb\'s size, keeps i
   assert.equal(hub.show(), win, 'one window');
   await S.doors.run('hub.move', { dx: 40, dy: -20 }, { kind: 'hub' });
   await S.doors.run('hub.settle', null, { kind: 'hub' });
-  assert.deepEqual(disk(dir).pos, { cx: 840, cy: 430 });
+  const pos = disk(dir).pos;
+  assert.deepEqual([pos.cx, pos.cy], [840, 430], 'its middle is kept (its size beside it: test/main-orb-size.test.js)');
   await S.doors.run('hub.through', { on: false }, { kind: 'hub' });
   assert.deepEqual(win.ignore[win.ignore.length - 1], [false, { forward: true }]);
   await S.doors.run('hub.through', { on: true }, { kind: 'hub' });

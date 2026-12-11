@@ -238,6 +238,7 @@ tailscale serve --https=8443 off
 | `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
 | `test/main-orb-part.test.js` | The main orb in the shell. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
+| `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |

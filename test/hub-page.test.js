@@ -110,6 +110,92 @@ test('Everyone and Only mine hold their words 4 px or more inside their pill, an
   assert.ok(outer >= trackHeight / 2, `the track is ${trackHeight} px tall with a ${outer} px radius, so its ends are not round`);
 });
 
+// ---------- the open square: laid out from the window's size, its corners, and what takes a click ----------
+const WATER = require('../lib/water.js');
+const LOOK = WATER.readLook({});
+
+// The page's constant, by its name, as written: const NAME = ...;
+function pageConst(name) {
+  const found = new RegExp(`^const ${name} = [^\\n]*;$`, 'm').exec(PAGE);
+  assert.ok(found, `hub.html has const ${name}`);
+  return found[0];
+}
+// The page's own layout and hit tests, run here with lib/water.js as the page loads it.
+function pageGeometry() {
+  const source = [...['MARGIN', 'LEAST', 'FACE_LEAST', 'SLOP', 'GRIP', 'GRIPS'].map(pageConst), ...['glassOf', 'layoutOf', 'gripAt', 'takes'].map(pageFunction),
+    'this.out = { glassOf, layoutOf, gripAt, takes };'].join('\n');
+  const sandbox = { WATER };
+  vm.runInNewContext(source, sandbox);
+  return sandbox.out;
+}
+
+test('the glass is the window less 34 px on each side, square by default, and the page lays its water and face out from it', () => {
+  const { glassOf, layoutOf } = pageGeometry();
+  assert.deepEqual({ ...glassOf(580, 580) }, { w: 512, h: 512 }, 'the 580 window holds today\'s 512 glass, now a square');
+  assert.deepEqual({ ...glassOf(828, 588) }, { w: 760, h: 520 }, 'a rectangle after a corner drag');
+  assert.deepEqual({ ...glassOf(90, 120) }, { w: 200, h: 200 }, 'never smaller than 200 px a side');
+  for (const [w, h] of [[580, 580], [828, 588], [488, 448], [1600, 900]]) {
+    const l = layoutOf(w, h, LOOK), g = glassOf(w, h), want = WATER.boxView({ look: LOOK, w: g.w, h: g.h });
+    assert.deepEqual(JSON.parse(JSON.stringify(l.view)), JSON.parse(JSON.stringify(want)), `${w} by ${h}: the water is lib/water.js's box`);
+    assert.equal(l.band, WATER.bandOf(g.w, g.h));
+    assert.equal(l.faceRound, Math.max(4, want.box.round - l.band), 'the face\'s corner is the glass\'s less the band, at least 4 px');
+    assert.deepEqual({ ...l.canvas }, { w: g.w + 2 * want.margin, h: g.h + 2 * want.margin }, 'the canvas is the glass and its margin on each side');
+  }
+  const square = layoutOf(580, 580, LOOK);
+  assert.deepEqual([square.view.box.w, square.view.box.h, square.view.box.round, square.band, square.faceRound], [512, 512, 28, 23, 5]);
+});
+
+test('a corner grip is a 20 px hit area on each corner of the glass, and nowhere else', () => {
+  const { gripAt } = pageGeometry();
+  const box = { w: 760, h: 520, round: 28 }, x = box.w / 2, y = box.h / 2;
+  assert.equal(gripAt(x + 2, y + 2, box), 'se');
+  assert.equal(gripAt(-x - 2, -y - 2, box), 'nw');
+  assert.equal(gripAt(x + 2, -y - 2, box), 'ne');
+  assert.equal(gripAt(-x - 2, y + 2, box), 'sw');
+  assert.equal(gripAt(x + 12, y + 12, box), 'se', 'its outer edge');
+  assert.equal(gripAt(x - 8, y - 8, box), 'se', 'its inner edge');
+  for (const [px, py] of [[x + 13, y], [x - 9, y - 9], [0, 0], [x, 0], [0, y + 2]]) assert.equal(gripAt(px, py, box), '', `${px}, ${py}`);
+});
+
+test('the glass and 10 px round it take a click, and so do the grips; past that, clicks fall through to what is behind', () => {
+  const { takes } = pageGeometry();
+  const box = { w: 512, h: 512, round: 28 }, x = box.w / 2, y = box.h / 2;
+  assert.equal(takes(0, 0, box), true, 'the middle');
+  assert.equal(takes(x + 10, 0, box), true, 'within 10 px of a side');
+  assert.equal(takes(x + 11, 0, box), false, 'past 10 px of a side');
+  assert.equal(takes(0, -y - 11, box), false);
+  assert.equal(takes(x, y, box), true, 'the corner of the box, outside the rounded glass, is its grip');
+  assert.equal(takes(x + 13, y + 13, box), false, 'past the grip');
+});
+
+test('an open main orb is a rounded rectangle: its rim ring, face, Home and Hide follow the corner, and four grips show the resize cursors', () => {
+  assert.doesNotMatch(PAGE, /\bcircle\b/i, 'no circle in the page, its words or its drawing');
+  assert.doesNotMatch(PAGE, /inCircle|orbView/, 'the hit test and the water are the box\'s');
+  assert.match(rule('.blob::before')['border-radius'], /var\(--round\)/, 'the main rim ring is a rounded rectangle round the glass');
+  assert.equal(rule('.face')['border-radius'], 'var(--face-round)');
+  assert.equal(rule('.face').inset, 'var(--band)', 'the face is the glass inset by the band');
+  for (const sel of ['.home', '.hide']) assert.equal(rule(sel)['border-radius'], '7px', `${sel} is a rounded square`);
+  for (const sel of ['.blob', '.face', '.home', '.hide']) assert.notEqual(rule(sel)['border-radius'], '50%', sel);
+  const grips = [...PAGE.matchAll(/<span class="grip" data-corner="(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual(grips, ['nw', 'ne', 'sw', 'se']);
+  for (const [corner, cursor] of [['nw', 'nwse-resize'], ['se', 'nwse-resize'], ['ne', 'nesw-resize'], ['sw', 'nesw-resize']]) {
+    assert.equal(rule(`.grip[data-corner="${corner}"]`).cursor, cursor, corner);
+  }
+  assert.equal(rule('.grip').width, '20px');
+  assert.equal(rule('.grip').height, '20px');
+  assert.match(rule('.grip::after').opacity, /^0$/, 'the corner mark shows only on hover');
+  assert.ok(/\.grip:hover::after/.test(STYLE), 'the corner mark shows on hover');
+});
+
+test('the page drags a grip through the resize doors, at most once a frame, and a double-click makes it square', () => {
+  const s = (/<script>\r?\n([^]*?)<\/script>/.exec(PAGE) || [])[1] || '';
+  for (const name of ['hub.resize.start', 'hub.resize.drag', 'hub.resize.end', 'hub.resize.square']) assert.ok(s.includes(`'${name}'`), name);
+  assert.match(pageFunction('sendSize'), /call\('hub\.resize\.drag', \{ dx: [^,]+, dy: [^,]+, square: /, 'each drag is the whole way since the press, and Shift');
+  assert.match(s, /requestAnimationFrame\(sendSize\)/, 'a drag message waits for the next frame');
+  assert.match(s, /addEventListener\('dblclick'[^\n]*hub\.resize\.square/, 'a double-click on a grip makes it square');
+  assert.match(s, /window\.addEventListener\('resize', sizeWater\)/, 'the page lays itself out again from its new size');
+});
+
 test('the head, Needs you, the chat and the box stand apart, with less space under a heading than above it', () => {
   const head = px('padding-bottom', '.head'), rule0 = sides('margin', '.rule'), boxTop = px('margin-top', '.box');
   assert.ok(head >= 12, `the head is ${head} px above Needs you`);

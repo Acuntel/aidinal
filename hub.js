@@ -1,5 +1,6 @@
 // The main orb (the Updates orb). It holds two things: the Needs you list and the chat with it. Its window is the size
-// of the orb, from the window factory, and only its circle takes clicks. It runs Claude Code one message at a time
+// of the orb, from the window factory: a square by default, a rectangle once a corner of its glass is dragged, and only
+// the glass (and its corner grips) takes clicks. It runs Claude Code one message at a time
 // (claude -p, streamed), on its own account, and a message sent while its turn runs waits and goes when the turn ends.
 // It runs inside the desktop shell (main.js), which shares its context (ctx) and its orbs with it, and it gives ctx.hub
 // (formats.md "Main orb chat"). Parts start after it, so every ctx member a part adds is looked up when it is used.
@@ -15,12 +16,19 @@ const usageLib = require('./lib/usage');
 const needsLib = require('./lib/needs');
 const suggest = require('./lib/suggest');
 const settingsModel = require('./lib/settings-model');
+const resize = require('./lib/resize');
 const { isFullSentence, plain } = require('./lib/copy');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
-const SIDE = 580;                          // the window's side; hub.html draws the glass and its water inside it
-const EDGE = SIDE / 4;                     // the orb stays at least this far inside the screen
+const SIDE = 580;                          // the window's side by default, a square; hub.html draws the glass inside it
+const ROOM = 34;                           // px between the window's edge and the glass, for its water and rim (hub.html MARGIN)
+const EDGE = SIDE / 4;                     // the orb's middle stays at least this far inside the screen
+// The window round the main orb's smallest glass (lib/resize.js LIMITS.hub).
+const MIN = Object.freeze({ w: resize.LIMITS.hub.min.w + 2 * ROOM, h: resize.LIMITS.hub.min.h + 2 * ROOM });
+const WINDOW = Object.freeze({ side: SIDE, room: ROOM, min: MIN });
+const CORNERS = Object.freeze(['nw', 'ne', 'sw', 'se']);
 const MOVE_MAX = 4000;
+const DRAG_MAX = 16384;                    // px a corner may be dragged since its press
 const CHAT_SHOWN = 40;
 const NEEDS_SHOWN = 60;
 const MODEL = 'claude-fable-5-2';
@@ -42,6 +50,9 @@ const SAY = Object.freeze({
   noMail: 'The workspace part is not running, so notes cannot be written.',
   notSaved: 'Covort cannot save settings here.',
   numbers: 'A move needs two numbers.',
+  corner: 'A resize starts at one of the four corners: nw, ne, sw or se.',
+  drag: 'A corner drag needs two numbers.',
+  square: 'Keeping it square is either true or false.',
   sentence: 'Write one full sentence of at most 140 characters, such as: Sonnet needs your eyes on the login page.',
   hidden: 'The words hold a control or hidden character, so nothing was sent.',
   command: 'Words that start with an exclamation mark or a slash run as a command in Claude Code, so nothing was sent.',
@@ -79,7 +90,7 @@ module.exports = function startHub(S) {
   // paused is null until a saved usage-limit line was looked for; turn is the running turn's message, its space and
   // account; written is the space each waiting or running message was written in (memory only).
   const hub = { win: null, busy: false, child: null, ready: false, paused: null, turn: null, quitting: false, written: {}, usage: { at: 0, windows: [] },
-    briefs: [], commands: {}, told: false, needsHeard: false };
+    briefs: [], commands: {}, told: false, needsHeard: false, size: null, resizing: null };
 
   // ---------- what the shell knows now ----------
   const config = () => (isObj(S.config) ? S.config : {});
@@ -502,17 +513,25 @@ module.exports = function startHub(S) {
     try { return fn(b); } catch (e) { return { error: `The ${cmd} command could not finish (${why(e)}).` }; }
   }
 
-  // ---------- the window: the orb's size, from the factory, where it was left; outside the circle clicks fall through ----------
+  // ---------- the window: the orb's size, from the factory, where it was left; outside the glass clicks fall through ----------
   function areaNear(pos) {
     const point = pos ? { x: Math.round(pos.cx), y: Math.round(pos.cy) } : null;
     const d = point && typeof screen.getDisplayNearestPoint === 'function' ? callSafe(() => screen.getDisplayNearestPoint(point), null) : null;
     return (d || screen.getPrimaryDisplay()).workArea;
   }
+  const middleOf = b => ({ cx: b.x + b.width / 2, cy: b.y + b.height / 2 });
+  const sizeOfArea = area => ({ w: area.width, h: area.height });
+  // The size the window opens at: the one it was left at in this run, else the one kept beside its place (an old place
+  // with none is today's square), held between the window round the smallest glass and the work area.
+  function sizeIn(area) {
+    const held = resize.within(hub.size || resize.sizeFrom(chat.meta().pos, SIDE), { min: MIN, max: sizeOfArea(area) });
+    return held.error ? { w: SIDE, h: SIDE } : held;
+  }
   function placeFor() {
-    const pos = chat.meta().pos, area = areaNear(pos);
+    const pos = chat.meta().pos, area = areaNear(pos), size = sizeIn(area);
     const cx = pos ? clamp(pos.cx, area.x + EDGE, area.x + area.width - EDGE) : area.x + area.width / 2;
     const cy = pos ? clamp(pos.cy, area.y + EDGE, area.y + area.height - EDGE) : area.y + area.height / 2;
-    return { x: Math.round(cx - SIDE / 2), y: Math.round(cy - SIDE / 2), width: SIDE, height: SIDE };
+    return { x: Math.round(cx - size.w / 2), y: Math.round(cy - size.h / 2), width: size.w, height: size.h };
   }
   const live = () => hub.win && !hub.win.isDestroyed();
   function show() {
@@ -523,7 +542,7 @@ module.exports = function startHub(S) {
     win.setIgnoreMouseEvents(true, { forward: true });
     Promise.resolve(win.loadURL(S.url('/hub'))).catch(e => { if (!/ERR_ABORTED/.test(String(e && e.message))) tellOnce(S, `The main orb could not load its page (${why(e)}).`); });
     win.once('ready-to-show', () => { if (!SMOKE && live()) win.showInactive(); });
-    win.on('closed', () => { if (hub.win === win) hub.win = null; });
+    win.on('closed', () => { if (hub.win === win) Object.assign(hub, { win: null, resizing: null }); });
     // Windows restarting, shutting down or signing out ends the app without its quit; the main orb stops as it would
     // for one, so a waiting message never starts then and every message stays in hub.json for the next start.
     win.on('session-end', () => stopForQuit());
@@ -539,11 +558,56 @@ module.exports = function startHub(S) {
     hub.win.setBounds({ x: Math.round(b.x + q.dx), y: Math.round(b.y + q.dy), width: b.width, height: b.height });
     return { ok: true };
   }
+  // The place and the size are kept together: the size beside the place in the chat state.
   function settle() {
     if (!live()) return { ok: false };
     const b = hub.win.getBounds();
-    chat.set({ pos: { cx: b.x + b.width / 2, cy: b.y + b.height / 2 } });
+    hub.size = { w: b.width, h: b.height };
+    chat.set({ pos: { ...middleOf(b), w: b.width, h: b.height } });
     return { ok: true };
+  }
+
+  // ---------- the corners: the page drags a grip and sends, at most once a frame, how far the pointer went since the
+  // press; the shell sizes the window from its bounds at the press, so a message merged or lost changes nothing ----------
+  function resizeStart(p) {
+    const corner = isObj(p) && typeof p.corner === 'string' ? p.corner : '';
+    if (!CORNERS.includes(corner)) return { error: SAY.corner };
+    if (!live()) return { ok: false };
+    hub.resizing = { start: hub.win.getBounds(), corner };
+    return { ok: true };
+  }
+  const isDrag = n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= DRAG_MAX;
+  function resizeDrag(p) {
+    const q = isObj(p) ? p : {};
+    if (!isDrag(q.dx) || !isDrag(q.dy)) return { error: SAY.drag };
+    if (q.square !== undefined && typeof q.square !== 'boolean') return { error: SAY.square };
+    if (!live() || !hub.resizing) return { ok: false };
+    const { start, corner } = hub.resizing;
+    const b = resize.fromCorner({ start, corner, dx: q.dx, dy: q.dy, min: MIN, max: areaNear(middleOf(start)), keepSquare: q.square === true });
+    if (b.error) return { error: b.error };
+    hub.win.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height });
+    return { ok: true, width: b.width, height: b.height, square: b.square };
+  }
+  function resizeEnd() {
+    const was = hub.resizing;
+    hub.resizing = null;
+    return was ? settle() : { ok: false };
+  }
+  // Bounds moved onto the work area along each side where they fit.
+  function heldIn(b, area) {
+    const along = (at, size, lo, room) => (size <= room ? clamp(at, lo, lo + room - size) : at);
+    return { ...b, x: along(b.x, b.width, area.x, area.width), y: along(b.y, b.height, area.y, area.height) };
+  }
+  // A double-click on a grip: both sides their average, around the same middle, held on the display, and kept.
+  function makeSquare() {
+    if (!live()) return { ok: false };
+    hub.resizing = null;
+    const b = hub.win.getBounds(), mid = middleOf(b), area = areaNear(mid);
+    if (b.width === b.height) return { ok: true };
+    const s = resize.squared({ w: b.width, h: b.height }, { min: MIN, max: sizeOfArea(area) });
+    if (s.error) return { error: s.error };
+    hub.win.setBounds(heldIn({ x: Math.round(mid.cx - s.w / 2), y: Math.round(mid.cy - s.h / 2), width: s.w, height: s.h }, area));
+    return settle();
   }
   function openLink(p) {
     const link = str(isObj(p) ? p.link : '');
@@ -604,6 +668,10 @@ module.exports = function startHub(S) {
   door('hub.link', p => openLink(p));
   door('hub.move', p => move(p));
   door('hub.settle', () => settle());
+  door('hub.resize.start', p => resizeStart(p));
+  door('hub.resize.drag', p => resizeDrag(p));
+  door('hub.resize.end', () => resizeEnd());
+  door('hub.resize.square', () => makeSquare());
   door('hub.through', p => { if (live()) hub.win.setIgnoreMouseEvents(!(isObj(p) && p.on === false), { forward: true }); return { ok: true }; });
   door('hub.hide', () => { if (live()) hub.win.hide(); return { ok: true }; });
   settingsModel.of(S).addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you and the chat. New orbs join the space it shows.',
@@ -630,3 +698,5 @@ module.exports = function startHub(S) {
     },
   };
 };
+// The window's sizes, for the tests and the render screen: the default side, the room round the glass, the smallest.
+module.exports.WINDOW = WINDOW;
