@@ -129,6 +129,7 @@ tailscale serve --https=8443 off
 | `lib/needs.js` | The Needs you list, saved to needs.json. |
 | `lib/notes.js` | Saved notes in the private repo, one file per note, as docs/notes-format.md describes. |
 | `lib/orb-keys.js` | What a key press in an orb does, from the shortcuts file and the dictation program's keys. |
+| `lib/orb-look.js` | An orb's title under its glass, and how its state looks on its outline: mint breathing while it works, orange when it needs you. |
 | `lib/orb-name.js` | An orb's name, project then current idea, and when it changes. |
 | `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
 | `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
@@ -234,6 +235,7 @@ tailscale serve --https=8443 off
 | `test/main-orb-part.test.js` | The main orb in the shell. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
 | `test/needs.test.js` | The Needs you list. |
+| `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
 | `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
 | `test/no-user-paths.test.js` | No user folder path in any tracked file. |
 | `test/paths.test.js` | Tools and folders found on any computer. |
@@ -312,6 +314,7 @@ tailscale serve --https=8443 off
 | `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
+| `tools/render/screens/orb-states.js` | Small and open orbs in each state, with their titles, short and too long, and what each page shows. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |

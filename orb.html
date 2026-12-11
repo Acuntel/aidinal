@@ -32,9 +32,9 @@
   .sat { position:absolute; padding:0; border-radius:50%; pointer-events:auto; }
   .sat:hover { box-shadow:0 0 0 1px rgba(255,255,255,.45); }
 
-  /* the orb's own title sits just under the glass: what it is working on, then the model and its state */
+  /* the orb's title under the glass, small or open, then the model and its state; hover gets a long one whole */
   .tag { position:absolute; left:4px; right:4px; top:calc(50% - 15px + var(--d) / 2 + 9px); text-align:center; pointer-events:none; }
-  .tag span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); }
+  .tag span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); pointer-events:auto; cursor:default; }
   .tag b { display:block; font:600 12.5px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tag small { display:block; font:10.5px/1.3 "Segoe UI",sans-serif; color:#b4c9bc; white-space:nowrap; }
   /* a sentence for a moment under a small orb: in the name's place, on up to two lines, the whole of it in the line's title.
@@ -209,6 +209,7 @@
 <script src="/x/satellite-model.js"></script>
 <script src="/x/orb-keys.js"></script>
 <script src="/x/word-schedule.js"></script>
+<script src="/x/orb-look.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/satellites.js"></script>
 <script src="/web/viewer.js"></script>
@@ -227,7 +228,7 @@ const nextFrame = () => new Promise(r => { let done = false; const go = () => { 
 let room = { small: { width: 230, height: 204 }, open: { trim: 22, pad: 48, label: 30 } };
 
 /* ---------- the water: Brady's drop from lib/water.js. It trails the window, shakes when moved, and takes each word ---------- */
-const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
+const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, LOOKS = window.AidinalOrbLook, water = $('#water'), pen = water.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const SMALL = 116, TRAIL = .155, OPEN_ROOM = 1.13, WORDS_AT_ONCE = 12;   // a small drop trails by at most 18 px; an open one stays round the face
 let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
@@ -249,8 +250,8 @@ function sizeWater(d) {
 function draw() {
   if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
   const lv = LOOP.LEVELS[level], o = { ...view, diameter, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples) };
-  const points = WATER.drawWater(pen, drop, o), lim = isOpen ? 0 : diameter * TRAIL;
-  WATER.drawGlow(pen, drop, listening ? 'listening' : state, { ...o, points });
+  const points = WATER.drawWater(pen, drop, o), lim = isOpen ? 0 : diameter * TRAIL, glow = LOOKS.glowOf(LOOKS.lookOf(state, listening), phase, o.paused);
+  WATER.drawGlow(pen, drop, glow.state, { ...o, points, halo: glow.halo });
   const moved = `translate3d(${clamp(drop.x, -lim, lim).toFixed(1)}px,${clamp(drop.y, -lim, lim).toFixed(1)}px,0)`;
   water.style.transform = moved; satLayer.style.transform = moved;
 }
@@ -364,23 +365,20 @@ $('#satbtns').addEventListener('click', async e => {
   if (a && a.error) tell(a.error);
 });
 
-/* ---------- what it is doing, and what it is called ---------- */
-const WORDS = { idle: '', working: 'working', done: 'done', waiting: 'needs you', question: 'has a question', keys: 'needs you', failed: 'stopped' };
-const SHOWN = { idle: 'idle', working: 'working', done: 'done', question: 'waiting', keys: 'waiting', failed: 'waiting' };
+/* ---------- what it is doing, and what it is called (lib/orb-look.js) ---------- */
+let seenView = LOOKS.FRESH;   // the state as shown: a finished result the person opened stays out until the next turn
 const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage, VIEWER = window.AidinalViewerPage;
-let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0;
+let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0, talkKeys = [];
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
-let talkKeys = [];
 const hintText = () => (talkKeys[0] ? 'Hold ' + keyLabel(talkKeys[0]) + ' to talk' : voiceOn ? 'Hold anywhere to talk' : '');
 const letGo = () => (talkKeys[0] ? 'Let go of ' + keyLabel(talkKeys[0]) + ' to drop it in' : 'Listening.');
-// The name under the orb and on its window, with what it is doing; while it hears you, that it is listening.
+// The title under the orb and on its window, with what it is doing; hovering it or a screen reader gets all of it.
 function nameTag() {
   if (!M) return;
-  const st = orbStatus && SHOWN[orbStatus.state] === state ? orbStatus.state : state, word = listening ? 'listening' : WORDS[st] || '';
-  const named = topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : ''), mins = st === 'working' && orbStatus && orbStatus.minutes > 0 ? ' · ' + orbStatus.minutes + ' min' : '';
-  if (shell && shell.title) shell.title((named ? named + ' · ' : '') + M.name + (word ? ' · ' + word : ''));
-  const line = $('#state');
-  $('#title').textContent = named || M.name; line.textContent = (named ? M.name : M.kind === 'claude' ? 'Claude Code' : 'local') + (word ? ' · ' + word + mins : '');
+  const tag = LOOKS.tagOf({ status: orbStatus, topic, model: M, state, listening }), line = $('#state');
+  if (shell && shell.title) shell.title(tag.window);
+  $('#title').textContent = tag.title; line.textContent = tag.line; $('.tag span').title = tag.full; document.body.dataset.look = LOOKS.lookOf(state, listening);
+  blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
 }
 function paintTag() {
@@ -389,7 +387,11 @@ function paintTag() {
   nameTag();
   if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
 }
-function setState(s) { if (state === s) return; state = s; paintTag(); draw(); if (s === 'done' || s === 'waiting') nudge(.045); else run(); }
+// A state word comes from the hooks or the status (setState). Only opening the orb or its result puts a finished one out
+// (opened): a tap that opens it, the double tap that opens its mock, or the result opened from the Needs list ('seen').
+// Pressing, dragging or holding the glass to talk does not, so moving a finished orb aside keeps its orange.
+function showState(next) { seenView = next; const s = next.state; if (state === s) return; state = s; paintTag(); draw(); if (s === 'done' || s === 'waiting') nudge(.045); else run(); }
+const setState = s => showState(LOOKS.arrive(seenView, s)), seenNow = () => showState(LOOKS.seen(seenView)), opened = () => { if (shell && shell.seen) shell.seen(); seenNow(); };
 function say(text, cls = '') {
   const e = $('#say'), meter = $('#meter'), pill = $('#acct');
   e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : '');
@@ -412,7 +414,7 @@ function onStatus(s) {
   orbStatus = s && typeof s === 'object' ? s : null;
   const list = orbStatus && Array.isArray(orbStatus.satellites) ? orbStatus.satellites.filter(x => x && typeof x.id === 'string' && x.id) : [];
   sats.list = list; sats.byId = new Map(list.map(x => [x.id, x]));
-  if (orbStatus) setState(SHOWN[orbStatus.state] || 'idle');
+  if (orbStatus) setState(LOOKS.shownOf(orbStatus.state));
   nameTag(); layoutSats(); face(); freshMeter(); paintLive();
 }
 // The face: Plain drawn again, the meter line, and the view it shows.
@@ -524,7 +526,7 @@ async function openOrb() {
   document.body.classList.remove('small'); sizeWater(d); nudge(.03);
   if (!term) makeTerm(); await nextFrame(); await nextFrame(); try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   if (P.startsOnOpen({ started, ended })) begin();
-  if (state === 'done') setState('idle');
+  opened();
   layoutSats(); face(); paintTag(); loadKeys(); loadAccount();
   if (shownView === 'terminal') term.focus(); else box.focus();
 }
@@ -544,8 +546,8 @@ new ResizeObserver(() => { if (isOpen && fit) { try { fit.fit(); } catch { /* hi
 // As the Live on screen panel the window is the panel's size; asking for the open size then would undo the panel.
 window.addEventListener('resize', () => { if (live || panelSized()) return; refit(); });
 function refit() { if (isOpen && shell) shell.mode('open').then(d => { sizeWater(d); layoutSats(); face(); }); else layoutSats(); }
-if (shell && shell.onState) shell.onState(s => setState(s === 'working' || s === 'done' || s === 'waiting' ? s : 'idle'));
-if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); }
+if (shell && shell.onState) shell.onState(setState);
+if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); shell.on('seen', seenNow); }
 
 /* ---------- copy and paste: text goes in as a paste; a picture is handed to Claude Code as a picture ---------- */
 function selectedText() {
@@ -668,7 +670,7 @@ function tapped() {
   if (now - lastTap < 380) { lastTap = 0; clearTimeout(tapTimer); showMock(); return; }
   lastTap = now; if (!isOpen) tapTimer = setTimeout(openOrb, 300);
 }
-async function showMock() { if (!shell) return; const f = await shell.mock(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
+async function showMock() { if (!shell) return; const f = await shell.mock(); if (f) opened(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
 // Pressing the glass can become a drag. Pressing the terminal or Plain can become a text selection. Holding still talks.
 blob.addEventListener('pointerdown', e => {
   if (e.button !== 0 || press || e.target.closest('button, #acwrap')) return;
@@ -678,7 +680,6 @@ blob.addEventListener('pointerdown', e => {
     const r = blob.getBoundingClientRect();   // pressing dents the drop where it is touched
     drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
   }
-  if (shell && shell.seen) shell.seen(); if (state === 'done') setState('idle');
   p.timer = setTimeout(() => dictate(p), 450);
 }, true);
 window.addEventListener('pointermove', e => { const p = press; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
@@ -690,13 +691,14 @@ window.addEventListener('pointerup', e => { if (press?.id === e.pointerId) finis
 window.addEventListener('pointercancel', e => { if (press?.id === e.pointerId) finish(true); }, true);
 document.addEventListener('contextmenu', e => { e.preventDefault(); if (shell) shell.menu(); });
 window.addEventListener('blur', () => { down.clear(); if (press && press.kind === 'voice') finish(); });
-// Outside the glass and its drops the window is empty: clicks there go to whatever is behind the orb. The Live on
-// screen panel fills its window, so it takes every click.
+// Outside the glass, its drops and its title the window is empty: clicks there go to whatever is behind the orb. The
+// Live on screen panel fills its window, so it takes every click.
 if (shell) {
   let out = false;
+  const onTag = e => { const t = $('.tag span').getBoundingClientRect(); return e.clientX >= t.left && e.clientX <= t.right && e.clientY >= t.top && e.clientY <= t.bottom; };
   window.addEventListener('mousemove', e => {
     const r = blob.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    const o = !live && Math.hypot(e.clientX - cx, e.clientY - cy) > r.width / 2 + 10 && !SAT.hit(sats.drops, e.clientX - cx, e.clientY - cy);
+    const o = !live && Math.hypot(e.clientX - cx, e.clientY - cy) > r.width / 2 + 10 && !SAT.hit(sats.drops, e.clientX - cx, e.clientY - cy) && !onTag(e);
     if (o !== out && !press) { out = o; shell.through(o); }
   });
 }
@@ -749,8 +751,7 @@ if (shell && shell.on) shell.on('account', () => loadAccount());
    is never pulled from under a press, and its glass moves in the orb's own water loop. Stop presses Esc in the orb. ---------- */
 const PANEL = Object.freeze({ width: 300, height: 96, glass: 50 });
 const panelSized = () => Math.abs(innerWidth - PANEL.width) <= 2 && Math.abs(innerHeight - PANEL.height) <= 2;
-const liveNow = () => ({ name: topic || (orbStatus && typeof orbStatus.name === 'string' ? orbStatus.name : '') || M.name, model: M.name,
-  doing: orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '' });
+const liveNow = () => ({ name: LOOKS.titleOf({ status: orbStatus, topic, model: M }), model: M.name, doing: orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '' });
 const liveGlass = () => VIEWER.smallGlass(WATER, $('#liveGlass'), drop, { diameter: PANEL.glass, gap: 3, blur: 6, width: 1.6, glow: 'working', color: M.rgb, phase, index,
   paused: still(), angles: anglesFor(96), dpr: Math.min(devicePixelRatio || 1, 2) });
 function paintLive() {

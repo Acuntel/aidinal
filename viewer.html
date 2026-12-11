@@ -154,6 +154,7 @@
 <script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
+<script src="/x/orb-look.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/viewer.js"></script>
 <script>
@@ -186,7 +187,7 @@ function drawWater() {
   const lv = LOOP.LEVELS[level], o = { ...view, diameter: DIAMETER[AS] || DIAMETER.sat, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color,
     paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o);
-  if (glass.glow) WATER.drawGlow(pen, drop, glass.glow, { ...o, points });
+  if (glass.glow) WATER.drawGlow(pen, drop, glass.glow, { ...o, points, halo: window.AidinalOrbLook.glowOf(glass.glow, phase, o.paused).halo });   // working breathes
 }
 // The teammate's orb in the Suggest box: a small drop of its own glass with its state's light.
 const MINI = 18;

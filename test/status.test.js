@@ -34,6 +34,18 @@ test('empty gives an idle status with the orb fields and no plan', () => {
   assert.deepEqual(S.empty({ model: 'fable' }).model, { id: 'fable', name: '' });
 });
 
+test('a short reply keeps the orb\'s task and name, and a new piece of work renames it', () => {
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const s1 = fold([ev('session', { session: 's1', source: 'startup' }), ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
+  assert.equal(s1.name, 'Fix the layout of the estimates tab so it');
+  for (const reply of ['yes', '1', 'Continue where you left off.']) {
+    const s2 = fold([ev('prompt', { task: reply }), ev('stop', {})], s1);
+    assert.deepEqual([s2.name, s2.local.task], [s1.name, work], reply);
+  }
+  const s3 = fold([ev('prompt', { task: 'Add the storm items to the price book' })], s1);
+  assert.equal(s3.name, 'Add the storm items to the price book');
+});
+
 test('main agent: pre gives doing and post counts a step', () => {
   const s1 = fold([ev('session', { session: 's1', source: 'startup' }), ev('prompt', { task: 'Wire quantities' }), ev('pre', { id: 't1', tool: 'Read', say: 'Reading the room scan' })]);
   assert.equal(s1.doing, 'Reading the room scan');

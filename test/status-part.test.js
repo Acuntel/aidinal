@@ -670,8 +670,11 @@ test('a picker question is a line with its options that leaves once answered; a 
   t.beat(rec);
   const [fin] = H.needsOf(t, 'finished', rec);
   assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Yes, ship it is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')]);
+  const seen = () => t.ctx.called('send').filter(a => a[1] === 'seen');
+  assert.equal(seen().length, 0, 'nothing is opened yet');
   t.ctx.needs.act(fin.id, 'open-mock');
   assert.deepEqual(t.ctx.called('openMock').map(args => args[0]), [rec]);
+  assert.deepEqual(seen().map(a => [a[0], a[2]]), [[rec, {}]], 'opening the result from the list tells the orb, whose orange goes out');
 });
 
 test('Open orb on a failed line flips the orb to its terminal, and the next prompt clears the orb\'s lines', () => {
@@ -726,4 +729,44 @@ test('a usage limit P13\'s account line tells of gets no failed line beside it, 
   turn(Date.now(), 'limit');
   t.beat(rec);
   assert.deepEqual(failed(), [LIMIT], 'a line from before the turn tells of an earlier limit, so the failed line stays');
+});
+
+// ---------- an orb brought back after a restart ----------
+
+test('an orb brought back after a restart keeps its name, project, task and title from its status.json', () => {
+  const before = H.setup();
+  const rec = H.openOrb(before);
+  const tr = H.transcript(before);
+  const t0 = ago(10000);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'Wire the room quantities into the estimate lines'), stop(tr.tp, t0 + 20, { did: ['Wired them.'] }));
+  before.beat(rec);
+  const had = H.statusOf(rec);
+  assert.equal(had.name, 'Wire the room quantities into the estimate lines');
+  const after = H.setup();
+  const back = { ...rec, win: rec.win };
+  after.ctx.orbs.set(back.key, back);
+  after.ctx.bus.emit('orb-open', back);
+  after.beat(back);
+  const [first] = after.ctx.called('send').filter(a => a[1] === 'status').map(a => a[2]);
+  assert.equal(first.name, had.name, 'the first evt:status after the restart carries the old name');
+  const now = H.statusOf(back);
+  assert.deepEqual([now.name, now.local.task, now.touching.project], [had.name, had.local.task, had.touching.project], 'status.json is not wiped');
+  H.hookLines(back, prompt(tr.tp, Date.now(), 'Continue where you left off.'));
+  after.beat(back);
+  assert.equal(H.statusOf(back).name, had.name, 'the line typed into an orb brought back does not become its name');
+});
+
+test('a status.json of another orb, an older version or a broken file gives the orb nothing back', () => {
+  for (const body of [{ v: 2, id: 'someone_else', name: 'Not mine' }, { v: 1, name: 'Old' }, 'not json']) {
+    const t = H.setup();
+    const seq = Date.now();
+    const dir = path.join(t.data, 'orbs', `patpc0a1b_back${seq}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const rec = { key: `sonnet#back${seq}`, id: 'sonnet', orbId: `patpc0a1b_back${seq}`, dir, boardName: 'Sonnet', mode: 'small', ready: true, name: '' };
+    fs.writeFileSync(path.join(dir, 'status.json'), typeof body === 'string' ? body : JSON.stringify(body));
+    t.ctx.orbs.set(rec.key, rec);
+    t.ctx.bus.emit('orb-open', rec);
+    t.beat(rec);
+    assert.equal(H.statusOf(rec).name, '', `${JSON.stringify(body)} is not taken`);
+  }
 });
