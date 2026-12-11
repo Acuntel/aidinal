@@ -125,11 +125,12 @@ test('shouldRename on a new prompt, a new title or a new project only', () => {
   assert.equal(shouldRename(null, {}), false);
 });
 
-test('a reply is a prompt whose first sentence has fewer than three words or no letters, or the line typed into an orb brought back', () => {
-  for (const reply of ['yes', 'Yes.', '1', '2)', 'Ok, go', '  ', '', '42 / 7 = 6', 'Continue where you left off.', 'continue where you left off', 'Do it. Then run the tests.']) {
+test('a reply is a prompt whose first sentence proves no new request, has no letters, or is the line typed into an orb brought back', () => {
+  for (const reply of ['yes', 'Yes.', '1', '2)', 'Ok, go', '  ', '', '42 / 7 = 6', 'Continue where you left off.', 'continue where you left off', 'Do it. Then run the tests.',
+    'Continue the estimates tab layout']) {
     assert.equal(isReply(reply), true, reply);
   }
-  for (const work of ['Fix the layout of the estimates tab', 'Add storm items', 'Fix the tax row. Then run the tests.', 'Continue the estimates tab layout']) {
+  for (const work of ['Fix the layout of the estimates tab', 'Add storm items', 'Fix the tax row. Then run the tests.']) {
     assert.equal(isReply(work), false, work);
   }
   assert.equal(isReply(null), true);

@@ -41,23 +41,44 @@ test('a request verb aimed only at "it" or "that" names nothing new, so it is a 
 });
 
 test('a short request with a verb and its own object is new work', () => {
-  for (const work of ['Add storm items', 'Fix the tax row', 'run the tests', 'Deploy restomo', 'yes, add storm items']) {
+  for (const work of ['Add storm items', 'Fix the tax row', 'Deploy restomo', 'yes, add storm items', 'Use the Postgres pool']) {
     assert.equal(isReply(work), false, work);
   }
 });
 
-test('four words or more after the reply words read as a new request', () => {
-  for (const work of [WORK, 'Continue the estimates tab layout', 'Yes, add the storm items to the price book',
-    'No, the totals belong under the summary', 'Fix the tax row. Then run the tests.']) {
+test('a request verb with its own object reads as a new request, at any length', () => {
+  for (const work of [WORK, 'Yes, add the storm items to the price book', 'Fix the tax row. Then run the tests.',
+    'Let\'s add the storm items', 'ok so now rewrite the summary']) {
     assert.equal(isReply(work), false, work);
   }
 });
 
-test('only the first sentence of the first line decides, as the orb name reads it', () => {
-  assert.equal(isReply('Do it. Then run the tests.'), true);
-  assert.equal(isReply('Yes.\nAlso wire the totals into the summary row'), true);
-  assert.equal(isReply('\n\n  go ahead\nwith care'), true);
-  assert.equal(isReply('**Add the storm items** to the price book'), false, 'markdown marks do not hide the words');
+test('a sentence of more than eight words that is not a question reads as a new request without a request verb', () => {
+  assert.equal(isReply('The totals should sit under the summary with tax on its own row'), false);
+  assert.equal(isReply('No, the totals belong under the summary'), true, 'eight words or fewer stay a reply');
+  assert.equal(isReply('Continue the estimates tab layout'), true, 'continue names no new work of its own');
+});
+
+test('questions and choices in natural words are replies, however many words they have', () => {
+  for (const reply of ['Did the tests pass?', 'Why did that fail?', 'Is it done yet?', 'Did you run the tests?',
+    'Go with option 2', 'Let\'s go with B', 'Yes, go with option 2', 'Go with the second one', 'I\'ll take option B.',
+    'Use option 2', 'Pick the first one', 'Why does the summary show a different total than the estimate tab does?',
+    'What happens to the tax row when the carrier rules change the overhead and profit?']) {
+    assert.equal(isReply(reply), true, reply);
+  }
+});
+
+test('a question that asks for work politely, with a verb and its own object, is a new request', () => {
+  for (const work of ['Can you add the storm items to the price book?', 'Could you fix the tax row?', 'ok, can you rewrite the summary?']) {
+    assert.equal(isReply(work), false, work);
+  }
+  assert.equal(isReply('Can you check?'), true, 'a polite ask with nothing of its own names no new work');
+});
+
+test('a routine step such as running the tests or the build names no new work', () => {
+  for (const reply of ['run the tests', 'Run the build', 'Do it. Then run the tests.', 'check the tests again']) {
+    assert.equal(isReply(reply), true, reply);
+  }
 });
 
 test('the line typed into an orb brought back, empty text and anything not text are replies', () => {
@@ -81,6 +102,13 @@ test('taskAfter: a short reply keeps the task the orb already has', () => {
 test('taskAfter: a new request replaces the task', () => {
   assert.equal(taskAfter(WORK, 'Add the storm items to the price book'), 'Add the storm items to the price book');
   assert.equal(taskAfter(WORK, 'Add storm items'), 'Add storm items');
+});
+
+test('taskAfter: a question or a choice in natural words keeps the task', () => {
+  for (const reply of ['Did the tests pass?', 'Why did that fail?', 'Is it done yet?', 'Go with option 2', 'Let\'s go with B',
+    'Yes, go with option 2', 'Go with the second one']) {
+    assert.equal(taskAfter(WORK, reply), WORK, reply);
+  }
 });
 
 test('the orb name and the board use this one rule', () => {

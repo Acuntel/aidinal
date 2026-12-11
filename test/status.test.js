@@ -38,7 +38,9 @@ test('a short reply keeps the orb\'s task and name, and a new piece of work rena
   const work = 'Fix the layout of the estimates tab so it matches the scan';
   const s1 = fold([ev('session', { session: 's1', source: 'startup' }), ev('prompt', { task: work }), ev('stop', {})], S.empty({ ...ORB, name: '' }));
   assert.equal(s1.name, 'Fix the layout of the estimates tab so it');
-  for (const reply of ['yes', '1', 'Continue where you left off.', 'yes do it', 'ok, go ahead please', '/compact', 'Option B', 'Ship it.']) {
+  for (const reply of ['yes', '1', 'Continue where you left off.', 'yes do it', 'ok, go ahead please', '/compact', 'Option B', 'Ship it.',
+    'Did the tests pass?', 'Why did that fail?', 'Is it done yet?', 'Go with option 2', 'Let\'s go with B', 'Yes, go with option 2',
+    'Go with the second one']) {
     const s2 = fold([ev('prompt', { task: reply }), ev('stop', {})], s1);
     assert.deepEqual([s2.name, s2.local.task], [s1.name, work], reply);
   }
