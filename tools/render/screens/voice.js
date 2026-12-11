@@ -186,7 +186,8 @@ async function holdsOn(kit, spec) {
   return seen;
 }
 
-module.exports = async function voice(kit) {
+// Other screens feed a page the same made-up microphone (plain.js drags the orb while a voice talks into it).
+module.exports = Object.assign(async function voice(kit) {
   const holds = {};
   for (const spec of HOLDS) holds[spec.name] = await holdsOn(kit, spec);
   kit.write('holds.json', holds);
@@ -201,4 +202,4 @@ module.exports = async function voice(kit) {
   }
   kit.write('voice.json', result);
   return { ...result, holds };
-};
+}, { micScript, trackOf, LEVELS });
