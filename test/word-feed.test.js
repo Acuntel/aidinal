@@ -143,7 +143,7 @@ function feedRig({ target = 'orb-win' } = {}) {
   const feed = wordFeed.createFeed({
     now: () => now,
     deliver: (win, name, payload) => sent.push([now, win, name, payload]),
-    pick: hwnd => (hwnd === 77 || hwnd === 0 ? target : null),
+    pick: hwnd => (hwnd === 77 || hwnd === 0 ? target : hwnd >= 100 ? `orb-${hwnd}` : null),
     onHello: h => hellos.push(h),
     timers: { set: (fn, ms) => { const tm = { fn, at: now + ms, live: true }; timers.push(tm); return tm; }, clear: tm => { if (tm) tm.live = false; } },
   });
@@ -237,9 +237,45 @@ test('release, the talk key let go, closes the window\'s microphone at once and 
   assert.deepEqual(none.sent, []);
 });
 
+test('an older hold never turns off or reopens a window a newer hold has taken', () => {
+  const r = feedRig();
+  r.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
+  r.post(body('listen', { utterance: 'hold-1' }));
+  r.post(body('release', { utterance: 'hold-1' }));
+  // hold-1's full pass is still running when the talk key goes down again over the same orb.
+  r.post(body('start', { utterance: 'hold-2', hwnd: 77 }));
+  r.post(body('listen', { utterance: 'hold-2' }));
+  r.post(body('end', { utterance: 'hold-1', reason: 'final' }));
+  assert.deepEqual(r.sent.map(s => s[3]), [{ on: true }, { on: true, mic: false }, { on: true }], 'hold-1\'s end leaves hold-2 listening');
+  r.post(body('release', { utterance: 'hold-2' }));
+  r.post(body('end', { utterance: 'hold-2', reason: 'final' }));
+  assert.deepEqual(r.sent.map(s => s[3]).slice(3), [{ on: true, mic: false }, { on: false }], 'hold-2 releases and ends its own window');
+  // An older hold's release, listen, or idle end after a newer hold took the window moves nothing.
+  const late = feedRig();
+  late.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
+  late.post(body('listen', { utterance: 'hold-1' }));
+  late.post(body('start', { utterance: 'hold-2', hwnd: 77 }));
+  late.post(body('listen', { utterance: 'hold-2' }));
+  late.post(body('release', { utterance: 'hold-1' }));
+  late.post(body('start', { utterance: 'hold-3', hwnd: 77 }));
+  late.post(body('listen', { utterance: 'hold-3' }));
+  late.post(body('release', { utterance: 'hold-2' }));
+  assert.deepEqual(late.sent.map(s => s[3]), [{ on: true }, { on: true }, { on: true }], 'only the newest hold speaks for the window');
+  late.tick(10 * 60 * 1000 + 1);
+  assert.deepEqual(late.sent.map(s => s[3]).slice(3), [{ on: false }], 'the idle sweep turns the window off once, for its owner');
+  // A hold on another window is its own.
+  const two = feedRig();
+  two.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
+  two.post(body('listen', { utterance: 'hold-1' }));
+  two.post(body('start', { utterance: 'hold-2', hwnd: 101 }));
+  two.post(body('listen', { utterance: 'hold-2' }));
+  two.post(body('end', { utterance: 'hold-1', reason: 'final' }));
+  assert.deepEqual(two.sent.map(s => [s[1], s[3]]), [['orb-win', { on: true }], ['orb-101', { on: true }], ['orb-win', { on: false }]]);
+});
+
 test('the feed forgets the oldest of more than 8 open utterances, and one left open for 10 minutes', () => {
   const r = feedRig();
-  for (let i = 1; i <= 9; i++) { r.post(body('start', { utterance: `hold-${i}`, hwnd: 77 })); r.post(body('listen', { utterance: `hold-${i}` })); }
+  for (let i = 1; i <= 9; i++) { r.post(body('start', { utterance: `hold-${i}`, hwnd: 100 + i })); r.post(body('listen', { utterance: `hold-${i}` })); }
   assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [2] })), { ok: true, target: false });
   assert.deepEqual(r.post(body('words', { utterance: 'hold-2', lens: [2] })), { ok: true, target: true });
   const offs = () => r.sent.filter(s => s[2] === 'listening' && !s[3].on).length;
