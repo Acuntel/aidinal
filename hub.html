@@ -210,7 +210,7 @@ function renderHead() {
   $('#space').value = H.space;
   $('#views').hidden = H.space === 'personal';
   document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === H.view)));
-  const key = H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk, or type here` : 'Hold anywhere to talk, or type here';
+  const key = H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type here';
   $('#box').placeholder = key;
 }
 // A line: its name, the words it says, its detail in full where it has more, a picker's choices, and its buttons. Its

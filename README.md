@@ -302,12 +302,13 @@ tailscale serve --https=8443 off
 | `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
-| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |
+| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings, the phone and the listening look. |
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the picker asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the picker's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |
+| `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
 | `tools/render/screens/viewer.js` | The viewer: a helper's Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
 
 ### Around the app

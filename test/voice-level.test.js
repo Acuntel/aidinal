@@ -71,7 +71,7 @@ test('pushOf gives nothing in silence and a push whose size follows the loudness
   assert.equal(V.pushOf(V.GATE / 2, 0.4, half), null, 'below the gate the water is left calm');
   const quiet = V.pushOf(0.3, 0.4, half), loud = V.pushOf(0.9, 0.4, half);
   assert.ok(quiet && loud);
-  assert.ok(loud.power > quiet.power);
+  assert.ok(loud.power / quiet.power > 0.9 / 0.3, 'a louder voice pushes more than in proportion, so loud and normal look different');
   assert.ok(loud.power <= V.POWER_TOP, 'never a spike');
   assert.ok(quiet.angle >= 0 && quiet.angle < W.TAU);
 });
