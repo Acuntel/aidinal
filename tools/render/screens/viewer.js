@@ -432,8 +432,9 @@ async function accounts(kit) {
   const page = await orbAt(kit, 540, {});
   const hint = await page.js("document.querySelector('#say').textContent");
   if (!/^Hold anywhere or hold Right Alt to talk$/.test(hint)) kit.fail('The open orb did not show the talk hint, it said: ' + hint);
-  const caps = await page.js("[...document.querySelectorAll('.cap > *')].map(e => e.id).join(',')");
-  if (caps !== 'plus,full,pin,mini,fold,close') kit.fail('The caps read ' + caps + ', not +, the name, the star, then the window buttons.');
+  // The open square's head row: +, the name and the title on the left, the views in the middle, the buttons on the right.
+  const caps = await page.js("[...document.querySelectorAll('.cap > *')].map(e => e.className + ':' + [...e.children].map(c => c.id).filter(Boolean).join('+')).join(',')");
+  if (caps !== 'lead:plus+full+otitle,views:vPlain+vTerm,acts:pin+mini+fold+close') kit.fail('The caps read ' + caps + ', not +, the name and the title, the views, then the star and the window buttons.');
   const pillDot = await page.js("getComputedStyle(document.querySelector('#acct .dot')).backgroundColor");
   if (pillDot !== 'rgb(140, 203, 255)') kit.fail('The account pill\'s dot is not its owner\'s colour: ' + pillDot);
   out.push({ name: 'orb-account', size: 540, hint, ...(await look(kit, page, 'orb-account.png', '#face .cap, #face .views, #face .plainwrap, #face .meter, #face .acct, #face .say')) });
