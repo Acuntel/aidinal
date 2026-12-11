@@ -62,6 +62,13 @@ test('gripAt: a 20 px grip at each corner of the glass, 6 px outside it and 14 i
   assert.deepEqual(F.CORNERS, ['nw', 'ne', 'sw', 'se']);
 });
 
+test('gripsHtml: a button on each corner, named for it, that says what a drag and Shift do', () => {
+  const html = F.gripsHtml();
+  assert.deepEqual([...html.matchAll(/<button type="button" class="grip" data-corner="(\w+)" tabindex="-1"/g)].map(m => m[1]), ['nw', 'ne', 'sw', 'se']);
+  for (const words of ['top left', 'top right', 'bottom left', 'bottom right']) assert.ok(html.includes(`aria-label="Resize this orb from its ${words} corner"`), words);
+  assert.equal(html.match(/title="Drag to resize this orb\. Hold Shift to keep it square\."/g).length, 4);
+});
+
 test('onGlass: anywhere on the rounded rectangle and 10 px round it, never past its rounded corners', () => {
   const g = { w: 518, h: 518, round: 28 };
   assert.equal(F.onGlass(0, 0, g), true);
@@ -119,6 +126,74 @@ test('createCornerDrag: start goes at once, moves at most once a frame with the 
   assert.equal(drag.active(), '');
   assert.equal(drag.end(1, 1, false), false, 'an end with no drag sends nothing');
   assert.throws(() => F.createCornerDrag({ send: null, frame: () => 0 }), /needs a way to send/);
+});
+
+test('createCornerDrag: an end with no place ends where the last move was, sent or not', () => {
+  const sent = [], frames = [];
+  const drag = F.createCornerDrag({ send: p => sent.push(p), frame: cb => frames.push(cb) });
+  drag.start('nw', 500, 500);
+  drag.move(470, 480, false);
+  frames.shift()();
+  assert.deepEqual(sent.pop(), { phase: 'move', corner: 'nw', dx: -30, dy: -20, keepSquare: false });
+  drag.end();
+  assert.deepEqual(sent.pop(), { phase: 'end', corner: 'nw', dx: -30, dy: -20, keepSquare: false }, 'not back at the press');
+  drag.start('se', 0, 0);
+  drag.move(12, 9, true);
+  drag.end();
+  assert.deepEqual(sent.pop(), { phase: 'end', corner: 'se', dx: 12, dy: 9, keepSquare: true }, 'a move not yet sent ends there too');
+  drag.start('ne', 0, 0);
+  drag.end(NaN, 3);
+  assert.deepEqual(sent.pop(), { phase: 'end', corner: 'ne', dx: 0, dy: 0, keepSquare: false }, 'with no move it ends where it was pressed');
+});
+
+test('createGripHold: one pointer holds a grip; a missed release ends the drag at its last move and later hovers send nothing', () => {
+  const sent = [], frames = [];
+  const flush = () => { while (frames.length) frames.shift()(); };
+  const drag = F.createCornerDrag({ send: p => sent.push(p), frame: cb => frames.push(cb) }), hold = F.createGripHold(drag);
+  const ev = (pointerId, screenX, screenY, buttons = 1, shiftKey = false) => ({ pointerId, screenX, screenY, buttons, shiftKey });
+  assert.equal(hold.held(), false);
+  assert.equal(hold.press(1, 'middle', 0, 0), false, 'only one of the four corners');
+  assert.equal(hold.press(1, 'se', 100, 100), true);
+  assert.equal(hold.press(2, 'nw', 0, 0), false, 'a second pointer cannot take it');
+  assert.equal(hold.held(), true);
+  assert.equal(hold.move(ev(2, 300, 300)), false, 'another pointer\'s move is not this drag\'s');
+  assert.equal(hold.move(ev(1, 140, 120)), true);
+  flush();
+  // The window loses focus mid-drag (Alt+Tab): the drag ends where it last was.
+  assert.equal(hold.lose(), true);
+  assert.equal(hold.held(), false);
+  assert.deepEqual(sent.slice(1), [{ phase: 'move', corner: 'se', dx: 40, dy: 20, keepSquare: false }, { phase: 'end', corner: 'se', dx: 40, dy: 20, keepSquare: false }]);
+  const after = sent.length;
+  assert.equal(hold.move(ev(1, 400, 400, 0)), false, 'a hover after it is not a resize');
+  assert.equal(hold.release(ev(1, 400, 400)), false, 'nor is the next click');
+  flush();
+  assert.equal(sent.length, after, 'nothing more goes to orb.resize');
+  // A move with no button held means the release was missed: it ends at the last move, not at the hover.
+  hold.press(1, 'nw', 50, 50); hold.move(ev(1, 30, 40)); flush();
+  assert.equal(hold.move(ev(1, 600, 600, 0)), true);
+  assert.equal(hold.held(), false);
+  assert.deepEqual(sent.pop(), { phase: 'end', corner: 'nw', dx: -20, dy: -10, keepSquare: false });
+  // A cancelled pointer (a touch the browser took) ends at its last move; another pointer's cancel is not this drag's.
+  hold.press(5, 'sw', 0, 0); hold.move(ev(5, -10, 30));
+  assert.equal(hold.lose(9), false);
+  assert.equal(hold.lose(5), true);
+  assert.deepEqual(sent.pop(), { phase: 'end', corner: 'sw', dx: -10, dy: 30, keepSquare: false });
+  // An ordinary release ends where it was let go, with Shift.
+  hold.press(1, 'ne', 0, 0);
+  assert.equal(hold.release(ev(1, 25, -5, 0, true)), true);
+  assert.deepEqual(sent.pop(), { phase: 'end', corner: 'ne', dx: 25, dy: -5, keepSquare: true });
+  assert.equal(hold.lose(), false, 'nothing held, nothing to end');
+  assert.throws(() => F.createGripHold(null), /corner drag/);
+});
+
+test('orb.html ends a held grip when the release is missed, and its grips keep a touch for themselves', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8');
+  assert.match(page, /\.grip \{[^}]*touch-action:none/, 'a finger on a grip resizes rather than pans');
+  assert.match(page, /FRAME\.createGripHold\(drag\)/);
+  assert.match(page, /addEventListener\('blur', [^\n]*hold\.lose\(\)/, 'a window that loses focus ends the drag');
+  assert.match(page, /addEventListener\('lostpointercapture', [^\n]*hold\.lose\(e\.pointerId\)/, 'so does a grip that loses its pointer');
+  assert.match(page, /addEventListener\('pointercancel', [^\n]*hold\.lose\(e\.pointerId\)/, 'a cancelled pointer ends at its last move');
+  assert.doesNotMatch(page, /drag\.end\(e\.screenX/, 'a cancel never ends at the cancel event\'s own place');
 });
 
 test('padAfterResize: the window shows the new pad once it grew by twice the change both ways', () => {

@@ -28,7 +28,7 @@
            pointer-events:none; will-change:transform; filter:drop-shadow(0 9px 8px #040e1780); }
   /* a grip on each corner of the open glass, 20 px: 6 outside the glass and 14 in. Its L-shaped mark follows the glass's
      rounded corner just outside the state line, faint while the pointer is on the orb and whole on the grip itself. */
-  .grip { position:absolute; width:20px; height:20px; padding:0; z-index:2; }
+  .grip { position:absolute; width:20px; height:20px; padding:0; z-index:2; touch-action:none; }
   .grip::after { content:''; position:absolute; width:calc(var(--round) + 16px); height:calc(var(--round) + 16px); border:0 solid #e5f2ea; opacity:0; transition:opacity .16s ease-out; pointer-events:none; }
   .blob:hover .grip::after { opacity:.28; } .grip:hover::after, .grip.on::after { opacity:.95; } body.small .grip { display:none; }
   .grip[data-corner="nw"] { left:-6px; top:-6px; cursor:nwse-resize; } .grip[data-corner="nw"]::after { left:-4px; top:-4px; border-width:2px 0 0 2px; border-top-left-radius:calc(var(--round) + 10px); }
@@ -668,27 +668,27 @@ blob.addEventListener('pointerdown', e => {
 }, true);
 /* ---------- resizing: a corner grip of the open glass, dragged, sends where it is at most once a frame (orb.resize); the
    shell sets the window's bounds and the page lays itself out again from them. Shift keeps it square. ---------- */
-const GRIPS = { nw: 'top left', ne: 'top right', sw: 'bottom left', se: 'bottom right' };
-blob.insertAdjacentHTML('beforeend', Object.entries(GRIPS).map(([c, w]) => `<button type="button" class="grip" data-corner="${c}" tabindex="-1" aria-label="Resize this orb from its ${w} corner" title="Drag to resize this orb. Hold Shift to keep it square."></button>`).join(''));
-const drag = FRAME.createCornerDrag({ send: p => call('orb.resize', p), frame: cb => requestAnimationFrame(cb) });
-let sizing = null;   // the grip held: { id, grip }
+blob.insertAdjacentHTML('beforeend', FRAME.gripsHtml());
+const drag = FRAME.createCornerDrag({ send: p => call('orb.resize', p), frame: cb => requestAnimationFrame(cb) }), hold = FRAME.createGripHold(drag);
 blob.addEventListener('pointerdown', e => {
-  const g = e.target.closest('.grip'); if (!g || e.button !== 0 || !pane || press || sizing) return;
+  const g = e.target.closest('.grip'); if (!g || e.button !== 0 || !pane || press || hold.held()) return;
   e.preventDefault(); try { g.setPointerCapture(e.pointerId); } catch { /* the pointer let go before it could be held */ }
-  sizing = { id: e.pointerId, grip: g }; g.classList.add('on'); drag.start(g.dataset.corner, e.screenX, e.screenY);
+  if (hold.press(e.pointerId, g.dataset.corner, e.screenX, e.screenY)) g.classList.add('on');
 });
-function endSizing(e) { drag.end(e.screenX, e.screenY, e.shiftKey); sizing.grip.classList.remove('on'); sizing = null; refitSoon.run(); }
+// A grip let go, or a release never heard (focus lost, the pointer taken or cancelled), ends the drag at its last move.
+const endSizing = ended => { if (ended) { blob.querySelectorAll('.grip.on').forEach(g => g.classList.remove('on')); refitSoon.run(); } return ended; };
+blob.addEventListener('lostpointercapture', e => { if (e.target.closest('.grip')) endSizing(hold.lose(e.pointerId)); });
 window.addEventListener('pointermove', e => {
-  if (sizing && sizing.id === e.pointerId) { drag.move(e.screenX, e.screenY, e.shiftKey); return; }
+  if (hold.move(e)) { if (!hold.held()) endSizing(true); return; }
   const p = press; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
   if (p.kind === 'tap' && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 6) return;
   clearTimeout(p.timer);
   if (p.inside) { press = null; return; }                 // moving inside the terminal or Plain is selecting text, so leave it alone
   p.kind = 'drag'; blob.classList.add('dragging'); const dx = e.screenX - p.lx, dy = e.screenY - p.ly; if (shell) shell.move(dx, dy); trail(dx, dy); p.lx = e.screenX; p.ly = e.screenY; }, true);
-window.addEventListener('pointerup', e => { if (sizing && sizing.id === e.pointerId) endSizing(e); else if (press?.id === e.pointerId) finish(); }, true);
-window.addEventListener('pointercancel', e => { if (sizing && sizing.id === e.pointerId) endSizing(e); else if (press?.id === e.pointerId) finish(true); }, true);
+window.addEventListener('pointerup', e => { if (!endSizing(hold.release(e)) && press?.id === e.pointerId) finish(); }, true);
+window.addEventListener('pointercancel', e => { if (!endSizing(hold.lose(e.pointerId)) && press?.id === e.pointerId) finish(true); }, true);
 document.addEventListener('contextmenu', e => { e.preventDefault(); if (shell) shell.menu(); });
-window.addEventListener('blur', () => { down.clear(); if (press && press.kind === 'voice') finish(); });
+window.addEventListener('blur', () => { down.clear(); endSizing(hold.lose()); if (press && press.kind === 'voice') finish(); });
 // Outside the glass, its drops and its title the window is empty: clicks there go to whatever is behind the orb. The
 // Live on screen panel fills its window, so it takes every click.
 if (shell) {
@@ -697,7 +697,7 @@ if (shell) {
   window.addEventListener('mousemove', e => {
     const at = fromGlass(e), grip = pane && FRAME.gripAt(at.x, at.y, pane.glass);
     const o = !live && !onGlass(at) && !grip && !SAT.hit(sats.drops, at.x, at.y) && !onTag(e);
-    if (o !== out && !press && !sizing) { out = o; shell.through(o); }
+    if (o !== out && !press && !hold.held()) { out = o; shell.through(o); }
   });
 }
 function paintPin(on) { document.body.classList.toggle('pinned', !!on); const b = $('#pin'); b.textContent = on ? '★' : '☆'; b.classList.toggle('lit', !!on); b.title = on ? 'On top of other windows. Press to let other windows cover it.' : 'Keep this orb on top of other windows'; }
