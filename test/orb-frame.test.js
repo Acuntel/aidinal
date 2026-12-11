@@ -196,6 +196,40 @@ test('orb.html ends a held grip when the release is missed, and its grips keep a
   assert.doesNotMatch(page, /drag\.end\(e\.screenX/, 'a cancel never ends at the cancel event\'s own place');
 });
 
+test('tagGap: an open square\'s title sits clear of its state line at full swell, as far as the window below allows', () => {
+  const v = W.boxView({ w: 518, h: 518, room: 35 }), tag = 37;
+  assert.equal(F.tagGap({ reach: v.reach, below: 65, tag }), 27, 'the 540 orb: as low as the 65 px below the glass allows');
+  assert.ok(F.tagGap({ reach: v.reach, below: 65, tag }) > 6 + 1.5 + 9, 'well clear of the line at rest, 7.5 px out');
+  assert.equal(F.tagGap({ reach: 10, below: 65, tag }), 14, 'a small swell: 4 px past the line\'s reach');
+  assert.equal(F.tagGap({ reach: v.reach, below: 105, tag }), Math.ceil(v.reach + 4), 'with the drops\' pad below, clear of the line\'s whole reach');
+  assert.equal(F.tagGap({ reach: 2, below: 65, tag }), 9, 'never closer than the small orb\'s 9 px');
+  assert.equal(F.tagGap({ reach: 30, below: 40, tag }), 9, 'and never pushed under 9 by a short window');
+  for (const bad of [null, {}, { reach: 'x', below: 65, tag }, { reach: 20, below: NaN, tag }]) assert.equal(F.tagGap(bad), 9, JSON.stringify(bad));
+});
+
+test('orb.html: the head row keeps the title whole, the title sits clear of the line, and the account menu leaves no sliver', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8'), rule = sel => (new RegExp(`^\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`, 'm').exec(page) || [])[1] || '';
+  // The head: name and title take the room they need first, Plain and Terminal sit in the middle of what is left, and
+  // when the title still does not fit they take a row of their own, as on a narrow face.
+  assert.match(rule('.cap'), /grid-template-columns:minmax\(0, auto\) 1fr auto/);
+  assert.match(rule('.views'), /justify-self:center; min-width:max-content/, 'Plain and Terminal never give up their room to the title');
+  assert.match(rule('.views button'), /white-space:nowrap/, 'nor wrap inside a word');
+  assert.match(page, /body\.narrow, body\.crowded \{ --top:80px; \}/);
+  assert.match(page, /function fitHead\(\)[^\n]*classList\.toggle\('crowded', t\.scrollWidth > t\.clientWidth/);
+  assert.match(page, /classList\.toggle\('narrow', pane\.narrow\); fitHead\(\);/, 'laid out again, the head is fitted again');
+  assert.match(page, /\$\('#otitle'\)\.title = tag\.title;[^\n]*fitHead\(\)/, 'and when the title changes');
+  // The title under an open square is placed past the state line's reach; under a small orb it keeps 9 px.
+  assert.match(rule('.tag'), /top:calc\(50% - 15px \+ var\(--gh\) \/ 2 \+ var\(--tag-gap, 9px\)\)/);
+  assert.match(page, /'--tag-gap': FRAME\.tagGap\(\{ reach: view\.reach, below: side \+ padShown \+ room\.open\.label, tag: \$\('\.tag span'\)\.offsetHeight \}\) \+ 'px'/);
+  assert.match(page, /'--tag-gap': '9px'/);
+  // The account menu: what it would cut through is out of sight while it is open.
+  assert.match(page, /body\.menu-over \.views, body\.menu-over \.plainwrap, body\.menu-over \.screen, body\.menu-open \.box \{ visibility:hidden; \}/);
+  assert.match(page, /classList\.toggle\('menu-open', menuOpen\(\)\)/);
+  // The foot shared with the account shows what it used without the step, which Plain shows.
+  assert.match(page, /const meterOf = v => \(document\.body\.classList\.contains\('has-account'\) \? v\.used : v\.meter\);/);
+  assert.doesNotMatch(page, /\$\('#meter'\)\.textContent = [^;\n]*\.meter;/, 'every meter line goes through meterOf');
+});
+
 test('padAfterResize: the window shows the new pad once it grew by twice the change both ways', () => {
   assert.equal(F.padAfterResize({ asked: 20, shown: 0, from: { w: 588, h: 618 }, to: { w: 628, h: 658 } }), 20);
   assert.equal(F.padAfterResize({ asked: 20, shown: 0, from: { w: 588, h: 618 }, to: { w: 600, h: 618 } }), 0, 'a corner drag is not a pad');

@@ -117,6 +117,9 @@ test("'step 3 of 7' shows only with a plan", () => {
   const planned = P.view({ ...working, step: { n: 3, of: 7 }, minutes: 12 }, null, 0);
   assert.deepEqual(planned.step, { n: 3, of: 7, text: 'step 3 of 7', label: 'Step 3 of 7' });
   assert.equal(planned.meter, '12 minutes \u00b7 step 3 of 7');
+  assert.equal(planned.used, '12 minutes', 'what it used so far, without the step Plain already shows, for a foot shared with the account');
+  assert.equal(P.view({ ...working, step: { n: 3, of: 7 }, minutes: 2, tokens: 1500 }, null, 0).used, '1,500 tokens \u00b7 2 minutes');
+  assert.equal(P.view({ ...working, minutes: 0 }, null, 0).used, '', 'nothing used, nothing shown');
   for (const step of [null, undefined, { n: 0, of: 0 }, { n: 2 }, { n: 'x', of: 4 }, 'step 3']) {
     const v = P.view({ ...working, step, minutes: 12 }, null, 0);
     assert.equal(v.step, null, `${JSON.stringify(step)} is no plan`);

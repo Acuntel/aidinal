@@ -11,18 +11,16 @@
      shakes when moved, takes each spoken word, and glows mint while working and orange when it needs you. Every helper is
      a smaller round drop around it. The face never moves because of the water. The window is see-through. */
   * { box-sizing:border-box; }
-  html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
+  html, body { height:100%; margin:0; background:transparent; overflow:hidden; } body.test { background:#1b2a3a; }
   body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --gw:116px; --gh:116px; --ww:191.4px; --wh:191.4px;
          --band:23px; --fr:5px; --round:28px; --top:46px; --c:#9fb4ac; --k:1; }
-  body.test { background:#1b2a3a; }
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
   button:focus-visible, .box:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   [hidden] { display:none !important; }
   ::selection { background:#3b5346; color:#eef2ed; }
 
   /* the glass: small, a round drop of 116 px; open, a square or a rectangle laid out from the window (lib/orb-frame.js) */
-  .blob { position:absolute; left:calc(50% - var(--gw) / 2); top:calc(50% - 15px - var(--gh) / 2); width:var(--gw); height:var(--gh); cursor:grab; }
-  .blob.dragging { cursor:grabbing; }
+  .blob { position:absolute; left:calc(50% - var(--gw) / 2); top:calc(50% - 15px - var(--gh) / 2); width:var(--gw); height:var(--gh); cursor:grab; } .blob.dragging { cursor:grabbing; }
   /* the water is drawn larger than the glass so its waves and glow have room. It alone trails the window; one shadow. */
   .water { position:absolute; left:calc(50% - var(--ww) / 2); top:calc(50% - var(--wh) / 2); width:var(--ww); height:var(--wh);
            pointer-events:none; will-change:transform; filter:drop-shadow(0 9px 8px #040e1780); }
@@ -37,11 +35,10 @@
   .grip[data-corner="se"] { right:-6px; bottom:-6px; cursor:nwse-resize; } .grip[data-corner="se"]::after { right:-4px; bottom:-4px; border-width:0 2px 2px 0; border-bottom-right-radius:calc(var(--round) + 10px); }
   /* the helpers' drops, drawn in the orb's own water loop, each with a see-through button over it */
   .sats, .satbtns { position:absolute; inset:0; pointer-events:none; } .sats { will-change:transform; } .sats canvas { position:absolute; }
-  .sat { position:absolute; padding:0; border-radius:50%; pointer-events:auto; }
-  .sat:hover { box-shadow:0 0 0 1px rgba(255,255,255,.45); }
+  .sat { position:absolute; padding:0; border-radius:50%; pointer-events:auto; } .sat:hover { box-shadow:0 0 0 1px rgba(255,255,255,.45); }
 
   /* the orb's title under the glass, small or open, then the model and its state; hover gets a long one whole */
-  .tag { position:absolute; left:4px; right:4px; top:calc(50% - 15px + var(--gh) / 2 + 9px); text-align:center; pointer-events:none; }
+  .tag { position:absolute; left:4px; right:4px; top:calc(50% - 15px + var(--gh) / 2 + var(--tag-gap, 9px)); text-align:center; pointer-events:none; }
   .tag span { display:inline-block; max-width:100%; padding:3px 10px 4px; border-radius:10px; background:rgba(9,12,13,.82); pointer-events:auto; cursor:default; }
   .tag b { display:block; font:600 12.5px/1.25 "Segoe UI",sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tag small { display:block; font:10.5px/1.3 "Segoe UI",sans-serif; color:#b4c9bc; white-space:nowrap; }
@@ -54,9 +51,10 @@
   .face { position:absolute; inset:var(--band); border-radius:var(--fr); cursor:default; overflow:hidden;
           background:radial-gradient(ellipse at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
   body.small .face { display:none; }
-  /* the head row: name and title left, Plain or Terminal in the middle (on a row of its own on a narrow face), buttons right */
-  .cap { position:absolute; left:12px; right:12px; top:10px; display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); align-items:center; gap:8px 10px; }
-  body.narrow { --top:80px; } body.narrow .cap { grid-template-columns:minmax(0, 1fr) auto; } body.narrow .views { grid-area:2 / 1 / 3 / -1; justify-self:center; }
+  /* the head row: name and title left, given room first, Plain or Terminal mid, buttons right; narrow or crowded, Plain and Terminal take a row */
+  .cap { position:absolute; left:12px; right:12px; top:10px; display:grid; grid-template-columns:minmax(0, auto) 1fr auto; align-items:center; gap:8px 10px; }
+  body.narrow, body.crowded { --top:80px; } body.narrow .cap, body.crowded .cap { grid-template-columns:minmax(0, 1fr) auto; }
+  body.narrow .views, body.crowded .views { grid-area:2 / 1 / 3 / -1; justify-self:center; }
   .lead { display:flex; align-items:center; gap:7px; min-width:0; } .acts { display:flex; gap:5px; justify-self:end; }
   .lead b { font:normal 14.5px/1.1 Georgia,serif; letter-spacing:-.03em; white-space:nowrap; padding-left:1px; }
   .otitle { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#9fb4ac; }
@@ -65,8 +63,8 @@
   body.small.pinned .star { display:grid; }
   .rnd { width:24px; height:24px; border-radius:7px; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; font:14px/1 "Segoe UI",sans-serif; }
   .rnd:hover { border-color:#fff; } #close:hover { background:#7a2a22; border-color:#ffb4a8; }
-  .views { display:flex; gap:2px; padding:2px; border-radius:13px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
-  .views button { padding:2px 12px 3px; border-radius:10px; font-size:11.5px; line-height:1.3; color:#9fb4ac; }
+  .views { justify-self:center; min-width:max-content; display:flex; gap:2px; padding:2px; border-radius:13px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
+  .views button { padding:2px 12px 3px; border-radius:10px; font-size:11.5px; line-height:1.3; color:#9fb4ac; white-space:nowrap; }
   .views button:hover { color:#eef2ed; } .views button[aria-selected="true"] { background:#c2efd0; color:#13221a; }
   /* the terminal or Plain fills the middle, from under the head to over the foot. Hidden, the terminal keeps its size. */
   .screen { position:absolute; left:14px; right:14px; top:var(--top); bottom:62px; user-select:text; -webkit-user-select:text; }
@@ -106,8 +104,7 @@
   /* the account this orb uses: a pill at the right of the foot that opens the menu of accounts upward */
   .acct { flex:none; max-width:62%; height:24px; display:flex; align-items:center; gap:6px; padding:0 10px;
           border-radius:12px; border:1px solid #2f4239; background:rgba(255,255,255,.035); font-size:11.5px; line-height:1; white-space:nowrap; }
-  .acct:hover, .acct[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.06); }
-  .acct.aside { visibility:hidden; }
+  .acct:hover, .acct[aria-expanded="true"] { border-color:#6f8f80; background:rgba(255,255,255,.06); } .acct.aside { visibility:hidden; }
   /* the account's owner, in their own colour (web/viewer.js sets it) */
   .acct .dot { flex:none; width:6px; height:6px; border-radius:50%; }
   .acct .aname { min-width:0; overflow:hidden; text-overflow:ellipsis; color:#eef2ed; }
@@ -118,7 +115,7 @@
      foot, the limits behind Limits. It reaches up to just under the head row, where Plain and Terminal step aside (menu-over). */
   .acwrap { position:absolute; right:calc(var(--band) + 12px); bottom:calc(var(--band) + 58px); width:min(440px, calc(var(--gw) - 2 * var(--band) - 24px));
             max-height:calc(var(--gh) - 2 * var(--band) - 104px); display:flex; cursor:default; }
-  body.small .acwrap { display:none; } body.menu-over .views { visibility:hidden; }
+  body.small .acwrap { display:none; } body.menu-over .views, body.menu-over .plainwrap, body.menu-over .screen, body.menu-open .box { visibility:hidden; }
   .acmenu { flex:1; min-height:0; display:flex; flex-direction:column; padding:7px 6px 6px; border-radius:14px; border:1px solid #2f4239; background:#0b100f;
             box-shadow:0 14px 32px rgba(0,0,0,.55); }
   /* a thin dark thumb with no arrows; the standard scrollbar properties would bring the browser's arrows back */
@@ -244,7 +241,7 @@ const setVars = vars => Object.entries(vars).forEach(([k, v]) => document.body.s
 // Small, the glass is a round drop d pixels wide, on the mock's own canvas round it.
 function sizeWater(d) {
   diameter = d; pane = null; view = WATER.orbView({ open: false });
-  setVars({ '--gw': d + 'px', '--gh': d + 'px', '--ww': d * view.extent + 'px', '--wh': d * view.extent + 'px' });
+  setVars({ '--gw': d + 'px', '--gh': d + 'px', '--ww': d * view.extent + 'px', '--wh': d * view.extent + 'px', '--tag-gap': '9px' });
   draw();
 }
 // Open, the glass is a square or a rectangle laid out from the window (lib/orb-frame.js); its water rests on that rounded
@@ -253,10 +250,12 @@ function layoutOpen() {
   pane = FRAME.openFrame({ width: innerWidth, height: innerHeight, room: room.open, pad: padShown });
   const g = pane.glass, side = (room.open.trim + room.open.pad) / 2; view = WATER.boxView({ look, w: g.w, h: g.h, room: side }); margin = Math.min(view.margin, side + padShown + room.open.label);
   setVars({ '--gw': g.w + 'px', '--gh': g.h + 'px', '--ww': g.w + 2 * margin + 'px', '--wh': g.h + 2 * margin + 'px', '--band': pane.band + 'px', '--fr': pane.face.round + 'px',
-    '--round': g.round + 'px', '--k': String(pane.k) });
-  document.body.classList.toggle('narrow', pane.narrow); lastWin = { w: innerWidth, h: innerHeight };
+    '--round': g.round + 'px', '--k': String(pane.k), '--tag-gap': FRAME.tagGap({ reach: view.reach, below: side + padShown + room.open.label, tag: $('.tag span').offsetHeight }) + 'px' });
+  document.body.classList.toggle('narrow', pane.narrow); fitHead(); lastWin = { w: innerWidth, h: innerHeight };
   draw();
 }
+// The name and the title stay whole: Plain and Terminal take a row of their own when the title does not fit beside them.
+function fitHead() { const t = $('#otitle'); document.body.classList.remove('crowded'); if (pane && !pane.narrow) document.body.classList.toggle('crowded', t.scrollWidth > t.clientWidth + 1); }
 function draw() {
   if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
   const lv = LOOP.LEVELS[level], at = { dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples) };
@@ -346,7 +345,7 @@ function nameTag() {
   const tag = LOOKS.tagOf({ status: orbStatus, topic, model: M, state, listening }), line = $('#state');
   if (shell && shell.title) shell.title(tag.window);
   $('#title').textContent = tag.title; line.textContent = tag.line; $('.tag span').title = tag.full; document.body.dataset.look = LOOKS.lookOf(state, listening);
-  $('#otitle').textContent = tag.title === M.name ? '' : tag.title; $('#otitle').title = tag.title;   // the head row: the name, then the title
+  $('#otitle').textContent = tag.title === M.name ? '' : tag.title; $('#otitle').title = tag.title; fitHead();   // the head row: the name, then the title
   blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
 }
@@ -388,10 +387,11 @@ function onStatus(s) {
 }
 // The face: Plain drawn again, the meter line, and the view it shows.
 let plainView = null;
+const meterOf = v => (document.body.classList.contains('has-account') ? v.used : v.meter);   // beside the account's pill, no step: Plain shows it
 function face() {
   plainView = P.view(orbStatus, meter);
   drawPlain();
-  $('#meter').textContent = plainView.meter;
+  $('#meter').textContent = meterOf(plainView);
   setChoice(null);
 }
 // Plain with the newest done lines that fit. Only a Plain on screen can be measured, so it is drawn again as it shows.
@@ -407,7 +407,7 @@ function freshMeter() {
   meterTimer = setTimeout(async () => {
     meterTimer = 0; meterAt = Date.now();
     const a = await call('views.meter');
-    if (a && typeof a === 'object' && 'meter' in a) { meter = a.meter; $('#meter').textContent = P.view(orbStatus, meter).meter; }
+    if (a && typeof a === 'object' && 'meter' in a) { meter = a.meter; $('#meter').textContent = meterOf(P.view(orbStatus, meter)); }
   }, Math.max(0, meterAt + 2000 - Date.now()));
 }
 // Which view shows: the person's choice, unless the terminal is wanted (keys, a picker, a sign-in, a start, an end).
@@ -725,12 +725,12 @@ function paintAccount() {
   const had = document.body.classList.contains('has-account');
   pill.innerHTML = html; pill.hidden = !html; document.body.classList.toggle('has-account', Boolean(html));
   if (!html) setMenu(false); else if (menuOpen()) { $('#acwrap').innerHTML = VIEWER.accountMenu(acct); menuOver(); }
-  if (had !== Boolean(html) && isOpen) drawPlain();
+  if (had !== Boolean(html)) { $('#meter').textContent = meterOf(P.view(orbStatus, meter)); if (isOpen) drawPlain(); }
 }
 // Open, the menu shows the accounts with the keyboard on the ticked one; Limits closes with it, so each open has room.
 function setMenu(open) { if (!VIEWER.menuShow($('#acwrap'), $('#acct'), open ? VIEWER.accountMenu(acct) : '')) acct = { ...acct, limits: false }; menuOver(); }
 // A menu taller than the room under Plain and Terminal covers them, and they step aside while it does.
-function menuOver() { document.body.classList.toggle('menu-over', menuOpen() && $('#acwrap').getBoundingClientRect().top < $('.views').getBoundingClientRect().bottom); }
+function menuOver() { document.body.classList.toggle('menu-open', menuOpen()); document.body.classList.toggle('menu-over', menuOpen() && $('#acwrap').getBoundingClientRect().top < $('.views').getBoundingClientRect().bottom); }
 $('#acct').onclick = () => { if (menuOpen()) setMenu(false); else { setMenu(true); loadAccount(); } };
 $('#acwrap').addEventListener('click', async e => {
   if (e.target.closest('[data-act="limits"]')) { acct = { ...acct, limits: !acct.limits }; paintAccount(); $('#acwrap [data-act="limits"]').focus(); return; }
