@@ -669,7 +669,9 @@ test('a picker question is a line with its options that leaves once answered; a 
   H.hookLines(rec, prompt(tr.tp, t0 + 80, 'Yes, ship it.'), stop(tr.tp, t0 + 90, { did: ['Shipped it.'] }));
   t.beat(rec);
   const [fin] = H.needsOf(t, 'finished', rec);
-  assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Yes, ship it is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')]);
+  assert.deepEqual([fin.text, fin.detail, fin.buttons, fin.data.mock], ['Pick a way is done.', 'Shipped it.', ['open-mock'], path.join(t.data, 'page.html')],
+    'the answer "Yes, ship it." is a reply, so the line still names the task');
+  assert.equal(t.ctx.board.read().orbs[rec.key].task, 'Pick a way', 'the board keeps the task through the reply');
   const seen = () => t.ctx.called('send').filter(a => a[1] === 'seen');
   assert.equal(seen().length, 0, 'nothing is opened yet');
   t.ctx.needs.act(fin.id, 'open-mock');

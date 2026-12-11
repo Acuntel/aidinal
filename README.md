@@ -145,6 +145,7 @@ tailscale serve --https=8443 off
 | `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
 | `lib/satellite-model.js` | Every satellite as a water drop around its orb: its words, its colour and where it sits. |
 | `lib/settings-model.js` | The settings page's data, in sections that parts add, each in one of four groups. |
+| `lib/short-reply.js` | Whether a prompt is a short reply such as "yes" or "go ahead", which keeps the task an orb works on and so its title. |
 | `lib/shortcuts.js` | The shortcuts file, and the key helper it writes for AutoHotkey. |
 | `lib/slots.js` | Keeps the person's own Claude Code setup in every sign-in slot. |
 | `lib/status.js` | An orb's hook lines folded into the status it publishes: its main agent, satellites, plan and state. |
@@ -256,6 +257,7 @@ tailscale serve --https=8443 off
 | `test/server.test.js` | The loopback server. |
 | `test/settings-groups.test.js` | Settings in four groups, the Devices rows, and the door that opens Settings at a section. |
 | `test/settings.test.js` | The settings page and its part. |
+| `test/short-reply.test.js` | Which prompts are short replies that keep an orb's task. |
 | `test/shortcuts-keys.test.js` | The shortcuts file and the orb's keys. |
 | `test/smoke-runner.test.js` | The hidden self-check's runner and launcher, without Electron. |
 | `test/sources.test.js` | New lines of a file, task notes, and satellites from a session's files. |

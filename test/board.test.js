@@ -45,6 +45,20 @@ test('a prompt says what the orb was asked, that it is working, and its session'
   assert.equal(again.orbs.k1.session, 's1', 'a prompt without a session keeps the one before');
 });
 
+test('a short reply to an orb that has a task keeps the task, and a new request replaces it', () => {
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const first = board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 1, e: 'prompt', task: 'yes' });
+  assert.equal(first.orbs.k1.task, 'yes', 'an orb with no task yet takes its first prompt, however short');
+  const asked = board.apply(first, 'k1', status('Shop'), { t: T + 2, e: 'prompt', task: work });
+  assert.equal(asked.orbs.k1.task, work);
+  for (const reply of ['yes', 'ok', 'go ahead', '2', 'continue', 'do it', '/compact', 'Continue where you left off.']) {
+    const after = board.apply(asked, 'k1', status('Shop'), { t: T + 3, e: 'prompt', task: reply });
+    assert.deepEqual([after.orbs.k1.task, after.orbs.k1.status, after.orbs.k1.at], [work, 'working', T + 3], reply);
+  }
+  const next = board.apply(asked, 'k1', status('Shop'), { t: T + 4, e: 'prompt', task: 'Add the storm items to the price book' });
+  assert.equal(next.orbs.k1.task, 'Add the storm items to the price book');
+});
+
 test('a Stop gives the last result from Did, or from the reply, and the orb goes idle', () => {
   const did = board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 5, e: 'stop', did: ['Wired the totals.', 'Moved the tax row.'], reply: REPLY });
   assert.deepEqual([did.orbs.k1.last, did.orbs.k1.status, did.orbs.k1.at], ['Wired the totals.; Moved the tax row.', 'idle', T + 5]);
