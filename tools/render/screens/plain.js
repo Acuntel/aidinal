@@ -5,14 +5,16 @@
 //   terminal-keys.png                            the real terminal, which opens by itself when Claude Code needs keys
 //   sats-open.png, sats-small.png                3 running, 2 done and 30 workflow drops round the open and small orb
 //   say-460.png, say-small.png                   the longest sentence the orb says for a moment, open at 460 and small
-//   bench.json                                   300 frames of the open 540 orb with its 35 drops, dragged while words come
+//   bench.json                                   300 frames of the open 540 orb with its 35 drops, dragged while a voice
+//                                                talks into it: the talk key's listening, and the page's own meter on a
+//                                                made-up microphone (voice.js), so it measures the per-frame meter too
 // Every line of words on the face must sit inside the face's circle, and nothing in Plain may be cut off. Every sentence
 // the orb says for a moment (tell) fits whole in its line, open at 460 and under the small orb.
 const SAT = require('../../../lib/satellite-model');
+const VOICE = require('./voice');
 
 const SIZES = Object.freeze([460, 540, 640]);
-const BENCH = Object.freeze({ frames: 300, warmup: 60, dragUntil: 240, wordEvery: 18, jsMean: 6, jsP99: 12 });
-const LENS = Object.freeze([3, 8, 3, 6, 5, 3, 2, 3, 7, 4, 4, 2, 3, 8, 3, 3, 7]);
+const BENCH = Object.freeze({ frames: 300, warmup: 60, dragUntil: 240, jsMean: 6, jsP99: 12 });
 const AREA = Object.freeze({ width: 1920, height: 1040 });
 // main.js: an open orb's window is its size plus 48 by its size plus 78, and its glass is the size less 22.
 const openWindow = size => ({ width: size + 48, height: size + 78, glass: size - 22 });
@@ -126,7 +128,9 @@ async function states(kit, page) {
   return shots;
 }
 
-// Runs in the page: times every frame callback while the orb is dragged and words arrive, as the orb screen does.
+// Runs in the page: times every frame callback while the orb is dragged and a voice talks into it. The talk key's
+// listening goes on before the warm-up, so the microphone has opened before timing starts; the page's meter then reads
+// the made-up microphone every frame and pushes the water by its loudness, and the listening goes off after the last frame.
 function benchScript(cfg) {
   const raf = window.requestAnimationFrame.bind(window), work = new Map();
   window.requestAnimationFrame = cb => raf(t => { const s = performance.now(); try { cb(t); } finally { work.set(t, (work.get(t) || 0) + performance.now() - s); } });
@@ -145,12 +149,13 @@ function benchScript(cfg) {
         if (f === 0) pointer('pointerdown', ...pathAt(0));
         else if (f < cfg.dragUntil) pointer('pointermove', ...pathAt(f));
         else if (f === cfg.dragUntil) pointer('pointerup', ...pathAt(f));
-        if (f % cfg.wordEvery === 5) window.__render.emit('word', cfg.lens[(f / cfg.wordEvery | 0) % cfg.lens.length]);
         work.set(t, (work.get(t) || 0) + performance.now() - began);
         const b = face.getBoundingClientRect();
         times.push(t); rects.push([b.x, b.y, b.width, b.height].join(','));
         if (++f < cfg.frames) { raf(step); return; }
-        resolve({ work: times.map(t2 => work.get(t2) || 0), changed: rects.filter(x => x !== rects[0]).length, drops: sats.drops.length, pushes, level, counters: { ...counters } });
+        const heard = voice.active();
+        window.__render.emit('listening', { on: false });
+        resolve({ work: times.map(t2 => work.get(t2) || 0), changed: rects.filter(x => x !== rects[0]).length, drops: sats.drops.length, pushes, level, heard, counters: { ...counters } });
       };
       raf(step);
     });
@@ -178,20 +183,22 @@ function padFor(win, sats) {
 
 async function drops(kit) {
   const list = satellites(), open = openWindow(540), pad = padFor(open, list);
-  const page = await openAt(kit, 540, pad);
+  const page = await openAt(kit, 540, pad, [VOICE.micScript(VOICE.trackOf(VOICE.LEVELS.normal))]);
   await page.js(emitStatus(withSats(WORKING)));
   await page.wait(1800);   // the drops arrive with a small knock each, and settle
   const drawn = await page.js('(' + dropsDrawn.toString() + ')()');
   const shot = await page.shot('sats-open.png');
-  await page.js('(' + benchScript.toString() + ')(' + JSON.stringify({ ...BENCH, lens: LENS }) + '); true');
+  await page.js('(' + benchScript.toString() + ')(' + JSON.stringify(BENCH) + '); true');
+  await page.js("window.__render.emit('listening', { on: true }); true");
   await page.js('window.__bench.warm(' + BENCH.warmup + ')');
   const result = await page.js('window.__bench.run()');
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
-  const js = result.work, bench = { frames: js.length, drops: result.drops, pushes: result.pushes, level: result.level, stepDowns: result.counters.stepDowns || 0,
+  const js = result.work, bench = { frames: js.length, drops: result.drops, pushes: result.pushes, heard: result.heard, level: result.level, stepDowns: result.counters.stepDowns || 0,
     js: { mean: round(js.reduce((a, b) => a + b, 0) / Math.max(1, js.length)), p50: round(at(js, .5)), p99: round(at(js, .99)), max: round(Math.max(...js)) }, faceChanged: result.changed, pageErrors: errors };
+  // The voice must have moved the water through the page's own meter, on the talk key's microphone.
   bench.checks = { jsMean: bench.js.mean < BENCH.jsMean, jsP99: bench.js.p99 < BENCH.jsP99, drops: result.drops === list.length, face: result.changed === 0, noErrors: errors.length === 0,
-    stepDowns: bench.stepDowns === 0, words: result.pushes > 0 };
+    stepDowns: bench.stepDowns === 0, voice: result.pushes > 0 && result.heard === 'key' };
   bench.ok = Object.values(bench.checks).every(Boolean);
   kit.write('bench.json', bench);
   if (!bench.ok) kit.fail('The bench with drops missed: ' + Object.entries(bench.checks).filter(([, ok]) => !ok).map(([k]) => k).join(', ') + '.');

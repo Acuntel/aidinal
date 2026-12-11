@@ -155,6 +155,8 @@
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
 <script src="/x/orb-look.js"></script>
+<script src="/x/voice-level.js"></script>
+<script src="/x/voice-meter.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/viewer.js"></script>
 <script>
@@ -170,12 +172,13 @@ if (Q.has('test')) document.body.classList.add('test');
    light. As an orb's does, it moves while it works, and is still otherwise, while hidden, or with reduced motion. ---------- */
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), pen = $('#water').getContext('2d'), angles = new Map();
 let look = WATER.readLook({}), reduce = 'system', drop = WATER.waterBody(), glass = { color: '', glow: '' }, view = null;
-let phase = 0, stamp = 0, frameId = 0, level = 0, counters = {};
+let phase = 0, stamp = 0, frameId = 0, level = 0, counters = {}, listening = false;
 const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
 const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
 const glowOf = s => (s === 'working' ? 'working' : ['question', 'keys', 'failed'].includes(s) ? 'needs' : '');
 const drawsGlass = () => AS !== 'card' || Boolean(document.getElementById('miniGlass'));   // a card's only glass is in its Suggest box
-const facts = () => ({ hidden: document.hidden, reducedMotion: still(), working: glass.glow === 'working' && drawsGlass(), energy: WATER.energy(drop) });
+const facts = () => ({ hidden: document.hidden, reducedMotion: still(), working: glass.glow === 'working' && drawsGlass(), listening: listening && drawsGlass(), energy: WATER.energy(drop) });
+const glowNow = () => (listening ? 'listening' : glass.glow);
 function sizeGlass() {
   const d = DIAMETER[AS] || DIAMETER.sat;
   view = WATER.orbView({ open: AS === 'sat', look, diameter: d, side: Math.min(innerWidth, innerHeight) });
@@ -187,12 +190,12 @@ function drawWater() {
   const lv = LOOP.LEVELS[level], o = { ...view, diameter: DIAMETER[AS] || DIAMETER.sat, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color,
     paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o);
-  if (glass.glow) WATER.drawGlow(pen, drop, glass.glow, { ...o, points, halo: window.AidinalOrbLook.glowOf(glass.glow, phase, o.paused).halo });   // working breathes
+  if (glowNow()) WATER.drawGlow(pen, drop, glowNow(), { ...o, points, halo: window.AidinalOrbLook.glowOf(glowNow(), phase, o.paused).halo });   // working breathes
 }
 // The teammate's orb in the Suggest box: a small drop of its own glass with its state's light.
 const MINI = 18;
 function drawMini() {
-  if (st.orb && glass.color) VIEW.smallGlass(WATER, $('#miniGlass'), drop, { diameter: MINI, gap: 1.5, blur: 3, width: 1, glow: glass.glow, color: glass.color, phase,
+  if (st.orb && glass.color) VIEW.smallGlass(WATER, $('#miniGlass'), drop, { diameter: MINI, gap: 1.5, blur: 3, width: 1, glow: glowNow(), color: glass.color, phase,
     index: 0, paused: still(), angles: anglesFor(48), dpr: Math.min(devicePixelRatio || 1, 2) });
 }
 function frame(now) {
@@ -221,6 +224,65 @@ function applyLook(l) {
 document.addEventListener('visibilitychange', run);
 calm.addEventListener('change', () => { drawWater(); drawMini(); run(); });
 sizeGlass();
+
+/* ---------- talking: while the talk key talks into this window, or a Suggest card is held still anywhere but on a control,
+   the water moves with your voice's loudness frame by frame (lib/voice-meter.js), or swells gently under reduced
+   motion. Nothing is recorded for that; a hold's recording becomes words in the Suggest box. ---------- */
+const VOICE = window.AidinalVoiceMeter, VL = window.AidinalVoiceLevel, HOLD_MS = 450, STILL_PX = 6, HOLD_TOP_MS = 44500;
+let hold = null, talkKeyName = '';
+const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound, talkKey: () => talkKeyName });
+function sound(s) {
+  if (s.push) { drop = VL.apply(WATER, drop, s.push); run(); }
+  const scale = s.scale === 1 ? '' : s.scale.toFixed(4);
+  $('#water').style.scale = scale;
+  if ($('#miniGlass')) $('#miniGlass').style.scale = scale;
+}
+function hear(on) { listening = !!on; drawWater(); drawMini(); run(); }
+// The talk key: listen opens the microphone, letting go of the key closes it, and the end turns the listening look off.
+if (shell && shell.on) shell.on('listening', p => { const on = voice.feed(p); if (voice.active() !== 'hold') hear(on); });
+// What the hold is doing, in the Suggest box's own line.
+function holdSays(text, bad = false) { if (!st.suggest) return; st.suggest = { ...st.suggest, why: bad ? text : '', said: bad ? '' : text }; paint(); }
+document.addEventListener('pointerdown', e => {
+  if (AS !== 'card' || !(st.suggest && st.suggest.open) || e.button !== 0 || hold || VOICE.onControl(e.target) || !e.target.closest('.card')) return;
+  const p = hold = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  p.timer = setTimeout(() => record(p), HOLD_MS);
+});
+window.addEventListener('pointermove', e => { const p = hold; if (p && !p.stream && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) >= STILL_PX) { clearTimeout(p.timer); hold = null; } });
+window.addEventListener('pointerup', e => { if (hold && hold.id === e.pointerId) letGo(false); });
+window.addEventListener('pointercancel', () => letGo(true));
+window.addEventListener('blur', () => letGo(true));
+function letGo(cancel) {
+  const p = hold; if (!p) return;
+  hold = null; clearTimeout(p.timer); clearTimeout(p.limit); p.cancel = cancel;
+  if (p.stream) { voice.release(); hear(false); }
+  if (p.rec && p.rec.state === 'recording') p.rec.stop();
+}
+async function record(p) {
+  holdSays('Asking for the microphone.');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (hold !== p) { stream.getTracks().forEach(t => t.stop()); holdSays(''); return; }
+    const rec = p.rec = new MediaRecorder(stream), chunks = [];
+    p.stream = stream;
+    rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+    rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); if (!p.cancel && chunks.length) intoWords(new Blob(chunks, { type: rec.mimeType })); else holdSays(''); };
+    rec.start(); voice.hold(stream); hear(true); holdSays('Listening. Let go when you are done.');
+    p.limit = setTimeout(() => { if (hold === p) letGo(false); }, HOLD_TOP_MS);
+  } catch { if (hold === p) holdSays('The microphone is not available here. Type instead.', true); }
+}
+async function intoWords(b) {
+  holdSays('Turning your words into text.');
+  try {
+    const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm: await VOICE.pcmOf(b) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'That did not work.');
+    const text = String(j.text || '').trim();
+    if (!text) { holdSays('No speech was heard. Hold anywhere to talk again.', true); return; }
+    holdSays('');
+    const w = $('#words');   // after the box is drawn again
+    if (w) { w.value = [w.value.trim(), text].filter(Boolean).join(' '); w.focus(); }
+  } catch (err) { holdSays(err.message, true); }
+}
 
 /* ---------- drawing: Plain shows the newest done lines that fit, as the orb's does. A face that comes out the same is
    left as it is, so a selection, the keyboard's place and a click in progress all outlast an answer that changed
@@ -388,15 +450,16 @@ async function load() {
   if (!(st.suggest && document.activeElement === $('#words'))) paint();
 }
 function loop() { load().finally(() => setTimeout(loop, POLL_MS[AS])); }
-// The Suggest box says which key to hold to talk: the dictation program's own, as its hello named it. Its words land
-// where the cursor is, so they go into the box.
+// The Suggest box says how to talk: hold it anywhere, or hold the dictation program's own key, as its hello named it.
+// The key's words land where the cursor is, so they go into the box.
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
 async function loadHint() {
   const a = await call('shortcuts.get'), key = a && a.engine && typeof a.engine.talkKey === 'string' ? a.engine.talkKey : '';
-  st = { ...st, hint: key ? 'Hold ' + keyLabel(key) + ' to talk' : '' };
+  talkKeyName = key;
+  st = { ...st, hint: key ? 'Hold anywhere or hold ' + keyLabel(key) + ' to talk' : 'Hold anywhere to talk' };
   if (st.suggest && document.activeElement !== $('#words')) paint();
 }
-if (AS === 'card') loadHint();
+loadHint();   // every viewer form needs the talk key, so letting go of it closes the microphone
 // The look as the page opens comes with the app's state; a change in the settings comes as the look event.
 fetch('/api/state', { headers: { 'x-aidinal': T } }).then(r => (r.ok ? r.json() : null)).then(s => { if (s && s.look) applyLook(s.look); }).catch(() => {});
 if (shell && shell.on) shell.on('look', applyLook);

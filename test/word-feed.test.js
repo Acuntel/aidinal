@@ -1,16 +1,15 @@
 'use strict';
 // The engine-neutral word feed: the body checks, the window a start is for, voice.json, the main-process feed that
-// spreads word pushes in time, the page-safe schedule, the server's /api/voice/* door, and tools/feed-check.js.
+// turns a window's listening on and off (words keep an utterance open and move nothing: the page moves its water by
+// the microphone's loudness, lib/voice-level.js), the server's /api/voice/* door, and tools/feed-check.js.
 // Every voice.json here is in a temp folder; the real one under LOCALAPPDATA is never read or written.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { spawn } = require('node:child_process');
 const wordFeed = require('../lib/word-feed');
-const ws = require('../lib/word-schedule');
 const feedCheck = require('../tools/feed-check');
 const { request, tempDir, startServer } = require('./fixtures/server/http');
 
@@ -30,6 +29,7 @@ test('parse takes each body the format names and gives a clean copy', () => {
   assert.equal(wordFeed.parse(body('start', { utterance: 'hold-12', hwnd: 263508 })).value.hwnd, 263508);
   assert.equal(wordFeed.parse(body('start', { utterance: 'hold-12' })).value.hwnd, 0, 'a start without a window is for the focused one');
   assert.equal(wordFeed.parse(body('listen', { utterance: 'free-3' })).ok, true);
+  assert.deepEqual(wordFeed.parse(body('release', { utterance: 'hold-12' })).value, { v: 1, engine: 'localflow', type: 'release', utterance: 'hold-12' });
   assert.deepEqual(wordFeed.parse(body('words', { utterance: 'hold-12', lens: [4, 2, 7] })).value.lens, [4, 2, 7]);
   for (const reason of ['final', 'cancel', 'empty', 'failed', 'loading']) assert.equal(wordFeed.parse(body('end', { utterance: 'hold-12', reason })).ok, true, reason);
   assert.equal(wordFeed.parse({ ...body('hello'), engine: 'ptt-dictate' }).ok, true, 'ptt-dictate posts the same shapes');
@@ -46,7 +46,9 @@ test('parse refuses text, unknown fields and wrong shapes, each with a sentence'
     ['words', /JSON object/],
     [{ ...body('hello'), v: 2 }, /version 1/],
     [{ ...body('hello'), engine: 'windows-speech' }, /localflow or ptt-dictate/],
-    [{ ...body('hello'), type: 'shout' }, /hello, start, listen, words or end/],
+    [{ ...body('hello'), type: 'shout' }, /hello, start, listen, release, words or end/],
+    [body('release', {}), /utterance/],
+    [body('release', { utterance: 'hold-1', reason: 'final' }), /does not take/],
     [body('start', {}), /utterance/],
     [body('start', { utterance: 'Hold-1' }), /utterance/],
     [body('start', { utterance: 'hold-1234567890' }), /utterance/],
@@ -133,13 +135,13 @@ test('writeDiscovery writes the format; removeDiscovery removes only a file that
 // ---------- the main-process feed ----------
 
 // A feed on a clock the test moves; deliveries are kept as [at, target, name, payload].
-function feedRig({ rng = () => 0, target = 'orb-win' } = {}) {
+function feedRig({ target = 'orb-win' } = {}) {
   let now = 1000;
   const timers = [];
   const sent = [];
   const hellos = [];
   const feed = wordFeed.createFeed({
-    now: () => now, rng,
+    now: () => now,
     deliver: (win, name, payload) => sent.push([now, win, name, payload]),
     pick: hwnd => (hwnd === 77 || hwnd === 0 ? target : null),
     onHello: h => hellos.push(h),
@@ -176,60 +178,63 @@ test('the feed keeps the hello, answers whether a start has a target, and shows 
   assert.equal(r.sent.length, 1);
 });
 
-test('words are pushed one at a time, 240 to 500 ms apart, and at most 12 wait', () => {
-  const r = feedRig({ rng: () => 1 });
-  r.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
-  r.post(body('words', { utterance: 'hold-1', lens: [4, 2, 7] }));
-  r.tick(5000);
-  const words = r.sent.filter(s => s[2] === 'word');
-  assert.deepEqual(words.map(s => s[3]), [{ lens: [4] }, { lens: [2] }, { lens: [7] }]);
-  assert.deepEqual(words.map(s => s[0]), [1000, 1500, 2000], 'the first at once, then 500 ms apart with rng 1');
-  r.post(body('words', { utterance: 'hold-1', lens: Array.from({ length: 12 }, (_, i) => i + 1) }));
-  r.post(body('words', { utterance: 'hold-1', lens: [20, 21, 22] }));
-  assert.equal(r.feed.waiting(), 12);
-  r.tick(20000);
-  const later = r.sent.filter(s => s[2] === 'word').slice(3);
-  assert.deepEqual(later.map(s => s[3].lens[0]), [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22], '1 went at once; 2 and 3 were the oldest waiting, so they were dropped');
-  const times = later.map(s => s[0]);
-  const gaps = times.slice(1).map((at, i) => at - times[i]);
-  assert.ok(gaps.every(g => g >= 240 && g <= 500), `the words after the dropped ones moved up: ${gaps.join(',')}`);
-});
-
-test('end final delivers what waits within 600 ms, then listening goes off', () => {
-  const r = feedRig({ rng: () => 1 });
+test('words keep an utterance open and answer whether a window watches, and move nothing', () => {
+  const r = feedRig();
   r.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
   r.post(body('listen', { utterance: 'hold-1' }));
-  r.post(body('words', { utterance: 'hold-1', lens: [1, 2, 3, 4, 5, 6, 7, 8] }));
-  r.tick(100);
-  const endAt = r.at();
-  assert.deepEqual(r.post(body('end', { utterance: 'hold-1', reason: 'final' })), { ok: true });
+  assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [4, 2, 7] })), { ok: true, target: true });
+  assert.equal(r.feed.wordsAt(), 1000);
   r.tick(5000);
-  const after = r.sent.filter(s => s[0] >= endAt && s[2] === 'word');
-  assert.deepEqual(after.flatMap(s => s[3].lens), [2, 3, 4, 5, 6, 7, 8]);
-  assert.ok(after.every(s => s[0] - endAt <= 600), after.map(s => s[0] - endAt).join(','));
-  const times = r.sent.filter(s => s[2] === 'word').map(s => s[0]);
-  assert.ok(times.slice(1).every((at, i) => at - times[i] >= 240), 'batches stay at least 240 ms apart');
-  const last = r.sent[r.sent.length - 1];
-  assert.deepEqual(last.slice(1), ['orb-win', 'listening', { on: false }]);
-  assert.ok(last[0] - endAt <= 600);
-  assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [3] })), { ok: true, target: false }, 'a post after end moves nothing');
+  assert.deepEqual(r.sent.map(s => s[2]), ['listening'], 'no word reaches the window: its water moves by sound');
+  r.tick(9 * 60 * 1000);
+  assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [3] })), { ok: true, target: true }, 'nine minutes later it is still open');
+  r.tick(9 * 60 * 1000);
+  assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [3] })), { ok: true, target: true }, 'each post keeps it open');
+  assert.equal(r.feed.waiting, undefined, 'nothing waits to be pushed');
 });
 
-test('cancel and the other endings drop what waits and turn listening off at once', () => {
-  for (const reason of ['cancel', 'empty', 'failed', 'loading']) {
+test('every ending turns listening off at once', () => {
+  for (const reason of ['final', 'cancel', 'empty', 'failed', 'loading']) {
     const r = feedRig();
     r.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
     r.post(body('listen', { utterance: 'hold-1' }));
     r.post(body('words', { utterance: 'hold-1', lens: [5, 5, 5] }));
-    r.post(body('end', { utterance: 'hold-1', reason }));
+    assert.deepEqual(r.post(body('end', { utterance: 'hold-1', reason })), { ok: true });
+    assert.deepEqual(r.sent.map(s => [s[0], s[2], s[3]]), [[1000, 'listening', { on: true }], [1000, 'listening', { on: false }]], reason);
     r.tick(5000);
-    assert.deepEqual(r.sent.map(s => [s[2], s[3]]), [['listening', { on: true }], ['word', { lens: [5] }], ['listening', { on: false }]], reason);
+    assert.equal(r.sent.length, 2, reason);
+    assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [3] })), { ok: true, target: false }, 'a post after end moves nothing');
   }
   const quiet = feedRig();
   quiet.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
   quiet.post(body('end', { utterance: 'hold-1', reason: 'empty' }));
   assert.deepEqual(quiet.sent, [], 'listening was never shown, so nothing turns it off');
   assert.deepEqual(quiet.post(body('end', { utterance: 'hold-1', reason: 'final' })), { ok: true }, 'a second end is answered and ignored');
+});
+
+test('release, the talk key let go, closes the window\'s microphone at once and keeps its listening look until the end', () => {
+  const r = feedRig();
+  r.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
+  r.post(body('listen', { utterance: 'hold-1' }));
+  assert.deepEqual(r.post(body('release', { utterance: 'hold-1' })), { ok: true });
+  assert.deepEqual(r.post(body('release', { utterance: 'hold-1' })), { ok: true }, 'a second release is answered');
+  assert.deepEqual(r.sent.map(s => [s[2], s[3]]), [['listening', { on: true }], ['listening', { on: true, mic: false }]], 'the microphone closes once');
+  assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [4] })), { ok: true, target: true }, 'the full pass after release still counts');
+  r.post(body('end', { utterance: 'hold-1', reason: 'final' }));
+  assert.deepEqual(r.sent.map(s => s[3]), [{ on: true }, { on: true, mic: false }, { on: false }], 'the end turns the look off');
+  // A release that comes before the engine's listen: the look comes on without a microphone.
+  const early = feedRig();
+  early.post(body('start', { utterance: 'hold-2', hwnd: 77 }));
+  early.post(body('release', { utterance: 'hold-2' }));
+  assert.deepEqual(early.sent, [], 'nothing was listening yet');
+  early.post(body('listen', { utterance: 'hold-2' }));
+  assert.deepEqual(early.sent.map(s => s[3]), [{ on: true, mic: false }]);
+  // A release for an utterance never started, or one with no window, moves nothing.
+  const none = feedRig();
+  assert.deepEqual(none.post(body('release', { utterance: 'hold-9' })), { ok: true });
+  none.post(body('start', { utterance: 'hold-3', hwnd: 99 }));
+  assert.deepEqual(none.post(body('release', { utterance: 'hold-3' })), { ok: true });
+  assert.deepEqual(none.sent, []);
 });
 
 test('the feed forgets the oldest of more than 8 open utterances, and one left open for 10 minutes', () => {
@@ -258,61 +263,6 @@ test('a closed feed delivers nothing, and deliver failures never throw', () => {
   assert.doesNotThrow(() => broken.handle(wordFeed.parse(body('listen', { utterance: 'hold-1' })).value));
   assert.throws(() => wordFeed.createFeed({ pick: () => null }), /reach a window/);
   assert.throws(() => wordFeed.createFeed({ deliver: () => {} }), /find the window/);
-});
-
-// ---------- the page-safe schedule ----------
-
-test('schedule spreads one push per word 240 to 500 ms apart, never before now', () => {
-  assert.deepEqual(ws.schedule([4, 2], -Infinity, 1000, () => 0), [{ at: 1000, lens: [4] }, { at: 1240, lens: [2] }]);
-  assert.deepEqual(ws.schedule([4, 2], 900, 1000, () => 1), [{ at: 1400, lens: [4] }, { at: 1900, lens: [2] }]);
-  assert.deepEqual(ws.schedule([4], 900, 1000, () => 0.5), [{ at: 1270, lens: [4] }]);
-  const many = ws.schedule(Array.from({ length: 20 }, (_, i) => i + 1), 0, 10000, Math.random);
-  assert.equal(many.length, 12, 'at most 12 wait');
-  assert.deepEqual(many.map(p => p.lens[0]), [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-  many.slice(1).forEach((p, i) => assert.ok(p.at - many[i].at >= 240 && p.at - many[i].at <= 500));
-  assert.deepEqual(ws.schedule([99, 0, -3, 'x', NaN, 2.6], -Infinity, 0, () => 0).map(p => p.lens[0]), [30, 3], 'lengths are clamped and only real ones count');
-  assert.deepEqual(ws.schedule('nope', 0, 0), []);
-  assert.equal(ws.schedule([3], undefined, undefined, () => 0)[0].at, 0);
-  assert.equal(ws.schedule([3, 3], -Infinity, 0, () => 7)[1].at, 500, 'a broken random source stays inside the range');
-});
-
-test('flush lands every waiting word within 600 ms, batches 240 ms apart', () => {
-  assert.deepEqual(ws.flush([1, 2, 3, 4, 5], -Infinity, 1000), [{ at: 1000, lens: [1] }, { at: 1240, lens: [2, 3] }, { at: 1480, lens: [4, 5] }]);
-  assert.deepEqual(ws.flush([1, 2, 3], 900, 1000), [{ at: 1140, lens: [1] }, { at: 1380, lens: [2, 3] }]);
-  assert.deepEqual(ws.flush([7], 1000, 1000), [{ at: 1240, lens: [7] }]);
-  assert.deepEqual(ws.flush([], 0, 1000), []);
-  for (let last = 0; last <= 1000; last += 37) {
-    const plan = ws.flush([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], last, 1000);
-    assert.equal(plan.flatMap(p => p.lens).length, 12);
-    assert.ok(plan.every(p => p.at >= 1000 && p.at <= 1600), JSON.stringify(plan));
-  }
-});
-
-test('lensOf counts the words of pasted text the way LocalFlow counts live words', () => {
-  assert.deepEqual(ws.lensOf('Fix the login page, then run the tests.'), [3, 3, 5, 4, 4, 3, 3, 5]);
-  assert.deepEqual(ws.lensOf('  -- 42   ...  ok! '), [2, 2]);
-  assert.deepEqual(ws.lensOf('Zażółć gęślą jaźń'), [6, 5, 4], 'letters in any language count');
-  assert.deepEqual(ws.lensOf('a'.repeat(80)), [30]);
-  assert.deepEqual(ws.lensOf(''), []);
-  assert.deepEqual(ws.lensOf(null), []);
-});
-
-test('forPaste pushes pasted words only when no live words came in the last 10 s', () => {
-  assert.deepEqual(ws.forPaste('one two', -Infinity, -Infinity, 50000, () => 0), [{ at: 50000, lens: [3] }, { at: 50240, lens: [3] }]);
-  assert.deepEqual(ws.forPaste('one two', 45000, -Infinity, 50000, () => 0), []);
-  assert.equal(ws.forPaste('one two', 40000, -Infinity, 50000, () => 0).length, 2);
-  assert.equal(ws.LIVE_QUIET_MS, 10000);
-});
-
-test('word-schedule is page-safe and loads as window.AidinalWordSchedule', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'lib', 'word-schedule.js'), 'utf8');
-  assert.equal(src.split(/\r?\n/, 1)[0], '// page-safe');
-  assert.doesNotMatch(src, /\brequire\s*\(|process\.|console\.log/);
-  assert.doesNotMatch(src, /\(\?<[=!]/, 'lookbehind breaks older Safari on the phone');
-  const page = {};
-  vm.runInNewContext(src, page, { filename: 'word-schedule.js' });
-  assert.deepEqual([...page.AidinalWordSchedule.lensOf('two words')], [3, 5]);
-  assert.equal(typeof page.AidinalWordSchedule.schedule, 'function');
 });
 
 // ---------- the server's word feed door ----------
@@ -352,7 +302,7 @@ test('the server writes voice.json, keeps the hello as ctx.engine, and moves the
   await rig.post(body('listen', { utterance: 'hold-7' }));
   await rig.post(body('words', { utterance: 'hold-7', lens: [6] }));
   const sent = rig.ctx.called('send');
-  assert.deepEqual(sent.map(a => [a[0].name, a[1], a[2]]), [['orb', 'listening', { on: true }], ['orb', 'word', { lens: [6] }]]);
+  assert.deepEqual(sent.map(a => [a[0].name, a[1], a[2]]), [['orb', 'listening', { on: true }]], 'words reach no window');
   const toPicker = await rig.post(body('start', { utterance: 'hold-8', hwnd: 6161 }));
   assert.deepEqual(toPicker.json, { ok: true, target: false }, 'the picker is not a window words move');
   assert.deepEqual((await rig.post(body('start', { utterance: 'hold-10', hwnd: 7171 }))).json, { ok: true, target: true }, 'a viewer is');

@@ -277,7 +277,7 @@ test('/api/state?orb=<key> carries the orb\'s meter, its status without the loca
 // ---------- orb.html ----------
 
 test('orb.html loads the face\'s modules and keeps xterm\'s links to the link door', () => {
-  for (const src of ['/x/copy.js', '/x/plain-model.js', '/x/satellite-model.js', '/x/orb-keys.js', '/x/word-schedule.js', '/web/plain.js', '/web/satellites.js']) {
+  for (const src of ['/x/copy.js', '/x/plain-model.js', '/x/satellite-model.js', '/x/orb-keys.js', '/x/voice-level.js', '/x/voice-meter.js','/web/plain.js', '/web/satellites.js']) {
     assert.ok(ORB_HTML.includes(`<script src="${src}"></script>`), src);
   }
   assert.match(ORB_HTML, /linkHandler:\s*\{[^}]*allowNonHttpProtocols:\s*true/);

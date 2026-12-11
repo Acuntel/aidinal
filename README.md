@@ -160,11 +160,12 @@ tailscale serve --https=8443 off
 | `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has. |
 | `lib/transcript-text.js` | A sub-agent's transcript as read-only terminal lines. |
 | `lib/usage.js` | Usage per model, from what Claude Code already reports. |
+| `lib/voice-level.js` | The loudness math: the microphone's level each frame becomes a push on the water, or a gentle swell under reduced motion. |
+| `lib/voice-meter.js` | The page side of talking: the microphone metered only while a window is talked into, and a hold's recording as PCM. |
 | `lib/water-loop.js` | When an orb's frame loop runs, and the one step down it may take when frames are slow. |
 | `lib/water.js` | Brady's water drop, ported expression for expression from his mock. |
 | `lib/windows.js` | The one window factory: every window starts hidden, has no menu bar, and is never named after a program. |
-| `lib/word-feed.js` | The main process's side of the word feed: each heard word moves the orb's water once. |
-| `lib/word-schedule.js` | When each word pushes the water, so the skin moves the way speech sounds. |
+| `lib/word-feed.js` | The main process's side of the word feed: the window the talk key talks into listens until the end. |
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
 
 ### parts/
@@ -274,6 +275,8 @@ tailscale serve --https=8443 off
 | `test/views-part.test.js` | The orb face's part and its drawing. |
 | `test/water-loop.test.js` | The water's frame loop. |
 | `test/water-parity.test.js` | The water drop against Brady's own mock code. |
+| `test/voice-level.test.js` | The loudness math that moves the water while someone talks. |
+| `test/voice-meter.test.js` | The microphone meter, who is talking into a window, and a recording as PCM. |
 | `test/water.test.js` | The water drop on its own. |
 | `test/word-feed.test.js` | The word feed. |
 | `test/workspace-notes.test.js` | The workspace file and saved notes. |
@@ -310,7 +313,7 @@ tailscale serve --https=8443 off
 | `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
-| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |
+| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings, the phone and the listening look. |
 | `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
@@ -318,6 +321,7 @@ tailscale serve --https=8443 off
 | `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |
+| `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
 | `tools/render/screens/viewer.js` | The viewer: a helper's Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
 
 ### Around the app
