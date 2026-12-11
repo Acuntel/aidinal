@@ -231,6 +231,20 @@ test('the glow is as fine on an open orb as on a small one: 2 px, 3 px when it n
   assert.ok(wide.sets.lineWidth > 0);
 });
 
+test('the halo can breathe while the line holds: halo scales only the light the outline casts', () => {
+  const draw = halo => {
+    const rec = makeRecorder(), o = { diameter: 116, dpr: 1.8, Path2D: rec.Path2D }, points = W.drawWater(rec.ctx, W.waterBody(), o), from = rec.log.length;
+    W.drawGlow(rec.ctx, W.waterBody(), 'working', { ...o, points, alpha: 0.8, halo });
+    return replay(rec.log.slice(from));
+  };
+  const alphaOf = (draws, op) => draws.filter(d => d.op === op).map(d => d.sets.globalAlpha);
+  const soft = draw(0.5), full = draw(undefined), none = draw(0);
+  assert.deepEqual(alphaOf(soft, 'fill'), [0.4], 'the halo at half: 0.8 times 0.5');
+  assert.deepEqual(alphaOf(soft, 'stroke'), [0.8], 'the line keeps its own strength');
+  assert.deepEqual([alphaOf(full, 'fill'), alphaOf(full, 'stroke')], [[0.8], [0.8]], 'no halo given is the whole halo');
+  assert.deepEqual([alphaOf(none, 'fill'), alphaOf(none, 'stroke')], [[], [0.8]], 'a halo of 0 casts no light');
+});
+
 // OrbStates.png has the glow at about 45 percent just outside the ring, falling off over some 26 px: the whole outline
 // casts it, as the old CSS halo's box cast its box-shadow. tools/render/screens/orb.js measures those pixels.
 test('the glow is cast by the whole outline, outward only, and glows 26 px (34 while listening) like the old halo', () => {

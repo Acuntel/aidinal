@@ -19,6 +19,7 @@ const LENS = Object.freeze([3, 8, 3, 6, 5, 3, 2, 3, 7, 4, 4, 2, 3, 8, 3, 3, 7]);
 const STEP_DOWN = /^Covort drew the water lighter/;
 // OrbStates.png: about 45 percent of the state's colour 2 px past the ring, fading out over some 26 px.
 const GLOW = Object.freeze({ near: [0.3, 0.62], idle: 0.05, fades: 0.5 });
+const { BREATH_LOW } = require('../../../lib/orb-look.js');
 
 const sorted = list => [...list].sort((a, b) => a - b);
 const at = (list, q) => (list.length ? sorted(list)[Math.min(list.length - 1, Math.floor(q * list.length))] : 0);
@@ -143,7 +144,7 @@ const glowIn = win => '(' + glowAt.toString() + ')(' + win + ".document.querySel
 // A glowing orb has about 45 percent just past its line, fading outward; an idle one has none.
 function glowProblem(state, g) {
   if (state === 'idle') return g.near < GLOW.idle ? '' : 'the idle orb glows (' + g.near + ')';
-  const [lo, hi] = GLOW.near;
+  const [full, hi] = GLOW.near, lo = state === 'working' ? full * BREATH_LOW : full;   // a working glow breathes (lib/orb-look.js)
   return g.near >= lo && g.near <= hi && g.far < g.near * GLOW.fades ? '' : 'the ' + state + ' glow is ' + g.near + ' just past the line and ' + g.far + ' 20 px out';
 }
 

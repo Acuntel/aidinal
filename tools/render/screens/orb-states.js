@@ -1,0 +1,108 @@
+'use strict';
+// Every orb's title and the look of its state, rendered hidden (see tools/render/harness.js):
+//   states-small.png  small orbs idle, working, done, has a question, failed and listening, each with its title
+//   states-long.png   small orbs whose titles are too long: the ellipsis, and the whole title kept for hover
+//   states-open.png   open orbs working and done, with the title under the glass
+// It reads back, from each page, the title shown, the whole title kept for hover and screen readers, and the state
+// look the page drew, and fails the run when a title is missing or a state looks wrong.
+const SMALL = Object.freeze({ width: 230, height: 204, gap: 16 });
+const OPEN = Object.freeze({ size: 420 });
+// [model id, state the status gives, the orb's title in live status]
+const SHEET = Object.freeze([
+  ['sonnet', 'idle', 'Owner report: email draft'], ['fable', 'working', 'Estimates: room quantities'], ['opus', 'done', 'Calendar: sync button'],
+  ['coder', 'question', 'Price book: import'], ['opus', 'failed', 'Restomo: deploy'], ['fable', 'listening', 'Estimates: room quantities']
+]);
+const LONG = Object.freeze([
+  ['fable', 'working', 'Estimates: room quantities from the scan, then the summary and tax'], ['opus', 'done', ''], ['sonnet', 'idle', '']
+]);
+// The look each state must have on the page (lib/orb-look.js).
+const WANT = Object.freeze({ idle: '', working: 'working', done: 'needs', question: 'needs', failed: 'needs', listening: 'listening' });
+
+const statusOf = ([, state, name]) => ({ v: 2, id: 'x', name, state, waiting: state === 'question' ? 'question' : null, at: Date.now(), done: [], satellites: [],
+  step: state === 'working' ? { n: 2, of: 5 } : null, minutes: state === 'working' ? 6 : 0, question: state === 'question' ? 'Which column is the list price?' : '' });
+
+function sheetHtml(key, rows) {
+  const safe = String(key || '').replace(/[^a-z0-9]/g, '');
+  const frames = rows.map(([id], i) => '<iframe title="' + id + i + '" src="/orb?id=' + id + '&test&__render=' + safe + '"></iframe>').join('');
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Orb states</title><style>html,body{margin:0;background:#1b2a3a;overflow:hidden}' +
+    '.row{display:flex;padding:' + SMALL.gap + 'px}iframe{width:' + SMALL.width + 'px;height:' + SMALL.height + 'px;border:0}</style></head><body><div class="row">' + frames + '</div></body></html>';
+}
+
+// Runs in the sheet: gives each orb its status, then its state word as the shell sends it.
+function giveStates(rows) {
+  document.querySelectorAll('iframe').forEach((f, i) => {
+    const shell = f.contentWindow.__render, [, s] = rows[i].row, status = rows[i].status;
+    shell.emit('status', status);
+    if (s === 'listening') { shell.emit('state', 'working'); shell.emit('listening', true); shell.emit('word', [5, 8, 3]); }
+    else shell.emit('state', s === 'question' || s === 'failed' ? 'waiting' : s);
+  });
+  return true;
+}
+
+// Runs in a page: what it shows.
+function readOrb(win) {
+  const d = win.document, t = d.querySelector('#title');
+  return { title: t.textContent, full: d.querySelector('.tag span').title || '', glass: d.querySelector('#blob').getAttribute('aria-label') || '', look: d.body.dataset.look || '',
+    cut: t.scrollWidth > t.clientWidth + 1, shown: getComputedStyle(d.querySelector('.tag')).display !== 'none' && t.getBoundingClientRect().height > 0 };
+}
+
+function problemsOf(rows, read) {
+  return rows.flatMap(([id, state, name], i) => {
+    const r = read[i], want = name || '', out = [];
+    if (!r.shown || !r.title) out.push(id + ' ' + state + ' shows no title');
+    if (want && (r.title !== want || !r.full.startsWith(want))) out.push(id + ' ' + state + ' does not keep its whole title');
+    if (WANT[state] !== r.look) out.push(id + ' ' + state + ' looks ' + (r.look || 'idle') + ', not ' + (WANT[state] || 'idle'));
+    return out;
+  });
+}
+
+async function sheet(kit, name, rows) {
+  const page = await kit.open({ path: '/__render/sheet-' + name, width: rows.length * SMALL.width + 2 * SMALL.gap, height: SMALL.height + 2 * SMALL.gap, inject: [kit.shell({})] });
+  await page.until("[...document.querySelectorAll('iframe')].every(f => f.contentDocument && f.contentDocument.querySelector('#title') && f.contentDocument.querySelector('#title').textContent)");
+  await page.js('(' + giveStates.toString() + ')(' + JSON.stringify(rows.map(row => ({ row, status: statusOf(row) }))) + ')');
+  await page.wait(1200);
+  const shot = await page.shot('states-' + name + '.png');
+  const read = await page.js("[...document.querySelectorAll('iframe')].map(f => (" + readOrb.toString() + ')(f.contentWindow))');
+  page.close();
+  return { shot: shot.file, read };
+}
+
+async function openOrb(kit, row, file) {
+  const page = await kit.open({ path: '/orb?id=' + row[0] + '&open&test', width: OPEN.size + 48, height: OPEN.size + 78, transparent: true, inject: [kit.shell({ glass: OPEN.size - 22 })] });
+  await page.until("!document.body.classList.contains('small') && document.querySelector('#water').width > 0 && !!window.__render");
+  await page.js('window.__render.emit("status", ' + JSON.stringify(statusOf(row)) + '); window.__render.emit("state", ' + JSON.stringify(row[1]) + '); true');
+  await page.wait(900);
+  const shot = await page.shot(file), read = await page.js('(' + readOrb.toString() + ')(window)');
+  const after = row[1] === 'done' ? await page.js('(' + openedResult.toString() + ')(' + JSON.stringify(statusOf(row)) + ')') : null;
+  page.close();
+  return { shot: shot.file, read, after };
+}
+
+// Runs in an open orb that finished: the person presses its glass, the same finished status comes again, the next turn
+// starts and ends, and a result opened from the Needs list ('seen'). Answers the look after each.
+function openedResult(status) {
+  const look = () => document.body.dataset.look || 'idle', blob = document.querySelector('#blob'), r = blob.getBoundingClientRect(), out = [look()];
+  const at = { bubbles: true, cancelable: true, pointerId: 3, pointerType: 'mouse', isPrimary: true, button: 0, clientX: r.left + 4, clientY: r.top + r.height / 2 };
+  blob.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 })); blob.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
+  out.push(look());
+  window.__render.emit('status', status); window.__render.emit('state', 'done'); out.push(look());
+  window.__render.emit('state', 'working'); out.push(look());
+  window.__render.emit('state', 'done'); out.push(look());
+  window.__render.emit('seen', {}); out.push(look());
+  return out;
+}
+
+module.exports = async function orbStates(kit) {
+  kit.route('GET /__render/sheet-small', url => sheetHtml(url.searchParams.get('__render'), SHEET));
+  kit.route('GET /__render/sheet-long', url => sheetHtml(url.searchParams.get('__render'), LONG));
+  const small = await sheet(kit, 'small', SHEET), long = await sheet(kit, 'long', LONG);
+  const working = await openOrb(kit, ['fable', 'working', 'Estimates: room quantities'], 'states-open-working.png');
+  const done = await openOrb(kit, ['opus', 'done', 'Calendar: sync button'], 'states-open-done.png');
+  const problems = [...problemsOf(SHEET, small.read), ...problemsOf(LONG, long.read),
+    ...problemsOf([['fable', 'working', 'Estimates: room quantities'], ['opus', 'done', 'Calendar: sync button']], [working.read, done.read])];
+  if (!long.read[0].cut) problems.push('the long title is not cut with an ellipsis');
+  const seenLooks = ['needs', 'idle', 'idle', 'working', 'needs', 'idle'];
+  if (JSON.stringify(done.after) !== JSON.stringify(seenLooks)) problems.push('opening a finished result went ' + JSON.stringify(done.after) + ', not ' + JSON.stringify(seenLooks));
+  if (problems.length) kit.fail('Orb states: ' + problems.join('; ') + '.');
+  return { small, long, open: { working, done } };
+};
