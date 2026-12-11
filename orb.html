@@ -387,9 +387,11 @@ function paintTag() {
   nameTag();
   if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
 }
-// A state word comes from the hooks or the status (setState); opening the orb or its result puts a finished one out.
+// A state word comes from the hooks or the status (setState). Only opening the orb or its result puts a finished one out
+// (opened): a tap that opens it, the double tap that opens its mock, or the result opened from the Needs list ('seen').
+// Pressing, dragging or holding the glass to talk does not, so moving a finished orb aside keeps its orange.
 function showState(next) { seenView = next; const s = next.state; if (state === s) return; state = s; paintTag(); draw(); if (s === 'done' || s === 'waiting') nudge(.045); else run(); }
-const setState = s => showState(LOOKS.arrive(seenView, s)), seenNow = () => showState(LOOKS.seen(seenView));
+const setState = s => showState(LOOKS.arrive(seenView, s)), seenNow = () => showState(LOOKS.seen(seenView)), opened = () => { if (shell && shell.seen) shell.seen(); seenNow(); };
 function say(text, cls = '') {
   const e = $('#say'), meter = $('#meter'), pill = $('#acct');
   e.textContent = text; e.className = 'say' + (cls ? ' ' + cls : '');
@@ -524,7 +526,7 @@ async function openOrb() {
   document.body.classList.remove('small'); sizeWater(d); nudge(.03);
   if (!term) makeTerm(); await nextFrame(); await nextFrame(); try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   if (P.startsOnOpen({ started, ended })) begin();
-  seenNow();
+  opened();
   layoutSats(); face(); paintTag(); loadKeys(); loadAccount();
   if (shownView === 'terminal') term.focus(); else box.focus();
 }
@@ -668,7 +670,7 @@ function tapped() {
   if (now - lastTap < 380) { lastTap = 0; clearTimeout(tapTimer); showMock(); return; }
   lastTap = now; if (!isOpen) tapTimer = setTimeout(openOrb, 300);
 }
-async function showMock() { if (!shell) return; const f = await shell.mock(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
+async function showMock() { if (!shell) return; const f = await shell.mock(); if (f) opened(); if (!isOpen) { nudge(.06); return; } say(f ? 'Opened its last mock.' : 'This orb has not made a mock yet.', f ? 'on' : 'bad'); setTimeout(paintTag, 4000); }
 // Pressing the glass can become a drag. Pressing the terminal or Plain can become a text selection. Holding still talks.
 blob.addEventListener('pointerdown', e => {
   if (e.button !== 0 || press || e.target.closest('button, #acwrap')) return;
@@ -678,7 +680,6 @@ blob.addEventListener('pointerdown', e => {
     const r = blob.getBoundingClientRect();   // pressing dents the drop where it is touched
     drop = WATER.press(drop, Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2), { jiggle: look.jiggle, paused: still() }); run();
   }
-  if (shell && shell.seen) shell.seen(); seenNow();
   p.timer = setTimeout(() => dictate(p), 450);
 }, true);
 window.addEventListener('pointermove', e => { const p = press; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
