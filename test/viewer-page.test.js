@@ -65,6 +65,9 @@ test('render draws a teammate\'s orb card in Plain only, with its owner\'s dot, 
   assert.match(small, /class="dot" style="background:#e3a6ff"/);
   assert.match(small, /<small class="working">.*Lee · Opus · working/);
   assert.doesNotMatch(small, /Suggest a change/);
+  assert.match(small, /<span title="Romo: owner report\. Lee · Opus · working\.">/, 'hovering a teammate\'s tag shows its whole title, as on your own orbs');
+  const long = 'Rebuild the estimates tab around rooms and line items for the whole team';
+  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, name: long } }), new RegExp(`<span title="${long}\\.`), 'a long title is whole on hover');
   assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'question' } }), /<small class="needs">.*Lee · Opus · needs Lee/, 'its state lights its line, as on your own orbs');
   assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'done' } }), /<small>.*Lee · Opus · done/);
   assert.match(VIEW.render({ as: 'card', gone: true, say: 'Lee\'s orb is not on the map now.' }), /Lee&#39;s orb is not on the map now\./);

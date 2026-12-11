@@ -141,7 +141,8 @@
   function peerTag(s) {
     const person = isObj(s.person) ? s.person : {}, orb = isObj(s.orb) ? s.orb : {}, model = isObj(orb.model) ? str(orb.model.name) : '';
     const line = [str(person.name), model, stateWord(orb, person)].filter(Boolean).join(' · '), tone = toneOf(orb);
-    return `<div class="tag"><span><b>${esc(str(orb.name) || model)}</b><small${tone ? ` class="${tone}"` : ''}>${dot(person.color)}${esc(line)}</small></span></div>`;
+    const name = str(orb.name) || model, full = [name, line].filter(Boolean).map(s => s.replace(/[.\s]+$/, '') + '.').join(' ');
+    return `<div class="tag"><span title="${esc(full)}"><b>${esc(name)}</b><small${tone ? ` class="${tone}"` : ''}>${dot(person.color)}${esc(line)}</small></span></div>`;
   }
 
   function nowLine(view) {
