@@ -48,7 +48,7 @@ function factsOf(ctx) {
     main: mainFacts(ctx),
     orbs: has(ctx.hub, 'look') ? safe(() => ctx.hub.look(), []) : [],
     person: isObj(config.person) ? config.person : {},
-    accounts: lengthOf(ctx.accounts, 'list'),
+    accounts: lengthOf(ctx.accounts, 'menu'),                  // the accounts an orb may use here, Yours and Pooled
     phones: lengthOf(ctx.phone, 'devices'),
     workspaces,
   };

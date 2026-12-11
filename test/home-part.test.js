@@ -33,7 +33,7 @@ function setup(over = {}) {
     hub: { show: () => { shown.push('hub'); return hubWin; }, window: () => hubWin, state: () => ({ busy: true }),
       look: () => [{ key: 'sonnet#1', name: 'Estimates', model: 'Sonnet', color: '#2563EB', state: 'working' }] },
     needs: { list: () => lines, on: fn => needsHeard.push(fn) },
-    accounts: { list: () => [{ id: 'main' }, { id: 'pro' }] },
+    accounts: { menu: () => [{ id: 'main' }, { id: 'pro' }], list: () => [{ id: 'main' }, { id: 'pro' }, { id: 'lee-pro' }] },
     phone: { devices: () => [{ id: 'p1' }] },
     send: (target, name, payload) => { sent.push([target, name, payload]); return 1; },
     showPicker: () => { pickers.push('home'); return {}; },
@@ -69,7 +69,7 @@ test('home.state still answers when the main orb, Needs you, the accounts and th
   const s = await ctx.doors.run('home.state', {}, PICKER);
   assert.deepEqual([s.main.needsCount, s.main.glow, s.main.open, s.subs.length], [0, 'idle', false, 0]);
   const broken = setup({ hub: { look: () => { throw new Error('x'); }, state: () => { throw new Error('y'); }, window: () => { throw new Error('z'); } },
-    needs: { list: () => { throw new Error('w'); } }, accounts: { list: () => 'nope' }, phone: { devices: () => null } });
+    needs: { list: () => { throw new Error('w'); } }, accounts: { menu: () => 'nope' }, phone: { devices: () => null } });
   const b = await broken.ctx.doors.run('home.state', {}, PICKER);
   assert.deepEqual([b.main.needsCount, b.subs.length, b.entries[0].say], [0, 0, 'You are Sam, with 0 accounts on this computer.']);
 });

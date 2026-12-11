@@ -308,7 +308,7 @@ tailscale serve --https=8443 off
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and the phone. |
 | `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
-| `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the picker's drops and Brady's own mock, and a bench of 300 frames. |
+| `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |

@@ -3,9 +3,9 @@
 //   bench.json     300 frames of the open 540 orb being dragged while words arrive, with 5 small drops drawn beside it
 //   orb-open.png   the open orb while someone talks, at the open depth Sam and Brady approve
 //   orb-small.png  small orbs idle, working, done, waiting on you and listening
-//   picker.png     the picker's water drops
+//   picker.png     the Covort home's water drops
 //   mock.png       Brady's voice-orb-mock.html as his own code draws it, to set beside the others
-// It also checks the glow's strength just past the line, the picker under reduced motion, and that the kit refuses
+// It also checks the glow's strength just past the line, the home under reduced motion, and that the kit refuses
 // whatever would put a native window on screen.
 // The bench draws its five small drops in the open orb's own page, so one page does the work of six drops each frame.
 // Frames reach the harness as GPU textures there, so the timing is the page's and not the cost of copying pictures.
@@ -203,7 +203,7 @@ async function smallOrbs(kit) {
   return { shot: shot.file, states: SHEET.map(s => s[1]), glows: SHEET.map(([, state], i) => ({ state, ...glows[i] })) };
 }
 
-// Runs in the page: presses the first orb, drags it 30 frames to the right and down, and lets go.
+// Runs in the page: presses the first drop, moves the pointer 30 frames to the right and down, and lets go.
 function dragFirstOrb() {
   return new Promise(resolve => {
     const b = document.querySelector('.orb'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -236,45 +236,28 @@ async function picker(kit) {
 const REDUCED_MOTION = '(() => { const real = window.matchMedia.bind(window); window.matchMedia = q => (/prefers-reduced-motion:\\s*reduce/.test(q) ? ' +
   '{ matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } : real(q)); })();';
 
-// Runs in the picker: drags the first orb 240 px right in 12 moves and lets go. Answers where the page drew the orb and
-// where its own numbers put it, during the drag and after it.
-function stillDrag() {
-  const b = orbs[0], r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, drawn = () => parseFloat(b.style.left);
-  const fire = (type, dx) => b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'mouse', isPrimary: true,
-    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x + dx, clientY: y }));
-  const start = drawn();
-  fire('pointerdown', 0);
-  for (let k = 1; k <= 12; k++) fire('pointermove', k * 20);
-  const during = { drawn: drawn(), x: phys[0].x };
-  fire('pointerup', 240);
-  return { start, during, after: { drawn: drawn(), x: phys[0].x }, frameId };
+// Runs in the home: presses the first model's drop and lets go, the way a click is. Under reduced motion the drop is
+// drawn at once and no frame loop starts. Answers whether a frame was asked for, and whether the drop is drawn.
+function stillPress() {
+  const b = document.querySelector('.orb'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const fire = type => b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'mouse', isPrimary: true,
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
+  fire('pointerdown');
+  const during = frameId;
+  fire('pointerup');
+  return { during, after: frameId, drawn: [...document.querySelectorAll('canvas')].every(c => c.width > 0) };
 }
 
-// Runs in the picker: makes its stage 240 px narrower, which lays the orbs out again, and answers how far each orb is
-// drawn from its new place two frames later.
-function stillResize() {
-  return new Promise(resolve => {
-    const before = phys.map(p => p.hx);
-    document.querySelector('.stage').style.right = '240px';
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve({ moved: phys.filter((p, i) => Math.abs(p.hx - before[i]) > 1).length,
-      off: phys.map((p, i) => Math.round((Math.abs(parseFloat(orbs[i].style.left) - p.hx) + Math.abs(parseFloat(orbs[i].style.top) - p.hy)) * 10) / 10), frameId })));
-  });
-}
-
-// Reduced motion stops every animation, yet an orb still goes where it is put, at once: while it is dragged, when it
-// is let go, and when the picker is laid out again.
+// Reduced motion stops every animation, yet every drop is still drawn, and pressing one draws it at once with no loop.
 async function pickerStill(kit) {
   const page = await kit.open({ path: '/?pick', width: 1180, height: 720, inject: [kit.shell({}), REDUCED_MOTION] });
   await page.until(PICKER_DRAWN);
-  const paused = await page.js('paused'), drag = await page.js('(' + stillDrag.toString() + ')()'), resize = await page.js('(' + stillResize.toString() + ')()');
+  const paused = await page.js('paused'), press = await page.js('(' + stillPress.toString() + ')()');
   page.close();
-  const near = (a, b) => Math.abs(a - b) < 0.5;
-  const ok = paused === true && near(drag.during.drawn, drag.start + 240) && near(drag.during.drawn, drag.during.x) && near(drag.after.drawn, drag.after.x) &&
-    drag.frameId === 0 && resize.moved > 0 && resize.off.every(d => d < 0.5) && resize.frameId === 0;
-  if (!ok) kit.fail('Under reduced motion, the picker\'s orbs did not go where they were put: ' + JSON.stringify({ paused, drag, resize }) + '.');
-  return { paused, drag, resize };
+  const ok = paused === true && press.during === 0 && press.after === 0 && press.drawn === true;
+  if (!ok) kit.fail('Under reduced motion, the home\'s drops moved or were not drawn: ' + JSON.stringify({ paused, press }) + '.');
+  return { paused, press };
 }
-
 // The kit holds the line (tools/render/harness.js): a page's dialogs, print, file and colour pickers and downloads, and a
 // screen's calls that would show its window, are refused and reported. Nothing is tried until every guard is seen in
 // place, so a missing guard fails the run without opening anything.
