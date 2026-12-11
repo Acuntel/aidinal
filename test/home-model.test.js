@@ -1,0 +1,153 @@
+'use strict';
+// lib/home.js: what the Covort home shows. The main orb comes first, in its own card, with its Needs you count and one
+// button; the orbs now running are sub orbs, each with its model colour, name and state; four entries open Settings at
+// Account, Preferences, Devices and Workspace, through the settings.open door when it is there and answers, else
+// Settings at its top through the tray's Settings item.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const home = require('../lib/home');
+const { createDoors } = require('../lib/doors');
+
+test('the sections the home opens Settings at are account, preferences, devices and workspace', () => {
+  assert.deepEqual([...home.SECTIONS], ['account', 'preferences', 'devices', 'workspace']);
+  assert.equal(home.MAIN_NAME, 'Main orb');
+  assert.ok(Object.isFrozen(home.SECTIONS));
+});
+
+test('the main orb card: its name, what it does, its Needs you count, its glow and one button', () => {
+  const needs = home.mainCard({ needsCount: 3, busy: true, open: true });
+  assert.deepEqual(needs, {
+    name: 'Main orb', say: 'It holds Needs you and the chat, and runs your other orbs in plain English.', needsCount: 3,
+    glow: 'needs', status: '3 things need you.', button: 'Bring the main orb forward', open: true,
+  });
+  assert.equal(home.mainCard({ needsCount: 1 }).status, '1 thing needs you.');
+  const busy = home.mainCard({ needsCount: 0, busy: true, open: false });
+  assert.deepEqual([busy.glow, busy.status, busy.button], ['working', 'Working on your message.', 'Open the main orb']);
+  const quiet = home.mainCard({});
+  assert.deepEqual([quiet.needsCount, quiet.glow, quiet.status, quiet.button], [0, 'idle', 'Nothing needs you right now.', 'Open the main orb']);
+});
+
+test('the main orb card refuses a count that is not a whole number of lines', () => {
+  for (const bad of [-1, 1.5, NaN, Infinity, '3', null]) assert.equal(home.mainCard({ needsCount: bad }).needsCount, 0, String(bad));
+  assert.equal(home.mainCard(null).needsCount, 0);
+  assert.equal(home.mainCard('x').glow, 'idle');
+});
+
+test('sub orbs: each running orb with its model colour, name and state, in the order given', () => {
+  const subs = home.subOrbs([
+    { key: 'sonnet#1', name: 'Estimates: room quantities', model: 'Sonnet', color: '#2563EB', state: 'working' },
+    { key: 'opus#2', name: 'Calendar', model: 'Opus', color: '#7C3AED', state: 'waiting' },
+    { key: 'coder#3', name: '', model: 'Qwen Coder', color: 'red', state: 'done' },
+    { key: 'gemma4#4', name: 'Tidy up', model: 'Gemma Small', color: '#64748B', state: 'idle' },
+    { key: 'fable#5', name: 'Later', model: 'Fable', color: '#E2620E', state: 'off' },
+    { key: 'glm#6', name: 'Odd', model: 'GLM', color: '#0891B2', state: 'dancing' },
+  ]);
+  assert.deepEqual(subs.map(s => [s.key, s.name, s.model, s.color, s.state, s.word]), [
+    ['sonnet#1', 'Estimates: room quantities', 'Sonnet', '#2563EB', 'working', 'Working'],
+    ['opus#2', 'Calendar', 'Opus', '#7C3AED', 'waiting', 'Needs you'],
+    ['coder#3', 'Qwen Coder', 'Qwen Coder', home.NO_COLOR, 'done', 'Done'],
+    ['gemma4#4', 'Tidy up', 'Gemma Small', '#64748B', 'idle', 'Ready'],
+    ['fable#5', 'Later', 'Fable', '#E2620E', 'off', 'Not started'],
+    ['glm#6', 'Odd', 'GLM', '#0891B2', 'idle', 'Ready'],
+  ]);
+});
+
+test('sub orbs: anything without a key is left out, a long name is cut, and a list that is not one gives none', () => {
+  assert.deepEqual(home.subOrbs('nope'), []);
+  assert.deepEqual(home.subOrbs(null), []);
+  const subs = home.subOrbs([null, 3, { name: 'no key' }, { key: '' }, { key: 'k#1', name: 'x'.repeat(80), model: 'M', state: 'working' }]);
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0].name.length, home.NAME_MAX);
+  assert.ok(subs[0].name.endsWith('...'));
+});
+
+test('the entries: Account, Preferences, Devices and Workspace, each with one sentence from what is known', () => {
+  const plain = home.entries({});
+  assert.deepEqual(plain.map(e => [e.id, e.label, e.section]), [
+    ['account', 'Account', 'account'], ['preferences', 'Preferences', 'preferences'], ['devices', 'Devices', 'devices'], ['workspace', 'Workspace', 'workspace'],
+  ]);
+  assert.deepEqual(plain.map(e => e.say), [
+    'See who is signed in, each account as Yours or Pooled, and its usage.',
+    'Set the look, the keys and how orbs start.',
+    'See this computer, your phone and your teammates\' computers.',
+    'Set up a workspace to share notes and orbs with your team.',
+  ]);
+  const known = home.entries({ person: { name: 'Sam' }, accounts: 2, phones: 1, workspaces: ['restomo', 'big-job'] });
+  assert.deepEqual(known.map(e => e.say), [
+    'You are Sam, with 2 accounts on this computer.',
+    'Set the look, the keys and how orbs start.',
+    'This computer and 1 phone are linked.',
+    'You work in Restomo and Big Job.',
+  ]);
+  const one = home.entries({ person: { name: 'Brady' }, accounts: 1, phones: 3, workspaces: ['restomo'] });
+  assert.deepEqual(one.map(e => e.say).filter((s, i) => i !== 1), ['You are Brady, with 1 account on this computer.', 'This computer and 3 phones are linked.', 'You work in Restomo.']);
+  const three = home.entries({ workspaces: ['a', 'b', 'c'] });
+  assert.equal(three[3].say, 'You work in A, B and C.');
+});
+
+test('every sentence the home model writes is a plain full sentence: no em dash, no exclamation mark', () => {
+  const state = home.homeState({ main: { needsCount: 2 }, orbs: [{ key: 'a#1', name: 'A', model: 'Sonnet', state: 'working' }], person: { name: 'Sam' }, accounts: 1 });
+  const words = [state.main.say, state.main.status, state.main.button, state.newOrb, state.settings, ...state.entries.map(e => e.say)];
+  for (const w of words) {
+    assert.match(w, /^[A-Z0-9].*[.]$|^[A-Z][a-z ]+$/, w);
+    assert.doesNotMatch(w, /—|!/, w);
+  }
+});
+
+test('the home state: the main orb first, then the sub orbs, the entries, the new orb heading and Settings', () => {
+  const state = home.homeState({ main: { needsCount: 0, open: true }, orbs: [{ key: 's#1', name: 'Job', model: 'Sonnet', color: '#2563EB', state: 'working' }] });
+  assert.equal(state.v, 1);
+  assert.equal(state.main.name, 'Main orb');
+  assert.deepEqual(state.subs.map(s => s.key), ['s#1']);
+  assert.equal(state.entries.length, 4);
+  assert.equal(state.newOrb, 'Start a new orb');
+  assert.equal(state.settings, 'Settings');
+  assert.deepEqual(home.homeState(undefined).subs, []);
+});
+
+test('sectionOf: no section is Settings at its top, a known one is kept, anything else is refused', () => {
+  assert.equal(home.sectionOf(undefined), '');
+  assert.equal(home.sectionOf({}), '');
+  assert.equal(home.sectionOf({ section: '' }), '');
+  for (const s of home.SECTIONS) assert.equal(home.sectionOf({ section: s }), s);
+  assert.equal(home.sectionOf({ section: 'Account' }), null);
+  assert.equal(home.sectionOf({ section: 7 }), null);
+  assert.equal(home.sectionOf('account'), null);
+});
+
+// The doors as main.js makes them, with a window kind read from a made-up sender.
+function doorsFor() {
+  return createDoors({ kindOf: sender => (sender && sender.kind) || null });
+}
+const PICKER = Object.freeze({ kind: 'picker' });
+
+test('openSettings goes through the settings.open door with the section when it is there', async () => {
+  const doors = doorsFor(), heard = [], clicked = [];
+  doors.handle('settings.open', ['picker', 'hub'], payload => { heard.push(payload); return { ok: true }; });
+  const menus = { tray: [{ label: 'Settings', click: () => clicked.push('tray') }] };
+  assert.deepEqual(await home.openSettings({ doors, menus, section: 'devices', sender: PICKER }), { ok: true, section: 'devices', via: 'settings.open' });
+  assert.deepEqual(await home.openSettings({ doors, menus, section: '', sender: PICKER }), { ok: true, section: '', via: 'settings.open' });
+  assert.deepEqual(heard, [{ section: 'devices' }, {}]);
+  assert.deepEqual(clicked, []);
+});
+
+test('openSettings opens Settings at its top through the tray item when the door is missing or refuses', async () => {
+  const clicked = [];
+  const menus = { tray: [{ label: 'Commands', click: () => clicked.push('commands') }, { label: 'Settings', click: () => clicked.push('settings') }] };
+  assert.deepEqual(await home.openSettings({ doors: doorsFor(), menus, section: 'account', sender: PICKER }), { ok: true, section: '', via: 'tray' });
+  const shut = doorsFor();
+  shut.handle('settings.open', ['settings'], () => ({ ok: true }));
+  assert.deepEqual(await home.openSettings({ doors: shut, menus, section: 'workspace', sender: PICKER }), { ok: true, section: '', via: 'tray' });
+  const failing = doorsFor();
+  failing.handle('settings.open', ['picker'], () => ({ error: 'There is no section called that.' }));
+  assert.deepEqual(await home.openSettings({ doors: failing, menus, section: 'preferences', sender: PICKER }), { ok: true, section: '', via: 'tray' });
+  assert.deepEqual(clicked, ['settings', 'settings', 'settings']);
+});
+
+test('openSettings says why when Settings cannot open at all, and refuses a section it does not know', async () => {
+  assert.deepEqual(await home.openSettings({ doors: doorsFor(), menus: { tray: [] }, section: '', sender: PICKER }), { error: home.SAY.noSettings });
+  assert.deepEqual(await home.openSettings({ doors: null, menus: null, section: '', sender: PICKER }), { error: home.SAY.noSettings });
+  const broken = { tray: [{ label: 'Settings', click: () => { throw new Error('gone'); } }] };
+  assert.deepEqual(await home.openSettings({ doors: doorsFor(), menus: broken, section: '', sender: PICKER }), { error: 'Settings could not open (gone).' });
+  assert.deepEqual(await home.openSettings({ doors: doorsFor(), menus: { tray: [] }, section: null, sender: PICKER }), { error: home.SAY.noSection });
+});

@@ -115,6 +115,7 @@ tailscale serve --https=8443 off
 | `lib/doctor.js` | The start gate, and `npm run doctor`: what orbs need on this computer, each in one sentence. |
 | `lib/doors.js` | The doors between pages and the shell: named, open only to the window kinds they list, and capped at 64 KB. |
 | `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
+| `lib/home.js` | What the Covort home shows: the main orb first, the running orbs as sub orbs, and the entries into Settings. |
 | `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
 | `lib/hook-prewrite.js` | The gates before a write and before a prompt: Covort's own files wait for the guard, and another orb's work is held. |
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
@@ -179,6 +180,7 @@ tailscale serve --https=8443 off
 | `parts/70-settings.js` | The settings page, its sections and the keys. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
+| `parts/85-home.js` | The Covort home's doors: its state, bringing the main orb or a sub orb forward, Settings at a section, and Home. |
 
 ### web/
 
@@ -211,6 +213,8 @@ tailscale serve --https=8443 off
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
 | `test/git-sync.test.js` | The workspace repo kept in step. |
 | `test/guard.test.js` | The Approve guard, run without a window. |
+| `test/home-model.test.js` | What the Covort home shows, and how it opens Settings at a section. |
+| `test/home-part.test.js` | The Covort home's doors and the changes that tell it to read again. |
 | `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
