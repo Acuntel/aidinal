@@ -228,8 +228,8 @@ sizeGlass();
    the water moves with your voice's loudness frame by frame (lib/voice-meter.js), or swells gently under reduced
    motion. Nothing is recorded for that; a hold's recording becomes words in the Suggest box. ---------- */
 const VOICE = window.AidinalVoiceMeter, VL = window.AidinalVoiceLevel, HOLD_MS = 450, STILL_PX = 6, HOLD_TOP_MS = 44500;
-const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound });
-let hold = null;
+let hold = null, talkKeyName = '';
+const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound, talkKey: () => talkKeyName });
 function sound(s) {
   if (s.push) { drop = VL.apply(WATER, drop, s.push); run(); }
   const scale = s.scale === 1 ? '' : s.scale.toFixed(4);
@@ -237,7 +237,8 @@ function sound(s) {
   if ($('#miniGlass')) $('#miniGlass').style.scale = scale;
 }
 function hear(on) { listening = !!on; drawWater(); drawMini(); run(); }
-if (shell && shell.on) shell.on('listening', p => { const on = p === true || !!(p && p.on === true); if (voice.active() !== 'hold') hear(on); voice.key(on); });
+// The talk key: listen opens the microphone, letting go of the key closes it, and the end turns the listening look off.
+if (shell && shell.on) shell.on('listening', p => { const on = voice.feed(p); if (voice.active() !== 'hold') hear(on); });
 // What the hold is doing, in the Suggest box's own line.
 function holdSays(text, bad = false) { if (!st.suggest) return; st.suggest = { ...st.suggest, why: bad ? text : '', said: bad ? '' : text }; paint(); }
 document.addEventListener('pointerdown', e => {
@@ -453,10 +454,11 @@ function loop() { load().finally(() => setTimeout(loop, POLL_MS[AS])); }
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
 async function loadHint() {
   const a = await call('shortcuts.get'), key = a && a.engine && typeof a.engine.talkKey === 'string' ? a.engine.talkKey : '';
+  talkKeyName = key;
   st = { ...st, hint: key ? 'Hold anywhere or hold ' + keyLabel(key) + ' to talk' : 'Hold anywhere to talk' };
   if (st.suggest && document.activeElement !== $('#words')) paint();
 }
-if (AS === 'card') loadHint();
+loadHint();   // every viewer form needs the talk key, so letting go of it closes the microphone
 // The look as the page opens comes with the app's state; a change in the settings comes as the look event.
 fetch('/api/state', { headers: { 'x-aidinal': T } }).then(r => (r.ok ? r.json() : null)).then(s => { if (s && s.look) applyLook(s.look); }).catch(() => {});
 if (shell && shell.on) shell.on('look', applyLook);

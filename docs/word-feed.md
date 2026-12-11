@@ -1,6 +1,6 @@
 # Word feed
 
-While a person holds the talk key and speaks into a Covort window, the orb's water moves with their voice: Covort measures the microphone's loudness itself, frame by frame, while that window is the one being talked into. Any dictation program can make that happen: it tells Covort when the talk key goes down and up and which window it is for, and it may tell Covort how long each new word is, never what the word is. This page is the contract for those programs (engines). LocalFlow follows it today; the section on ptt-dictate is that program's brief. `tools/feed-check.js` checks an engine against this page without Covort running.
+While a person holds the talk key and speaks into a Covort window, the orb's water moves with their voice: Covort measures the microphone's loudness itself, frame by frame, while the key is down for that window. Any dictation program can make that happen: it tells Covort when the talk key goes down, when it is let go, which window it is for and when the utterance is over, and it may tell Covort how long each new word is, never what the word is. This page is the contract for those programs (engines). LocalFlow follows it today; the section on ptt-dictate is that program's brief. `tools/feed-check.js` checks an engine against this page without Covort running.
 
 ## Finding Covort
 
@@ -35,8 +35,9 @@ Every body has `"v":1`, `"engine"` (`localflow` or `ptt-dictate`) and `"type"`. 
 | hello | `talkKey`, `askKey` | when it starts, when Covort appears, and when the person changes a key |
 | start | `utterance`, `hwnd` | the talk key went down |
 | listen | `utterance` | the microphone is open and the engine is listening |
-| words | `utterance`, `lens` | each time it hears new words, while the key is held |
-| end | `utterance`, `reason` | the person let go, or the utterance ended another way |
+| release | `utterance` | the talk key was let go, at once, before the engine's full pass |
+| words | `utterance`, `lens` | each time it hears new words |
+| end | `utterance`, `reason` | the utterance is over: the text was typed, or it ended another way |
 
 - `utterance` names one hold of the talk key: lowercase letters, a dash and up to 9 digits, such as `hold-12`. Each hold gets a new one.
 - `hwnd` is the native handle of the window the words will land in, the foreground window when the key went down, or 0 when the engine does not know it.
@@ -50,7 +51,7 @@ Lengths only: a body with a `text`, `words`, `word`, `transcript`, `partial` or 
 
 | post | answer |
 |---|---|
-| hello, end | `{"ok":true}` |
+| hello, release, end | `{"ok":true}` |
 | start | `{"ok":true,"target":true}` when the window is a Covort orb, main orb or viewer, else `{"ok":true,"target":false}` |
 | listen, words | `{"ok":true,"target":true}` while the utterance's window is one, else `{"ok":true,"target":false}` |
 
@@ -59,10 +60,11 @@ Lengths only: a body with a `text`, `words`, `word`, `transcript`, `partial` or 
 ## What Covort does with the words
 
 - start latches the window: an orb, the main orb or a viewer whose handle is `hwnd`. With `hwnd` 0 it is the focused Covort window, when one has focus.
-- listen turns on the window's listening look and opens the microphone for that window only. Its page measures the loudness with Web Audio (an AnalyserNode, the RMS of each animation frame); nothing is recorded, kept or sent for this.
-- While it listens the water moves by sound, the way Wispr Flow's bars move: each frame's loudness becomes a level from 0 to 1 that rises quickly and falls quickly, and the level gives one small push on the skin at a random side, jittered by a share of itself, so a louder voice moves it more. Silence and steady room noise (learned as the noise floor) leave it calm. Jiggle, 0.4 by default, scales every push. The math is `lib/voice-level.js`.
+- listen turns on the window's listening look and opens the microphone for that window only. Its page measures the loudness with Web Audio (an AnalyserNode, the RMS of each animation frame); nothing is recorded, kept or sent for this. The page opens the microphone raw, without Chromium's gain control, echo cancelling or noise suppression, so it never changes the input level of the microphone the engine is recording, and a loud voice stays louder than a quiet one.
+- release closes that microphone at once. The listening look stays on until the end, because the end comes only after the engine's full pass, its cleanup and the paste, seconds later. When the window itself sees the talk key go up (it has focus, and the key reaches it), it closes the microphone then, so an engine that does not send release yet still leaves no microphone open for long.
+- While it listens the water moves by sound, the way Wispr Flow's bars move: each frame's loudness becomes a level from 0 to 1 that rises quickly and falls quickly, and the level gives one small push on the skin at a random side, jittered by a share of itself, so a louder voice moves it more. Silence and steady room noise (learned as the noise floor, and carried from one talk to the next) leave it calm. Jiggle, 0.4 by default, scales every push, and each push is scaled by the square root of the frame's length, so it moves the same on a 60, 120 or 144 Hz screen. The math is `lib/voice-level.js`.
 - With reduced motion on, the drop swells a little with the loudness, slowly, and never jitters.
-- end, whatever its reason, turns the listening look off and closes the microphone at once. The microphone also closes after 60 seconds, and when the window closes.
+- end, whatever its reason, turns the listening look off and closes the microphone at once if release has not. The microphone also closes after 60 seconds, and when the window closes.
 - words move nothing. Covort still takes them, so engines that send them keep working: each one keeps its utterance open and answers whether a window still watches.
 - At most 8 utterances stay open; one left open for 10 minutes without a post is forgotten.
 - The engine's hello is kept as `ctx.engine`, and the bus hears `engine`, so the talk key shows where the app names it.
@@ -71,13 +73,13 @@ Pasted text does not move the water either.
 
 ## LocalFlow
 
-LocalFlow posts as `localflow` from one background thread, so dictation never waits for Covort. It sends hello when it starts and when it first finds voice.json, start with the foreground window at key-down, listen when the microphone opens, words after each live pass, and end with the reason. It keeps its live passes going unless Covort answers `target` false. The text that lands is still its full pass after release, with its own cleanup.
+LocalFlow posts as `localflow` from one background thread, so dictation never waits for Covort. It sends hello when it starts and when it first finds voice.json, start with the foreground window at key-down, listen when the microphone opens, words after each live pass, and end with the reason. It should also send release the moment the talk key is let go (in `_finish_dictation`, before the full pass); until it does, Covort closes the microphone when its window sees the key go up, and otherwise at the end. It keeps its live passes going unless Covort answers `target` false. The text that lands is still its full pass after release, with its own cleanup.
 
 ## ptt-dictate: the brief
 
 ptt-dictate (Brady's push-to-talk program) joins the feed the same way:
 
-1. Read voice.json as above and post the same bodies with `"engine":"ptt-dictate"`: hello with its talk key at start, start at key-down with the foreground window's handle, listen once recording begins, end when the text has been typed (`final`) or the hold ended another way.
+1. Read voice.json as above and post the same bodies with `"engine":"ptt-dictate"`: hello with its talk key at start, start at key-down with the foreground window's handle, listen once recording begins, release at key-up, end when the text has been typed (`final`) or the hold ended another way.
 2. When the foreground window's process is the pid in voice.json, skip its own overlay (the pill): the orb shows the listening instead. Everywhere else the pill stays as it is.
 3. ptt-dictate needs no live recognizer for the orb to move: start, listen and end are enough, because Covort moves the water by the microphone's loudness. It may send words bodies after each pass, as LocalFlow does, and Covort takes them.
 4. Check it on Brady's PC with `tools/feed-check.js`, below.

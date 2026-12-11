@@ -29,6 +29,7 @@ test('parse takes each body the format names and gives a clean copy', () => {
   assert.equal(wordFeed.parse(body('start', { utterance: 'hold-12', hwnd: 263508 })).value.hwnd, 263508);
   assert.equal(wordFeed.parse(body('start', { utterance: 'hold-12' })).value.hwnd, 0, 'a start without a window is for the focused one');
   assert.equal(wordFeed.parse(body('listen', { utterance: 'free-3' })).ok, true);
+  assert.deepEqual(wordFeed.parse(body('release', { utterance: 'hold-12' })).value, { v: 1, engine: 'localflow', type: 'release', utterance: 'hold-12' });
   assert.deepEqual(wordFeed.parse(body('words', { utterance: 'hold-12', lens: [4, 2, 7] })).value.lens, [4, 2, 7]);
   for (const reason of ['final', 'cancel', 'empty', 'failed', 'loading']) assert.equal(wordFeed.parse(body('end', { utterance: 'hold-12', reason })).ok, true, reason);
   assert.equal(wordFeed.parse({ ...body('hello'), engine: 'ptt-dictate' }).ok, true, 'ptt-dictate posts the same shapes');
@@ -45,7 +46,9 @@ test('parse refuses text, unknown fields and wrong shapes, each with a sentence'
     ['words', /JSON object/],
     [{ ...body('hello'), v: 2 }, /version 1/],
     [{ ...body('hello'), engine: 'windows-speech' }, /localflow or ptt-dictate/],
-    [{ ...body('hello'), type: 'shout' }, /hello, start, listen, words or end/],
+    [{ ...body('hello'), type: 'shout' }, /hello, start, listen, release, words or end/],
+    [body('release', {}), /utterance/],
+    [body('release', { utterance: 'hold-1', reason: 'final' }), /does not take/],
     [body('start', {}), /utterance/],
     [body('start', { utterance: 'Hold-1' }), /utterance/],
     [body('start', { utterance: 'hold-1234567890' }), /utterance/],
@@ -207,6 +210,31 @@ test('every ending turns listening off at once', () => {
   quiet.post(body('end', { utterance: 'hold-1', reason: 'empty' }));
   assert.deepEqual(quiet.sent, [], 'listening was never shown, so nothing turns it off');
   assert.deepEqual(quiet.post(body('end', { utterance: 'hold-1', reason: 'final' })), { ok: true }, 'a second end is answered and ignored');
+});
+
+test('release, the talk key let go, closes the window\'s microphone at once and keeps its listening look until the end', () => {
+  const r = feedRig();
+  r.post(body('start', { utterance: 'hold-1', hwnd: 77 }));
+  r.post(body('listen', { utterance: 'hold-1' }));
+  assert.deepEqual(r.post(body('release', { utterance: 'hold-1' })), { ok: true });
+  assert.deepEqual(r.post(body('release', { utterance: 'hold-1' })), { ok: true }, 'a second release is answered');
+  assert.deepEqual(r.sent.map(s => [s[2], s[3]]), [['listening', { on: true }], ['listening', { on: true, mic: false }]], 'the microphone closes once');
+  assert.deepEqual(r.post(body('words', { utterance: 'hold-1', lens: [4] })), { ok: true, target: true }, 'the full pass after release still counts');
+  r.post(body('end', { utterance: 'hold-1', reason: 'final' }));
+  assert.deepEqual(r.sent.map(s => s[3]), [{ on: true }, { on: true, mic: false }, { on: false }], 'the end turns the look off');
+  // A release that comes before the engine's listen: the look comes on without a microphone.
+  const early = feedRig();
+  early.post(body('start', { utterance: 'hold-2', hwnd: 77 }));
+  early.post(body('release', { utterance: 'hold-2' }));
+  assert.deepEqual(early.sent, [], 'nothing was listening yet');
+  early.post(body('listen', { utterance: 'hold-2' }));
+  assert.deepEqual(early.sent.map(s => s[3]), [{ on: true, mic: false }]);
+  // A release for an utterance never started, or one with no window, moves nothing.
+  const none = feedRig();
+  assert.deepEqual(none.post(body('release', { utterance: 'hold-9' })), { ok: true });
+  none.post(body('start', { utterance: 'hold-3', hwnd: 99 }));
+  assert.deepEqual(none.post(body('release', { utterance: 'hold-3' })), { ok: true });
+  assert.deepEqual(none.sent, []);
 });
 
 test('the feed forgets the oldest of more than 8 open utterances, and one left open for 10 minutes', () => {

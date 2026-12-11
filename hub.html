@@ -172,7 +172,7 @@ function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, po
 // While you talk into the main orb, by its key or by holding it, the water moves with your voice's loudness frame by
 // frame (lib/voice-meter.js); under reduced motion it swells gently instead. Nothing is recorded for this.
 const VOICE = window.AidinalVoiceMeter, VL = window.AidinalVoiceLevel;
-const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound });
+const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound, talkKey: () => (H && H.talkKey) || '' });
 function sound(s) {
   if (s.push) { drop = VL.apply(WATER, drop, s.push); run(); }
   water.style.scale = s.scale === 1 ? '' : s.scale.toFixed(4);
@@ -380,8 +380,9 @@ let soon = 0;
 const refreshSoon = () => { if (soon) return; soon = requestAnimationFrame(() => { soon = 0; refresh(); }); };
 if (shell && shell.on) {
   shell.on('hub', refreshSoon);
-  // The talk key: the word feed's listen opens the microphone for the main orb, and its end closes it. Words move nothing.
-  shell.on('listening', p => { const on = p === true || !!(p && p.on === true); if (voice.active() !== 'hold') hear(on); voice.key(on); });
+  // The talk key: the word feed's listen opens the microphone for the main orb, letting go of the key closes it, and the
+  // end turns the listening look off. Words move nothing.
+  shell.on('listening', p => { const on = voice.feed(p); if (voice.active() !== 'hold') hear(on); });
   shell.on('look', l => applyLook(l));
 }
 (async function boot() {

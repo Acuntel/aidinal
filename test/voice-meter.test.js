@@ -248,6 +248,65 @@ test('the window going away ends the voice', async () => {
   assert.equal(b.lastStream.tracks[0].stopped, true);
 });
 
+test('the feed\'s listening event opens the microphone, its release closes it while the look stays, and its end ends both', async () => {
+  const b = fakeBrowser();
+  const voice = M.createVoice({ ...b.deps() });
+  assert.equal(voice.feed({ on: true }), true, 'the listening look is on');
+  await settled();
+  assert.equal(voice.active(), 'key');
+  const first = b.lastStream;
+  assert.equal(voice.feed({ on: true, mic: false }), true, 'the talk key was let go: the look stays on');
+  assert.equal(voice.active(), '', 'and the microphone is closed at once');
+  assert.equal(first.tracks[0].stopped, true);
+  assert.equal(voice.feed({ on: false }), false);
+  assert.equal(voice.feed(true), true, 'a plain true still means on');
+  await settled();
+  assert.equal(voice.active(), 'key');
+  assert.equal(voice.feed(null), false);
+  assert.equal(voice.active(), '');
+  assert.equal(b.opened, 2);
+});
+
+test('letting go of the talk key in the window closes the microphone before the engine ends the utterance', async () => {
+  const b = fakeBrowser(), listeners = {};
+  const win = { addEventListener: (name, fn, capture) => { listeners[name] = { fn, capture }; } };
+  let talkKey = 'Right Alt';
+  const voice = M.createVoice({ ...b.deps(), win, talkKey: () => talkKey });
+  assert.equal(listeners.keyup.capture, true, 'it hears the key before the page can stop it');
+  voice.key(true);
+  await settled();
+  listeners.keyup.fn({ type: 'keyup', code: 'KeyA', key: 'a' });
+  assert.equal(voice.active(), 'key', 'another key changes nothing');
+  listeners.keyup.fn({ type: 'keyup', code: 'AltLeft', key: 'Alt' });
+  assert.equal(voice.active(), 'key', 'nor the other Alt');
+  listeners.keyup.fn({ type: 'keyup', code: 'AltRight', key: 'Alt' });
+  assert.equal(voice.active(), '');
+  assert.equal(b.lastStream.tracks[0].stopped, true);
+  const hold = b.stream();
+  voice.hold(hold);
+  listeners.keyup.fn({ type: 'keyup', code: 'AltRight', key: 'Alt' });
+  assert.equal(voice.active(), 'hold', 'a mouse hold is not the key\'s to end');
+  voice.release();
+  talkKey = '';
+  voice.key(true);
+  await settled();
+  listeners.keyup.fn({ type: 'keyup', code: 'AltRight', key: 'Alt' });
+  assert.equal(voice.active(), 'key', 'with no talk key known it waits for the engine');
+  voice.end();
+});
+
+test('keyMatches knows the talk key names engines send', () => {
+  const up = code => ({ code, key: '' });
+  const pairs = [['LeftAlt', 'AltLeft'], ['RightAlt', 'AltRight'], ['Right Alt', 'AltRight'], ['RightCtrl', 'ControlRight'], ['LeftCtrl', 'ControlLeft'],
+    ['RightShift', 'ShiftRight'], ['CapsLock', 'CapsLock'], ['ScrollLock', 'ScrollLock'], ['Pause', 'Pause'], ['F13', 'F13'], ['F24', 'F24'], ['Ctrl+F13', 'F13']];
+  for (const [name, code] of pairs) assert.equal(M.keyMatches(up(code), name), true, name);
+  assert.equal(M.keyMatches(up('AltLeft'), 'RightAlt'), false);
+  assert.equal(M.keyMatches(up('F1'), 'F13'), false);
+  assert.equal(M.keyMatches(up('AltRight'), ''), false);
+  assert.equal(M.keyMatches(null, 'RightAlt'), false);
+  assert.equal(M.keyMatches(up('AltRight'), ['LeftAlt', 'RightAlt']), true, 'a list of names');
+});
+
 test('a press on a control is the control\'s, and anywhere else in the bubble may talk', () => {
   const at = hits => ({ closest: sel => (hits.some(h => sel.split(',').map(s => s.trim()).includes(h)) ? {} : null) });
   for (const control of ['button', 'a[href]', 'input', 'textarea', 'select', '[role="menu"]', '[role="menuitemradio"]', '[role="tab"]']) assert.equal(M.onControl(at([control])), true, control);

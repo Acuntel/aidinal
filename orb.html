@@ -276,7 +276,7 @@ function trail(dx, dy) { if (still()) return; drop = { ...drop, x: drop.x - dx, 
 // While you talk into this orb, by its key or by holding it, its water moves with your voice's loudness frame by frame
 // (lib/voice-meter.js); under reduced motion the drop swells gently instead. Nothing is recorded for this.
 const VL = window.AidinalVoiceLevel;
-const voice = window.AidinalVoiceMeter.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound });
+const voice = window.AidinalVoiceMeter.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound, talkKey: () => talkKeys[0] || '' });
 function sound(s) {
   if (s.push) { drop = VL.apply(WATER, drop, s.push); pushes++; run(); }
   water.style.scale = s.scale === 1 ? '' : s.scale.toFixed(4);
@@ -691,8 +691,9 @@ function paintPin(on) { document.body.classList.toggle('pinned', !!on); const b 
 $('#pin').onclick = async () => { if (shell) paintPin(await shell.pin(!document.body.classList.contains('pinned'))); };
 $('#mini').onclick = () => shell && shell.minimize();
 if (shell && shell.onPin) shell.onPin(paintPin);
-// The talk key: the word feed's listen opens the microphone for this orb, and its end closes it. Words move nothing.
-if (shell && shell.on) shell.on('listening', p => { const on = p === true || !!(p && p.on === true); if (voice.active() !== 'hold') hear(on); voice.key(on); });
+// The talk key: the word feed's listen opens the microphone for this orb, letting go of the key closes it, and the end
+// turns the listening look off. Words move nothing.
+if (shell && shell.on) shell.on('listening', p => { const on = voice.feed(p); if (voice.active() !== 'hold') hear(on); });
 $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker(); $('#close').onclick = () => { if (shell) shell.close(); else window.close(); };
 
 /* ---------- the account: the accounts part's doors give the account this orb uses, the menu and the usage lines.
