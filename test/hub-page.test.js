@@ -4,7 +4,9 @@
 // the message it is answering, never under one that still waits for its turn; a message that waits for an account says
 // so at the end. Its spacing, read from its own style: text in a bordered or filled box sits at least 8 px inside it,
 // the rows of Needs you stay compact, Everyone and Only mine sit 4 px or more inside their round pill, and the head,
-// Needs you, the chat and the box stand apart.
+// Needs you, the chat and the box stand apart. Its look (Sam, 2026-12-12): an open sub orb's dark glass with no water
+// band and no rim ring, its edge and glow orange, the edge twice a sub orb's and the glow a little stronger, breathing
+// while it works and moving with a voice (lib/open-glass.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -112,7 +114,9 @@ test('Everyone and Only mine hold their words 4 px or more inside their pill, an
 
 // ---------- the open square: laid out from the window's size, its corners, and what takes a click ----------
 const WATER = require('../lib/water.js');
-const LOOK = WATER.readLook({});
+const OPEN = require('../lib/open-glass.js');
+const ORB_PAGE = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8');
+const ORB_STYLE = (/<style>([^]*?)<\/style>/.exec(ORB_PAGE) || [])[1] || '';
 
 // The page's constant, by its name, as written: const NAME = ...;
 function pageConst(name) {
@@ -122,29 +126,104 @@ function pageConst(name) {
 }
 // The page's own layout and hit tests, run here with lib/water.js as the page loads it.
 function pageGeometry() {
-  const source = [...['MARGIN', 'LEAST', 'FACE_LEAST', 'SLOP', 'GRIP', 'GRIPS'].map(pageConst), ...['glassOf', 'layoutOf', 'gripAt', 'takes'].map(pageFunction),
-    'this.out = { glassOf, layoutOf, gripAt, takes };'].join('\n');
+  const source = [...['MARGIN', 'LEAST', 'SLOP', 'GRIP', 'GRIPS'].map(pageConst), ...['glassOf', 'boxOf', 'gripAt', 'takes'].map(pageFunction),
+    'this.out = { glassOf, boxOf, gripAt, takes };'].join('\n');
   const sandbox = { WATER };
   vm.runInNewContext(source, sandbox);
   return sandbox.out;
 }
 
-test('the glass is the window less 34 px on each side, square by default, and the page lays its water and face out from it', () => {
-  const { glassOf, layoutOf } = pageGeometry();
+test('the glass is the window less 34 px on each side, square by default, with lib/water.js\'s corner, and the face fills all of it', () => {
+  const { glassOf, boxOf } = pageGeometry();
   assert.deepEqual({ ...glassOf(580, 580) }, { w: 512, h: 512 }, 'the 580 window holds today\'s 512 glass, now a square');
   assert.deepEqual({ ...glassOf(828, 588) }, { w: 760, h: 520 }, 'a rectangle after a corner drag');
   assert.deepEqual({ ...glassOf(90, 120) }, { w: 200, h: 200 }, 'never smaller than 200 px a side');
   for (const [w, h] of [[580, 580], [828, 588], [488, 448], [1600, 900], [1600, 1000]]) {
-    const l = layoutOf(w, h, LOOK), g = glassOf(w, h), want = WATER.boxView({ look: LOOK, w: g.w, h: g.h, room: 34 }), margin = Math.min(want.margin, 34);
-    assert.deepEqual(JSON.parse(JSON.stringify(l.view)), JSON.parse(JSON.stringify({ ...want, margin })), `${w} by ${h}: the water is lib/water.js's box, its swell held inside the window`);
-    assert.ok(l.view.reach <= 34 - 1, `${w} by ${h}: the state line stays inside the window (${l.view.reach})`);
-    assert.equal(l.band, WATER.bandOf(g.w, g.h));
-    assert.equal(l.faceRound, Math.max(4, want.box.round - l.band), 'the face\'s corner is the glass\'s less the band, at least 4 px');
-    assert.deepEqual({ ...l.canvas }, { w: g.w + 2 * margin, h: g.h + 2 * margin }, 'the canvas is the glass and its margin on each side, never past the window');
-    assert.ok(l.canvas.w <= w && l.canvas.h <= h, `${w} by ${h}: the canvas is no larger than the window`);
+    const g = glassOf(w, h), b = boxOf(w, h);
+    assert.deepEqual({ ...b }, { w: g.w, h: g.h, round: WATER.roundOf(g.w, g.h) }, `${w} by ${h}: the glass and its corner`);
   }
-  const square = layoutOf(580, 580, LOOK);
-  assert.deepEqual([square.view.box.w, square.view.box.h, square.view.box.round, square.band, square.faceRound], [512, 512, 28, 23, 5]);
+  assert.deepEqual({ ...boxOf(580, 580) }, { w: 512, h: 512, round: 28 });
+  assert.equal(rule('.face').inset, '0', 'no water band: the face is the whole glass');
+  assert.equal(rule('.face')['border-radius'], 'var(--round)', 'with the glass\'s own corners');
+});
+
+// ---------- the main orb's look: a sub orb's open glass (lib/open-glass.js), but orange, its edge twice as thick ----------
+const STYLE_OF = style => selector => {
+  const found = new RegExp(`(?:^|[\\s;}])${escapeRe(selector)}\\s*\\{([^}]*)\\}`).exec(style);
+  assert.ok(found, `the page styles ${selector}`);
+  return Object.fromEntries(found[1].split(';').map(d => d.split(':')).filter(p => p.length > 1).map(([k, ...v]) => [k.trim(), v.join(':').trim()]));
+};
+const orbRule = STYLE_OF(ORB_STYLE);
+// A box-shadow's layers as { blur, spread, alpha } in px and 0 to 1, in the order written.
+const layersOf = value => [...String(value).matchAll(/0 0 (\d+(?:\.\d+)?)px(?: (\d+(?:\.\d+)?)px)? rgba\(var\(--[\w-]+\),\s*(\d*\.?\d+)\)/g)]
+  .map(m => ({ blur: Number(m[1]), spread: Number(m[2] || 0), alpha: Number(m[3]) }));
+const MAIN_ORANGE = '#ff8a1f';
+
+test('the main orb has no water and no rim ring: no canvas, no drawn water, no steel, no ring outside its glass', () => {
+  assert.doesNotMatch(PAGE, /<canvas/, 'no water canvas');
+  assert.doesNotMatch(PAGE, /drawWater|drawGlow|stepBody|const GLASS = /, 'no water drawn and no steel glass');
+  assert.doesNotMatch(STYLE, /\.blob::before/, 'no rim ring round the glass');
+  assert.doesNotMatch(STYLE, /208,\s*224,\s*233,\s*\.78|--main-rim/, 'no steel rim colour');
+  assert.match(PAGE, /<div class="halo" id="halo" aria-hidden="true"><\/div>/, 'a glow layer, as an open sub orb has');
+});
+
+test('its edge and its glow are orange #ff8a1f, and its edge is 3 px, twice an open sub orb\'s 1.5 px', () => {
+  const blob = rule('.blob');
+  assert.equal(blob['--main-color'], MAIN_ORANGE);
+  assert.equal(blob['--main-rgb'], '255, 138, 31');
+  assert.equal(rule('.face').border, '3px solid var(--main-color)');
+  assert.equal(orbRule('.face').border, `${OPEN.EDGE}px solid var(--glass)`, 'an open sub orb\'s edge is lib/open-glass.js\'s');
+  assert.equal(3, 2 * OPEN.EDGE, 'the main orb\'s edge is twice as thick');
+  for (const layer of [rule('.halo')['box-shadow'], rule('.halo::before')['box-shadow']]) assert.match(layer, /rgba\(var\(--main-rgb\)/, 'the glow is the main orb\'s orange');
+  assert.equal(rule('.face').background, orbRule('.face').background, 'the same dark glass face as a sub orb');
+});
+
+test('its glow is a little stronger than an open sub orb\'s: wider, further out and brighter, and it fits inside the window\'s 34 px', () => {
+  const near = [layersOf(rule('.halo')['box-shadow']), layersOf(orbRule('.halo')['box-shadow'])];
+  const far = [layersOf(rule('.halo::before')['box-shadow']), layersOf(orbRule('.halo::before')['box-shadow'])];
+  for (const [main, sub] of [near, far]) {
+    assert.equal(main.length, sub.length, 'as many layers as the sub orb\'s glow');
+    main.forEach((m, i) => {
+      for (const k of ['blur', 'spread', 'alpha']) assert.ok(m[k] >= sub[i][k], `layer ${i} ${k}: ${m[k]} against a sub orb's ${sub[i][k]}`);
+    });
+  }
+  const outer = near[0][0], wider = far[0][0], subOuter = near[1][0];
+  assert.ok(outer.blur + outer.spread > subOuter.blur + subOuter.spread, 'the near glow reaches further than a sub orb\'s');
+  assert.ok(outer.alpha > subOuter.alpha, 'and is brighter');
+  assert.ok(wider.blur + wider.spread <= 34, `the glow a voice spreads it into reaches ${wider.blur + wider.spread} px, inside the window's 34`);
+});
+
+// The page's glow at a moment, run here with lib/open-glass.js as the page loads it.
+function pageGlow() {
+  const source = [pageFunction('glowLook'), pageFunction('glowStyle'), 'this.out = { glowLook, glowStyle };'].join('\n');
+  const sandbox = { OPEN };
+  vm.runInNewContext(source, sandbox);
+  return sandbox.out;
+}
+
+test('the glow breathes while the main orb works, rests when it does not, and moves with a voice, as a sub orb\'s does', () => {
+  const { glowLook, glowStyle } = pageGlow();
+  assert.equal(glowLook({ busy: true }, false), 'working');
+  assert.equal(glowLook({ busy: false, glow: 'needs' }, false), 'idle', 'needing you is the Needs you count\'s to say, not the glow\'s');
+  assert.equal(glowLook({ busy: true }, true), 'listening', 'while someone talks into it, the voice moves it');
+  assert.equal(glowLook(null, false), 'idle');
+  const quiet = { k: 0, swell: 1 };
+  const idle = [0, 1, 2.1].map(s => glowStyle({ look: 'idle', seconds: s, paused: false, heard: quiet }));
+  assert.ok(idle.every(s => s.opacity === idle[0].opacity && s.far === '0.000'), 'at rest it holds still');
+  const busy = [0, 2.1].map(s => glowStyle({ look: 'working', seconds: s, paused: false, heard: quiet }).opacity);
+  assert.notEqual(busy[0], busy[1], 'while it works it breathes');
+  assert.equal(glowStyle({ look: 'working', seconds: 2.1, paused: true, heard: quiet }).opacity, idle[0].opacity, 'reduced motion: no breath');
+  const loud = glowStyle({ look: 'listening', seconds: 0, paused: false, heard: { k: 1, swell: 1 } });
+  assert.ok(Number(loud.opacity) > Number(idle[0].opacity) && loud.far === '1.000', `a loud voice brightens and spreads it: ${JSON.stringify(loud)}`);
+  const swell = glowStyle({ look: 'listening', seconds: 0, paused: true, heard: { k: 0, swell: 1 + OPEN.VOICE.swellTop } });
+  assert.equal(swell.far, '1.000', 'under reduced motion the slow swell spreads it');
+  assert.deepEqual({ ...glowStyle({ look: 'idle', seconds: 0, paused: false, heard: null }) }, { ...idle[0] }, 'no voice yet is a quiet one');
+});
+
+test('the page loads lib/open-glass.js and feeds the voice meter\'s steps into the glow', () => {
+  assert.match(PAGE, /<script src="\/x\/open-glass\.js"><\/script>/);
+  assert.match(pageFunction('sound'), /OPEN\.heard\(heard, s\)/, 'each step of the voice moves the glow');
+  assert.match(pageFunction('openGlow'), /glowStyle\(/);
 });
 
 test('a corner grip is a 20 px hit area on each corner of the glass, and nowhere else', () => {
@@ -159,6 +238,16 @@ test('a corner grip is a 20 px hit area on each corner of the glass, and nowhere
   for (const [px, py] of [[x + 13, y], [x - 9, y - 9], [0, 0], [x, 0], [0, y + 2]]) assert.equal(gripAt(px, py, box), '', `${px}, ${py}`);
 });
 
+test('with no water band, it moves from its glow and anything on its face but the lists, the chat and the controls', () => {
+  const down = (/window\.addEventListener\('pointerdown', e => \{([^]*?)\n\}\);/.exec(PAGE) || [])[1] || '';
+  assert.ok(down, 'the page handles a press on the glass');
+  assert.match(down, /!takes\(x, y, glass\)/, 'a press in the glow round the glass counts, as the window takes it');
+  assert.match(down, /e\.target\.closest\(SCROLLS\)/, 'pressing the lists or the chat and moving scrolls or selects');
+  assert.equal(pageConst('SCROLLS'), "const SCROLLS = '#needs, #talk';");
+  assert.equal(rule('.face').cursor, 'grab', 'the face says it can be moved');
+  for (const sel of ['.lines', '.talk']) assert.match(STYLE, new RegExp(`\\n\\s*${escapeRe(sel)} \\{[^}]*cursor:default;`), `${sel} scrolls and selects`);
+});
+
 test('the glass and 10 px round it take a click, and so do the grips; past that, clicks fall through to what is behind', () => {
   const { takes } = pageGeometry();
   const box = { w: 512, h: 512, round: 28 }, x = box.w / 2, y = box.h / 2;
@@ -170,14 +259,13 @@ test('the glass and 10 px round it take a click, and so do the grips; past that,
   assert.equal(takes(x + 13, y + 13, box), false, 'past the grip');
 });
 
-test('an open main orb is a rounded rectangle: its rim ring, face, Home and Hide follow the corner, and four grips show the resize cursors', () => {
+test('an open main orb is a rounded rectangle: its glow, face, Home and Hide follow the corner, and four grips show the resize cursors', () => {
   assert.doesNotMatch(PAGE, /\bcircle\b/i, 'no circle in the page, its words or its drawing');
-  assert.doesNotMatch(PAGE, /inCircle|orbView/, 'the hit test and the water are the box\'s');
-  assert.match(rule('.blob::before')['border-radius'], /var\(--round\)/, 'the main rim ring is a rounded rectangle round the glass');
-  assert.equal(rule('.face')['border-radius'], 'var(--face-round)');
-  assert.equal(rule('.face').inset, 'var(--band)', 'the face is the glass inset by the band');
+  assert.doesNotMatch(PAGE, /inCircle|orbView/, 'the hit test is the box\'s');
+  assert.equal(rule('.halo')['border-radius'], 'var(--round)', 'the glow follows the glass\'s corner');
+  assert.equal(rule('.face')['border-radius'], 'var(--round)');
   for (const sel of ['.home', '.hide']) assert.equal(rule(sel)['border-radius'], '7px', `${sel} is a rounded square`);
-  for (const sel of ['.blob', '.face', '.home', '.hide']) assert.notEqual(rule(sel)['border-radius'], '50%', sel);
+  for (const sel of ['.blob', '.face', '.halo', '.home', '.hide']) assert.notEqual(rule(sel)['border-radius'], '50%', sel);
   const grips = [...PAGE.matchAll(/<span class="grip" data-corner="(\w+)"/g)].map(m => m[1]);
   assert.deepEqual(grips, ['nw', 'ne', 'sw', 'se']);
   for (const [corner, cursor] of [['nw', 'nwse-resize'], ['se', 'nwse-resize'], ['ne', 'nesw-resize'], ['sw', 'nesw-resize']]) {
@@ -195,7 +283,7 @@ test('the page drags a grip through the resize doors, at most once a frame, and 
   assert.match(pageFunction('sendSize'), /call\('hub\.resize\.drag', \{ dx: [^,]+, dy: [^,]+, square: /, 'each drag is the whole way since the press, and Shift');
   assert.match(s, /requestAnimationFrame\(sendSize\)/, 'a drag message waits for the next frame');
   assert.match(s, /addEventListener\('dblclick'[^\n]*hub\.resize\.square/, 'a double-click on a grip makes it square');
-  assert.match(s, /window\.addEventListener\('resize', sizeWater\)/, 'the page lays itself out again from its new size');
+  assert.match(s, /window\.addEventListener\('resize', layout\)/, 'the page lays itself out again from its new size');
 });
 
 test('a grip dragged away and back to where it was pressed sends that place, so the size saved is the one shown', () => {
