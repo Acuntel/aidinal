@@ -52,6 +52,12 @@ Turning the phone page off stops the listener but leaves Tailscale's serve entry
 tailscale serve --https=8443 off
 ```
 
+## Computer use
+
+Every orb, the main orb included, can see and drive this computer, ported from the command tools of LocalFlow for Mac. Covort gives each one's Claude Code a small MCP server called computer, so its tools are `mcp__computer__screenshot` (any display, or a region of one), `click`, `move`, `drag`, `scroll`, `type`, `key`, `open_app`, `list_windows`, `focus_window`, `element_at` and `wait`. It never asks first. While an orb drives, it becomes the Live on screen panel in a corner, and the panel's Stop halts the action in flight at once, as Esc in the orb does.
+
+A click on a control named Send, Pay, Place order and the like, Enter or a typed line break in a mail or chat app, ctrl+enter, and Enter in a terminal wait for Approve: a line in the main orb's Needs you with the exact words and recipient when the screen names them, and nothing happens until someone presses Approve. This is a tripwire, not a lock. It reads the words on the screen, so a Send button drawn only as a picture, or a send it does not know, goes through, as the guard's own word lists can miss a command. Covort's own windows are never clicked or typed into, and nothing acts while any Approve waits. The mouse and keys go through one hidden Windows PowerShell helper (`lib/computer-input.ps1`), with no native add-on, so it runs the same on Arm64 and x64.
+
 ## Map
 
 ### The app
@@ -64,6 +70,7 @@ tailscale serve --https=8443 off
 | `hook.js` | What Claude Code runs from its hooks inside an orb, one step word at a time; lib/hook-run.js does the work. |
 | `hub.js` | The main orb, Updates: its Needs you list and its chat, run one message at a time on its own account. |
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
+| `computer-mcp.js` | Computer use's MCP server, as an orb's Claude Code starts it over stdio; lib/computer-mcp.js does the work. |
 | `orb.html` | One orb: a small round orb of water at rest, and opened, a square of the same water around Plain and the real terminal, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
 | `hub.html` | The main orb's page: Needs you and the chat inside its square of water, a rectangle when a corner is dragged, its size remembered. |
 | `app.html` | The Covort home: the main orb first, the running orbs as sub orbs, Settings and its sections, and Start a new orb with every model as a water drop. |
@@ -109,6 +116,19 @@ tailscale serve --https=8443 off
 | `lib/auth.js` | The checks every request to a loopback listener passes: its Host, no other site's Origin, the token and the body size. |
 | `lib/bg-output.js` | Where a shell's command and output are kept, and where a background task's output file is. |
 | `lib/board.js` | The team board, board.json, with one writer. |
+| `lib/computer-actions.js` | Computer use's actions as the input helper's small steps, with pauses an app keeps up with, and Stop between any two of them. |
+| `lib/computer-ask.js` | Computer use's Approve: a send or a spend waits as a line in Needs you until Approve or Deny. |
+| `lib/computer-capture.js` | Computer use's screenshot through Electron's desktopCapturer: a display at the model's size, or a region at its real pixels. |
+| `lib/computer-helper.js` | The main process's side of the input helper: one hidden PowerShell process, started on the first request and again after it ends. |
+| `lib/computer-input.ps1` | The input helper: the mouse and keys through SendInput, the control under a point through UI Automation, and the open windows, per-monitor DPI aware. |
+| `lib/computer-keys.js` | The key tool's words as Windows virtual keys, and typed text split into the steps the helper sends. |
+| `lib/computer-listener.js` | The loopback door computer use's MCP server calls, with each orb's own token. |
+| `lib/computer-mcp.js` | Computer use's stdio MCP server: it lists the tools and takes every call to Covort over loopback. |
+| `lib/computer-own.js` | What computer use never drives: Covort's own windows and the guard's open Approve windows. |
+| `lib/computer-rules.js` | Computer use's tripwire: which clicks and keys send or spend and wait for Approve, and the line an Approve shows. |
+| `lib/computer-run.js` | One computer-use call from an orb, from its arguments to its result, one acting call at a time. |
+| `lib/computer-screen.js` | Computer use's screen geometry: displays numbered from 1, screenshot sizes, regions, and a pixel mapped back to the screen. |
+| `lib/computer-tools.js` | Computer use's tools as Claude Code sees them, each call's arguments checked, and what a call gives back. |
 | `lib/config.js` | This computer's own settings, config.json, with a default and a check for every key. |
 | `lib/context-block.js` | The small capped block every orb is given about the other orbs and its main orb. |
 | `lib/copy.js` | The copy rules for words a model wrote, applied where they are shown: no em dashes, no exclamation marks, no emoji. |
@@ -189,6 +209,7 @@ tailscale serve --https=8443 off
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
+| `parts/82-computer.js` | Computer use: every orb's Claude Code gets the computer server, its calls run as that orb, and Stop halts them. |
 | `parts/85-home.js` | The Covort home's doors: its state, bringing the main orb or a sub orb forward, Settings at a section, and Home. |
 
 ### web/
@@ -215,6 +236,20 @@ tailscale serve --https=8443 off
 | `test/accounts-slots.test.js` | The account menu, its tags, and the slot folders. |
 | `test/atomic-config.test.js` | Files that never end half written, and the per-computer config. |
 | `test/board.test.js` | The team board. |
+| `test/computer-actions.test.js` | Computer use's actions as small steps, and Stop between them. |
+| `test/computer-ask.test.js` | Computer use's Approve lines in Needs you. |
+| `test/computer-capture.test.js` | The screenshot through a stand-in for Electron, and what is Covort's own. |
+| `test/computer-guard.test.js` | The guard lets the computer tools pass and still asks for other screen tools. |
+| `test/computer-helper.test.js` | The input helper, with a stand-in and the real one in its dry mode. |
+| `test/computer-keys.test.js` | Keys and typed text for the input helper. |
+| `test/computer-listener.test.js` | The loopback door computer use's server calls. |
+| `test/computer-mcp.test.js` | Computer use's MCP server and the script Claude Code starts. |
+| `test/computer-part.test.js` | The computer-use part on a fake ctx. |
+| `test/computer-rules.test.js` | Which clicks and keys wait for Approve, and the line an Approve shows. |
+| `test/computer-run.test.js` | One computer-use call, from its arguments to its result. |
+| `test/computer-screen.test.js` | Displays, screenshot sizes, regions and the mapping back to the screen. |
+| `test/computer-seams.test.js` | Where computer use joins launch, main.js, the main orb, the Live part and the main orb's page. |
+| `test/computer-tools.test.js` | The computer tools' schemas, their arguments and their results. |
 | `test/context-overlap.test.js` | The context block, and who else touches what an orb changes. |
 | `test/copy.test.js` | Every string the app shows keeps the copy rule. |
 | `test/doctor.test.js` | The start gate and npm run doctor. |
@@ -328,6 +363,7 @@ tailscale serve --https=8443 off
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings, the phone and the listening look. |
+| `tools/render/screens/computer.js` | The main orb with computer use's Approve lines: a send in Outlook with its recipient and message, Enter in a chat, and a spend. |
 | `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |

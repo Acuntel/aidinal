@@ -10,6 +10,7 @@ const path = require('path');
 const live = require('../lib/live-panel.js');
 const { createTail } = require('../lib/tail.js');
 const settingsModel = require('../lib/settings-model');
+const computer = require('../lib/computer-tools.js');
 
 const TICK_MS = 250;
 const LINGER_MS = 2500;            // a moment after a driving tool ends, so the panel stays between its steps
@@ -27,7 +28,8 @@ const CORNER_LABELS = Object.freeze({ 'top-right': 'Top right', 'top-left': 'Top
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const liveOf = config => (isObj(config) && isObj(config.live) ? config.live : {});
 const enabled = state => liveOf(state.ctx.config).enabled === true;
-const toolsOf = state => (Array.isArray(liveOf(state.ctx.config).tools) ? liveOf(state.ctx.config).tools : []);
+// Covort's own computer tools always drive, even in a config saved before they were added to config.live.tools.
+const toolsOf = state => [...(Array.isArray(liveOf(state.ctx.config).tools) ? liveOf(state.ctx.config).tools : []), computer.TOOL_PATTERN];
 const cornerOf = state => (live.CORNERS.includes(liveOf(state.ctx.config).corner) ? liveOf(state.ctx.config).corner : live.CORNERS[0]);
 const isOpenRec = rec => isObj(rec) && isObj(rec.win) && !(typeof rec.win.isDestroyed === 'function' && rec.win.isDestroyed());
 
@@ -114,6 +116,7 @@ function tick(state) {
 
 function stopLive(state, rec) {
   if (!isObj(rec)) return { error: SAY.noOrb };
+  state.ctx.bus.emit('live-stop', rec);    // computer use halts this orb's action in flight at once (parts/82-computer.js)
   const t = state.trackers.get(rec.key);
   if (t) back(state, t);
   if (!rec.term || typeof rec.term.write !== 'function') return { ok: false, why: SAY.notRunning };
