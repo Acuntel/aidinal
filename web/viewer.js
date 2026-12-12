@@ -37,7 +37,7 @@
     stopOrb: 'Stop the whole orb', stopOrbYes: 'Stop the orb', keep: 'Keep it running', resume: 'Resume', viewOnly: 'View only',
     suggest: 'Suggest a change', startMine: 'Start my own from this', what: 'What should change', sentHere: 'Sent from here',
     finished: 'It has finished, so there is nothing to stop.', liveOn: 'Live on screen', liveDoing: 'It is working on the screen.',
-    liveWaiting: 'Waiting for your Approve, in the main orb or on your phone.',
+    liveWaiting: 'Waiting for your Approve in Needs you.',             // two lines at most: the main orb's and the phone's
     yours: 'Yours', pooled: 'Pooled', onIt: 'This orb is on it.', switchTo: 'Switch account', limits: 'Limits', sending: 'Sending…',
   });
   const SWITCHED = Object.freeze({ same: 'This orb is already on that account.', set: 'This orb uses that account the next time Claude Code starts.',

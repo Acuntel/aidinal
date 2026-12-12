@@ -19,6 +19,7 @@
 //   orb-limits.png      the same menu with its Limits open, each limit on its own line
 //   orb-switched-460.png  after a switch the menu has closed, and the orb's own line says what the switch did
 //   live.png            the orb as the Live on screen panel, its glass in the orb's own colour
+//   live-waiting.png    the same panel while its Approve waits: where to answer it, and its glass glowing orange
 // Every line of words must sit inside its face (a round face's circle, a square face's rounded rectangle), nothing in
 // Plain may be cut off, and on a helper's face nothing may sit on anything else. The pages are also driven: an answer
 // that changes nothing changes nothing on screen, the keyboard keeps its place through a redraw, a helper's glow breathes
@@ -529,6 +530,13 @@ async function livePanel(kit) {
   await page.js(status({ ...LIVE_STATUS, doing: 'Typing the new event name' }));
   const kept = await page.js("({ same: document.querySelector('.lstop') === window.__stop, doing: document.querySelector('.ldoing').textContent })");
   if (!kept.same || kept.doing !== 'Typing the new event name.') kit.fail('A status event drew the Live panel again, Stop with it: ' + JSON.stringify(kept));
+  // Its Approve waits: the panel says where to answer it and its glass glows orange, Stop still in place.
+  await page.js("window.__render.emit('live-wait', { waiting: true }); true");
+  await page.wait(300);
+  const waiting = await page.js("({ same: document.querySelector('.lstop') === window.__stop, doing: document.querySelector('.ldoing').textContent })");
+  const waitShot = await page.shot('live-waiting.png');
+  if (!waiting.same || waiting.doing !== 'Waiting for your Approve in Needs you.') kit.fail('live-waiting.png: the panel does not say its Approve waits: ' + JSON.stringify(waiting));
+  await page.js("window.__render.emit('live-wait', { waiting: false }); true");
   const glass = await page.js(moves('#liveGlass')), hidden = await page.js(moves('#water'));
   if (!glass) kit.fail('The Live panel\'s glass is a still frame.');
   if (hidden) kit.fail('The hidden water kept drawing while the orb was the Live panel.');
@@ -536,7 +544,7 @@ async function livePanel(kit) {
   const back = await page.js("!document.body.classList.contains('live') && !document.querySelector('#liveGlass')");
   if (!back) kit.fail('The orb did not come back from the Live panel.');
   page.close();
-  return { name: 'live', shot: shot.file, panel: box, modeCalls: modes, kept, glassMoves: glass, hiddenDrawn: hidden, back };
+  return { name: 'live', shot: shot.file, waitShot: waitShot.file, waiting, panel: box, modeCalls: modes, kept, glassMoves: glass, hiddenDrawn: hidden, back };
 }
 
 module.exports = async function viewer(kit) {
