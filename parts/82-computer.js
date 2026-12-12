@@ -4,8 +4,9 @@
 // ctx.mcpConfigFor: the found Node runs computer-mcp.js, with this start's port and the orb's own token, so a call
 // reaches this process (lib/computer-listener.js) as that orb. lib/computer-run.js does the call: screenshots through
 // Electron's desktopCapturer, the mouse and keys through one hidden PowerShell input helper (lib/computer-helper.js),
-// never Covort's own windows, and a send or a spend waiting for Approve in Needs you (lib/computer-ask.js). It never
-// asks otherwise (Sam, 2026-12-11). The Live panel shows while it drives (lib/computer-tools.js TOOL_PATTERN), and its
+// never Covort's own windows, and a send or a spend waiting for one Approve (lib/computer-ask.js): a line in the main
+// orb's Needs you and the same ask in ctx.asks for the phone, so either side decides it. It never asks otherwise (Sam,
+// 2026-12-11). The Live panel shows while it drives (lib/computer-tools.js TOOL_PATTERN), and its
 // Stop (the bus's live-stop) halts what that orb is doing at once, as the orb's end and its closing do. The hidden
 // self-check never looks at or drives the screen. Nothing an orb sees, types or clicks is logged.
 const fs = require('fs');
@@ -61,10 +62,20 @@ function appDeps(state) {
 
 // ---------- who drives, and the server each Claude Code is given ----------
 
+// The name the orb shows (its status.json, as the phone and the home show it), else its own title or numbered name.
+function shownName(rec) {
+  const st = path.isAbsolute(str(rec.dir)) ? atomic.readJson(path.join(rec.dir, 'status.json'), null) : null;
+  return (isObj(st) && str(st.name)) || str(rec.name) || str(rec.boardName);
+}
+
+// Who drives: the orb's key, its name, id, model and own glass colour (lib/orb-identity.js), for its Approve lines.
 function whoOf(state, key) {
-  if (key === HUB_KEY) return { key, name: MAIN_NAME, orbId: '' };
+  if (key === HUB_KEY) return { key, name: MAIN_NAME, orbId: '', model: '', color: '' };
   const rec = state.ctx.orbs && typeof state.ctx.orbs.get === 'function' ? state.ctx.orbs.get(key) : null;
-  return { key, name: isObj(rec) ? str(rec.name) || str(rec.boardName) : '', orbId: isObj(rec) ? str(rec.orbId) : '' };
+  if (!isObj(rec)) return { key, name: '', orbId: '', model: '', color: '' };
+  const models = isObj(state.ctx.cfg) && Array.isArray(state.ctx.cfg.models) ? state.ctx.cfg.models : [];
+  const model = models.find(m => isObj(m) && m.id === rec.id);
+  return { key, name: shownName(rec), orbId: str(rec.orbId), model: model ? str(model.name) : '', color: str(rec.color) };
 }
 
 const fileFor = (state, key, orbId) => path.join(state.ctx.dataDir, 'generated', key === HUB_KEY ? MAIN_FILE : `computer-${orbId}.json`);
@@ -134,7 +145,9 @@ function listen(state) {
 function start(ctx, deps = {}) {
   const d = isObj(deps) ? deps : {};
   const state = { ctx, d, helper: null, files: new Map(), closed: false };
-  state.asks = createAsks({ needs: isObj(ctx.needs) ? ctx.needs : null });
+  // One Approve for the computer and the phone: ctx.asks (parts/60-phone.js, lib/asks.js) holds it for the phone, and
+  // the main orb's Needs you shows it on the computer.
+  state.asks = createAsks({ needs: isObj(ctx.needs) ? ctx.needs : null, store: isObj(ctx.asks) ? ctx.asks : null });
   const run = appDeps(state);
   state.runner = createRunner({ request: run.request, capture: run.capture, displays: run.displays, own: run.own, guardOpen: () => run.guardPids().length > 0, asks: state.asks });
   const call = (key, name, args) => (ctx.SMOKE ? Promise.resolve(tools.error(SAY.smoke)) : state.runner.call(whoOf(state, key), name, args));

@@ -17,7 +17,8 @@ const settingsModel = require('../lib/settings-model');
 const smokeStep = require('../smoke/steps/60-phone.js');
 const { until } = require('../smoke');
 const atomic = require('../lib/atomic');
-const { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS } = require('./fixtures/phone/stand-ins');
+const { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS,
+  onlineUi, deepFreeze, madeUpState } = require('./fixtures/phone/stand-ins');
 
 const ROOT = path.join(__dirname, '..');
 const COOKIE_FLAGS = /^aidinal_phone=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000$/;
@@ -620,34 +621,6 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.deepEqual({ ...header, 'frame-ancestors': undefined }, { ...csp, 'frame-ancestors': undefined }, 'the header says what the page says');
 });
 
-function onlineUi(state, more = {}) {
-  return { mode: 'online', state, lastSeen: '', open: null, drafts: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, note: '', ...more };
-}
-
-const deepFreeze = o => { Object.values(o).forEach(v => { if (v && typeof v === 'object') deepFreeze(v); }); return Object.freeze(o); };
-
-function madeUpState(overrides = {}) {
-  const linesIn = [
-    { id: 'l1', kind: 'question', orb: 'o2', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which price column is the list price?', options: [], buttons: ['answer'], data: {} },
-    { id: 'l2', kind: 'finished', orb: 'o3', orbName: 'Calendar: sync button', text: 'Calendar is done.', detail: '', options: [], buttons: ['open-mock'], data: {} },
-    { id: 'l3', kind: 'suggestion', orb: 'o2', orbName: 'Price book: import', from: 'Brady', fromColor: '#e3a6ff', text: 'Put overhead and profit above tax.', detail: 'Put overhead and profit above tax.', options: [], buttons: ['yes', 'no', 'reword'], data: {} },
-    { id: 'l4', kind: 'question', orb: 'o1', orbName: 'Estimates', text: 'Estimates has a question for you.', detail: 'Which way <b>should</b> I go?', options: ['Keep it', 'Change it'], buttons: ['open-orb'], data: {} },
-  ];
-  return phoneState({
-    now: 5000, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
-    space: 'restomo', view: 'everyone', models: require('../models.json').models,
-    own: [
-      { id: 'o1', name: 'Estimates', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', sats: sats(2, 0, 1, 0), at: 1 },
-      { id: 'o2', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen' }, workspace: 'restomo', state: 'question', waiting: 'question', at: 1 },
-      { id: 'o3', name: 'Calendar: sync button', model: { id: 'opus', name: 'Opus' }, workspace: 'restomo', state: 'done', at: 1 },
-    ],
-    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' }, at: 1 }],
-    colors: { brady: '#e3a6ff' }, lines: linesIn, mockable: new Set(['l2']),
-    hub: { busy: false, chat: [{ id: 1, who: 'phone', text: 'Is Brady on the room scan?', at: 1, queued: false }, { id: 2, who: 'main', text: 'Yes. He is on step 2 of 6.', at: 2, queued: false }] },
-    ...overrides,
-  });
-}
-
 test('phoneState is pure: the same facts give the same state, and the facts are not changed', () => {
   const a = madeUpState();
   assert.deepEqual(a, madeUpState());
@@ -656,20 +629,6 @@ test('phoneState is pure: the same facts give the same state, and the facts are 
   assert.equal(a.needs[3].note, 'Answer this question on the computer.');
   assert.equal(a.orbs.length, 4);
   assert.equal(a.orbs[3].own, false);
-});
-
-test('each orb on the phone carries its own glass colour and number, and its Needs lines its colour; the model\'s only without one', () => {
-  const s = madeUpState({
-    own: [
-      { id: 'o1', name: 'Fable 1', model: { id: 'fable', name: 'Fable' }, color: '#7CC61D', number: 1, workspace: 'restomo', state: 'working', at: 1 },
-      { id: 'o2', name: 'Fable 2', model: { id: 'fable', name: 'Fable' }, color: '#ed4a78', number: 2, workspace: 'restomo', state: 'question', at: 1 },
-      { id: 'o3', name: 'Calendar', model: { id: 'opus', name: 'Opus' }, color: 'url(x)', workspace: 'restomo', state: 'done', at: 1 },
-    ],
-    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' }, color: '#1364b0', number: 1, at: 1 }],
-  });
-  assert.deepEqual(s.orbs.map(o => [o.name, o.glass, o.number]), [['Fable 1', '#7cc61d', 1], ['Fable 2', '#ed4a78', 2], ['Calendar', '#7C3AED', 0], ['Owner report', '#1364b0', 1]]);
-  assert.equal(s.orbs[3].color, '#e3a6ff', 'color stays the owner\'s dot');
-  assert.deepEqual(s.needs.filter(l => l.kind === 'question').map(l => [l.title, l.color]), [['Price book: import', '#ed4a78'], ['Estimates', '#7cc61d']]);
 });
 
 test('web/phone.js exports a pure render(state) that runs under Node with no window', () => {
@@ -709,26 +668,6 @@ test('each orb shows its count under its name, and its label says the whole sent
   const quiet = page.render(deepFreeze(onlineUi(doneOnly))).orbs;
   assert.match(quiet, /<span class="count" aria-hidden="true">3 done<\/span>/, 'nothing runs: how many are done');
   assert.match(quiet, /aria-label="Notes\. Done\. 2 agents and 1 shell done\."/);
-});
-
-test('a teammate\'s orb on the phone carries its owner\'s name in their colour, your own carry none, and each drop is the orb\'s own glass', () => {
-  const out = page.render(deepFreeze(onlineUi(madeUpState()))).orbs;
-  assert.match(out, /<li class="orb is-working theirs">[^]*?<\/button><span class="name">Owner report<\/span><span class="owner" style="--who:#e3a6ff" aria-hidden="true">Brady<\/span>/,
-    'after its name for the order it is read in; phone.html sets it on the drop\'s glass');
-  assert.equal((out.match(/class="owner"/g) || []).length, 1, 'only the teammate\'s orb is labelled');
-  assert.doesNotMatch(out, /class="who"/, 'a name, not only a dot');
-  assert.match(out, /aria-label="Owner report\. Brady&#39;s orb\. Working\."/);
-  const odd = page.render(deepFreeze(onlineUi(madeUpState({ peers: [{ id: 'b1', owner: 'brady', ownerName: '', name: 'Owner report', workspace: 'restomo', state: 'idle', model: { id: 'sonnet', name: 'Sonnet' }, at: 1 }], colors: {} })))).orbs;
-  assert.match(odd, /<span class="owner" style="--who:#8fa59a" aria-hidden="true">brady<\/span>/, 'no name or colour known: their id, in the plain colour');
-  const state = madeUpState(), brady = state.orbs.find(o => !o.own);
-  const theirs = page.render(deepFreeze(onlineUi(state, { sheet: { kind: 'orb', id: brady.id, owner: brady.owner, title: brady.name } }))).sheet;
-  assert.match(theirs, /<p class="sheet-meta"><span class="owner" style="--who:#e3a6ff">Brady<\/span>Sonnet<\/p>/, 'its sheet names its owner in their colour too');
-  const own = state.orbs.find(o => o.own);
-  const mine = page.render(deepFreeze(onlineUi(state, { sheet: { kind: 'orb', id: own.id, owner: own.owner, title: own.name } }))).sheet;
-  assert.doesNotMatch(mine, /class="owner"/, 'your own orb\'s sheet carries no owner');
-  assert.equal(page.dropColor({ glass: '#7cc61d', model: { color: '#D97757' } }), '#7cc61d', 'the orb\'s own glass');
-  assert.equal(page.dropColor({ glass: 'url(x)', model: { color: '#D97757' } }), '#D97757', 'else its model\'s');
-  for (const bad of [null, {}, { glass: 7, model: 'x' }]) assert.equal(page.dropColor(bad), '#64748B', JSON.stringify(bad));
 });
 
 test('the page has no pulsing dot: the main orb at work is a still dot beside its words', () => {

@@ -36,13 +36,13 @@ async function rig(t, over = {}) {
   t.after(() => fs.rmSync(data, { recursive: true, force: true }));
   const store = needsLib.createStore({ file: path.join(data, 'needs.json') });
   const needs = { list: () => store.list(), add: l => store.add(l), act: (id, b, w) => store.act(id, b, w), on: fn => store.on(fn) };
-  const rec = { key: 'fable#1', orbId: 'pcone_mb2k1x9z_4c1a', name: 'Estimates: room quantities', boardName: 'Fable 1', dir: path.join(data, 'orbs', 'one') };
+  const rec = { key: 'fable#1', orbId: 'pcone_mb2k1x9z_4c1a', name: 'Estimates: room quantities', boardName: 'Fable 1', dir: path.join(data, 'orbs', 'one'), ...(over.rec || {}) };
   const seams = [];
   const sent = [];
   const place = { current: over.place || NOTEPAD };
   const ctx = fakeCtx({
     ROOT, dataDir: data, SMOKE: Boolean(over.smoke), tools: { node: process.execPath, powershell: 'powershell.exe' }, orbs: new Map([[rec.key, rec]]), needs,
-    mcpConfigFor: fn => seams.push(fn),
+    mcpConfigFor: fn => seams.push(fn), ...(over.asks ? { asks: over.asks } : {}),
   });
   const handle = part.start(ctx, {
     request: async (op, args) => { sent.push([op, args]); return { ok: true, ...(op === 'at' || op === 'focus' ? place.current : {}) }; },
@@ -93,6 +93,25 @@ test('a send waits in Needs you named for the orb, and Approve lets it act', asy
   assert.equal(line.orbName, 'Estimates: room quantities');
   r.ctx.needs.act(line.id, 'approve');
   assert.deepEqual((await pending).body, tools.text('Clicked left at 1,1.'));
+});
+
+test('with ctx.asks a send is one Approve for the computer and the phone: the orb\'s name, model and own colour, and the phone\'s Approve acts', async t => {
+  const asksLib = require('../lib/asks');
+  const r0 = { place: { ...NOTEPAD, process: 'olk', title: 'Lunch', element: { name: 'Send', type: 'button', label: 'Send', value: '' } } };
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-cu-shared-'));
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const shared = asksLib.createAsks({ dir: path.join(data, asksLib.ASK_DIR), pollMs: 5, setInterval: (fn, ms) => ({ t: setInterval(fn, ms) }), clearInterval: h => clearInterval(h.t) });
+  const r = await rig(t, { ...r0, asks: shared, rec: { id: 'fable', color: '#2f7fe0' } });
+  const token = readConfig(r.configFor(r.rec)).mcpServers.computer.env.AIDINAL_COMPUTER_TOKEN;
+  const pending = post(r.handle.port(), token, 'click', { x: 1, y: 1 });
+  for (let i = 0; i < 200 && !shared.list().length; i++) await new Promise(res => setTimeout(res, 10));
+  const [ask] = shared.list();
+  assert.ok(ask, 'the phone sees it');
+  assert.deepEqual([ask.orb, ask.color, ask.header, ask.why], [r.rec.orbId, '#2f7fe0', `Estimates: room quantities ${String.fromCharCode(0xb7)} Fable`, 'send']);
+  assert.equal(r.needs.list().length, 1, 'one line on the computer');
+  shared.answer(ask.id, 'approve', 'phone');
+  assert.deepEqual((await pending).body, tools.text('Clicked left at 1,1.'));
+  assert.deepEqual([r.needs.list(), shared.list()], [[], []], 'cleared on both');
 });
 
 test('Stop on the Live panel ends the orb\'s Approve, and closing the orb drops its token and its file', async t => {

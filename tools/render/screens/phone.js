@@ -2,8 +2,9 @@
 // The phone page, rendered hidden (see tools/render/harness.js) in a window the size of a phone, 390 by 844:
 //   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the chat with the main orb,
 //                      as the PhoneMain board lays them out, without Hold to answer or Hold to talk
-//   phone-approve.png  an ask waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
-//                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep)
+//   phone-approve.png  asks waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
+//                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
+//                      guard's send, and computer use's Send in Outlook with its dot in its orb's own colour
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
@@ -23,6 +24,8 @@ const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const asks = require('../../../lib/asks');
+const computerRules = require('../../../lib/computer-rules');
+const computerTools = require('../../../lib/computer-tools');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
@@ -37,7 +40,8 @@ const NEVER = Object.freeze(['Hold to answer', 'Hold to talk']);
 const SAMPLE_SEND = "Send-MailMessage -To owner@example.com -Subject 'Your weekly report' -Body 'Last week you closed 4 jobs and collected $18,240. "
   + "Two jobs are waiting on an adjuster.' -SmtpServer smtp.example.com";
 const APPROVE_WORDS = Object.freeze(['Needs you', 'Owner report: email draft', 'Sonnet wants to send an email.', 'This looks like sending a message to a person.',
-  'To', 'owner@example.com', 'Exactly what will run', '1 line', 'Nothing leaves this computer until you approve.', 'Deny', 'Approve and send']);
+  'To', 'owner@example.com', 'Exactly what will run', '1 line', 'Nothing leaves this computer until you approve.', 'Deny', 'Approve and send',
+  'Estimates: room quantities wants to press "Send" in Outlook.', 'pat@example.com', 'Button: Send']);
 const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
   'Calendar: sync button', 'Finished. The mock is ready.', 'Open mock', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No',
   'You: Is Brady on the room scan?', 'Yes. He is on step 2 of 6, changing how walls snap to corners.', 'Message the main orb', '2 running']);
@@ -62,14 +66,22 @@ function sameState(now) {
   });
 }
 
-// One send waiting for Approve, as the guard writes it while its window is open (lib/asks.js reads it).
-function sampleAsk(now, models) {
+// Two sends waiting for Approve: one as the guard writes it while its window is open, and one from computer use, raised
+// the way lib/computer-ask.js raises it (lib/computer-rules.js sharedAsk) for Sam's Estimates orb pressing Send in
+// Outlook. phoneState draws each ask's dot in its orb's own colour.
+function sampleAsks(now, models) {
   const sonnet = models.find(m => m.id === 'sonnet') || {};
-  return asks.phoneView(asks.validAsk({
-    v: 1, id: 'a1b2c3d4e5f60718', pid: 1, at: now - 20000, why: 'send', tool: 'PowerShell', orb: 'o4', header: `Owner report: email draft ${String.fromCharCode(0xb7)} Sonnet`,
+  const guard = asks.validAsk({
+    v: 1, id: 'a1b2c3d4e5f60718', pid: 1, at: now - 20000, why: 'send', tool: 'PowerShell', orb: '', header: `Owner report: email draft ${String.fromCharCode(0xb7)} Sonnet`,
     color: /^#[0-9a-f]{6}$/i.test(String(sonnet.color)) ? sonnet.color : '#8fa59a', title: 'Sonnet wants to send an email',
     reason: 'This looks like sending a message to a person.', approve: 'Approve and send', box: SAMPLE_SEND, lines: '1 line', cut: false, phone: true,
-  }));
+  });
+  const outlook = { hwnd: 1, pid: 2, process: 'olk', cls: '', title: 'Room quantities - Message', element: { name: 'Send', type: 'button', label: 'Send', value: '' } };
+  const shared = computerRules.sharedAsk({ ask: computerRules.askFor(computerTools.parseCall('click', { x: 10, y: 10 }).command, outlook), place: outlook,
+    orbName: 'Estimates: room quantities', orbId: 'o1', model: 'Fable', color: PALETTE[0], tool: 'click',
+    context: { to: 'pat@example.com', subject: 'Room quantities', body: 'The living room is 14 by 16 feet.' }, typed: '' });
+  const computer = asks.validAsk({ ...shared, v: 1, id: '0f1e2d3c4b5a6978', pid: 1, at: now - 10000 });
+  return [guard, computer].map(asks.phoneView);
 }
 
 // Sam's orbs in the Restomo workspace and one of Brady's, the three lines of the board, and the board's chat. With
@@ -77,7 +89,7 @@ function sampleAsk(now, models) {
 function boardState(now, waiting = false) {
   const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
   return phoneState({
-    asks: waiting ? [sampleAsk(now, models)] : [],
+    asks: waiting ? sampleAsks(now, models) : [],
     now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
     space: 'restomo', view: 'everyone', models,
     own: [
@@ -221,6 +233,8 @@ async function asked(kit, page, how) {
   await page.until(`(() => { const b = document.querySelector('.ask [data-answer="approve"]'); return Boolean(b && !b.disabled); })()`);
   const shot = await shoot(kit, page, 'phone-approve.png');
   judge(kit, shot, APPROVE_WORDS);
+  const dots = await page.js("[...document.querySelectorAll('.ask .line-head')].map(h => h.style.getPropertyValue('--c').trim().toLowerCase())");
+  if (!dots.includes(PALETTE[0].toLowerCase())) kit.fail(`phone-approve.png: computer use's ask is not drawn in its orb's own colour: ${JSON.stringify(dots)}.`);
   how.asks = false;
   await page.js(`window.dispatchEvent(new Event('online')); true`);
   await page.until(`!document.querySelector('.ask')`);

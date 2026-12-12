@@ -209,3 +209,25 @@ test('createAsks: raise waits for an answer from the phone or the computer, and 
   assert.equal(await refused.decided, 'deny');
   assert.match(refused.why, /kind of ask/);
 });
+
+test('createAsks: an ask taken away with no answer stops waiting at once and says it was withdrawn', async t => {
+  const dir = tempDir(t);
+  const timers = [];
+  const store = asks.createAsks({ dir, now: () => NOW, alive: () => true, pid: LIVE_PID,
+    setInterval: fn => { timers.push(fn); return timers.length; }, clearInterval: id => { timers[id - 1] = null; } });
+  const tick = () => timers.filter(Boolean).forEach(fn => fn());
+  const { ...base } = sendAsk();
+  delete base.id;
+  const raised = store.raise(base);
+  tick();
+  assert.equal(timers.filter(Boolean).length, 1, 'still waiting while the ask is there');
+  store.withdraw(raised.id);
+  tick();
+  assert.equal(await raised.decided, 'withdrawn');
+  assert.equal(timers.filter(Boolean).length, 0, 'its wait is over, so nothing looks again');
+});
+
+test('the phone sees which of your orbs asks, so the ask can be drawn in that orb\'s own colour', () => {
+  assert.equal(asks.phoneView(asks.validAsk(sendAsk())).orb, 'pc1_orb_estimates');
+  assert.equal(asks.phoneView(asks.validAsk(sendAsk({ orb: '' }))).orb, '');
+});

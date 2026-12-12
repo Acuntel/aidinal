@@ -12,7 +12,7 @@ const { fakeCtx } = require('../../../test-support/fake-ctx');
 const needsLib = require('../../../lib/needs');
 const configLib = require('../../../lib/config');
 const phoneAuth = require('../../../lib/phone-auth');
-const { createPhoneServer, readPhone, writePhone } = require('../../../lib/phone-server');
+const { createPhoneServer, readPhone, writePhone, phoneState } = require('../../../lib/phone-server');
 
 const MADE_UP_DNS = 'pc-7.tail0000.ts.net';
 const ASK_TIMEOUT_MS = 10000;
@@ -203,4 +203,39 @@ function listenEvents(port, cookie, want, ms = ASK_TIMEOUT_MS) {
   });
 }
 
-module.exports = { tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS };
+// ---------- the page's own state, for render(ui) ----------
+
+/** What the page holds while online, around a state. */
+function onlineUi(state, more = {}) {
+  return { mode: 'online', state, lastSeen: '', open: null, drafts: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, note: '', ...more };
+}
+
+const deepFreeze = o => { Object.values(o).forEach(v => { if (v && typeof v === 'object') deepFreeze(v); }); return Object.freeze(o); };
+
+/** A phone state from made-up facts: three of Sam's orbs, Brady's, four Needs you lines and the chat. */
+function madeUpState(overrides = {}) {
+  const linesIn = [
+    { id: 'l1', kind: 'question', orb: 'o2', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which price column is the list price?', options: [], buttons: ['answer'], data: {} },
+    { id: 'l2', kind: 'finished', orb: 'o3', orbName: 'Calendar: sync button', text: 'Calendar is done.', detail: '', options: [], buttons: ['open-mock'], data: {} },
+    { id: 'l3', kind: 'suggestion', orb: 'o2', orbName: 'Price book: import', from: 'Brady', fromColor: '#e3a6ff', text: 'Put overhead and profit above tax.', detail: 'Put overhead and profit above tax.', options: [], buttons: ['yes', 'no', 'reword'], data: {} },
+    { id: 'l4', kind: 'question', orb: 'o1', orbName: 'Estimates', text: 'Estimates has a question for you.', detail: 'Which way <b>should</b> I go?', options: ['Keep it', 'Change it'], buttons: ['open-orb'], data: {} },
+  ];
+  return phoneState({
+    now: 5000, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
+    space: 'restomo', view: 'everyone', models: require('../../../models.json').models,
+    own: [
+      { id: 'o1', name: 'Estimates', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', sats: sats(2, 0, 1, 0), at: 1 },
+      { id: 'o2', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen' }, workspace: 'restomo', state: 'question', waiting: 'question', at: 1 },
+      { id: 'o3', name: 'Calendar: sync button', model: { id: 'opus', name: 'Opus' }, workspace: 'restomo', state: 'done', at: 1 },
+    ],
+    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' }, at: 1 }],
+    colors: { brady: '#e3a6ff' }, lines: linesIn, mockable: new Set(['l2']),
+    hub: { busy: false, chat: [{ id: 1, who: 'phone', text: 'Is Brady on the room scan?', at: 1, queued: false }, { id: 2, who: 'main', text: 'Yes. He is on step 2 of 6.', at: 2, queued: false }] },
+    ...overrides,
+  });
+}
+
+module.exports = {
+  tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS,
+  onlineUi, deepFreeze, madeUpState,
+};

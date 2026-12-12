@@ -262,7 +262,9 @@
     // A teammate's orb names its owner in their colour here too, as its drop does; the words read "Brady's orb".
     const who = orb.own ? '' : `<span class="owner" style="--who:${colorOf(orb.color)}">${esc(plain(orb.ownerName) || WORDS.teammate)}</span>`;
     const face = plainModel && plainPage ? plainPage.render({ view: plainModel.view(orb), ended: false, doneShown: DONE_SHOWN }) : '';
-    return `<p class="sheet-meta">${who}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>${tellHtml(orb, u, live)}`;
+    // A dot of the orb's own glass, as its drop is drawn, so the sheet you text it from is plainly that orb.
+    const glass = `<i class="glass-dot" style="--glass:${dropColor(orb)}" aria-hidden="true"></i>`;
+    return `<p class="sheet-meta">${glass}${who}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>${tellHtml(orb, u, live)}`;
   }
 
   function sheetHtml(s, u, live) {

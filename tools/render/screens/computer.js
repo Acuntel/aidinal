@@ -35,10 +35,15 @@ const ICON = approval('Estimates: owner email', 'sampc-fable-1', ['click', { x: 
 const FOCUSED = approval('Supplies: dehumidifier', 'sampc-fable-3', ['key', { keys: 'enter' }], place('msedge', 'Your cart - Microsoft Edge', 'Place your order'));
 const FINISHED = { kind: 'finished', orb: 'sampc-opus-1', orbName: 'Calendar: sync button', text: 'Calendar: sync button is done.', detail: 'The mock is ready.', data: { mock: 'mock.html' } };
 
+// Each orb's own glass colour, in the order this computer hands them out (lib/orb-identity.js PALETTE): the dot on its
+// line is that colour, as hub.js gives it.
+const { PALETTE } = require('../../../lib/orb-identity');
+const OWN = Object.freeze({ 'sampc-fable-1': PALETTE[0], 'sampc-fable-2': PALETTE[1], 'sampc-fable-3': PALETTE[2], 'sampc-opus-1': PALETTE[3] });
+
 function lineOf(fields, i) {
   const r = needsLib.validateLine({ id: `line${i}`, at: NOW - i * 60000, ...fields });
   if (!r.ok) throw new Error(`The made-up line ${i} was refused: ${r.why}`);
-  return hubChat.lineView(r.line, { colorOf: () => '#E2620E', me: 'sam' });
+  return hubChat.lineView(r.line, { colorOf: orbId => OWN[orbId] || '', me: 'sam' });
 }
 function stateOf(lines) {
   const needs = lines.map(lineOf);

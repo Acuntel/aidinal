@@ -229,6 +229,55 @@ test('words from an app are cleaned: hidden characters show, long ones are cut, 
   assert.equal(needs.validateLine(line).ok, true, needs.validateLine(line).why);
 });
 
+// ---------- the same Approve for the phone (ctx.asks, lib/asks.js) ----------
+
+const sharedLib = require('../lib/asks');
+const DOT = String.fromCharCode(0xb7);
+const raisedAs = fields => sharedLib.validAsk({ ...fields, v: 1, id: '0123456789abcdef', pid: 4242, at: 1765400000000 });
+
+test('the phone\'s ask names the orb in its own colour, what it would press, and the exact words and recipient', () => {
+  const ask = rules.askFor(cmd('click', { x: 1, y: 1 }), at('Send', { process: 'olk', title: 'Lunch on Friday - Message' }));
+  const fields = rules.sharedAsk({ ask, orbName: 'Estimates: room quantities', orbId: 'pc_one', model: 'Fable', color: '#2F7FE0', tool: 'click',
+    context: { to: 'pat@example.com', subject: 'Lunch on Friday', body: 'Are we\nstill on?' }, typed: '' });
+  const v = raisedAs(fields);
+  assert.ok(v, 'lib/asks.js takes it as it is');
+  assert.deepEqual([v.why, v.orb, v.color, v.phone, v.cut, v.tool], ['send', 'pc_one', '#2f7fe0', true, false, 'mcp__computer__click']);
+  assert.equal(v.header, `Estimates: room quantities ${DOT} Fable`);
+  assert.equal(v.title, 'Estimates: room quantities wants to press "Send" in Outlook');
+  assert.equal(v.reason, 'This may send something to a person.');
+  assert.equal(v.approve, 'Approve and send');
+  assert.equal(v.box, 'It wants to press "Send" in Outlook.\nTo: pat@example.com\nSubject: Lunch on Friday\nMessage: Are we\nstill on?\nButton: Send\nWindow: Lunch on Friday - Message');
+  assert.equal(v.lines, '7 lines');
+  const phone = sharedLib.phoneView(v);
+  assert.deepEqual([phone.title, phone.to, phone.can], ['Estimates: room quantities', 'pat@example.com', true]);
+});
+
+test('a spend asks as a spend, and Enter in a terminal or a control it could not read asks as driving the screen', () => {
+  const spend = rules.sharedAsk({ ask: rules.askFor(cmd('click', { x: 1, y: 1 }), at('Place your order', { process: 'msedge', title: 'Checkout' })), orbName: 'Fable 1', orbId: 'pc', model: 'Fable', color: '#7cc61d', tool: 'click', context: {}, typed: '' });
+  assert.deepEqual([spend.why, spend.approve, spend.reason], ['spend', 'Approve and spend', 'This may spend money.']);
+  const run = rules.sharedAsk({ ask: rules.askFor(cmd('type', { text: 'npm publish\n' }), place({ process: 'pwsh', cls: 'ConsoleWindowClass', title: 'PowerShell' })),
+    orbName: 'Main orb', orbId: '', model: '', color: '', tool: 'type', context: null, typed: '' });
+  assert.deepEqual([run.why, run.approve, run.phone, run.header], ['drive', 'Approve this step', true, 'Main orb']);
+  assert.equal(run.color, undefined, 'no colour of its own: the asks take their own');
+  assert.equal(run.box, 'It wants to type and press Enter in PowerShell.\nText: npm publish\n\nWindow: PowerShell', 'the typed text whole, line break and all');
+  assert.ok(raisedAs(run));
+  const unread = rules.sharedAsk({ ask: rules.askFor(cmd('click', { x: 3, y: 4 }), place({ process: 'slack', title: 'Slack', element: { unread: true } })), orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'click', context: {}, typed: '' });
+  assert.equal(unread.why, 'drive');
+  assert.match(unread.reason, /could not read what is there/);
+});
+
+test('the phone\'s ask always fits lib/asks.js: names and words are kept to one line and their size, and a long text is cut and marked', () => {
+  const ask = rules.askFor(cmd('type', { text: 'See you soon\n' }), place({ process: 'whatsapp', title: `Chat\twith\nPat ${'t'.repeat(300)}` }));
+  const fields = rules.sharedAsk({ ask, orbName: `Fable\n2 ${'o'.repeat(300)}`, orbId: 'pc_one', model: 'Fa\tble', color: 'blue', tool: 'type',
+    context: { body: 'w'.repeat(25000) }, typed: '' });
+  const v = raisedAs(fields);
+  assert.ok(v, 'every field is one line and within its size');
+  assert.equal(v.cut, true);
+  assert.equal(v.box.length, 20000);
+  assert.equal(sharedLib.phoneView(v).can, false, 'cut, so it is approved on the computer');
+  assert.equal(v.color, '#8fa59a', 'a colour that is not one falls back');
+});
+
 test('what the orb is told when the person says no, or when the wait ran out', () => {
   const ask = rules.askFor(cmd('click', { x: 1, y: 1 }), at('Send'));
   assert.equal(rules.refusal(ask, 'deny'), 'The person did not approve: press "Send". Nothing was done. Ask them in words before trying again.');

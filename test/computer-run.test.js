@@ -28,7 +28,7 @@ function rig(t, over = {}) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = needsLib.createStore({ file: path.join(dir, 'needs.json') });
   const needs = { list: () => store.list(), add: l => store.add(l), act: (id, b, w) => store.act(id, b, w), on: fn => store.on(fn) };
-  const asks = askLib.createAsks({ needs });
+  const asks = askLib.createAsks({ needs, store: over.store || null });
   const sent = [];
   const places = { at: over.at || NOTEPAD, focus: over.focus || NOTEPAD };
   const answers = {
@@ -117,6 +117,26 @@ test('a click on Send waits for Approve, looks again, and only then clicks', asy
   assert.match(textOf(done), /^Clicked left at 10,10\.$/);
   assert.equal(r.sent.filter(([op]) => op === 'at').length, 2, 'the screen is looked at again after Approve');
   assert.equal(inputs(r.sent).filter(([op, a]) => op === 'button' && a.down).length, 1);
+});
+
+test('a send waits as one ask the phone sees too, in the orb\'s own colour, and the phone\'s Approve lets the click go', async t => {
+  const sharedLib = require('../lib/asks');
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-run-shared-')), sharedLib.ASK_DIR);
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
+  const shared = sharedLib.createAsks({ dir, pollMs: 5, setInterval: (fn, ms) => ({ t: setInterval(fn, ms) }), clearInterval: h => clearInterval(h.t) });
+  const send = { ...NOTEPAD, process: 'olk', title: 'Lunch - Message', element: { name: 'Send', type: 'button', label: 'Send', value: '' } };
+  const r = rig(t, { at: send, context: { to: 'pat@example.com', subject: 'Lunch' }, store: shared });
+  const pending = r.runner.call({ ...FABLE, model: 'Fable', color: '#2f7fe0' }, 'click', { x: 10, y: 10 });
+  for (let i = 0; i < 50 && !shared.list().length; i += 1) await new Promise(res => setTimeout(res, 5));
+  const [ask] = shared.list();
+  assert.ok(ask, 'the phone can see the ask');
+  assert.deepEqual([ask.why, ask.orb, ask.color, ask.tool, ask.header], ['send', 'pc_one', '#2f7fe0', 'mcp__computer__click', `Fable 2 ${String.fromCharCode(0xb7)} Fable`]);
+  assert.equal(sharedLib.phoneView(ask).to, 'pat@example.com');
+  assert.equal(r.needs.list().length, 1, 'and the computer shows it once');
+  assert.deepEqual(inputs(r.sent), [], 'nothing is clicked while it waits');
+  shared.answer(ask.id, 'approve', 'phone');
+  assert.match(textOf(await pending), /^Clicked left at 10,10\.$/);
+  assert.deepEqual([r.needs.list(), shared.list()], [[], []]);
 });
 
 test('Deny sends nothing and tells the orb to ask in words', async t => {

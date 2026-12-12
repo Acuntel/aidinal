@@ -101,6 +101,115 @@ test('without the Needs you list, or with a line it refuses, the ask cannot be s
   assert.equal(await r.asks.ask(() => ({ kind: 'approval', text: 'not a sentence' }), { key: 'k', signal: new AbortController().signal }), 'unavailable');
 });
 
+// ---------- one Approve, shown on the computer and the phone (ctx.asks, lib/asks.js) ----------
+
+const sharedLib = require('../lib/asks');
+const SHARED = Object.freeze({ why: 'send', tool: 'mcp__computer__click', orb: 'pc_one', header: `Fable 2 ${String.fromCharCode(0xb7)} Fable`, color: '#2f7fe0',
+  title: 'Fable 2 wants to press "Send" in Outlook', reason: 'This may send something to a person.', approve: 'Approve and send',
+  box: 'It wants to press "Send" in Outlook.\nTo: pat@example.com\nButton: Send', lines: '3 lines', cut: false, phone: true });
+
+function sharedRig(t) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-shared-')), sharedLib.ASK_DIR);
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
+  // A real timer the test keeps alive (the store's own is unref'd, as the app's event loop never ends).
+  const shared = sharedLib.createAsks({ dir, pollMs: 5, setInterval: (fn, ms) => ({ t: setInterval(fn, ms) }), clearInterval: h => clearInterval(h.t) });
+  const answered = [];
+  const store = { ...shared, answer: (id, a, by) => { answered.push([id, a, by]); return shared.answer(id, a, by); } };
+  return { ...rig(t, { store }), shared, answered, dir };
+}
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (!check()) { if (Date.now() > end) throw new Error('waited too long'); await new Promise(res => setTimeout(res, 5)); }
+};
+
+test('an ask is raised once for the phone and shows once on the computer, under the same id', async t => {
+  const r = sharedRig(t);
+  r.asks.attach();
+  const waiting = r.asks.ask(line, { key: 'fable#1', signal: new AbortController().signal, shared: SHARED });
+  const [ask] = r.shared.list();
+  assert.ok(ask, 'the phone can see it');
+  assert.deepEqual([ask.why, ask.orb, ask.color, ask.box, ask.phone], ['send', 'pc_one', '#2f7fe0', SHARED.box, true]);
+  const shown = r.needs.list();
+  assert.equal(shown.length, 1, 'one line on the computer, not two');
+  assert.equal(askLib.askIdOf(shown[0]), ask.id);
+  r.needs.act(shown[0].id, 'deny');
+  assert.equal(await waiting, 'deny');
+});
+
+test('Approve on the computer answers the shared ask as the computer, and clears it on the phone', async t => {
+  const r = sharedRig(t);
+  r.asks.attach();
+  const waiting = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  const id = r.shared.list()[0].id;
+  assert.equal(r.needs.act(r.needs.list()[0].id, 'approve').ok, true);
+  assert.equal(await waiting, 'approve');
+  assert.deepEqual(r.answered, [[id, 'approve', 'computer']]);
+  assert.deepEqual(r.shared.list(), [], 'gone from the phone');
+  assert.deepEqual(r.needs.list(), [], 'gone from the computer');
+  await until(() => !fs.existsSync(r.dir) || fs.readdirSync(r.dir).length === 0);
+});
+
+test('Approve or Deny on the phone resolves it, and its line leaves the computer', async t => {
+  const r = sharedRig(t);
+  r.asks.attach();
+  const yes = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  assert.deepEqual(r.shared.answer(r.shared.list()[0].id, 'approve', 'phone'), { ok: true });
+  assert.equal(await yes, 'approve');
+  assert.deepEqual(r.needs.list(), []);
+  assert.equal(r.asks.pending(), 0);
+  const no = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  r.shared.answer(r.shared.list()[0].id, 'deny', 'phone');
+  assert.equal(await no, 'deny');
+  assert.deepEqual(r.needs.list(), []);
+  assert.deepEqual(r.shared.list(), []);
+});
+
+test('when the phone answered first, a press on the computer is refused and the phone\'s answer stands', async t => {
+  const r = sharedRig(t);
+  r.asks.attach();
+  const waiting = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  r.shared.answer(r.shared.list()[0].id, 'deny', 'phone');
+  const pressed = r.needs.act(r.needs.list()[0].id, 'approve');
+  assert.equal(pressed.ok, false);
+  assert.match(pressed.why, /already answered/);
+  assert.equal(await waiting, 'deny');
+  assert.deepEqual(r.needs.list(), []);
+});
+
+test('Stop, the end of the wait and a line that leaves some other way all take the ask off the phone too', async t => {
+  const r = sharedRig(t);
+  r.asks.attach();
+  const stop = new AbortController();
+  const a = r.asks.ask(line, { key: 'k', signal: stop.signal, shared: SHARED });
+  stop.abort();
+  assert.equal(await a, 'stopped');
+  assert.deepEqual(r.shared.list(), []);
+  const b = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  r.timers[r.timers.length - 1].fn();
+  assert.equal(await b, 'timeout');
+  assert.deepEqual(r.shared.list(), []);
+  const c = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  r.store.act(r.needs.list()[0].id, 'deny');
+  assert.equal(await c, 'deny');
+  assert.deepEqual(r.shared.list(), []);
+  const d = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  r.asks.cancel('k');
+  assert.equal(await d, 'stopped');
+  assert.deepEqual([r.shared.list(), r.needs.list()], [[], []]);
+});
+
+test('an ask the shared store refuses still shows on the computer, and one with no line to show is not left on the phone', async t => {
+  const r = sharedRig(t);
+  r.asks.attach();
+  const odd = r.asks.ask(line, { key: 'k', signal: new AbortController().signal, shared: { ...SHARED, why: 'launch' } });
+  assert.deepEqual(r.shared.list(), []);
+  assert.equal(r.needs.list().length, 1, 'the computer still asks');
+  r.needs.act(r.needs.list()[0].id, 'approve');
+  assert.equal(await odd, 'approve');
+  assert.equal(await r.asks.ask(() => ({ kind: 'approval', text: 'not a sentence' }), { key: 'k', signal: new AbortController().signal, shared: SHARED }), 'unavailable');
+  assert.deepEqual(r.shared.list(), [], 'withdrawn when its line could not be shown');
+});
+
 test('sweep takes away Approve lines an earlier start left, and close says no to what still waits', async t => {
   const r = rig(t);
   r.store.add(line('old1'));
