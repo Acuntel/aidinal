@@ -111,7 +111,8 @@ window.hold = async b64 => {
   const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ pcm }) });
   const a = await r.json();
   const t3 = performance.now();
-  return { ok: r.ok && typeof a.text === 'string' && a.text.length > 0, text: a.text || '', stopMs: t1 - t0, pcmMs: t2 - t1, postMs: t3 - t2, totalMs: t3 - t0 };
+  return { ok: r.ok && typeof a.text === 'string' && a.text.length > 0, text: a.text || '', seconds: pcm.length * 3 / 4 / 32000,
+    stopMs: t1 - t0, pcmMs: t2 - t1, postMs: t3 - t2, totalMs: t3 - t0 };
 };
 </script>`;
 
@@ -137,7 +138,9 @@ async function holds(page, wavs, runs) {
 
 function summary(rows) {
   const got = rows.filter(r => r.ok), round = x => Math.round(x);
-  return { runs: rows.length, withWords: got.length, medianMs: round(median(rows.map(r => r.totalMs))), worstMs: round(Math.max(...rows.map(r => r.totalMs))),
+  return { runs: rows.length, withWords: got.length, wordsMedian: median(rows.map(r => r.text.split(/\s+/).filter(Boolean).length)),
+    audioMedianS: Math.round(median(rows.map(r => r.seconds)) * 100) / 100,
+    medianMs: round(median(rows.map(r => r.totalMs))), worstMs: round(Math.max(...rows.map(r => r.totalMs))),
     stopMedianMs: round(median(rows.map(r => r.stopMs))), pcmMedianMs: round(median(rows.map(r => r.pcmMs))), postMedianMs: round(median(rows.map(r => r.postMs))) };
 }
 
