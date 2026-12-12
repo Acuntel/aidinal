@@ -1,7 +1,8 @@
 'use strict';
 // The Covort home and the main orb's own window, rendered hidden (see tools/render/harness.js):
 //   home.png         the home at 1180 by 720: the main orb first with its steel rim and an orange glow for the two
-//                    things in Needs you, three sub orbs working, waiting and done, the four entries into Settings, and
+//                    things in Needs you, three Fable sub orbs working, waiting and done, each a drop of its own colour
+//                    and the two nothing named called Fable 2 and Fable 3, the four entries into Settings, and
 //                    Start a new orb. Every door is pressed once, and focus must stay on an entry and on a sub row over
 //                    a refresh.
 //   home-small.png   the same at 760 by 520, where the home is one column and the main orb sits beside its words
@@ -22,21 +23,24 @@ const CFG = require('../../../models.json');
 const SIDE = 580;
 const SETTLE_MS = 700;
 const ON_DISK = 'gemma4:e4b-it-qat';
+// Each orb has its own glass colour (lib/orb-identity.js), so three Fable orbs are three colours; the two nothing named
+// yet are called by their number (ID, 2026-12-11).
+const { PALETTE } = require('../../../lib/orb-identity.js');
 const BUSY = Object.freeze({
   main: { needsCount: 2, busy: false, open: true },
   orbs: [
-    { key: 'sonnet#1', name: 'Estimates: room quantities', model: 'Sonnet', color: '#2563EB', state: 'working' },
-    { key: 'opus#2', name: 'Calendar: sync button', model: 'Opus', color: '#7C3AED', state: 'waiting' },
-    { key: 'coder#3', name: 'Price book: import', model: 'Qwen Coder', color: '#15803D', state: 'done' },
+    { key: 'fable#1', name: 'Estimates: room quantities', model: 'Fable', color: PALETTE[0], number: 1, state: 'working' },
+    { key: 'fable#2', name: 'Fable 2', model: 'Fable', color: PALETTE[1], number: 2, state: 'waiting' },
+    { key: 'fable#3', name: 'Fable 3', model: 'Fable', color: PALETTE[2], number: 3, state: 'done' },
   ],
   person: { name: 'Sam' }, accounts: 2, phones: 1, workspaces: ['restomo'],
 });
 const QUIET = Object.freeze({ main: { needsCount: 0, busy: false, open: false }, orbs: [], person: { name: 'Sam' }, accounts: 1 });
 // Six orbs running: more than the lead column holds at once, so its list must fade where it is cut.
 const SIX = Object.freeze({ ...BUSY, orbs: [...BUSY.orbs,
-  { key: 'gemma#4', name: 'Photos: room tags', model: 'Gemma Small', color: '#64748B', state: 'working' },
-  { key: 'haiku#5', name: 'Chat: read receipts', model: 'Haiku', color: '#0EA5E9', state: 'idle' },
-  { key: 'sonnet#6', name: 'Romo: estimate review', model: 'Sonnet', color: '#2563EB', state: 'waiting' }] });
+  { key: 'opus#4', name: 'Calendar: sync button', model: 'Opus', color: PALETTE[3], number: 1, state: 'working' },
+  { key: 'haiku#5', name: 'Chat: read receipts', model: 'Haiku', color: PALETTE[4], number: 1, state: 'idle' },
+  { key: 'sonnet#6', name: 'Romo: estimate review', model: 'Sonnet', color: PALETTE[5], number: 1, state: 'waiting' }] });
 // What each view is: its file, size and state. press: every door is pressed once and focus is checked over a refresh.
 const VIEWS = Object.freeze([
   { file: 'home.png', width: 1180, height: 720, facts: BUSY, press: true },
@@ -187,13 +191,13 @@ function clickModel(id) {
 
 // Every door the home calls, pressed once: the main orb, a sub orb, an entry, Settings, and a model.
 async function press(kit, page) {
-  await page.js(`document.querySelector('#mainGo').click(); document.querySelector('.sub[data-key="opus#2"]').click();
+  await page.js(`document.querySelector('#mainGo').click(); document.querySelector('.sub[data-key="fable#2"]').click();
     document.querySelector('.entry[data-section="devices"]').click(); document.querySelector('#settings').click(); true`);
   await page.js('(' + clickModel.toString() + ')("opus")');
   await page.until("window.__render.calls.some(c => c[0] === 'pick')");
   const doors = await page.js("window.__doors.filter(d => d[0] !== 'home.state')");
   const picks = await page.js("window.__render.calls.filter(c => c[0] === 'pick').map(c => c[1])");
-  const want = [['home.main', null], ['home.orb', { key: 'opus#2' }], ['home.settings', { section: 'devices' }], ['home.settings', {}]];
+  const want = [['home.main', null], ['home.orb', { key: 'fable#2' }], ['home.settings', { section: 'devices' }], ['home.settings', {}]];
   const got = doors.map(([n, p]) => [n, p === undefined ? null : p]);
   if (JSON.stringify(got) !== JSON.stringify(want)) kit.fail(`The home called ${JSON.stringify(got)}, not ${JSON.stringify(want)}.`);
   if (JSON.stringify(picks) !== '["opus"]') kit.fail(`A click on a connected model did not pick it: ${JSON.stringify(picks)}.`);
@@ -212,16 +216,16 @@ const focused = page => page.js("(e => e === document.body ? 'body' : (e.dataset
 // Focus stays where the person put it over a refresh: on an entry when the accounts change, and on a sub row when its
 // own state and another orb's state change.
 async function keepsFocus(kit, page, facts) {
-  const orbs = facts.orbs.map(o => (o.key === 'sonnet#1' ? { ...o, state: 'done' } : o.key === 'opus#2' ? { ...o, state: 'working' } : o));
+  const orbs = facts.orbs.map(o => (o.key === 'fable#1' ? { ...o, state: 'done' } : o.key === 'fable#2' ? { ...o, state: 'working' } : o));
   await page.js("document.querySelector('.entry[data-section=\"devices\"]').focus(); true");
   await changeTo(page, { ...facts, accounts: 3, phones: 2 });
   const entry = await focused(page);
-  await page.js("document.querySelector('.sub[data-key=\"opus#2\"]').focus(); true");
+  await page.js("document.querySelector('.sub[data-key=\"fable#2\"]').focus(); true");
   await changeTo(page, { ...facts, orbs });
   const row = await focused(page);
   await changeTo(page, facts);
   if (entry !== 'devices') kit.fail(`A refresh moved focus from the Devices entry to ${entry}.`);
-  if (row !== 'opus#2') kit.fail(`A refresh moved focus from a sub orb's row to ${row}.`);
+  if (row !== 'fable#2') kit.fail(`A refresh moved focus from a sub orb's row to ${row}.`);
   return { entry, row };
 }
 

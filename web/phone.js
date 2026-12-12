@@ -41,7 +41,7 @@
     loading: 'Looking for Covort.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.',
     error: 'Something went wrong in Covort. Try again.', pairTitle: 'Pair this phone',
     pairSay: 'On the computer, open Covort settings, then Phone, and choose Make a code. Type its six digits here.',
-    pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb',
+    pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb', teammate: 'A teammate',
   });
   const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key on the computer.',
     failed: 'It stopped.', done: 'Done.', idle: 'Ready.' });
@@ -112,11 +112,15 @@
     return counts ? `${said} ${counts[0].toUpperCase()}${counts.slice(1)}.` : said;
   }
 
+  // A teammate's orb carries its owner's name in their own colour on its drop's rim (Sam, 2026-12-11); yours carry none.
+  // The drop's label already says whose it is, so the name is not read twice.
+  const ownerHtml = o => (o.own ? '' : `<span class="owner" style="--who:${colorOf(o.color)}" aria-hidden="true">${esc(plain(o.ownerName) || WORDS.teammate)}</span>`);
+
   function orbHtml(o, i) {
     const count = countOf(o.sats);
     return `<li class="orb is-${esc(o.state)}${o.own ? '' : ' theirs'}">`
       + `<button type="button" class="drop" data-act="orb" data-orb="${i}" aria-label="${esc(orbLabel(o))}"><canvas data-drop="${i}" aria-hidden="true"></canvas></button>`
-      + `<span class="name">${o.own ? '' : `<i class="who" style="--c:${colorOf(o.color)}" aria-hidden="true"></i>`}${esc(shortName(o.name))}</span>`
+      + `${ownerHtml(o)}<span class="name">${esc(shortName(o.name))}</span>`
       + (count ? `<span class="count" aria-hidden="true">${esc(count)}</span>` : '') + '</li>';
   }
 
@@ -543,6 +547,18 @@
 
   // ---------- the water drops ----------
 
+  const DROP_COLOR = '#64748B';                 // a drop with no colour known, and the offline drop
+
+  /**
+   * The colour of an orb's drop: its own glass (the colour its computer gave it), else its model's.
+   * @param {object|null} orb an orb from /api/phone/state
+   * @returns {string} #rrggbb
+   */
+  function dropColor(orb) {
+    if (!isObj(orb)) return DROP_COLOR;
+    return colorOf(orb.glass, '') || colorOf(isObj(orb.model) ? orb.model.color : '', DROP_COLOR);
+  }
+
   function drawOne(p, canvas, orb, i) {
     const W = p.win.AidinalWater;
     if (!W || !canvas || typeof canvas.getContext !== 'function') return;
@@ -550,7 +566,7 @@
     if (!g) return;
     const key = orb ? `${orb.owner}:${orb.id}` : 'cold';
     if (!p.bodies.has(key)) p.bodies.set(key, W.waterBody());
-    const color = orb && isObj(orb.model) ? colorOf(orb.model.color, '#64748B') : '#64748B';
+    const color = orb ? dropColor(orb) : DROP_COLOR;
     const o = { diameter: DIAMETER, extent: EXTENT, dpr: Math.min(p.win.devicePixelRatio || 1, 2), phase: p.phase, index: i, color, paused: p.reduced || !orb, angles: W.ANGLES };
     const points = W.drawWater(g, p.bodies.get(key), o);
     if (orb) W.drawGlow(g, p.bodies.get(key), orb.state, { ...o, ...HALO, points });
@@ -582,5 +598,5 @@
     p.frame = p.win.requestAnimationFrame(step);
   }
 
-  return Object.freeze({ render, boot, esc, WORDS, MODES, PARTS });
+  return Object.freeze({ render, boot, esc, dropColor, WORDS, MODES, PARTS });
 }));

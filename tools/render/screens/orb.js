@@ -1,21 +1,25 @@
 'use strict';
 // The water orb, rendered hidden (see tools/render/harness.js):
 //   bench.json     300 frames of the open 540 orb (a square) being dragged while words arrive, with 5 small drops beside it
-//   orb-open.png   the open square while someone talks, at the open depth Sam and Brady approve
+//   orb-open.png   the open square while someone talks: dark glass with a thin edge and a soft glow in its own colour
 //   orb-rect.png   the same orb after its bottom right corner was dragged into a rectangle, the grip's mark showing
-//   orb-small.png  small round orbs idle, working, done, waiting on you and listening
+//   orb-small.png  small round orbs idle, working, done, waiting on you and listening, each in its own colour
 //   picker.png     the Covort home's water drops
 //   mock.png       Brady's voice-orb-mock.html as his own code draws it, to set beside the others
-// It also checks the glow's strength just past the line, the corner drag (sent at most once a frame, the terminal
-// refitted to the new size), the home under reduced motion, and that the kit refuses whatever would put a native window
-// on screen.
+// It also checks the small orbs' glow just past their line, the open orb's edge and glow in its own colour, the corner
+// drag (sent at most once a frame, the terminal refitted to the new size), the home under reduced motion, and that the
+// kit refuses whatever would put a native window on screen.
 // The bench draws its five small drops in the open orb's own page, so one page does the work of six drops each frame.
 // Frames reach the harness as GPU textures there, so the timing is the page's and not the cost of copying pictures.
 const BENCH = Object.freeze({ frames: 300, warmup: 60, drops: 5, size: 540, dragUntil: 240, wordEvery: 18, jsMean: 6, jsP99: 12, paintMedian: 17.5, paintMax: 50, long: 33.4 });
 // main.js: an open orb's window is its size plus 48 by its size plus 78, and its glass is the size less 22.
 const OPEN = Object.freeze({ width: BENCH.size + 48, height: BENCH.size + 78, glass: BENCH.size - 22 });
 const SMALL = Object.freeze({ width: 230, height: 204, gap: 20 });
-const SHEET = Object.freeze([['sonnet', 'idle'], ['fable', 'working'], ['opus', 'done'], ['coder', 'waiting'], ['fable', 'listening']]);
+// [model id, state, palette slot, number]: two Fable orbs, each in its own colour.
+const SHEET = Object.freeze([['sonnet', 'idle', 2, 1], ['fable', 'working', 0, 1], ['opus', 'done', 4, 1], ['coder', 'waiting', 6, 1], ['fable', 'listening', 1, 2]]);
+const { OWN_SCRIPT, ownOf } = require('./orb-states.js');
+const { PALETTE } = require('../../../lib/orb-identity.js');
+const OPEN_OWN = Object.freeze({ slot: 7, number: 2 });   // the open orb: Fable 2
 // The lengths of "put overhead and profit above tax in the summary then show me the estimate for the kitchen".
 const LENS = Object.freeze([3, 8, 3, 6, 5, 3, 2, 3, 7, 4, 4, 2, 3, 8, 3, 3, 7]);
 const STEP_DOWN = /^Covort drew the water lighter/;
@@ -109,7 +113,8 @@ function benchNumbers(result, delivered, painted, logs, frames) {
   return out;
 }
 
-const openPage = (kit, texture) => kit.open({ path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, transparent: true, texture, inject: [kit.shell({ glass: OPEN.glass })] });
+const openPage = (kit, texture) => kit.open({ path: '/orb?id=fable&open&test' + ownOf(OPEN_OWN.slot, OPEN_OWN.number), width: OPEN.width, height: OPEN.height, transparent: true, texture,
+  inject: [kit.shell({ glass: OPEN.glass }), OWN_SCRIPT] });
 const OPENED = "!document.body.classList.contains('small') && document.querySelector('#water').width > 0 && !!window.__render";
 
 async function bench(kit) {
@@ -150,17 +155,33 @@ function glowProblem(state, g) {
   return g.near >= lo && g.near <= hi && g.far < g.near * GLOW.fades ? '' : 'the ' + state + ' glow is ' + g.near + ' just past the line and ' + g.far + ' 20 px out';
 }
 
+// Runs in an open orb's page: its edge's colour and width, its glow's colour and strength, its water hidden, and its chip.
+function openLook() {
+  const face = getComputedStyle(document.querySelector('#face')), halo = getComputedStyle(document.querySelector('#halo')), chip = document.querySelector('#chip');
+  return { edge: face.borderTopColor, width: parseFloat(face.borderTopWidth), glow: halo.boxShadow, opacity: Number(halo.opacity),
+    water: getComputedStyle(document.querySelector('#water')).display, chip: chip.hidden ? '' : chip.textContent, name: document.querySelector('#full').textContent };
+}
+const OPEN_LOOK = '(' + openLook.toString() + ')()';
+// An open orb (ID, 2026-12-11): no water band, its edge 1.5 px and its glow in its own colour, the state in its chip.
+function openProblem(look, color, chip) {
+  const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).join(', ');
+  return [look.edge === 'rgb(' + rgb + ')' && look.width >= 1 && look.width <= 1.5 ? '' : 'its edge is ' + look.width + ' px of ' + look.edge + ', not 1.5 px of ' + color,   // a border is drawn in whole device pixels
+    look.glow.includes('rgba(' + rgb + ',') && look.opacity >= 0.3 ? '' : 'its glow is ' + look.glow + ' at ' + look.opacity + ', not its own colour',
+    look.water === 'none' ? '' : 'its water band still shows', look.chip === chip ? '' : 'its chip says ' + JSON.stringify(look.chip) + ', not ' + JSON.stringify(chip),
+    /\s2$/.test(look.name) ? '' : 'its head row names it ' + JSON.stringify(look.name) + ', without its number'].filter(Boolean).join('; ');
+}
+
 // The open orb while someone talks, in its own window, then left alone until its loop stops by itself.
 async function openOrb(kit) {
   const page = await openPage(kit, false);
   await page.until(OPENED);
   await talk(page);
-  const shot = await page.shot('orb-open.png'), glow = await page.js(glowIn('window'));
+  const shot = await page.shot('orb-open.png'), look = await page.js(OPEN_LOOK);
   const rest = await settles(page, "window.__render.emit('listening', false); true", 'frameId === 0');
   page.close();
-  const problem = glowProblem('listening', glow);
+  const problem = openProblem(look, PALETTE[OPEN_OWN.slot], '');
   if (problem) kit.fail('On the open orb, ' + problem + '.');
-  return { shot: shot.file, glow, loopStopsAtRest: rest };
+  return { shot: shot.file, look, loopStopsAtRest: rest };
 }
 
 // The corner drag: the bottom right grip pulled 242 px right and 88 px up over 20 frames, three pointer moves a frame.
@@ -199,7 +220,7 @@ async function rectOrb(kit) {
   page.win.setContentSize(RECT.width, RECT.height);
   await page.until('pane && pane.glass.w === ' + RECT.glass.w + ' && pane.glass.h === ' + RECT.glass.h);
   await page.wait(500);   // the terminal refits at most every 100 ms and once at the end
-  const shot = await page.shot('orb-rect.png'), glow = await page.js(glowIn('window'));
+  const shot = await page.shot('orb-rect.png'), look = await page.js(OPEN_LOOK);
   const after = await page.js("({ cols: term.cols, face: (r => [r.width, r.height])(document.querySelector('#face').getBoundingClientRect()), sent: window.__grip.release() })");
   page.close();
   const moves = drag.sent.filter(p => p.phase === 'move'), last = moves[moves.length - 1] || {}, end = after.sent[after.sent.length - 1] || {};
@@ -210,9 +231,10 @@ async function rectOrb(kit) {
     end.phase === 'end' ? '' : 'letting go sent no end',
     drag.on ? '' : 'the grip did not show it was held',
     after.cols > drag.cols ? '' : 'the terminal did not refit to the wider glass (' + drag.cols + ' to ' + after.cols + ' columns)',
-    glowProblem('done', glow)].filter(Boolean);
+    after.face.map(Math.round).join() === [RECT.glass.w, RECT.glass.h].join() ? '' : 'the face is ' + after.face.join(' by ') + ', not the whole glass',
+    openProblem(look, PALETTE[OPEN_OWN.slot], 'Done')].filter(Boolean);
   if (problems.length) kit.fail('Dragging a corner: ' + problems.join('; ') + '.');
-  return { shot: shot.file, perFrame: drag.perFrame, moves: moves.length, cols: [drag.cols, after.cols], face: after.face, glow };
+  return { shot: shot.file, perFrame: drag.perFrame, moves: moves.length, cols: [drag.cols, after.cols], face: after.face, look };
 }
 
 // Someone talking: the white listening glow and a word about every quarter second, as LocalFlow sends them.
@@ -233,14 +255,14 @@ async function settles(page, act, stopped) {
 
 function sheetHtml(key) {
   const safe = String(key || '').replace(/[^a-z0-9]/g, '');
-  const frames = SHEET.map(([id]) => '<iframe title="' + id + '" src="/orb?id=' + id + '&test&__render=' + safe + '"></iframe>').join('');
+  const frames = SHEET.map(([id, , slot, n]) => '<iframe title="' + id + '" src="/orb?id=' + id + '&test' + ownOf(slot, n) + '&__render=' + safe + '"></iframe>').join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Small orbs</title><style>html,body{margin:0;background:#1b2a3a;overflow:hidden}' +
     '.row{display:flex;padding:' + SMALL.gap + 'px}iframe{width:' + SMALL.width + 'px;height:' + SMALL.height + 'px;border:0}</style></head><body><div class="row">' + frames + '</div></body></html>';
 }
 
 async function smallOrbs(kit) {
   kit.route('GET /__render/sheet', url => sheetHtml(url.searchParams.get('__render')));
-  const page = await kit.open({ path: '/__render/sheet', width: SHEET.length * SMALL.width + 2 * SMALL.gap, height: SMALL.height + 2 * SMALL.gap, inject: [kit.shell({})] });
+  const page = await kit.open({ path: '/__render/sheet', width: SHEET.length * SMALL.width + 2 * SMALL.gap, height: SMALL.height + 2 * SMALL.gap, inject: [kit.shell({}), OWN_SCRIPT] });
   await page.until("[...document.querySelectorAll('iframe')].every(f => f.contentDocument && f.contentDocument.querySelector('#title') && f.contentDocument.querySelector('#title').textContent)");
   await page.js('(' + ((sheet => {
     document.querySelectorAll('iframe').forEach((f, i) => {

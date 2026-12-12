@@ -211,20 +211,24 @@ test('orb.html: the head row keeps the title whole, the title sits clear of the 
   const page = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8'), rule = sel => (new RegExp(`^\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`, 'm').exec(page) || [])[1] || '';
   // The head: name and title take the room they need first, Plain and Terminal sit in the middle of what is left, and
   // when the title still does not fit they take a row of their own, as on a narrow face.
-  assert.match(rule('.cap'), /grid-template-columns:minmax\(0, auto\) 1fr auto/);
+  assert.match(rule('.cap'), /grid-template-columns:minmax\(0, auto\) auto 1fr auto/, 'the name, the state chip, Plain and Terminal, the buttons');
+  assert.match(page, /body\.narrow \.state-chip, body\.crowded \.state-chip \{ grid-area:2 \/ 1; justify-self:start; \}/, 'crowded, the chip goes under the name');
   assert.match(rule('.views'), /justify-self:center; min-width:max-content/, 'Plain and Terminal never give up their room to the title');
   assert.match(rule('.views button'), /white-space:nowrap/, 'nor wrap inside a word');
   assert.match(page, /body\.narrow, body\.crowded \{ --top:80px; \}/);
   assert.match(page, /function fitHead\(\)[^\n]*classList\.toggle\('crowded', t\.scrollWidth > t\.clientWidth/);
   assert.match(page, /classList\.toggle\('narrow', pane\.narrow\); fitHead\(\);/, 'laid out again, the head is fitted again');
   assert.match(page, /\$\('#otitle'\)\.title = tag\.title;[^\n]*fitHead\(\)/, 'and when the title changes');
-  // The title under an open square is placed past the state line's reach; under a small orb it keeps 9 px.
+  // The title under an open square is placed past its glow's reach (lib/open-glass.js); under a small orb it keeps 9 px.
   assert.match(rule('.tag'), /top:calc\(50% - 15px \+ var\(--gh\) \/ 2 \+ var\(--tag-gap, 9px\)\)/);
-  assert.match(page, /'--tag-gap': FRAME\.tagGap\(\{ reach: view\.reach, below: side \+ padShown \+ room\.open\.label, tag: \$\('\.tag span'\)\.offsetHeight \}\) \+ 'px'/);
+  assert.match(page, /const g = pane\.glass, below = \(room\.open\.trim \+ room\.open\.pad\) \/ 2 \+ padShown \+ room\.open\.label;/);
+  assert.match(page, /'--tag-gap': FRAME\.tagGap\(\{ reach: OPEN\.REACH, below, tag: \$\('\.tag span'\)\.offsetHeight \}\) \+ 'px'/);
   assert.match(page, /'--tag-gap': '9px'/);
-  // The account menu: what it would cut through is out of sight while it is open.
+  // The account menu (web/orb-account.js): what it would cut through is out of sight while it is open.
   assert.match(page, /body\.menu-over \.views, body\.menu-over \.plainwrap, body\.menu-over \.screen, body\.menu-open \.box \{ visibility:hidden; \}/);
-  assert.match(page, /classList\.toggle\('menu-open', menuOpen\(\)\)/);
+  const account = fs.readFileSync(path.join(__dirname, '..', 'web', 'orb-account.js'), 'utf8');
+  assert.match(account, /classList\.toggle\('menu-open', on\)/);
+  assert.match(page, /<script src="\/web\/orb-account\.js"><\/script>/);
   // The foot shared with the account shows what it used without the step, which Plain shows.
   assert.match(page, /const meterOf = v => \(document\.body\.classList\.contains\('has-account'\) \? v\.used : v\.meter\);/);
   assert.doesNotMatch(page, /\$\('#meter'\)\.textContent = [^;\n]*\.meter;/, 'every meter line goes through meterOf');
@@ -245,7 +249,7 @@ test('the corner mark is one design on a sub orb, the main orb and a helper\'s v
   assert.match(pages['hub.html'], /\.grip\[data-corner="nw"\]::after \{ left:2px; top:2px;/, 'its grip is 12 px out, so the mark starts 10 px out');
   assert.match(pages['viewer.html'], /\.grip::after \{[^}]*width:calc\(var\(--round\) \+ 16px\); height:calc\(var\(--round\) \+ 16px\)/);
   assert.match(pages['viewer.html'], /\.grip\.nw::after \{ left:0; top:0; border-width:2px 0 0 2px; border-top-left-radius:calc\(var\(--round\) \+ 10px\); \}/);
-  assert.match(pages['viewer.html'], /px\('--round', open\.box\.round\)/, 'the helper\'s view gives its marks the glass\'s corner');
+  assert.match(pages['viewer.html'], /px\('--round', view\.box\.round\)/, 'the helper\'s view gives its marks the glass\'s corner');
 });
 
 test('padAfterResize: the window shows the new pad once it grew by twice the change both ways', () => {

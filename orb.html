@@ -5,15 +5,15 @@
 <title>Covort</title>
 <link rel="stylesheet" href="/x/xterm.css">
 <style>
-  /* One orb on the desktop. At rest a small round water drop; tapped, a square of the same water (a rectangle once a corner
-     is dragged) onto Plain: what Claude Code is doing in words, from its status, with a box to write in. Ctrl+Shift+T or a
-     tap shows the real terminal, which also opens by itself when Claude Code needs keys or failed. Brady's water (lib/water.js)
-     shakes when moved, takes each spoken word, and glows mint while working and orange when it needs you. Every helper is
-     a smaller round drop around it. The face never moves because of the water. The window is see-through. */
+  /* One orb on the desktop, in its own colour (lib/orb-identity.js). At rest a small round drop of Brady's water (lib/water.js),
+     which shakes when moved, takes each spoken word, and glows mint while working and orange when it needs you. Tapped, a
+     dark glass square (a rectangle once a corner is dragged) with a thin edge and a soft glow in its colour (lib/open-glass.js)
+     onto Plain: what Claude Code is doing in words, with a box to write in. Ctrl+Shift+T or a tap shows the real terminal,
+     which also opens by itself when Claude Code needs keys or failed. Every helper is a smaller round drop around it. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; } body.test { background:#1b2a3a; }
   body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --gw:116px; --gh:116px; --ww:191.4px; --wh:191.4px;
-         --band:23px; --fr:5px; --round:28px; --top:46px; --c:#9fb4ac; --k:1; }
+         --band:0px; --fr:28px; --round:28px; --top:46px; --c:#9fb4ac; --glass:#9fb4ac; --glass-rgb:159, 180, 172; --k:1; }
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
   button:focus-visible, .box:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   [hidden] { display:none !important; }
@@ -21,11 +21,16 @@
 
   /* the glass: small, a round drop of 116 px; open, a square or a rectangle laid out from the window (lib/orb-frame.js) */
   .blob { position:absolute; left:calc(50% - var(--gw) / 2); top:calc(50% - 15px - var(--gh) / 2); width:var(--gw); height:var(--gh); cursor:grab; } .blob.dragging { cursor:grabbing; }
-  /* the water is drawn larger than the glass so its waves and glow have room. It alone trails the window; one shadow. */
+  /* the small drop's water is drawn larger than the glass so its waves and glow have room. It alone trails the window. */
   .water { position:absolute; left:calc(50% - var(--ww) / 2); top:calc(50% - var(--wh) / 2); width:var(--ww); height:var(--wh);
-           pointer-events:none; will-change:transform; filter:drop-shadow(0 9px 8px #040e1780); }
+           pointer-events:none; will-change:transform; filter:drop-shadow(0 9px 8px #040e1780); } body:not(.small) .water { display:none; }
+  /* open, the glow round the glass in the orb's colour, and a wider one a voice spreads it into; the page changes only
+     their opacity (lib/open-glass.js) */
+  .halo { position:absolute; inset:0; border-radius:var(--round); pointer-events:none; will-change:opacity; opacity:.8;
+          box-shadow:0 0 22px 2px rgba(var(--glass-rgb), .85), 0 0 5px rgba(var(--glass-rgb), .5); } body.small .halo { display:none; }
+  .halo::before { content:''; position:absolute; inset:0; border-radius:inherit; opacity:var(--far, 0); box-shadow:0 0 26px 7px rgba(var(--glass-rgb), .6); }
   /* a grip on each corner of the open glass, 20 px: 6 outside the glass and 14 in. Its L-shaped mark follows the glass's
-     rounded corner just outside the state line, faint while the pointer is on the orb and whole on the grip itself. */
+     rounded corner just outside its edge, faint while the pointer is on the orb and whole on the grip itself. */
   .grip { position:absolute; width:20px; height:20px; padding:0; z-index:2; touch-action:none; }
   .grip::after { content:''; position:absolute; width:calc(var(--round) + 16px); height:calc(var(--round) + 16px); border:0 solid #e5f2ea; opacity:0; transition:opacity .16s ease-out; pointer-events:none; }
   :where(.blob:hover) .grip::after { opacity:.28; } .grip:hover::after, .grip.on::after { opacity:.95; } body.small .grip { display:none; }
@@ -47,17 +52,23 @@
   .tag.told small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow:hidden; overflow-wrap:anywhere; }
   body.working .tag small { color:#c2efd0; } body.done .tag small, body.waiting .tag small { color:#ff8a1f; } body.listening .tag small { color:#e5fff5; }
 
-  /* the face: the open glass inset by the water band, its corner the glass's less the band */
-  .face { position:absolute; inset:var(--band); border-radius:var(--fr); cursor:default; overflow:hidden;
-          background:radial-gradient(ellipse at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
+  /* the face: the whole open glass with its corners, a thin edge in the orb's colour over the glow, and a soft shadow under it */
+  .face { position:absolute; inset:var(--band); border-radius:var(--fr); cursor:default; overflow:hidden; border:1.5px solid var(--glass);
+          background:radial-gradient(ellipse at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 40px rgba(0,0,0,.6), 0 14px 26px -10px rgba(2,8,12,.7); }
   body.small .face { display:none; }
   /* the head row: name and title left, given room first, Plain or Terminal mid, buttons right; narrow or crowded, Plain and Terminal take a row */
-  .cap { position:absolute; left:12px; right:12px; top:10px; display:grid; grid-template-columns:minmax(0, auto) 1fr auto; align-items:center; gap:8px 10px; }
-  body.narrow, body.crowded { --top:80px; } body.narrow .cap, body.crowded .cap { grid-template-columns:minmax(0, 1fr) auto; }
-  body.narrow .views, body.crowded .views { grid-area:2 / 1 / 3 / -1; justify-self:center; }
+  .cap { position:absolute; left:12px; right:12px; top:10px; display:grid; grid-template-columns:minmax(0, auto) auto 1fr auto; align-items:center; gap:8px 10px; }
+  .lead { grid-area:1 / 1; } .state-chip { grid-area:1 / 2; } .views { grid-area:1 / 3; } .acts { grid-area:1 / 4; }
+  body.narrow, body.crowded { --top:80px; } body.narrow .cap, body.crowded .cap { grid-template-columns:minmax(0, 1fr) auto; } body.narrow .acts, body.crowded .acts { grid-area:1 / 2; }
+  body.narrow .views, body.crowded .views { grid-area:2 / 1 / 3 / -1; justify-self:center; } body.narrow .state-chip, body.crowded .state-chip { grid-area:2 / 1; justify-self:start; }
   .lead { display:flex; align-items:center; gap:7px; min-width:0; } .acts { display:flex; gap:5px; justify-self:end; }
   .lead b { font:normal 14.5px/1.1 Georgia,serif; letter-spacing:-.03em; white-space:nowrap; padding-left:1px; }
   .otitle { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#9fb4ac; }
+  /* the state, off the outline: a small chip after the title (under it, when the head is crowded), mint while it works,
+     orange when it needs you or is done */
+  .state-chip { flex:none; padding:1px 8px 2px; border-radius:9px; border:1px solid; font:600 10.5px/1.35 "Segoe UI",sans-serif; letter-spacing:.01em; white-space:nowrap; }
+  .state-chip.working { color:#c2efd0; border-color:rgba(194,239,208,.42); background:rgba(194,239,208,.1); }
+  .state-chip.needs { color:#ff8a1f; border-color:rgba(255,138,31,.5); background:rgba(255,138,31,.1); }
   .rnd.lit { background:#c2efd0; color:#13221a; border-color:#c2efd0; }
   .star { position:absolute; right:14%; top:8%; width:20px; height:20px; border-radius:50%; background:#c2efd0; color:#13221a; display:none; place-items:center; font:12px/1 "Segoe UI",sans-serif; pointer-events:none; }
   body.small.pinned .star { display:grid; }
@@ -166,11 +177,12 @@
 <body class="small plain">
 <div class="sats" id="sats" aria-hidden="true"></div>
 <div class="blob" id="blob">
-  <canvas class="water" id="water" aria-hidden="true"></canvas>
+  <canvas class="water" id="water" aria-hidden="true"></canvas><div class="halo" id="halo" aria-hidden="true"></div>
   <div class="star" aria-hidden="true">★</div>
   <div class="face" id="face">
     <div class="cap">
       <div class="lead"><button class="rnd" id="plus" aria-label="Open another model" title="Open another model">+</button><b id="full"></b><span class="otitle" id="otitle"></span></div>
+      <span class="state-chip" id="chip" hidden></span>
       <div class="views" role="tablist" aria-label="What the orb shows">
         <button role="tab" id="vPlain" aria-selected="true" title="What it is doing, in plain words">Plain</button>
         <button role="tab" id="vTerm" aria-selected="false" title="The real Claude Code terminal">Terminal</button>
@@ -200,6 +212,7 @@
 <script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
 <script src="/x/orb-frame.js"></script>
+<script src="/x/open-glass.js"></script>
 <script src="/x/water-loop.js"></script>
 <script src="/x/copy.js"></script>
 <script src="/x/plain-model.js"></script>
@@ -211,6 +224,7 @@
 <script src="/web/plain.js"></script>
 <script src="/web/satellites.js"></script>
 <script src="/web/viewer.js"></script>
+<script src="/web/orb-account.js"></script>
 <script>
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), ID = Q.get('id'), shell = window.aidinal;
 const $ = s => document.querySelector(s), blob = $('#blob'), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -226,12 +240,13 @@ const nextFrame = () => new Promise(r => { let done = false; const go = () => { 
 let room = { small: { width: 230, height: 204 }, open: { trim: 22, pad: 48, label: 30 } };
 
 /* ---------- the water: Brady's drop from lib/water.js. It trails the window, shakes when moved, and moves with your voice ---------- */
-const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, LOOKS = window.AidinalOrbLook, water = $('#water'), pen = water.getContext('2d');
+const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, LOOKS = window.AidinalOrbLook, OPEN = window.AidinalOpenGlass, water = $('#water'), pen = water.getContext('2d');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const FRAME = window.AidinalOrbFrame, SMALL = 116, TRAIL = .155;   // a small drop trails by at most 18 px; an open one never
 let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
 let diameter = SMALL, view = WATER.orbView({ open: false }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0, pushes = 0;
-let pane = null, margin = 0, padShown = 0, padTimer = 0, lastWin = { w: innerWidth, h: innerHeight };   // the open pane; the pad the window shows
+let pane = null, padShown = 0, padTimer = 0, lastWin = { w: innerWidth, h: innerHeight };   // the open pane; the pad the window shows
+let GLASS = '', NUM = 0, heard = { k: 0, swell: 1 };   // the orb's own colour and number (views.state), and the voice on its open glow
 const angles = new Map();
 const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
 // Reduce motion from the settings: on, off, or as Windows says.
@@ -244,23 +259,28 @@ function sizeWater(d) {
   setVars({ '--gw': d + 'px', '--gh': d + 'px', '--ww': d * view.extent + 'px', '--wh': d * view.extent + 'px', '--tag-gap': '9px' });
   draw();
 }
-// Open, the glass is a square or a rectangle laid out from the window (lib/orb-frame.js); its water rests on that rounded
-// rectangle (lib/water.js boxView), swelling only inside the window's room beside it, on a canvas no further past it than the window.
+// Open, the glass is a square or a rectangle laid out from the window (lib/orb-frame.js), and the face is all of it, its
+// edge and glow in the orb's colour (lib/open-glass.js); the title sits under the glow.
 function layoutOpen() {
-  pane = FRAME.openFrame({ width: innerWidth, height: innerHeight, room: room.open, pad: padShown });
-  const g = pane.glass, side = (room.open.trim + room.open.pad) / 2; view = WATER.boxView({ look, w: g.w, h: g.h, room: side }); margin = Math.min(view.margin, side + padShown + room.open.label);
-  setVars({ '--gw': g.w + 'px', '--gh': g.h + 'px', '--ww': g.w + 2 * margin + 'px', '--wh': g.h + 2 * margin + 'px', '--band': pane.band + 'px', '--fr': pane.face.round + 'px',
-    '--round': g.round + 'px', '--k': String(pane.k), '--tag-gap': FRAME.tagGap({ reach: view.reach, below: side + padShown + room.open.label, tag: $('.tag span').offsetHeight }) + 'px' });
+  pane = OPEN.flatPane(FRAME.openFrame({ width: innerWidth, height: innerHeight, room: room.open, pad: padShown }), FRAME.NARROW);
+  const g = pane.glass, below = (room.open.trim + room.open.pad) / 2 + padShown + room.open.label;
+  setVars({ '--gw': g.w + 'px', '--gh': g.h + 'px', '--fr': g.round + 'px', '--round': g.round + 'px', '--k': String(pane.k),
+    '--tag-gap': FRAME.tagGap({ reach: OPEN.REACH, below, tag: $('.tag span').offsetHeight }) + 'px' });
   document.body.classList.toggle('narrow', pane.narrow); fitHead(); lastWin = { w: innerWidth, h: innerHeight };
   draw();
+}
+// The open glow: its colour's light, breathing while it works and moving with a voice.
+function openGlow() {
+  const s = OPEN.styleOf(OPEN.glowOf({ look: LOOKS.lookOf(state, listening), seconds: phase, paused: still(), voice: heard.k, swell: heard.swell })), h = $('#halo');
+  h.style.opacity = s.opacity; h.style.setProperty('--far', s.far);
 }
 // The name and the title stay whole: Plain and Terminal take a row of their own when the title does not fit beside them.
 function fitHead() { const t = $('#otitle'); document.body.classList.remove('crowded'); if (pane && !pane.narrow) document.body.classList.toggle('crowded', t.scrollWidth > t.clientWidth + 1); }
 function draw() {
   if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
-  const lv = LOOP.LEVELS[level], at = { dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples) };
-  const o = pane ? { ...view, ...at, margin } : { ...view, ...at, diameter };
-  const points = WATER.drawWater(pen, drop, o), lim = pane ? 0 : diameter * TRAIL, glow = LOOKS.glowOf(LOOKS.lookOf(state, listening), phase, o.paused);
+  if (pane) { openGlow(); satLayer.style.transform = ''; return; }
+  const lv = LOOP.LEVELS[level], o = { ...view, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index, color: M.rgb, paused: still(), angles: anglesFor(lv.samples), diameter };
+  const points = WATER.drawWater(pen, drop, o), lim = diameter * TRAIL, glow = LOOKS.glowOf(LOOKS.lookOf(state, listening), phase, o.paused);
   WATER.drawGlow(pen, drop, glow.state, { ...o, points, halo: glow.halo });
   const moved = `translate3d(${clamp(drop.x, -lim, lim).toFixed(1)}px,${clamp(drop.y, -lim, lim).toFixed(1)}px,0)`;
   water.style.transform = moved; satLayer.style.transform = moved;
@@ -284,13 +304,15 @@ function frame(now) {
 function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: still() }); run(); }
 // The window moved by dx, dy under the pointer: the drop stays where it was for a moment, then follows.
 function trail(dx, dy) { if (still()) return; drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; held = true; run(); }
-// While you talk into this orb, by its key or by holding it, its water moves with your voice's loudness frame by frame
-// (lib/voice-meter.js); under reduced motion the drop swells gently instead. Nothing is recorded for this.
+// While you talk into this orb, by its key or by holding it, its water (open, its glow) moves with your voice's loudness
+// frame by frame (lib/voice-meter.js); under reduced motion it swells gently instead. Nothing is recorded for this.
 const VL = window.AidinalVoiceLevel;
 const voice = window.AidinalVoiceMeter.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound, talkKey: () => talkKeys[0] || '' });
 function sound(s) {
-  if (s.push) { drop = VL.apply(WATER, drop, s.push); pushes++; run(); }
-  water.style.scale = s.scale === 1 ? '' : s.scale.toFixed(4);
+  heard = OPEN.heard(heard, s);
+  if (s.push) { pushes++; if (!pane) { drop = VL.apply(WATER, drop, s.push); run(); } }
+  water.style.scale = pane || s.scale === 1 ? '' : s.scale.toFixed(4);
+  if (pane) openGlow();
 }
 function hear(on) { listening = !!on; document.body.classList.toggle('listening', listening); nameTag(); if (!(press && press.kind === 'voice')) paintTag(); draw(); run(); }
 document.addEventListener('visibilitychange', run);
@@ -324,7 +346,7 @@ function layoutSats() {
   if (laid.pad !== sats.pad) { sats.pad = laid.pad; call('views.pad', { pad: laid.pad }); clearTimeout(padTimer); padTimer = setTimeout(() => showPad(laid.pad), PAD_WAIT); }
   for (const s of sats.list) named[s.id] = SAT.view(s, now);
   $('#satbtns').innerHTML = SATS.render({ drops: sats.drops, views: named, center: centerOf() });
-  sprites.place(sats.drops, centerOf(), d => SAT.glassFor(sats.byId.get(d.id), M, models)); run();
+  sprites.place(sats.drops, centerOf(), d => GLASS || SAT.glassFor(sats.byId.get(d.id), M, models)); run();   // every helper in the orb's own colour
 }
 $('#satbtns').addEventListener('click', async e => {
   const b = e.target.closest('.sat'); if (!b) return;
@@ -342,16 +364,18 @@ const letGo = () => (talkKeys[0] ? 'Let go of ' + keyLabel(talkKeys[0]) + ' to d
 // The title under the orb and on its window, with what it is doing; hovering it or a screen reader gets all of it.
 function nameTag() {
   if (!M) return;
-  const tag = LOOKS.tagOf({ status: orbStatus, topic, model: M, state, listening }), line = $('#state');
+  const own = OPEN.headOf({ model: M, number: NUM }).name, tag = LOOKS.tagOf({ status: orbStatus, topic: topic || own, model: M, state, listening }), line = $('#state');
   if (shell && shell.title) shell.title(tag.window);
   $('#title').textContent = tag.title; line.textContent = tag.line; $('.tag span').title = tag.full; document.body.dataset.look = LOOKS.lookOf(state, listening);
-  $('#otitle').textContent = tag.title === M.name ? '' : tag.title; $('#otitle').title = tag.title; fitHead();   // the head row: the name, then the title
+  const head = OPEN.headOf({ model: M, number: NUM, title: tag.title });   // the head row: "Fable 2", then the title when it says more
+  $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();
   blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
 }
 function paintTag() {
   if (!M) return;
   document.body.classList.remove('working', 'done', 'waiting'); if (state !== 'idle') document.body.classList.add(state);
+  const chip = OPEN.chipOf(state), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');
   nameTag();
   if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
 }
@@ -497,7 +521,7 @@ async function openOrb() {
   if (!term) makeTerm(); await nextFrame(); await nextFrame(); try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   if (P.startsOnOpen({ started, ended })) begin();
   opened();
-  layoutSats(); face(); paintTag(); loadKeys(); loadAccount();
+  layoutSats(); face(); paintTag(); loadKeys(); ACCOUNT.load();
   if (shownView === 'terminal') term.focus(); else box.focus();
 }
 // The shell opened the orb by itself, to its terminal when that is what it set (a start that waits, or words waiting).
@@ -709,42 +733,12 @@ if (shell && shell.onPin) shell.onPin(paintPin);
 if (shell && shell.on) shell.on('listening', p => { const on = voice.feed(p); if (voice.active() !== 'hold') hear(on); });
 $('#fold').onclick = foldOrb; $('#plus').onclick = () => shell && shell.picker(); $('#close').onclick = () => { if (shell) shell.close(); else window.close(); };
 
-/* ---------- the account: the accounts part's doors give the account this orb uses, the menu and the usage lines.
-   A switch is the accounts part's to make (it restarts the orb and resumes once); this only asks for it. ---------- */
-const ACCOUNT_MS = 60000;
-let acct = { accounts: null, usage: null, people: [], limits: false }, acctTimer = 0, me = null;
-const menuOpen = () => !$('#acwrap').hidden;
-// The doors' answers, each account's dot its owner's colour, asked again every minute while the orb is open.
-async function loadAccount() {
-  clearTimeout(acctTimer);
-  if (M && M.kind !== 'local') { acct = { ...acct, ...(await VIEWER.accountAnswers(call, me)) }; acctTimer = setTimeout(() => { if (isOpen) loadAccount(); }, ACCOUNT_MS); }
-  paintAccount();
-}
-function paintAccount() {
-  const pill = $('#acct'), html = M && M.kind !== 'local' ? VIEWER.accountPill(acct) : '';
-  const had = document.body.classList.contains('has-account');
-  pill.innerHTML = html; pill.hidden = !html; document.body.classList.toggle('has-account', Boolean(html));
-  if (!html) setMenu(false); else if (menuOpen()) { $('#acwrap').innerHTML = VIEWER.accountMenu(acct); menuOver(); }
-  if (had !== Boolean(html)) { $('#meter').textContent = meterOf(P.view(orbStatus, meter)); if (isOpen) drawPlain(); }
-}
-// Open, the menu shows the accounts with the keyboard on the ticked one; Limits closes with it, so each open has room.
-function setMenu(open) { if (!VIEWER.menuShow($('#acwrap'), $('#acct'), open ? VIEWER.accountMenu(acct) : '')) acct = { ...acct, limits: false }; menuOver(); }
-// A menu taller than the room under Plain and Terminal covers them, and they step aside while it does.
-function menuOver() { document.body.classList.toggle('menu-open', menuOpen()); document.body.classList.toggle('menu-over', menuOpen() && $('#acwrap').getBoundingClientRect().top < $('.views').getBoundingClientRect().bottom); }
-$('#acct').onclick = () => { if (menuOpen()) setMenu(false); else { setMenu(true); loadAccount(); } };
-$('#acwrap').addEventListener('click', async e => {
-  if (e.target.closest('[data-act="limits"]')) { acct = { ...acct, limits: !acct.limits }; paintAccount(); $('#acwrap [data-act="limits"]').focus(); return; }
-  const b = e.target.closest('[data-account]');
-  if (!b || b.disabled) return;
-  if (b.getAttribute('aria-checked') === 'true') { setMenu(false); $('#acct').focus(); return; }
-  // A pick closes the menu, as a menu does, and what the switch did is said in the orb's own line, not in the menu.
-  const a = await call('orb.switchAccount', { account: b.dataset.account }), said = VIEWER.switchSaid(a);
-  setMenu(false); $('#acct').focus(); if (said) tell(said, a && a.ok === true ? 'on' : 'bad'); await loadAccount();
-});
-// As a menu: Escape closes it, and Up and Down move between the accounts that can be picked.
-$('#acwrap').addEventListener('keydown', e => { if (VIEWER.menuKey(e, $('#acwrap'), document.activeElement) === 'close') { setMenu(false); $('#acct').focus(); } });
-document.addEventListener('pointerdown', e => { if (menuOpen() && !e.target.closest('#acwrap, #acct')) setMenu(false); }, true);
-if (shell && shell.on) shell.on('account', () => loadAccount());
+/* ---------- the account: the pill at the right of the foot and its menu (web/orb-account.js). A switch is the accounts
+   part's to make (it restarts the orb and resumes once); the pill only asks for it. ---------- */
+let me = null;
+const ACCOUNT = window.AidinalOrbAccount.createAccount({ doc: document, call, view: VIEWER, local: () => !M || M.kind === 'local', open: () => isOpen, me: () => me, tell,
+  changed: () => { $('#meter').textContent = meterOf(P.view(orbStatus, meter)); if (isOpen) drawPlain(); } });
+if (shell && shell.on) shell.on('account', () => ACCOUNT.load());
 
 /* ---------- Live on screen: the shell's layout event makes the orb a panel in a corner while its agent drives the
    screen, and gives it back its own mode after. The panel is drawn once; a status changes only its words, so its Stop
@@ -761,7 +755,7 @@ function paintLive() {
 function onLayout(p) {
   if (p && typeof p === 'object' && p.mode === 'live') {
     live = { tool: typeof p.tool === 'string' ? p.tool : '' };
-    setMenu(false); document.body.classList.add('live'); paintLive(); run();
+    ACCOUNT.close(); document.body.classList.add('live'); paintLive(); run();
     if (shell) shell.through(false);
     return;
   }
@@ -784,14 +778,15 @@ if (shell && shell.on) shell.on('layout', onLayout);
   models = s.models; engine = s.engine || null; voiceOn = !!(s.voice && s.voice.installed);
   me = s.person && typeof s.person === 'object' && typeof s.person.id === 'string' ? { id: s.person.id, name: String(s.person.name || ''), color: String(s.person.color || '') } : null;
   if (shell && shell.onOpen) shell.onOpen(openedByShell);
-  M.rgb = [1, 3, 5].map(n => parseInt(M.color.slice(n, n + 2), 16));
-  document.body.style.setProperty('--c', M.color); applyLook(s.look, true);
+  // Its own colour and number (lib/orb-identity.js), from views.state or its saved status; its model's colour without one.
+  const mine = s.status && typeof s.status === 'object' ? s.status : {}; GLASS = OPEN.colorOf(vs.color || mine.color, M.color); NUM = Number(vs.number || mine.number) || 0;
+  M.rgb = [1, 3, 5].map(n => parseInt(GLASS.slice(n, n + 2), 16)); setVars({ ...OPEN.varsOf(GLASS), '--c': GLASS }); applyLook(s.look, true);
   if (vs.view === 'plain' || vs.view === 'terminal') choice = { chosen: vs.view, dismissed: '' };
   sizeWater(SMALL); meter = s.meter || null;
   $('#full').textContent = M.name; $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do';
   blob.setAttribute('aria-label', M.full + '. Tap to open it, hold to talk, drag to move.');
   const newest = [s.status, orbStatus].filter(x => x && typeof x === 'object').sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
-  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys(); loadAccount();
+  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys(); ACCOUNT.load();
   if (shell && shell.pin) paintPin(await shell.pin());
   if (Q.has('open')) openOrb();
 })();

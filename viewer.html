@@ -6,11 +6,12 @@
 <link rel="stylesheet" href="/x/xterm.css">
 <style>
   /* One read-only viewer, three ways (parts/36-viewer.js opens it and answers only about what it opened).
-     as=sat: a helper of one of your orbs, drawn like an open orb: a square of its own model's water (a rectangle once a
-     corner is dragged), with Plain and a read-only Terminal, how long it ran, which orb it belongs to, and Stop. as=peer:
-     a teammate's orb at rest, a small round water drop with its owner's dot under it; a click opens its card. as=card:
-     that orb in Plain only, with Suggest and Start mine. The words come from web/viewer.js; the water is Brady's, from
-     lib/water.js. The window is see-through around the glass. */
+     as=sat: a helper of one of your orbs, drawn like an open orb: a square of dark glass (a rectangle once a corner is
+     dragged) with a thin edge and a soft glow in its orb's own colour, with Plain and a read-only Terminal, its state
+     chip, how long it ran, which orb it belongs to, and Stop. as=peer: a teammate's orb at rest, a small round water
+     drop in the colour its own computer gave it, its owner's name in their colour beside its title; a click opens its
+     card. as=card: that orb in Plain only, with Suggest and Start mine. The words come from web/viewer.js; the water is
+     Brady's, from lib/water.js. The window is see-through around the glass. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
   body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:440px; --x:1.136; }
@@ -26,27 +27,37 @@
   ::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
   ::-webkit-scrollbar-button { display:none; width:0; height:0; }
 
-  /* ---------- the glass: a teammate's orb at rest is a small round drop (--d across). A helper's glass is its window
-     less --pad on each side, a square of water until a corner is dragged; the water's canvas reaches --m past it, and
-     the face is the glass inset by the water band (--band), its corners the glass's less the band (--face-round). The
-     page sets these from lib/water.js as the window changes. ---------- */
+  /* ---------- the glass: a teammate's orb at rest is a small round drop of water (--d across). A helper's glass is its
+     window less --pad on each side, a square until a corner is dragged, all of it the face, with the glass's corners
+     (--round, from lib/water.js), and its glow round it (lib/open-glass.js). The page sets these as the window changes. ---------- */
   .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); }
   .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x));
            margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2); pointer-events:none; filter:drop-shadow(0 9px 8px #040e1780); }
-  body.as-sat { --pad:30px; --m:30px; --band:20px; --face-round:8px; }
+  body.as-sat { --pad:30px; --round:28px; --glass:#9fb4ac; --glass-rgb:159, 180, 172; }
   body.as-sat .blob { left:var(--pad); top:var(--pad); right:var(--pad); bottom:var(--pad); width:auto; height:auto; margin:0; }
-  body.as-sat .water { left:calc(var(--m) * -1); top:calc(var(--m) * -1); width:calc(100% + 2 * var(--m)); height:calc(100% + 2 * var(--m)); margin:0; }
+  body.as-sat .water, body:not(.as-sat) .halo { display:none; }
+  /* the glow in the orb's colour; the page changes only its opacity, breathing while the helper runs */
+  .halo { position:absolute; inset:0; border-radius:var(--round); pointer-events:none; will-change:opacity; opacity:.8;
+          box-shadow:0 0 22px 2px rgba(var(--glass-rgb), .85), 0 0 5px rgba(var(--glass-rgb), .5); }
   .rnd { width:24px; height:24px; border-radius:50%; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; font:13px/1 "Segoe UI",sans-serif; }
   .rnd:hover { border-color:#fff; }
 
   /* ---------- a helper: the open orb's face, read only, laid out as a rectangle. The head row along the top (what it
      is on the left, the two views in the middle, close on the right), Plain or the Terminal filling the middle, and
      along the bottom how long it ran, whose it is, and Stop with what Stop does beside it. ---------- */
-  .face { position:absolute; inset:var(--band); border-radius:var(--face-round); overflow:hidden; display:grid; grid-template-columns:auto minmax(0, 1fr);
+  .face { position:absolute; inset:0; border-radius:var(--round); border:1.5px solid var(--glass); overflow:hidden; display:grid; grid-template-columns:auto minmax(0, 1fr);
           grid-template-rows:auto auto minmax(0, 1fr) auto auto auto; padding:12px 18px 15px;
-          background:radial-gradient(130% 95% at 50% 30%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08), inset 0 0 40px rgba(0,0,0,.6); }
+          background:radial-gradient(130% 95% at 50% 30%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 40px rgba(0,0,0,.6), 0 14px 26px -10px rgba(2,8,12,.7); }
   .face .rnd { border-radius:7px; }
   .face .cap { grid-row:1; grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:26px; -webkit-app-region:drag; }
+  /* the helper's state, off the outline: a small chip before Close, mint while it runs, orange done, pale red failed */
+  .face .cap .end { display:flex; align-items:center; gap:8px; }
+  .state-chip { flex:none; padding:1px 8px 2px; border-radius:9px; border:1px solid; font:600 10.5px/1.35 "Segoe UI",sans-serif; letter-spacing:.01em; white-space:nowrap; }
+  .state-chip.working { color:#c2efd0; border-color:rgba(194,239,208,.42); background:rgba(194,239,208,.1); }
+  .state-chip.needs { color:#ff8a1f; border-color:rgba(255,138,31,.5); background:rgba(255,138,31,.1); }
+  .state-chip.failed { color:#ffa9a0; border-color:rgba(255,169,160,.45); background:rgba(255,169,160,.08); }
+  /* a narrow helper keeps Plain and Terminal clear of the chip by setting both a little tighter */
+  body.narrow .views button { padding:2px 9px 3px; } body.narrow .state-chip { padding:1px 6px 2px; }
   .face .cap button { -webkit-app-region:no-drag; }
   .face .cap .name { min-width:0; max-width:calc(50% - 84px); padding:0 2px; font:normal 15px/1.1 Georgia,serif; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .views { grid-row:1; grid-column:1 / -1; justify-self:center; align-self:center; position:relative; z-index:1; display:flex; gap:2px; padding:2px; border-radius:13px;
@@ -138,6 +149,10 @@
   .tag small { display:block; font:10.5px/1.3 "Segoe UI",sans-serif; color:#b4c9bc; white-space:nowrap; }
   .tag small.working { color:#c2efd0; } .tag small.needs { color:#ff8a1f; }
   .dot { display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; vertical-align:1px; }
+  /* a teammate's orb carries its owner's name in their own colour (--who), beside its title and on its card */
+  .tag .tline { display:flex; align-items:center; justify-content:center; gap:6px; min-width:0; } .tag .tline b { min-width:0; }
+  .owner { flex:none; padding:0 7px 1px; border-radius:8px; border:1px solid color-mix(in srgb, var(--who) 50%, transparent); background:color-mix(in srgb, var(--who) 13%, transparent);
+           color:var(--who); font:600 11px/1.35 "Segoe UI",sans-serif; white-space:nowrap; }
 
   /* ---------- a teammate's orb card, and the Suggest box ---------- */
   body.as-card .blob { display:none; }
@@ -183,13 +198,14 @@
 </style>
 </head>
 <body>
-<div class="blob" id="blob" aria-hidden="true"><canvas class="water" id="water"></canvas><div class="face" id="face"></div></div>
+<div class="blob" id="blob" aria-hidden="true"><canvas class="water" id="water"></canvas><div class="halo" id="halo"></div><div class="face" id="face"></div></div>
 <div id="view"></div>
 <script src="/x/xterm.js"></script>
 <script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
 <script src="/x/water-loop.js"></script>
 <script src="/x/orb-look.js"></script>
+<script src="/x/open-glass.js"></script>
 <script src="/x/voice-level.js"></script>
 <script src="/x/voice-meter.js"></script>
 <script src="/web/plain.js"></script>
@@ -199,9 +215,9 @@ const T = '__TOKEN__', Q = new URLSearchParams(location.search), AS = ['sat', 'p
 const $ = s => document.querySelector(s), VIEW = window.AidinalViewerPage, WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
 const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, PEER_DIAMETER = 116, DONE_MOST = 8, HEX = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac';
-// A helper's glass is its window less PAD px on each side (lib/viewer-drag.js PAD), never under GLASS_LEAST; its
-// face's corners at least FACE_ROUND_LEAST px; Plain and the terminal fit themselves at most every REFIT_MS.
-const PAD = 30, GLASS_LEAST = 120, FACE_ROUND_LEAST = 4, REFIT_MS = 100;
+// A helper's glass is its window less PAD px on each side (lib/viewer-drag.js PAD), never under GLASS_LEAST, and narrow
+// under NARROW; Plain and the terminal fit themselves at most every REFIT_MS.
+const PAD = 30, GLASS_LEAST = 120, NARROW = 400, REFIT_MS = 100, OPEN = window.AidinalOpenGlass;
 let st = { as: AS, tab: 'plain', stop: null }, term = null, fit = null, offset = null, termTimer = 0, busy = false;
 document.body.classList.add('as-' + AS);
 if (Q.has('test')) document.body.classList.add('test');
@@ -219,22 +235,26 @@ const drawsGlass = () => AS !== 'card' || Boolean(document.getElementById('miniG
 const facts = () => ({ hidden: document.hidden, reducedMotion: still(), working: glass.glow === 'working' && drawsGlass(), listening: listening && drawsGlass(), energy: WATER.energy(drop) });
 const glowNow = () => (listening ? 'listening' : glass.glow);
 const px = (name, n) => document.body.style.setProperty(name, n + 'px');
-// A helper's glass from its own window: a square until a corner is dragged, its water band and its face's corners as
-// lib/water.js gives them, and its canvas no bigger than the window. A teammate's orb is the small round drop.
+// A helper's glass from its own window: a square until a corner is dragged, the face all of it, with its corners as
+// lib/water.js gives them. A teammate's orb is the small round drop.
 function sizeGlass() {
   if (AS !== 'sat') {
     view = WATER.orbView({ open: false, look, diameter: PEER_DIAMETER, side: Math.min(innerWidth, innerHeight) });
     px('--d', PEER_DIAMETER); document.body.style.setProperty('--x', String(view.extent));
     return;
   }
-  const w = Math.max(GLASS_LEAST, innerWidth - 2 * PAD), h = Math.max(GLASS_LEAST, innerHeight - 2 * PAD), open = WATER.boxView({ look, w, h, room: PAD });
-  const band = WATER.bandOf(w, h), margin = Math.min(open.margin, PAD);
-  view = { box: open.box, depth: open.depth, range: open.range, margin };
-  px('--pad', PAD); px('--m', margin); px('--band', band); px('--round', open.box.round); px('--face-round', Math.max(FACE_ROUND_LEAST, open.box.round - band));
+  const w = Math.max(GLASS_LEAST, innerWidth - 2 * PAD), h = Math.max(GLASS_LEAST, innerHeight - 2 * PAD);
+  view = { box: { w, h, round: WATER.roundOf(w, h) } };
+  px('--pad', PAD); px('--round', view.box.round); document.body.classList.toggle('narrow', w < NARROW);
+}
+// A helper's glow in its orb's colour, breathing while the helper runs (lib/open-glass.js).
+function satGlow() {
+  $('#halo').style.opacity = OPEN.styleOf(OPEN.glowOf({ look: glass.glow === 'working' ? 'working' : '', seconds: phase, paused: still() })).opacity;
 }
 // Nothing is drawn until the first answer gives the glass its colour.
 function drawWater() {
   if (AS === 'card' || !glass.color) return;
+  if (AS === 'sat') { satGlow(); return; }
   const lv = LOOP.LEVELS[level], shape = AS === 'sat' ? view : { ...view, diameter: PEER_DIAMETER };
   const o = { ...shape, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 0, color: glass.color, paused: still(), angles: anglesFor(lv.samples) };
   const points = WATER.drawWater(pen, drop, o);
@@ -261,7 +281,8 @@ function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; fra
 function setGlass(color, glow) {
   const next = { color: HEX.test(color) ? color : NO_COLOR, glow: glow || '' };
   if (next.color === glass.color && next.glow === glass.glow) return;
-  glass = next; drawWater(); drawMini(); run();
+  glass = next; Object.entries(OPEN.varsOf(next.color)).forEach(([k, v]) => document.body.style.setProperty(k, v));   // a helper's edge and glow
+  drawWater(); drawMini(); run();
 }
 // The look from the settings: Jiggle, the open depth, and reduce motion (on, off, or as Windows says).
 function applyLook(l) {
@@ -558,7 +579,7 @@ async function load() {
   if (AS === 'sat') {
     const v = await call('sat.view');
     if (!v) return;
-    st.sat = v;
+    st.sat = v; st.chip = OPEN.satChipOf(v.state);  // its state in the head row: Working, Done or Failed
     setGlass(v.color, v.glow);                     // a helper no longer on the map has the plain glass, and no light
   } else {
     const p = await call('peer.state');

@@ -8,6 +8,9 @@
 //   phone-orb.png      an orb tapped: its Plain face in a sheet, which takes the focus and gives it back on Escape
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
+//   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
+//                      his name in his colour under it
+// Every orb's drop is its own glass colour (lib/orb-identity.js); a teammate's orb carries its owner's name.
 // The state is lib/phone-server.js phoneState from made-up orbs, lines and chat. The page gets it from the harness's
 // own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
 // The service worker is not served here (test/phone-offline.test.js runs it): the page goes on without it, as it does
@@ -31,6 +34,22 @@ const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price bo
 const MINUTE = 60 * 1000;
 
 const sats = (ar, ad, sr, sd) => ({ agents: { running: ar, done: ad }, shells: { running: sr, done: sd } });
+// lib/orb-identity.js PALETTE: each orb's own glass colour on this computer, the first ones the most different.
+const { PALETTE } = require('../../../lib/orb-identity.js');
+// Brady's orb, in the colour his own computer gave it.
+const brady = now => ({ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' },
+  color: PALETTE[8], number: 1, step: { n: 2, of: 6 }, sats: sats(2, 1, 0, 0), at: now - MINUTE });
+
+// Three of Sam's Fable orbs, each its own colour, two that nothing named yet called by their number, beside Brady's.
+function sameState(now) {
+  const fable = (id, name, slot, n, state) => ({ id, name, model: { id: 'fable', name: 'Fable' }, color: PALETTE[slot], number: n, workspace: 'restomo', state, at: now - MINUTE });
+  return phoneState({
+    now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
+    space: 'restomo', view: 'everyone', models: JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models,
+    own: [fable('o1', 'Estimates: room quantities', 0, 1, 'working'), fable('o4', 'Fable 2', 1, 2, 'question'), fable('o5', 'Fable 3', 2, 3, 'idle')],
+    peers: [brady(now)], colors: { brady: '#e3a6ff' }, lines: [], mockable: new Set(), hub: { busy: false, chat: [] },
+  });
+}
 
 // Sam's orbs in the Restomo workspace and one of Brady's, the three lines of the board, and the board's chat.
 function boardState(now) {
@@ -39,14 +58,13 @@ function boardState(now) {
     now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
     space: 'restomo', view: 'everyone', models,
     own: [
-      { id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', step: { n: 3, of: 7 },
+      { id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, color: PALETTE[0], number: 1, workspace: 'restomo', state: 'working', step: { n: 3, of: 7 },
         doing: 'Reading the room sizes', done: ['Added the rooms'], sats: sats(1, 0, 1, 1), tokens: 48210, minutes: 6, at: now - MINUTE },
-      { id: 'o2', name: 'Calendar: sync button', model: { id: 'opus', name: 'Opus' }, workspace: 'restomo', state: 'done', done: ['Built the sync button'], at: now - 3 * MINUTE },
-      { id: 'o3', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen Coder' }, workspace: 'restomo', state: 'question', waiting: 'question',
+      { id: 'o2', name: 'Calendar: sync button', model: { id: 'opus', name: 'Opus' }, color: PALETTE[4], number: 1, workspace: 'restomo', state: 'done', done: ['Built the sync button'], at: now - 3 * MINUTE },
+      { id: 'o3', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen Coder' }, color: PALETTE[6], number: 1, workspace: 'restomo', state: 'question', waiting: 'question',
         question: 'Which price column is the list price?', at: now - 2 * MINUTE },
     ],
-    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' },
-      step: { n: 2, of: 6 }, sats: sats(2, 1, 0, 0), at: now - MINUTE }],
+    peers: [brady(now)],
     colors: { brady: '#e3a6ff' },
     lines: [
       { id: 'l1', kind: 'question', orb: 'o3', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which price column is the list price?', options: [], buttons: ['answer'], data: {}, at: now - 2 * MINUTE },
@@ -77,7 +95,7 @@ function routes(kit, how) {
   kit.route('GET /api/phone/state', () => {
     if (how.mode === 'offline') return { status: 503, body: { error: 'Covort cannot be reached right now.' } };
     if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Covort on the computer and type it here.' } };
-    return boardState(Date.now());
+    return how.mode === 'same' ? sameState(Date.now()) : boardState(Date.now());
   });
 }
 
@@ -190,6 +208,20 @@ async function offline(kit, how) {
   return r;
 }
 
+// Three orbs of one model, each its own colour and named by number when nothing names them, and a teammate's orb with
+// its owner's name in their colour (ID, 2026-12-11).
+async function same(kit, how) {
+  how.mode = 'same';
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
+  const r = await shoot(kit, page, 'phone-same.png');
+  judge(kit, r, ['Estimates', 'Fable 2', 'Fable 3', 'Owner report', 'Brady']);
+  const labels = await page.js("[...document.querySelectorAll('.orb')].map(o => (o.querySelector('.owner') || {}).textContent || '')");
+  if (JSON.stringify(labels) !== JSON.stringify(['', '', '', 'Brady'])) kit.fail('phone-same.png: only the teammate\'s orb should carry its owner\'s name: ' + JSON.stringify(labels));
+  page.close();
+  return r;
+}
+
 async function pair(kit, how) {
   how.mode = 'pair';
   const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
@@ -203,7 +235,8 @@ async function pair(kit, how) {
 module.exports = async function phoneScreen(kit) {
   const how = { mode: 'online' };
   routes(kit, how);
-  const shots = [...await online(kit, how), await offline(kit, how), await pair(kit, how)];
+  const first = await same(kit, how);   // before online(), which leaves Last seen 4 minutes ago for the cold open
+  const shots = [first, ...await online(kit, how), await offline(kit, how), await pair(kit, how)];
   const summary = shots.map(r => ({ file: r.file, width: r.shot.width, height: r.shot.height, pageHeight: r.seen.height, drops: r.seen.drops, fonts: r.seen.fonts }));
   kit.write('phone.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale }, shots: summary });
   return { shots: summary };

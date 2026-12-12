@@ -196,21 +196,23 @@ test('the page lays the helper\'s glass out from its own window, with the same s
   assert.match(PAGE, /innerWidth - 2 \* PAD/);
   assert.match(PAGE, /innerHeight - 2 \* PAD/);
   assert.match(PAGE, /addEventListener\('resize'/, 'it lays itself out again when the shell sets its bounds');
-  assert.match(PAGE, /WATER\.boxView\(\{ look, w, h, room: PAD \}\)/, 'its water is the open square of lib/water.js, its swell held inside the window');
-  assert.match(PAGE, /WATER\.bandOf\(w, h\)/);
-  assert.match(PAGE, /margin = Math\.min\(open\.margin, PAD\)/, 'the canvas never reaches past the window');
+  assert.match(PAGE, /view = \{ box: \{ w, h, round: WATER\.roundOf\(w, h\) \} \};/, 'its glass is a rounded rectangle with the corners of lib/water.js');
+  assert.doesNotMatch(PAGE, /WATER\.boxView\(|WATER\.bandOf\(/, 'an open helper has no water band (ID, 2026-12-11)');
   assert.match(css('body.as-sat .blob'), /left:var\(--pad\); top:var\(--pad\); right:var\(--pad\); bottom:var\(--pad\)/);
   assert.doesNotMatch(PAGE, /DIAMETER = \{ sat:/, 'the helper has no diameter any more');
 });
 
 // Only a helper's viewer has a face (a teammate's orb at rest hides it, and a card has no glass), so its rules are .face's.
-test('the helper\'s face is the glass inset by the band, with rounded corners, and its round buttons are 7 px rounded squares', () => {
+test('the helper\'s face is the whole glass with its corners, a thin edge and a glow in its orb\'s colour, and its round buttons are 7 px rounded squares', () => {
   const face = css('.face');
-  assert.match(face, /inset:\s*var\(--band\)/);
-  assert.match(face, /border-radius:\s*var\(--face-round\)/);
+  assert.match(face, /inset:\s*0;/);
+  assert.match(face, /border-radius:\s*var\(--round\)/);
+  assert.match(face, /border:\s*1\.5px solid var\(--glass\)/, 'the edge is the orb\'s own colour');
   assert.doesNotMatch(face, /border-radius:\s*50%/);
-  assert.match(PAGE, /Math\.max\(FACE_ROUND_LEAST, [^)]*round - band\)/, 'the face\'s radius is the glass\'s less the band, at least 4 px');
-  assert.match(PAGE, /FACE_ROUND_LEAST = 4\b/);
+  assert.match(css('.halo'), /box-shadow:0 0 22px 2px rgba\(var\(--glass-rgb\), \.85\)/, 'and so is the glow');
+  assert.match(css('body.as-sat .water, body:not(.as-sat) .halo'), /display:none/, 'no water band; the glow is the helper\'s alone');
+  assert.match(PAGE, /OPEN\.styleOf\(OPEN\.glowOf\(\{ look: glass\.glow === 'working' \? 'working' : '', seconds: phase, paused: still\(\) \}\)\)\.opacity/, 'it breathes while the helper runs');
+  assert.match(PAGE, /st\.chip = OPEN\.satChipOf\(v\.state\)/, 'its state is a chip in its head row');
   assert.match(css('.face .rnd'), /border-radius:\s*7px/);
   assert.match(css('.rnd'), /border-radius:\s*50%/, 'the card\'s buttons are not on an open square, and stay round');
   assert.match(css('body.as-peer .face'), /display:none/, 'a teammate\'s orb at rest shows no face');

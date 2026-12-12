@@ -2,8 +2,9 @@
 // The listening look while someone talks, rendered hidden (see tools/render/harness.js): a small round orb, an open
 // square, an open rectangle (a corner dragged) and the main orb, each at silence, at a normal voice and at a loud voice,
 // plus each under reduced motion with a loud voice.
-//   voice-<surface>-<silence|normal|loud>.png   the water as the voice moves it
-//   voice.json                                  how much the skin moved at each level, and the swell under reduced motion
+//   voice-<surface>-<silence|normal|loud>.png   the water as the voice moves it; on an open orb, its glow in its own colour
+//   voice.json                                  how much the skin (open: the glow) moved at each level, and the swell
+//                                               under reduced motion
 //   holds.json                                  holding still anywhere talks on the main orb, a small orb, an open orb in
 //                                               Terminal and in Plain, an open rectangle and a Suggest card, but not on a
 //                                               control (a corner grip is one) or when moving
@@ -12,6 +13,8 @@
 // breath every 1.6 s, at a normal or a loud peak; silence is a quiet room). The page meters that stream with its own
 // code (lib/voice-meter.js), exactly as it meters a microphone, and nothing is played, kept or sent.
 const SMALL = Object.freeze({ width: 230, height: 204 });
+// Each orb page its own colour and number (orb-states.js): the open square is Fable 2, the rectangle Sonnet 1.
+const { OWN_SCRIPT, ownOf } = require('./orb-states.js');
 // main.js: an open orb's window is its glass plus 70 wide and plus 100 high; the 540 square's glass is 518.
 const OPEN = Object.freeze({ width: 588, height: 618, glass: 518 });
 const RECT = Object.freeze({ width: 830, height: 530, glass: 760 });
@@ -72,57 +75,76 @@ function hubShell() {
 
 const SURFACES = Object.freeze([
   { name: 'small', path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, ready: "!!window.__render && document.querySelector('#water').width > 0" },
-  { name: 'open', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass,
+  { name: 'open', open: true, path: '/orb?id=fable&open&test' + ownOf(1, 2), width: OPEN.width, height: OPEN.height, glass: OPEN.glass,
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
-  { name: 'rect', path: '/orb?id=sonnet&open&test', width: RECT.width, height: RECT.height, glass: RECT.glass,
+  { name: 'rect', open: true, path: '/orb?id=sonnet&open&test' + ownOf(6, 1), width: RECT.width, height: RECT.height, glass: RECT.glass,
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
   { name: 'hub', path: '/hub?test', width: HUB, height: HUB, hub: true, ready: "!!window.__render && document.querySelectorAll('#talk .msg').length === 2" },
 ]);
 
-// Runs in the page: how far the skin strays from round each frame, and the water's swell, over a number of frames.
-function sampleSkin(frames) {
+// Runs in the page: how far the skin strays from round each frame, the water's swell, and on an open orb how many px its
+// glow spread past its rest (lib/open-glass.js: the wider glow's strength, --far, times the most it spreads), over a
+// number of frames.
+function sampleSkin(frames, growTop) {
   return new Promise(resolve => {
-    const W = window.AidinalWater, out = [], scales = [];
+    const W = window.AidinalWater, out = [], scales = [], grows = [], halo = document.querySelector('#halo');
+    const open = typeof pane === 'object' && Boolean(pane);   // pane: an orb page's open glass
+    const growOf = () => (open && halo ? (parseFloat(halo.style.getPropertyValue('--far')) || 0) * growTop : 0);
     const step = () => {
       const points = W.skinPoints(drop, W.ANGLES, { paused: true });   // drop: the page's own water body
       out.push(Math.max(...points.map(([x, y]) => Math.abs(Math.hypot(x, y) - 1))));
       scales.push(parseFloat(document.querySelector('#water').style.scale) || 1);
-      if (out.length < frames) requestAnimationFrame(step); else resolve({ out, scales, active: voice.active(), listening: typeof listening === 'boolean' ? listening : null });
+      grows.push(growOf());
+      if (out.length < frames) requestAnimationFrame(step); else resolve({ out, scales, grows, active: voice.active(), listening: typeof listening === 'boolean' ? listening : null });
     };
     requestAnimationFrame(step);
   });
 }
 
 async function listenOn(kit, surface, level, reduced) {
-  const inject = [surface.hub ? hubShell() : kit.shell({ glass: surface.glass || 518 }), micScript(trackOf(LEVELS[level])), ...(reduced ? [REDUCED_MOTION] : [])];
+  const inject = [surface.hub ? hubShell() : kit.shell({ glass: surface.glass || 518 }), OWN_SCRIPT, micScript(trackOf(LEVELS[level])), ...(reduced ? [REDUCED_MOTION] : [])];
   const page = await kit.open({ path: surface.path, width: surface.width, height: surface.height, transparent: true, inject });
   await page.until(surface.ready);
   await page.wait(300);
   await page.js("window.__render.emit('listening', { on: true }); true");
   await page.wait(LISTEN_MS);
-  const seen = await page.js('(' + sampleSkin.toString() + ')(' + SAMPLE_FRAMES + ')');
+  const seen = await page.js('(' + sampleSkin.toString() + ')(' + SAMPLE_FRAMES + ', ' + GROW_TOP + ')');
   const shot = reduced ? null : await page.shot('voice-' + surface.name + '-' + level + (reduced ? '-still' : '') + '.png');
   await page.js("window.__render.emit('listening', { on: false }); true");
   await page.wait(200);
   const closed = await page.js("voice.active() === '' && (document.querySelector('#water').style.scale || '') === ''");
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
-  const mean = seen.out.reduce((a, b) => a + b, 0) / seen.out.length;
-  return { shot: shot ? shot.file : '', active: seen.active, mean: round(mean), max: round(Math.max(...seen.out)), swell: round(Math.max(...seen.scales)), closed, errors };
+  const avg = list => list.reduce((a, b) => a + b, 0) / list.length, steps = seen.grows.slice(1).map((g, i) => Math.abs(g - seen.grows[i]));
+  const glow = { mean: round(avg(seen.grows)), max: round(Math.max(...seen.grows)), step: round(Math.max(0, ...steps)) };
+  return { shot: shot ? shot.file : '', active: seen.active, mean: round(avg(seen.out)), max: round(Math.max(...seen.out)), swell: round(Math.max(...seen.scales)), glow, closed, errors };
 }
 
-function judge(kit, name, r) {
+// An open orb has no water band: a voice grows its glow (lib/open-glass.js VOICE.grow px at most), never past it, and
+// under reduced motion the glow swells slowly with no jitter.
+const GROW_TOP = require('../../../lib/open-glass.js').VOICE.grow;
+function judgeGlow(fail, r) {
+  if (!(r.silence.glow.max < 0.5)) fail('silence moved the glow (' + r.silence.glow.max + ' px).');
+  if (!(r.normal.glow.mean > 1)) fail('a normal voice hardly moved the glow (' + r.normal.glow.mean + ' px).');
+  if (!(r.loud.glow.mean > r.normal.glow.mean * 1.2)) fail('a loud voice did not move the glow more than a normal one (' + r.loud.glow.mean + ' and ' + r.normal.glow.mean + ' px).');
+  if (!(r.loud.glow.max <= GROW_TOP + 0.01)) fail('a loud voice grew the glow past its most (' + r.loud.glow.max + ' px).');
+  if (!(r.still.glow.max > 1 && r.still.glow.step < 0.5)) fail('reduced motion did not swell the glow gently without jitter (' + JSON.stringify(r.still.glow) + ').');
+}
+
+function judge(kit, name, r, open = false) {
   const fail = sentence => kit.fail('On the ' + name + ', ' + sentence);
   if (r.silence.active !== 'key' || r.loud.active !== 'key') fail('the talk key did not open the page\'s meter.');
+  if (open) judgeGlow(fail, r);
+  for (const level of ['silence', 'normal', 'loud', 'still']) {
+    if (!r[level].closed) fail('the meter was still on after the end, at ' + level + '.');
+    if (r[level].errors.length) fail('the page logged errors at ' + level + ': ' + r[level].errors.join(' '));
+  }
+  if (open) return;
   if (!(r.silence.max < 0.02)) fail('silence moved the water (' + r.silence.max + ').');
   if (!(r.normal.mean > 0.01)) fail('a normal voice hardly moved the water (' + r.normal.mean + ').');
   if (!(r.loud.mean > r.normal.mean * 1.2)) fail('a loud voice did not move it more than a normal one (' + r.loud.mean + ' and ' + r.normal.mean + ').');
   if (!(r.loud.max < 0.25)) fail('a loud voice made a spike (' + r.loud.max + ').');
   if (!(r.still.max < 0.02 && r.still.swell > 1.01 && r.still.swell <= 1.036)) fail('reduced motion did not swell gently without jitter (' + JSON.stringify(r.still) + ').');
-  for (const level of ['silence', 'normal', 'loud', 'still']) {
-    if (!r[level].closed) fail('the meter was still on after the end, at ' + level + '.');
-    if (r[level].errors.length) fail('the page logged errors at ' + level + ': ' + r[level].errors.join(' '));
-  }
 }
 
 // ---------- holding still anywhere talks, except on a control; pressing and moving does not ----------
@@ -207,7 +229,7 @@ module.exports = Object.assign(async function voice(kit) {
     const r = {};
     for (const level of Object.keys(LEVELS)) r[level] = await listenOn(kit, surface, level, false);
     r.still = await listenOn(kit, surface, 'loud', true);
-    judge(kit, surface.name, r);
+    judge(kit, surface.name, r, surface.open === true);
     result[surface.name] = r;
   }
   kit.write('voice.json', result);

@@ -1,6 +1,7 @@
 'use strict';
 // The main orb and the picker, rendered hidden (see tools/render/harness.js):
-//   hub.png            the main orb in the personal space: Needs you with three lines and the chat (the Main board)
+//   hub.png            the main orb in the personal space: Needs you with three lines and the chat (the Main board),
+//                      each line's dot its orb's own colour (three Fable orbs, one named by its number)
 //   hub-answer.png     a question opened in place with its box, and a teammate's suggestion (the NeedsYou board)
 //   hub-workspace.png  a workspace with Everyone or Only mine, a teammate's line and a message waiting (the Workspace board)
 //   hub-rect-drag.png  the main orb while its south east grip is dragged: a rectangle, the grip's corner lit
@@ -27,26 +28,28 @@ const DRAG = Object.freeze({ corner: 'se', dx: 180, dy: -60 });   // the corner 
 const PICKER = Object.freeze({ width: 1180, height: 720 });
 const SETTLE_MS = 700;
 const NOW = Date.UTC(2026, 11, 9, 15, 0, 0);
-const COLORS = Object.freeze({ coder: '#15803D', opus: '#7C3AED', sonnet: '#2563EB', fable: '#E2620E' });
+// Each orb's own glass colour (lib/orb-identity.js), which its Needs you line's dot shows: three Fable orbs, three colours.
+const { PALETTE } = require('../../../lib/orb-identity.js');
+const COLORS = Object.freeze({ 'sampc-fable-1': PALETTE[0], 'sampc-fable-2': PALETTE[1], 'sampc-fable-3': PALETTE[2], 'sampc-sonnet-2': PALETTE[3], 'sampc-opus-2': PALETTE[4] });
 const ORANGE = [255, 138, 31];
 
 // A line as the Needs you list keeps it, then as the main orb's page shows it.
 function lineOf(fields, i, me = 'sam') {
   const r = needsLib.validateLine({ id: `line${i}`, at: NOW - i * 60000, ...fields });
   if (!r.ok) throw new Error(`The made-up line ${i} was refused: ${r.why}`);
-  return hubChat.lineView(r.line, { colorOf: orb => COLORS[String(orb).split('-')[1]] || '', me });
+  return hubChat.lineView(r.line, { colorOf: orb => COLORS[String(orb)] || '', me });
 }
 
 const MAIN_LINES = [
-  { kind: 'question', orb: 'sampc-coder-1', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which of the two price columns is the list price?' },
-  { kind: 'finished', orb: 'sampc-opus-1', orbName: 'Calendar: sync button', text: 'Calendar: sync button is done.', detail: 'The mock is ready.', data: { mock: 'mock.html' } },
-  { kind: 'finished', orb: 'sampc-sonnet-1', orbName: 'Owner report: email draft', text: 'Owner report: email draft is done.', detail: 'The draft is ready to read.', buttons: ['open-orb'] },
+  { kind: 'question', orb: 'sampc-fable-1', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which of the two price columns is the list price?' },
+  { kind: 'finished', orb: 'sampc-fable-2', orbName: 'Fable 2', text: 'Fable 2 is done.', detail: 'The mock is ready.', data: { mock: 'mock.html' } },
+  { kind: 'finished', orb: 'sampc-fable-3', orbName: 'Owner report: email draft', text: 'Owner report: email draft is done.', detail: 'The draft is ready to read.', buttons: ['open-orb'] },
 ];
 const ANSWER_LINES = [
   MAIN_LINES[0], MAIN_LINES[1],
   { kind: 'suggestion', orb: 'sampc-sonnet-2', orbName: 'Estimates: summary', from: 'Brady', fromColor: '#e3a6ff', text: 'Brady suggests a change to Estimates: summary.', detail: 'Put overhead and profit above tax.', buttons: ['yes', 'no', 'reword'] },
   { kind: 'overlap', orb: 'sampc-opus-2', orbName: 'Room scan: walls', from: 'Brady', fromColor: '#e3a6ff', text: 'Brady is already on the room scan.', detail: 'Brady is halfway through this, on step 2 of 6: wall fitting.', buttons: ['see-orb'] },
-  { kind: 'failed', orb: 'sampc-sonnet-1', orbName: 'Owner report: email draft', text: 'The tests are red, and 3 failed.', buttons: ['open-orb'] },
+  { kind: 'failed', orb: 'sampc-fable-3', orbName: 'Owner report: email draft', text: 'The tests are red, and 3 failed.', buttons: ['open-orb'] },
 ];
 const WORKSPACE_LINES = [MAIN_LINES[0], ANSWER_LINES[2], MAIN_LINES[1]];
 

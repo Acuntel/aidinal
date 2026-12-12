@@ -1,8 +1,9 @@
 // The viewer window and the orb's account menu, drawn from data. render(state) gives the viewer's inside for a helper
-// (its Plain words through web/plain.js, a read-only Terminal tab, how long it ran, what it touches and Stop), a
-// teammate's orb at rest (its name and its owner's dot), and a teammate's orb card in Plain only, with Suggest and Start
-// mine, or the Suggest box. accountPill, accountMenu and usageLines draw the orb's account from the orb.accounts and
-// orb.usage answers and draw nothing when those doors are absent; livePanel draws the orb as the Live on screen panel.
+// (its Plain words through web/plain.js, a read-only Terminal tab, its state chip, how long it ran, what it touches and
+// Stop), a teammate's orb at rest (its name, and its owner's name in their colour), and a teammate's orb card in Plain
+// only, with its owner's name, Suggest and Start mine, or the Suggest box. accountPill, accountMenu and usageLines draw
+// the orb's account from the orb.accounts and orb.usage answers and draw nothing when those doors are absent (orb.html
+// wires them through web/orb-account.js); livePanel draws the orb as the Live on screen panel.
 // The pages' own small pieces live here too, so the pages keep only their wiring: when the read-only Terminal reads
 // again (termNext), which control takes the keyboard back after a redraw (focusSelector), the account doors' answers
 // (accountAnswers), the account menu shown and hidden and its keys (menuShow, menuKey, menuMove), what a switch of
@@ -54,6 +55,13 @@
   // A small dot is always a person, in their own colour.
   const dot = c => `<span class="dot" style="background:${colorOf(c)}" aria-hidden="true"></span>`;
   const colorFor = (people, id) => { const p = list(people).find(x => isObj(x) && x.id === id); return p ? colorOf(p.color) : NO_COLOR; };
+  // A teammate's orb carries its owner's name in their own colour, a small chip beside its title (Sam, 2026-12-11).
+  const owner = (name, c) => `<span class="owner" style="--who:${colorOf(c)}">${esc(name)}</span>`;
+  // An orb's name, else its model's with the number its own computer gave it ("Opus 2"), else its model's.
+  const nameOf = (orb, model) => str(orb.name) || (model && Number.isInteger(orb.number) && orb.number > 0 ? `${model} ${orb.number}` : model);
+  // The state chip a page gives a helper's head row (lib/open-glass.js), drawn only for a tone it knows.
+  const CHIP_TONES = new Set(['working', 'needs', 'failed']);
+  const chipHtml = c => (isObj(c) && str(c.word) && CHIP_TONES.has(c.tone) ? `<span class="state-chip ${c.tone}">${esc(c.word)}</span>` : '');
   const count = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   const withCommas = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const minutesWord = n => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
@@ -118,7 +126,8 @@
     const kind = KIND_TITLE[v.kindWord] || KIND_TITLE.agent, orb = isObj(v.orb) ? v.orb : {}, touching = list(v.touching).filter(x => typeof x === 'string' && x);
     const terminal = s.tab === 'terminal';
     return [
-      `<header class="cap"><b class="name">${esc(kind)}</b><button type="button" class="rnd" data-act="close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></header>`,
+      `<header class="cap"><b class="name">${esc(kind)}</b><span class="end">${chipHtml(s.chip)}`,
+      `<button type="button" class="rnd" data-act="close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></span></header>`,
       tabs(s.tab),
       terminal ? `<p class="ro">${esc(WORDS.readOnly)}</p>` : `<div class="plain" id="plain">${satPlain(v, s.doneShown)}${touchLine(touching)}</div>`,
       `<p class="meta num${v.running ? ' run' : ''}">${esc(satMeta(v))}</p>`,
@@ -140,9 +149,11 @@
 
   function peerTag(s) {
     const person = isObj(s.person) ? s.person : {}, orb = isObj(s.orb) ? s.orb : {}, model = isObj(orb.model) ? str(orb.model.name) : '';
-    const line = [str(person.name), model, stateWord(orb, person)].filter(Boolean).join(' · '), tone = toneOf(orb);
-    const name = str(orb.name) || model, full = [name, line].filter(Boolean).map(s => s.replace(/[.\s]+$/, '') + '.').join(' ');
-    return `<div class="tag"><span title="${esc(full)}"><b>${esc(name)}</b><small${tone ? ` class="${tone}"` : ''}>${dot(person.color)}${esc(line)}</small></span></div>`;
+    const line = [model, stateWord(orb, person)].filter(Boolean).join(' · '), tone = toneOf(orb), who = str(person.name);
+    const name = nameOf(orb, model), whose = who ? `${who}'s orb` : 'A teammate\'s orb';
+    const full = [name, whose, line].filter(Boolean).map(x => x.replace(/[.\s]+$/, '') + '.').join(' ');
+    return `<div class="tag"><span title="${esc(full)}"><span class="tline"><b>${esc(name)}</b>${owner(who || 'Its owner', person.color)}</span>`
+      + `<small${tone ? ` class="${tone}"` : ''}>${esc(line)}</small></span></div>`;
   }
 
   function nowLine(view) {
@@ -156,9 +167,9 @@
     const model = isObj(orb.model) ? str(orb.model.name) : '', mins = count(orb.minutes), name = str(person.name) || 'Its owner';
     const done = list(view.done).filter(x => typeof x === 'string' && x).slice(-4);
     return [
-      `<article class="card"><header class="who">${dot(person.color)}<span>${esc(name)}</span><span class="lock">${esc(WORDS.viewOnly)}</span>`,
+      `<article class="card"><header class="who">${owner(name, person.color)}<span class="lock">${esc(WORDS.viewOnly)}</span>`,
       `<button type="button" class="rnd" data-act="close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></header>`,
-      `<h2 class="title">${esc(str(orb.name) || model)}</h2>`,
+      `<h2 class="title">${esc(nameOf(orb, model))}</h2>`,
       `<p class="meta num">${esc([model, stateWord(orb, person), mins ? `${mins} min` : ''].filter(Boolean).join(' · '))}</p>`,
       nowLine(view), str(view.say) ? `<p class="said${view.tone === 'waiting' ? ' needs' : ''}">${esc(view.say)}</p>` : '',
       done.length ? `<ul class="did">${done.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : '',
@@ -184,7 +195,7 @@
     return [
       `<article class="card suggest"><header class="top"><h2>${esc(`Suggest to ${name}`)}</h2>`,
       `<button type="button" class="rnd" data-act="suggest-close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></header>`,
-      `<p class="orbline"><canvas class="mini" id="miniGlass" aria-hidden="true"></canvas><b>${esc(str(orb.name))}</b>${esc([model, stateWord(orb, person)].filter(Boolean).map(x => ` · ${x}`).join(''))}</p>`,
+      `<p class="orbline"><canvas class="mini" id="miniGlass" aria-hidden="true"></canvas><b>${esc(nameOf(orb, model))}</b>${esc([model, stateWord(orb, person)].filter(Boolean).map(x => ` · ${x}`).join(''))}</p>`,
       `<label class="lab" for="words">${esc(WORDS.what)}</label><textarea class="words" id="words" rows="3"${sending ? ' readonly' : ''}>${esc(str(box.text))}</textarea>`,
       `<div class="acts">${str(s.hint) ? `<span class="hint">${esc(s.hint)}</span>` : ''}${button('send', sending ? WORDS.sending : `Send to ${name}`, sending ? ' class="primary" disabled' : ' class="primary"')}</div>`,
       str(box.why) ? `<p class="said needs">${esc(box.why)}</p>` : '', str(box.said) ? `<p class="said">${esc(box.said)}</p>` : '',

@@ -1,8 +1,8 @@
 'use strict';
 // The viewer window, teammates' orbs, the orb's account menu and Live on screen, rendered hidden (see
 // tools/render/harness.js). The doors answer made-up people and numbers; nothing real is read.
-//   sat-plain.png       a helper's viewer in Plain, a square of its water: what it was asked, its step, what it has
-//                       done, whose it is, Stop
+//   sat-plain.png       a helper's viewer in Plain, a square of dark glass with a thin edge and a soft glow in its
+//                       orb's colour and its Working chip: what it was asked, its step, what it has done, whose it is, Stop
 //   sat-rect.png        the same after a corner drag made it a rectangle (760 by 460 glass), laid out as a rectangle
 //   sat-small.png       the same at the smallest glass an open orb may have (340 by 260)
 //   sat-drag.png        a corner held: its L-shaped mark, while the drag goes to the shell once a frame
@@ -11,18 +11,18 @@
 //   sat-stop.png        what Stop answered for a helper that cannot be stopped alone, with what can be stopped instead
 //   sat-waiting.png     a helper whose orb waits on a menu: Stop says it cannot ask now, and offers the whole orb
 //   sat-unsent.png      the same while words wait unsent in the orb's prompt, which Stop's Enter would send
-//   peer.png            a teammate's orb at rest, with its owner's dot
-//   card.png            that orb's card in Plain only, with Suggest and Start mine
+//   peer.png            a teammate's orb at rest, in the colour its own computer gave it, its owner's name in their colour
+//   card.png            that orb's card in Plain only, with its owner's name, Suggest and Start mine
 //   suggest.png         the Suggest box, with what was sent earlier
 //   orb-account.png     the open orb with its account pill under the meter, and the talk hint
 //   orb-accounts.png    the account menu open over the orb, every account whole; also at 460 and 640, with five limits
 //   orb-limits.png      the same menu with its Limits open, each limit on its own line
 //   orb-switched-460.png  after a switch the menu has closed, and the orb's own line says what the switch did
-//   live.png            the orb as the Live on screen panel
+//   live.png            the orb as the Live on screen panel, its glass in the orb's own colour
 // Every line of words must sit inside its face (a round face's circle, a square face's rounded rectangle), nothing in
 // Plain may be cut off, and on a helper's face nothing may sit on anything else. The pages are also driven: an answer
-// that changes nothing changes nothing on screen, the keyboard keeps its place through a redraw, the water moves while it
-// works, clicks go through the see-through part (and not on a helper's square corners or its grips), a corner drag goes
+// that changes nothing changes nothing on screen, the keyboard keeps its place through a redraw, a helper's glow breathes
+// while it works (a teammate's water moves), clicks go through the see-through part (and not on a helper's square corners or its grips), a corner drag goes
 // to the shell at most once a frame, the glass and the Terminal follow a window the shell resized, the Terminal reads
 // once at a time and tries again after a refusal, Enter sends one suggestion, the account menu shows every account whole
 // each time it opens (after a look at its limits, and after a switch), the orb's page tells what waits unsent in Claude
@@ -67,7 +67,7 @@ const LEE = Object.freeze({ id: 'lee', name: 'Lee', color: '#e3a6ff', online: tr
 const PEOPLE = Object.freeze([{ id: 'pat', name: 'Pat', color: '#8ccbff' }, { id: 'lee', name: 'Lee', color: '#e3a6ff' }]);
 const LEE_ORB = Object.freeze({ id: 'lee_orb_1', name: 'Owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14, step: { n: 3, of: 5 },
   doing: 'Writing the Monday summary', done: ['Pulled last week\'s jobs and payments.', 'Drafted the layout of the email.'], touching: { files: ['reports/owner.ts'] } });
-const PEER = Object.freeze({ person: LEE, orb: LEE_ORB, color: '#7C3AED', me: { id: 'pat', name: 'Pat' },
+const PEER = Object.freeze({ person: LEE, orb: LEE_ORB, color: '#1fb895', me: { id: 'pat', name: 'Pat' },
   view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: LEE_ORB.done, say: '', tone: 'working' },
   sent: [{ text: 'Use the short job names in the table.', at: NOW - 40 * 60000 }, { text: 'Send it on Friday, not Monday.', at: NOW - 3 * 3600000 }] });
 
@@ -91,6 +91,8 @@ const STATUS = Object.freeze({ v: 2, id: 'pcone_orb_1', name: 'Estimates: room q
 const LIVE_STATUS = Object.freeze({ ...STATUS, name: 'Calendar: sync button', doing: 'Clicking Save on the calendar settings page' });
 const METER = Object.freeze({ v: 1, at: 1, model: 'Fable', tokens: { in: 48000, out: 210 } });
 const KEYS = Object.freeze({ engine: { talkKey: 'RightAlt' } });
+// The open orb's own colour and number, as views.state gives them (lib/orb-identity.js): Fable 2.
+const OWN = Object.freeze({ color: '#6e69f3', number: 2 });
 
 // Runs in the page before its own scripts, after the stand-in shell: the doors answer from the made-up answers given.
 // An answer is one value, a list given in turn (the last one again after), or { byFrom } for the read-only Terminal,
@@ -149,7 +151,7 @@ const check = (sel, glass) => '(' + wordsOutside.toString() + ')(' + JSON.string
 
 // Runs in the page: each two of a helper's face's parts that sit on each other (by more than half a px).
 function partsOverlap() {
-  const sels = ['.cap .name', '.views', '.cap .rnd', '.ro', '#plain', '#screen', '.meta', '.from', '.stoprow button', '.stopsay'];
+  const sels = ['.cap .name', '.views', '.cap .state-chip', '.cap .rnd', '.ro', '#plain', '#screen', '.meta', '.from', '.stoprow button', '.stopsay'];
   const boxes = sels.map(s => [s, document.querySelector('#face ' + s)]).filter(([, el]) => el && el.getClientRects().length).map(([s, el]) => [s, el.getBoundingClientRect()]);
   const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
   return boxes.flatMap(([s, a], i) => boxes.slice(i + 1).filter(([, b]) => meet(a, b)).map(([t]) => s + ' on ' + t));
@@ -174,6 +176,12 @@ async function lookSat(kit, page, name, sel = '#face > *') {
 // Whether a canvas's picture changes over STILL_MS: its water moves.
 const moves = sel => `(async () => { const c = document.querySelector(${JSON.stringify(sel)}); if (!c) return null; const a = c.toDataURL(); ` +
   `await new Promise(r => setTimeout(r, ${STILL_MS})); return a !== c.toDataURL(); })()`;
+// Whether a helper's glow changes over STILL_MS: it breathes.
+const BREATHES = `(async () => { const h = document.querySelector('#halo'), a = h.style.opacity; await new Promise(r => setTimeout(r, ${STILL_MS})); return a !== h.style.opacity; })()`;
+// An open glass's look: its edge, its glow, its water hidden, its chip (lib/open-glass.js).
+const OPEN_LOOK = "(() => { const f = getComputedStyle(document.querySelector('#face')), c = document.querySelector('#face .state-chip, #chip'); " +
+  "return { edge: f.borderTopColor, glow: getComputedStyle(document.querySelector('#halo')).boxShadow, water: getComputedStyle(document.querySelector('#water')).display, " +
+  "chip: c && !c.hidden ? c.textContent : '' }; })()";
 // The pointer moved over each point in turn, and what the page asked of viewer.through each time.
 const pointerAt = points => `(() => { for (const [x, y] of ${JSON.stringify(points)}) window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y })); ` +
   "return window.__render.calls.filter(c => c[1] === 'viewer.through').map(c => c[2] && c[2].on); })()";
@@ -195,7 +203,10 @@ async function satPlain(kit) {
   const shot = await lookSat(kit, page, 'sat-plain.png');
   const square = await page.js("(() => { const b = document.querySelector('#blob').getBoundingClientRect(), f = getComputedStyle(document.querySelector('#face')); " +
     "return { w: Math.round(b.width), h: Math.round(b.height), face: f.borderTopLeftRadius, grips: document.querySelectorAll('.grip').length }; })()");
-  if (square.w !== 440 || square.h !== 440 || square.face === '50%' || square.grips !== 4) kit.fail('The helper\'s viewer is not a 440 px square of water with four grips: ' + JSON.stringify(square));
+  if (square.w !== 440 || square.h !== 440 || square.face === '50%' || square.grips !== 4) kit.fail('The helper\'s viewer is not a 440 px square with four grips: ' + JSON.stringify(square));
+  // ID, 2026-12-11: no water band; the edge and the glow are its orb's own colour, and its state is a chip in its head row.
+  const own = await page.js(OPEN_LOOK);
+  if (own.edge !== 'rgb(37, 99, 235)' || !own.glow.includes('rgba(37, 99, 235,') || own.water !== 'none' || own.chip !== 'Working') kit.fail('The helper does not look like an open orb in its orb\'s colour: ' + JSON.stringify(own));
   await page.js("window.__stop = document.querySelector('[data-act=\"stop\"]'); window.__stop.focus(); true");
   await page.wait(2400);
   if (!(await page.js("document.querySelector('[data-act=\"stop\"]') === window.__stop && document.activeElement === window.__stop"))) {
@@ -203,12 +214,12 @@ async function satPlain(kit) {
   }
   await until(kit, page, "document.querySelector('.meta').textContent.includes('5 minutes')", 9000, 'The helper\'s viewer never showed the new minutes.');
   if (await page.js("(document.activeElement || {}).dataset ? document.activeElement.dataset.act : ''") !== 'stop') kit.fail('After the face was drawn again, the keyboard was not back on Stop.');
-  const moving = await page.js(moves('#water'));
-  if (!moving) kit.fail('The helper\'s water is a still frame while it runs.');
+  const moving = await page.js(BREATHES);
+  if (!moving) kit.fail('The helper\'s glow holds still while it runs.');
   await page.js("window.__render.emit('look', { jiggle: 0.4, openDepth: 0.3, reduceMotion: 'on' }); true");
   await page.wait(100);
-  const calm = !(await page.js(moves('#water')));
-  if (!calm) kit.fail('The helper\'s water kept moving with reduced motion on.');
+  const calm = !(await page.js(BREATHES));
+  if (!calm) kit.fail('The helper\'s glow kept breathing with reduced motion on.');
   // off the glass, on the top left grip, off again, on the square's corner (outside the old circle), off, in the middle
   const through = await page.js(pointerAt([[8, 8], [22, 22], [8, 8], [45, 45], [495, 495], [250, 250]]));
   if (JSON.stringify(through) !== '[true,false,true,false,true,false]') kit.fail('The helper\'s viewer did not let clicks through outside its square and grips only: ' + JSON.stringify(through));
@@ -316,15 +327,18 @@ async function satRefused(kit, name, view, why) {
 
 async function peerSmall(kit) {
   const small = await kit.open({ path: '/viewer?as=peer&test', ...FACE.peer, transparent: true, inject: [kit.shell({}), doors({ 'peer.state': { as: 'peer', ...PEER } })] });
-  await small.until("!!document.querySelector('.tag .dot')");
+  await small.until("!!document.querySelector('.tag .owner')");
   await small.wait(300);
   const shot = (await small.shot('peer.png')).file;
+  // Sam, 2026-12-11: a teammate's orb carries its owner's name in their colour beside its title.
+  const owner = await small.js("(o => ({ text: o.textContent, color: getComputedStyle(o).color }))(document.querySelector('.tag .tline .owner'))");
+  if (owner.text !== 'Lee' || owner.color !== 'rgb(227, 166, 255)') kit.fail('A teammate\'s orb does not carry its owner\'s name in their colour: ' + JSON.stringify(owner));
   const moving = await small.js(moves('#water'));
   if (!moving) kit.fail('A working teammate\'s orb is a still frame.');
   const through = await small.js(pointerAt([[3, 3], [115, 87], [3, 200], [115, 166]]));
   if (JSON.stringify(through) !== '[true,false,true,false]') kit.fail('A teammate\'s orb did not let clicks through off its glass and its name: ' + JSON.stringify(through));
   small.close();
-  return { name: 'peer', shot, moving, through };
+  return { name: 'peer', shot, moving, through, owner };
 }
 
 // Enter twice, and Enter held down, send one suggestion; Send waits and says so while it goes.
@@ -371,7 +385,7 @@ async function orbAt(kit, size, extra) {
   const w = openWindow(size);
   kit.route('GET /api/state', () => kit.state({ meter: METER, status: null, view: 'plain' }));
   const page = await kit.open({ path: '/orb?id=fable&open&test', width: w.width, height: w.height, transparent: true,
-    inject: [kit.shell({ glass: w.glass }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'people.colors': { people: PEOPLE }, 'views.meter': { meter: METER }, ...extra })] });
+    inject: [kit.shell({ glass: w.glass }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'people.colors': { people: PEOPLE }, 'views.meter': { meter: METER }, 'views.state': OWN, ...extra })] });
   await page.until("!document.body.classList.contains('small') && typeof term === 'object' && !!term");
   await page.js("window.__render.emit('status', Object.assign(" + JSON.stringify(STATUS) + ', { at: Date.now() + 600000 })); true');
   await page.until("!document.querySelector('#acct').hidden");
@@ -434,7 +448,7 @@ async function accounts(kit) {
   if (!/^Hold anywhere or hold Right Alt to talk$/.test(hint)) kit.fail('The open orb did not show the talk hint, it said: ' + hint);
   // The open square's head row: +, the name and the title on the left, the views in the middle, the buttons on the right.
   const caps = await page.js("[...document.querySelectorAll('.cap > *')].map(e => e.className + ':' + [...e.children].map(c => c.id).filter(Boolean).join('+')).join(',')");
-  if (caps !== 'lead:plus+full+otitle,views:vPlain+vTerm,acts:pin+mini+fold+close') kit.fail('The caps read ' + caps + ', not +, the name and the title, the views, then the star and the window buttons.');
+  if (caps !== 'lead:plus+full+otitle,state-chip working:,views:vPlain+vTerm,acts:pin+mini+fold+close') kit.fail('The caps read ' + caps + ', not +, the name and the title, the state chip, the views, then the star and the window buttons.');
   const pillDot = await page.js("getComputedStyle(document.querySelector('#acct .dot')).backgroundColor");
   if (pillDot !== 'rgb(140, 203, 255)') kit.fail('The account pill\'s dot is not its owner\'s colour: ' + pillDot);
   out.push({ name: 'orb-account', size: 540, hint, ...(await look(kit, page, 'orb-account.png', '#face .cap, #face .views, #face .plainwrap, #face .meter, #face .acct, #face .say')) });
@@ -461,7 +475,7 @@ async function accounts(kit) {
 // sends it: what the person types, dictates or clears in the Terminal, and Enter; nothing for keys that answer a menu
 // or for the terminal's own answers to a query; and Claude Code's end empties it.
 async function promptWiring(kit) {
-  const page = await orbAt(kit, 540, { 'views.state': { running: true, startedAt: 1 }, 'sat.prompt': { ok: true } });
+  const page = await orbAt(kit, 540, { 'views.state': { ...OWN, running: true, startedAt: 1 }, 'sat.prompt': { ok: true } });
   const told = "window.__render.calls.filter(c => c[1] === 'sat.prompt').map(c => c[2])";
   const status = over => "window.__render.emit('status', Object.assign(" + JSON.stringify({ ...STATUS, ...over }) + ', { at: Date.now() + 600000 })); true';
   const steps = [
@@ -494,7 +508,7 @@ async function promptWiring(kit) {
 async function livePanel(kit) {
   kit.route('GET /api/state', () => kit.state({ meter: METER, status: null, view: 'plain' }));
   const page = await kit.open({ path: '/orb?id=opus&test', ...PANEL, transparent: true,
-    inject: [kit.shell({ glass: 518 }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'live.stop': { ok: true, said: 'Covort pressed Esc.' } })] });
+    inject: [kit.shell({ glass: 518 }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'views.state': OWN, 'live.stop': { ok: true, said: 'Covort pressed Esc.' } })] });
   await page.until("typeof M === 'object' && !!M");
   const status = s => "window.__render.emit('status', Object.assign(" + JSON.stringify({ ...s, model: { id: 'opus', name: 'Opus' } }) + ', { at: Date.now() + 600000 })); true';
   await page.js(status(LIVE_STATUS));

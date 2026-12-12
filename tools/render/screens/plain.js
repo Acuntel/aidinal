@@ -15,6 +15,9 @@
 // says for a moment (tell) fits whole in its line, open at 460 and under the small orb.
 const W = require('../../../lib/water');
 const VOICE = require('./voice');
+// The orb's own colour and number (lib/orb-identity.js): Fable 1, in the palette's first colour, its drops in it too.
+const { OWN_SCRIPT, ownOf } = require('./orb-states.js');
+const OWN = ownOf(0, 1);
 
 const SIZES = Object.freeze([460, 540, 640]);
 const BENCH = Object.freeze({ frames: 300, warmup: 60, dragUntil: 240, jsMean: 6, jsP99: 12 });
@@ -55,7 +58,7 @@ const STATE_EXTRAS = Object.freeze({ meter: METER, status: null, view: 'plain' }
 const emitStatus = status => `window.__render.emit('status', Object.assign(${JSON.stringify(status)}, { at: Date.now() + 600000 })); true`;
 
 // Runs in the page: every line of words on the face, as the rectangles it is drawn in, that leaves the face (the open
-// glass inset by the water band, its corners rounded), every line Plain cuts off at its bottom, and lines that overlap.
+// glass, its corners rounded), every line Plain cuts off at its bottom, and lines that overlap.
 function wordsOutside() {
   const face = document.querySelector('#face').getBoundingClientRect(), round = parseFloat(getComputedStyle(document.querySelector('#face')).borderTopLeftRadius) || 0;
   const inFace = (x, y) => { const qx = Math.max(face.left + round - x, x - face.right + round, 0), qy = Math.max(face.top + round - y, y - face.bottom + round, 0);
@@ -91,7 +94,7 @@ const OPENED = "!document.body.classList.contains('small') && document.querySele
 
 // An open orb's page in a window of w (a square's or a rectangle's), with extra px of room on each side for its drops.
 async function openWin(kit, w, extra = 0, inject = []) {
-  const page = await kit.open({ path: '/orb?id=fable&open&test', width: w.width + 2 * extra, height: w.height + 2 * extra, transparent: true, inject: [kit.shell({ glass: w.glass }), ...inject] });
+  const page = await kit.open({ path: '/orb?id=fable&open&test' + OWN, width: w.width + 2 * extra, height: w.height + 2 * extra, transparent: true, inject: [kit.shell({ glass: w.glass }), OWN_SCRIPT, ...inject] });
   await page.until(OPENED);
   return page;
 }
@@ -304,7 +307,7 @@ async function toldSentences(kit, page, name) {
 
 // Drops round the small round orb: on circles round its glass, its window grown by the room they need.
 async function smallDrops(kit) {
-  const list = satellites(), page = await kit.open({ path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, transparent: true, inject: [kit.shell({}), DISPLAY] });
+  const list = satellites(), page = await kit.open({ path: '/orb?id=fable&test' + OWN, width: SMALL.width, height: SMALL.height, transparent: true, inject: [kit.shell({}), OWN_SCRIPT, DISPLAY] });
   await page.until("!!document.querySelector('#title') && document.querySelector('#title').textContent.length > 0");
   await page.js(emitStatus(withSats(WORKING)));
   await givePad(page, SMALL);

@@ -50,10 +50,12 @@ const PEER = { as: 'card', person: { id: 'lee', name: 'Lee', color: '#e3a6ff', o
   orb: { name: 'Romo: owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14 },
   view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: ['Pulled last week\'s jobs.'], say: '', tone: 'working' }, sent: [] };
 
-test('render draws a teammate\'s orb card in Plain only, with its owner\'s dot, Suggest and Start mine', () => {
+// Sam, 2026-12-11: a teammate's orb carries its owner's name in their own colour, as a small chip beside its title.
+const OWNER_CHIP = '<span class="owner" style="--who:#e3a6ff">Lee</span>';
+
+test('render draws a teammate\'s orb card in Plain only, with its owner\'s name in their colour, Suggest and Start mine', () => {
   const html = VIEW.render(PEER);
-  assert.match(html, /class="dot" style="background:#e3a6ff"/);
-  assert.match(html, /View only/);
+  assert.ok(html.includes(`<header class="who">${OWNER_CHIP}<span class="lock">View only</span>`), 'the owner\'s chip leads the card');
   assert.match(html, /Romo: owner report/);
   assert.match(html, /Opus · working · 14 min/);
   assert.match(html, /Step 3 of 5\. Writing the Monday summary\./);
@@ -61,17 +63,34 @@ test('render draws a teammate\'s orb card in Plain only, with its owner\'s dot, 
   assert.match(html, /data-act="start-mine"[^>]*>Start my own from this</);
   assert.match(html, /You can look and suggest\. Only Lee types into this orb\./);
   assert.doesNotMatch(html, /Terminal/);
+  assert.match(VIEW.render({ as: 'card', gone: true, say: 'Lee\'s orb is not on the map now.' }), /Lee&#39;s orb is not on the map now\./);
+  assert.ok(VIEW.render({ ...PEER, person: { ...PEER.person, color: 'red;background:url(x)' } }).includes('<span class="owner" style="--who:#9fb4ac">Lee</span>'), 'only a #rrggbb colour reaches a style');
+  assert.ok(VIEW.render({ ...PEER, person: { id: 'x', name: '' } }).includes('<span class="owner" style="--who:#9fb4ac">Its owner</span>'));
+});
+
+test('a teammate\'s orb at rest carries its owner\'s name in their colour beside its title, and its state under it', () => {
   const small = VIEW.render({ ...PEER, as: 'peer' });
-  assert.match(small, /class="dot" style="background:#e3a6ff"/);
-  assert.match(small, /<small class="working">.*Lee · Opus · working/);
+  assert.ok(small.includes(`<span class="tline"><b>Romo: owner report</b>${OWNER_CHIP}</span><small class="working">Opus · working</small>`));
+  assert.doesNotMatch(small, /class="dot"/, 'the owner is named, not only dotted');
   assert.doesNotMatch(small, /Suggest a change/);
-  assert.match(small, /<span title="Romo: owner report\. Lee · Opus · working\.">/, 'hovering a teammate\'s tag shows its whole title, as on your own orbs');
+  assert.match(small, /<span title="Romo: owner report\. Lee&#39;s orb\. Opus · working\.">/, 'hovering a teammate\'s tag shows its whole title and whose it is');
   const long = 'Rebuild the estimates tab around rooms and line items for the whole team';
   assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, name: long } }), new RegExp(`<span title="${long}\\.`), 'a long title is whole on hover');
-  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'question' } }), /<small class="needs">.*Lee · Opus · needs Lee/, 'its state lights its line, as on your own orbs');
-  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'done' } }), /<small>.*Lee · Opus · done/);
-  assert.match(VIEW.render({ as: 'card', gone: true, say: 'Lee\'s orb is not on the map now.' }), /Lee&#39;s orb is not on the map now\./);
-  assert.match(VIEW.render({ ...PEER, person: { ...PEER.person, color: 'red;background:url(x)' } }), /class="dot" style="background:#9fb4ac"/, 'only a #rrggbb colour reaches a style');
+  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'question' } }), /<small class="needs">Opus · needs Lee<\/small>/, 'its state lights its line, as on your own orbs');
+  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, state: 'done' } }), /<small>Opus · done<\/small>/);
+  const numbered = VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, name: '', number: 2 } });
+  assert.match(numbered, /<b>Opus 2<\/b>/, 'an orb nothing named is called by its model and the number its own computer gave it');
+  assert.match(VIEW.render({ ...PEER, as: 'peer', orb: { ...PEER.orb, name: '', number: 'x' } }), /<b>Opus<\/b>/);
+});
+
+test('a helper\'s head row shows the chip the page gives it before Close, and only a known chip', () => {
+  const working = VIEW.render({ as: 'sat', sat: SAT_VIEW, tab: 'plain', chip: { word: 'Working', tone: 'working' } });
+  assert.match(working, /<span class="end"><span class="state-chip working">Working<\/span><button type="button" class="rnd" data-act="close"/);
+  assert.match(VIEW.render({ as: 'sat', sat: SAT_VIEW, chip: { word: 'Failed', tone: 'failed' } }), /<span class="state-chip failed">Failed<\/span>/);
+  assert.match(VIEW.render({ as: 'sat', sat: SAT_VIEW, chip: { word: '<b>', tone: 'needs' } }), /<span class="state-chip needs">&lt;b&gt;<\/span>/);
+  for (const chip of [null, { word: 'Working', tone: 'red" onclick="x' }, { word: '', tone: 'working' }, 'Working']) {
+    assert.match(VIEW.render({ as: 'sat', sat: SAT_VIEW, chip }), /<span class="end"><button type="button" class="rnd" data-act="close"/, JSON.stringify(chip));
+  }
 });
 
 test('render draws the Suggest box with what was sent earlier', () => {
