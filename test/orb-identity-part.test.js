@@ -2,7 +2,8 @@
 // An orb's own colour and number on the status part's paths (parts/20-status.js): status.json, evt:status and the board
 // carry them, an orb with nothing to be named from is numbered from its first beat, and an orb brought back after a
 // restart is named again once by today's rules from its saved event lines. All on a fake ctx with temp folders
-// (test/fixtures/status-part/helpers.js): no window, no Claude Code, no real user folder.
+// (test/fixtures/status-part/helpers.js): no window, no Claude Code, no real user folder. Last, the main orb's own list
+// of orbs and Needs lines in each orb's colour and number, on the main orb's stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -97,4 +98,22 @@ test('an orb brought back with nothing in its saved lines to name it is numbered
   const rec = ownOrb(t, { number: 1, files: id => ({ 'status.json': { v: 2, id, name: 'Lead agent', touching: { project: 'restomo' }, local: {} } }) });
   t.beat(rec);
   assert.equal(H.statusOf(rec).name, 'Restomo');
+});
+
+// ---------- the main orb's list (hub.js), on its own stand-ins (test/fixtures/main-orb) ----------
+
+const MAIN = require('./fixtures/main-orb/stand-ins');
+
+test('each orb the main orb lists, and its Needs lines, wear the orb\'s own colour and number, the model\'s only without one', async t => {
+  const { S, hub } = MAIN.startMain(t);
+  S.orbs.set('fable#1', MAIN.orbRec('fable', 1, { color: '#7cc61d', number: 1 }));
+  S.orbs.set('fable#2', MAIN.orbRec('fable', 2, { color: '#ed4a78', number: 2 }));
+  S.orbs.set('sonnet#1', MAIN.orbRec('sonnet', 1));
+  const r = S.needs.add({ kind: 'finished', orb: 'desk1-fable-2', orbName: 'Fable 2', text: 'Fable 2 is done.' });
+  assert.ok(r.ok, r.why);
+  const looked = hub.look().map(o => [o.key, o.name, o.color, o.number]);
+  assert.deepEqual(looked, [['fable#1', 'Fable 1', '#7cc61d', 1], ['fable#2', 'Fable 2', '#ed4a78', 2], ['sonnet#1', 'Sonnet 1', '#2563EB', 0]]);
+  const state = await MAIN.hubDoor(S, 'hub.state');
+  assert.deepEqual(state.orbs.map(o => [o.key, o.color, o.number]), [['fable#1', '#7cc61d', 1], ['fable#2', '#ed4a78', 2], ['sonnet#1', '#2563EB', 0]]);
+  assert.equal(state.needs.find(l => l.text === 'Fable 2 is done.').color, '#ed4a78');
 });

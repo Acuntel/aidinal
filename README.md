@@ -44,7 +44,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File guard.ps1 -Check test/fixtur
 The phone page shows your orbs, Needs you and the chat with your main orb, and it is a remote: it is reached only inside your own tailnet.
 
 - Text any of your own orbs from its sheet, typed or dictated with the phone's keyboard. The words go in as that orb's next prompt, exactly as if typed at the computer, so the phone reaches whatever the orb can: the screen, through computer use, and every connector its Claude Code has. A message from the box at the bottom goes to the main orb. Words that start with `!` or `/`, an orb waiting for a key or a menu choice, and a teammate's orb stay on the computer.
-- Approve on the phone. While the guard's Approve window is open, it writes what the window shows, word for word, to `guard-asks/<id>.json` in Covort's data folder, and the phone shows it at the top of Needs you with who it goes to, the exact text, Deny and Approve. Tapping one writes `<id>.answer.json`; the window takes it within half a second and closes, and its files go, so a decision on either side clears the ask on both. Sends, spends, going live and the screen can be approved there; a change to Covort's own files, text too long to show whole, and text that holds a key or a password say to approve them on the computer, and Deny always works. Like the guard, this is a tripwire, not a lock: the guard asks before an orb writes into `guard-asks` or `phone.json`, but a program the person runs could still write there.
+- Approve on the phone. While the guard's Approve window is open, it writes what the window shows, word for word, to `guard-asks/<id>.json` in Covort's data folder, and the phone shows it at the top of Needs you with who it goes to, the exact text, Deny and Approve. Tapping one writes `<id>.answer.json`; the window takes it within half a second and closes, and its files go, so a decision on either side clears the ask on both. Computer use's sends and spends come the same way (see Computer use), each ask's dot in its orb's own colour. Sends, spends, going live and the screen can be approved there; a change to Covort's own files, text too long to show whole, and text that holds a key or a password say to approve them on the computer, and Deny always works. Like the guard, this is a tripwire, not a lock: the guard asks before an orb writes into `guard-asks` or `phone.json`, but a program the person runs could still write there.
 
 Settings, Devices, Connect your phone checks each step itself and shows only the next one:
 
@@ -66,7 +66,7 @@ tailscale serve --https=8443 off
 
 Every orb, the main orb included, can see and drive this computer, ported from the command tools of LocalFlow for Mac. Covort gives each one's Claude Code a small MCP server called computer, so its tools are `mcp__computer__screenshot` (any display, or a region of one), `click`, `move`, `drag`, `scroll`, `type`, `key`, `open_app`, `list_windows`, `focus_window`, `element_at` and `wait`. It never asks first. While an orb drives, it becomes the Live on screen panel in a corner, and the panel's Stop halts the action in flight at once, as Esc in the orb does.
 
-A click on a control named Send, Pay, Place order and the like, Enter or Space on such a control when it has the keyboard, Enter or a typed line break in a mail or chat app, in a field named for a send or on a browser's checkout page, ctrl+enter, alt+s in a mail app, a button with no name in a mail or chat app, a press Covort could not read in a mail or chat app or a browser, and Enter in a terminal wait for Approve: a line in the main orb's Needs you with the exact words and recipient when the screen names them, and nothing happens until someone presses Approve. This is a tripwire, not a lock. It reads the words on the screen, so a send drawn as a picture in an app it does not know as mail or chat, a form a plain Enter submits on a page whose title says nothing of paying, or a send it does not know, goes through, as the guard's own word lists can miss a command. `open_app` opens apps by name only, never a path or a script. Covort's own windows are never clicked or typed into, and nothing acts while any Approve waits. The mouse and keys go through one hidden Windows PowerShell helper (`lib/computer-input.ps1`), with no native add-on, so it runs the same on Arm64 and x64.
+A click on a control named Send, Pay, Place order and the like, Enter or Space on such a control when it has the keyboard, Enter or a typed line break in a mail or chat app, in a field named for a send or on a browser's checkout page, ctrl+enter, alt+s in a mail app, a button with no name in a mail or chat app, a press Covort could not read in a mail or chat app or a browser, and Enter in a terminal wait for Approve. It is one Approve in two places: a line in the main orb's Needs you, and the same ask on the phone, each with the orb in its own colour and the exact words, recipient and window when the screen names them. Approve or Deny on either side decides it and clears it from both, and nothing happens until someone presses Approve. This is a tripwire, not a lock. It reads the words on the screen, so a send drawn as a picture in an app it does not know as mail or chat, a form a plain Enter submits on a page whose title says nothing of paying, or a send it does not know, goes through, as the guard's own word lists can miss a command. `open_app` opens apps by name only, never a path or a script. Covort's own windows are never clicked or typed into, and nothing acts while any Approve waits. The mouse and keys go through one hidden Windows PowerShell helper (`lib/computer-input.ps1`), with no native add-on, so it runs the same on Arm64 and x64. The guard allows these twelve tools, so by default they skip its hook (`guard.mcpMatcher` sends every other MCP tool to it, including any other tool under the name computer); a settings file that still holds the old `mcp__.*` gets the new default.
 
 ## Map
 
@@ -128,7 +128,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/bg-output.js` | Where a shell's command and output are kept, and where a background task's output file is. |
 | `lib/board.js` | The team board, board.json, with one writer. |
 | `lib/computer-actions.js` | Computer use's actions as the input helper's small steps, with pauses an app keeps up with, and Stop between any two of them. |
-| `lib/computer-ask.js` | Computer use's Approve: a send or a spend waits as a line in Needs you until Approve or Deny. |
+| `lib/computer-ask.js` | Computer use's Approve: a send or a spend waits as one ask, a line in the main orb's Needs you and the same ask on the phone, until Approve or Deny on either. |
 | `lib/computer-capture.js` | Computer use's screenshot through Electron's desktopCapturer: a display at the model's size, or a region at its real pixels. |
 | `lib/computer-helper.js` | The main process's side of the input helper: one hidden PowerShell process, started on the first request and again after it ends. |
 | `lib/computer-input.ps1` | The input helper: the mouse and keys through SendInput, the control under a point through UI Automation, and the open windows, per-monitor DPI aware. |
@@ -260,7 +260,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/atomic-config.test.js` | Files that never end half written, and the per-computer config. |
 | `test/board.test.js` | The team board. |
 | `test/computer-actions.test.js` | Computer use's actions as small steps, and Stop between them. |
-| `test/computer-ask.test.js` | Computer use's Approve lines in Needs you. |
+| `test/computer-ask.test.js` | Computer use's Approve lines in Needs you, and the same ask on the phone decided from either side. |
 | `test/computer-capture.test.js` | The screenshot through a stand-in for Electron, and what is Covort's own. |
 | `test/computer-guard.test.js` | The guard lets the computer tools pass and still asks for other screen tools. |
 | `test/computer-helper.test.js` | The input helper, with a stand-in and the real one in its dry mode. |
@@ -307,7 +307,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-identity.test.js` | The palette measured in OKLab, the lowest free colour and number, and which prompts are too vague to name an orb. |
-| `test/orb-identity-part.test.js` | An orb's colour and number in status.json, its events and the board, its numbered name, and a restored orb named again. |
+| `test/orb-identity-part.test.js` | An orb's colour and number in status.json, its events, the board and the main orb's list, its numbered name, and a restored orb named again. |
 | `test/orb-answer.test.js` | An answer never names an orb, with every line built as the real hooks build it, and a new request after a question still moves it on. |
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
 | `test/open-glass.test.js` | An open orb's edge and glow in its own colour, the glow's breath and voice, its state chip and its head row's name. |
@@ -317,6 +317,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
 | `test/no-user-paths.test.js` | No user folder path in any tracked file. |
 | `test/paths.test.js` | Tools and folders found on any computer. |
+| `test/phone-colors.test.js` | Every orb on the phone in its own colour, its asks too, a teammate's with its owner's name, and an Approve never listed twice. |
 | `test/phone-connect.test.js` | Connect your phone: each step from what Tailscale says, the QR code row, and the part's buttons. |
 | `test/phone-offline.test.js` | The phone when the computer cannot be reached. |
 | `test/phone-server.test.js` | The phone's listener, its part and its page. |

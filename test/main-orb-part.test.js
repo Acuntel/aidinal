@@ -565,20 +565,6 @@ test('Needs lines carry the orb\'s name, a full sentence, their buttons and the 
   assert.equal(JSON.stringify(state).includes('"prompt"'), false, 'no line data reaches the page');
 });
 
-test('each orb the main orb lists, and its Needs lines, wear the orb\'s own colour and number, the model\'s only without one', async t => {
-  const { S, hub } = startMain(t);
-  S.orbs.set('fable#1', orbRec('fable', 1, { color: '#7cc61d', number: 1 }));
-  S.orbs.set('fable#2', orbRec('fable', 2, { color: '#ed4a78', number: 2 }));
-  S.orbs.set('sonnet#1', orbRec('sonnet', 1));
-  const r = S.needs.add({ kind: 'finished', orb: 'desk1-fable-2', orbName: 'Fable 2', text: 'Fable 2 is done.' });
-  assert.ok(r.ok, r.why);
-  const looked = hub.look().map(o => [o.key, o.name, o.color, o.number]);
-  assert.deepEqual(looked, [['fable#1', 'Fable 1', '#7cc61d', 1], ['fable#2', 'Fable 2', '#ed4a78', 2], ['sonnet#1', 'Sonnet 1', '#2563EB', 0]]);
-  const state = await hubDoor(S, 'hub.state');
-  assert.deepEqual(state.orbs.map(o => [o.key, o.color, o.number]), [['fable#1', '#7cc61d', 1], ['fable#2', '#ed4a78', 2], ['sonnet#1', '#2563EB', 0]]);
-  assert.equal(state.needs.find(l => l.text === 'Fable 2 is done.').color, '#ed4a78');
-});
-
 test('a free-text answer goes through ctx.needs with its words, and the page is told when the list changes', async t => {
   const { S, rec } = startMain(t);
   const calls = [];
