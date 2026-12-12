@@ -61,7 +61,7 @@ test('home.state: the main orb with its Needs you count and state, the sub orbs,
   assert.deepEqual(s.main, home.mainCard({ needsCount: 2, busy: true, open: true }));
   assert.deepEqual(s.subs.map(o => [o.key, o.name, o.model, o.color, o.word]), [['sonnet#1', 'Estimates', 'Sonnet', '#2563EB', 'Working']]);
   assert.deepEqual(s.entries.map(e => e.say), ['You are Sam, with 2 accounts on this computer.', 'Set the look, the keys and how orbs start.',
-    'This computer and 1 phone are linked.', 'You work in Restomo.']);
+    'This computer and 1 phone are linked.', 'You work in Restomo.', home.entries({}).find(e => e.id === 'context').say]);
 });
 
 test('home.state still answers when the main orb, Needs you, the accounts and the phone are not running', async () => {

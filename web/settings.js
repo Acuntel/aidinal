@@ -22,7 +22,8 @@
   const TITLES = Object.freeze({ settings: ['Settings', 'Covort settings'], commands: ['Commands', 'Covort commands'] });
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const HEX = /^#[0-9a-f]{6}$/i;
-  // The four groups the list on the left shows, as lib/settings-model.js GROUPS has them (a test holds the two equal):
+  const CONTEXT_SAY = 'What every orb is told, read from where it lives. It stays on this computer: it is never sent anywhere or shown on the phone.';
+  // The five groups the list on the left shows, as lib/settings-model.js GROUPS has them (a test holds the two equal):
   // a line under each name to scan by, the sentence at the top of its pane, and what an empty one says.
   const GROUPS = Object.freeze([
     { id: 'account', title: 'Account', hint: 'You and your sign-ins', say: 'Who you are, the accounts orbs sign in with, and what each one has used.',
@@ -33,7 +34,10 @@
       empty: 'There are no devices to show yet.' },
     { id: 'workspace', title: 'Workspace', hint: 'The space and its repo', say: 'The space new orbs join, and the private repo a team shares.',
       empty: 'No workspace is set up on this computer yet. Covort sets one up when you join a team.' },
+    { id: 'context', title: 'Context', hint: 'What every orb is told', say: CONTEXT_SAY, empty: 'There is nothing to show yet.' },
   ].map(g => Object.freeze(g)));
+  // The Context group's pane is drawn by web/context-page.js from its own doors, not from settings rows.
+  const CONTEXT = 'context';
   const GROUP_IDS = GROUPS.map(g => g.id);
   const FALLBACK_GROUP = 'preferences';
   const STEPS = Object.freeze({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 });
@@ -135,21 +139,23 @@
   }
 
   /**
-   * The settings view: the list of the four groups, and each group's pane with its sections, only the current one in
+   * The settings view: the list of the five groups, and each group's pane with its sections, only the current one in
    * view. A section whose group the page does not know is shown in Preferences.
    * @param {Array<{id: string, title: string, group?: string, say?: string, rows: object[]}>} sections
    * @param {object} [refused] as sectionsHtml takes it
-   * @param {string} [current] the group in view; Account when it is not one of the four
+   * @param {string} [current] the group in view; Account when it is not one of the five
+   * @param {Object<string, string>} [bodies] a group's pane drawn by its own view instead of from rows, by group id
    * @returns {string}
    */
-  function groupsHtml(sections, refused, current) {
+  function groupsHtml(sections, refused, current, bodies = {}) {
     const now = knownGroup(current);
     const list = (Array.isArray(sections) ? sections : []).filter(s => isPlain(s) && Array.isArray(s.rows));
     const panes = GROUPS.map(g => {
       const mine = list.filter(s => groupOf(s) === g.id);
+      const body = has(bodies, g.id) && typeof bodies[g.id] === 'string' ? bodies[g.id] : sectionsHtml(mine, refused, { level: 3, empty: g.empty });
       return `<section class="pane" role="tabpanel" id="g-${g.id}" aria-labelledby="t-${g.id}"${g.id === now ? '' : ' hidden'}>`
         + `<header class="pane-head"><h2 class="pane-title" id="h-${g.id}">${esc(g.title)}</h2><p class="pane-say">${esc(g.say)}</p></header>`
-        + `${sectionsHtml(mine, refused, { level: 3, empty: g.empty })}</section><!--/g-${g.id}-->`;
+        + `${body}</section><!--/g-${g.id}-->`;
     });
     return `<div class="split">${sideHtml(now)}<div class="panes">${panes.join('')}</div></div>`;
   }
@@ -191,6 +197,10 @@
     const typing = isField(active) ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     pane.innerHTML = html;
     if (data.section && !data.key && pane.querySelector) { focusOn(pane, `[data-section="${data.section}"]`); return; }
+    if (data.ctx && /^[a-f0-9]{12}$/.test(data.id || '') && /^\w+$/.test(data.ctx) && pane.querySelector) {
+      focusOn(pane, `[data-ctx="${data.ctx}"][data-id="${data.id}"]${/^(prev|next)$/.test(data.dir || '') ? `[data-dir="${data.dir}"]` : ''}`);
+      return;
+    }
     if (!data.key || !pane.querySelector) return;
     const again = pane.querySelector(`[data-key="${data.key}"]${data.index ? `[data-index="${data.index}"]` : ''}`);
     if (!again) return;
@@ -207,16 +217,39 @@
   // section is the group in view; anchor is a section a deep link asked to bring into view once it is drawn.
   function newPage(root, doc, shell) {
     const el = id => doc.getElementById(id);
-    return { root, doc, shell, panes: { settings: el('settings'), commands: el('commands') }, status: el('status'), title: el('title'),
+    return { root, doc, shell, panes: { settings: el('settings'), commands: el('commands') }, status: el('status'), title: el('title'), context: null,
       state: Object.freeze({ view: 'settings', section: GROUP_IDS[0], anchor: '', sections: [], commands: null, seq: 0, refused: Object.freeze({}) }) };
+  }
+
+  // web/context-page.js: required under Node, and loaded before this script in settings.html.
+  function contextApi() {
+    if (typeof require === 'function') { try { return require('./context-page'); } catch { return null; } }
+    const api = typeof globalThis === 'object' ? globalThis.AidinalContextPage : null;
+    return api && typeof api.createView === 'function' ? api : null;
+  }
+
+  // The Context group's list is read only while that group is in view: when it is chosen, opened at, or looked at again.
+  function loadContext(page) {
+    if (page.context && page.state.view === 'settings' && page.state.section === CONTEXT) page.context.load();
   }
 
   const update = (page, change) => { page.state = Object.freeze({ ...page.state, ...change }); };
   const rowOf = (page, key) => page.state.sections.flatMap(s => (Array.isArray(s.rows) ? s.rows : [])).find(r => r.key === key);
 
+  // A file open in Context keeps where its text was scrolled to through a redraw of the same part.
+  function keepReadingPlace(pane, draw) {
+    const find = () => (pane && typeof pane.querySelector === 'function' ? pane.querySelector('pre.text') : null);
+    const was = find();
+    const kept = was && was.scrollTop > 0 ? { label: was.getAttribute('aria-label'), top: was.scrollTop } : null;
+    draw();
+    const now = kept ? find() : null;
+    if (now && now.getAttribute('aria-label') === kept.label) now.scrollTop = kept.top;
+  }
+
   // Draws the settings view, then brings a deep link's section into view, once.
   function drawSettings(page) {
-    redraw(page.doc, page.panes.settings, groupsHtml(page.state.sections, page.state.refused, page.state.section));
+    const bodies = page.context ? { [CONTEXT]: page.context.html() } : {};
+    keepReadingPlace(page.panes.settings, () => redraw(page.doc, page.panes.settings, groupsHtml(page.state.sections, page.state.refused, page.state.section, bodies)));
     const anchor = page.state.anchor;
     if (!anchor) return;
     update(page, { anchor: '' });
@@ -231,6 +264,7 @@
     drawSettings(page);
     if (typeof page.root.scrollTo === 'function') page.root.scrollTo(0, 0);
     if (keyboard) focusOn(page.panes.settings, `[data-section="${id}"]`);
+    loadContext(page);
   }
 
   // Up and Left go to the group before, Down and Right to the next, round the ends; Home and End to the first and last.
@@ -266,6 +300,7 @@
     }
     const sections = await call(page, 'settings.sections');
     if (Array.isArray(sections)) { update(page, { sections }); drawSettings(page); } else say(page, errorOf(sections), 'error');
+    loadContext(page);
   }
 
   // A place names a group (section) and maybe a section in it (anchor); without one the page stays at its group.
@@ -315,6 +350,7 @@
   function onClick(page, e) {
     const tab = e.target && e.target.closest ? e.target.closest('[data-section]') : null;
     if (tab && tab.dataset && tab.dataset.section) { select(page, tab.dataset.section, false); return; }
+    if (page.context && page.context.onClick(e.target)) return;
     const target = e.target && e.target.closest ? e.target.closest('[data-key]') : null;
     if (!target || target.disabled) return;
     const key = target.dataset.key;
@@ -365,6 +401,8 @@
 
   function createPage(root, doc, shell) {
     const page = newPage(root, doc, shell);
+    const views = contextApi();
+    if (views) page.context = views.createView({ call: (name, payload) => call(page, name, payload), draw: () => drawSettings(page) });
     async function start() {
       wire(page);
       const answer = await call(page, 'settings.start');

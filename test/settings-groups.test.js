@@ -1,5 +1,5 @@
 'use strict';
-// Settings in four groups a person scans at once: Account, Preferences, Devices and Workspace. The model tags each
+// Settings in five groups a person scans at once: Account, Preferences, Devices, Workspace and Context. The model tags each
 // section with its group (lib/settings-model.js) and finds where a deep link lands; the parts put their sections in
 // their groups; the Devices group shows this computer, the phones and teammates' computers (lib/device-rows.js,
 // parts/65-devices.js); the settings.open door opens Settings at a group from the picker, the main orb or an orb; and
@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const model = require('../lib/settings-model');
 const configLib = require('../lib/config');
 
-const GROUP_IDS = ['account', 'preferences', 'devices', 'workspace'];
+const GROUP_IDS = ['account', 'preferences', 'devices', 'workspace', 'context'];
 const row = (key, extra = {}) => ({ key, label: 'A row', kind: 'shown', value: 'x', ...extra });
 
 function memoryModel() {
@@ -21,9 +21,9 @@ function memoryModel() {
 
 // ---------- the model ----------
 
-test('there are four groups, in the order the page lists them, each with a title and a full sentence', () => {
+test('there are five groups, in the order the page lists them, each with a title and a full sentence', () => {
   assert.deepEqual(model.GROUPS.map(g => g.id), GROUP_IDS);
-  assert.deepEqual(model.GROUPS.map(g => g.title), ['Account', 'Preferences', 'Devices', 'Workspace']);
+  assert.deepEqual(model.GROUPS.map(g => g.title), ['Account', 'Preferences', 'Devices', 'Workspace', 'Context']);
   for (const g of model.GROUPS) assert.match(g.say, /^[A-Z][^!—]*\.$/, g.id);
   assert.ok(Object.isFrozen(model.GROUPS) && model.GROUPS.every(Object.isFrozen));
 });
@@ -213,15 +213,15 @@ const PAGE_SECTIONS = Object.freeze([
 
 const paneOf = (html, id) => new RegExp(`<section class="pane" role="tabpanel" id="g-${id}"[^>]*>([\\s\\S]*?)</section><!--/g-${id}-->`).exec(html);
 
-test('the page knows the same four groups as the model, in the same order', () => {
+test('the page knows the same five groups as the model, in the same order', () => {
   assert.deepEqual(page.GROUPS.map(g => [g.id, g.title]), model.GROUPS.map(g => [g.id, g.title]));
   for (const g of page.GROUPS) assert.match(`${g.hint} ${g.empty}`, /^[A-Z][^!\u2014]*\.? [A-Z][^!\u2014]*\.$/, g.id);
 });
 
-test('groupsHtml draws a list of the four groups and every group\'s pane, with only the current one in view', () => {
+test('groupsHtml draws a list of the five groups and every group\'s pane, with only the current one in view', () => {
   const html = page.groupsHtml(PAGE_SECTIONS, {}, 'devices');
   const tabs = [...html.matchAll(/<button type="button" class="side-item" role="tab" id="t-(\w+)" aria-selected="(true|false)" aria-controls="g-\1" tabindex="(0|-1)" data-section="\1">/g)];
-  assert.deepEqual(tabs.map(m => [m[1], m[2], m[3]]), [['account', 'false', '-1'], ['preferences', 'false', '-1'], ['devices', 'true', '0'], ['workspace', 'false', '-1']]);
+  assert.deepEqual(tabs.map(m => [m[1], m[2], m[3]]), [['account', 'false', '-1'], ['preferences', 'false', '-1'], ['devices', 'true', '0'], ['workspace', 'false', '-1'], ['context', 'false', '-1']]);
   assert.match(html, /role="tablist" aria-orientation="vertical" aria-label="Settings sections"/);
   const devices = paneOf(html, 'devices');
   assert.ok(devices && !/hidden/.test(devices[0].slice(0, devices[0].indexOf('>'))), 'the current pane is in view');
@@ -308,10 +308,10 @@ test('the arrow keys, Home and End move along the list and the keyboard follows'
   press('ArrowRight', 'preferences');
   assert.equal(p.shown(), 'devices');
   press('ArrowUp', 'account');
-  assert.equal(p.shown(), 'workspace', 'up from the first goes round to the last');
-  press('Home', 'workspace');
+  assert.equal(p.shown(), 'context', 'up from the first goes round to the last');
+  press('Home', 'context');
   assert.equal(p.shown(), 'account');
   press('End', 'account');
-  assert.equal(p.shown(), 'workspace');
-  assert.equal(press('a', 'workspace').prevented, 0, 'other keys are left alone');
+  assert.equal(p.shown(), 'context');
+  assert.equal(press('a', 'context').prevented, 0, 'other keys are left alone');
 });
