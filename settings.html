@@ -138,6 +138,52 @@
   .status[data-shown="row"] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap; }
 
+  /* Context: what every orb is told. Each group is who reads it; each file is a row that opens in place to read. */
+  .pane .ctx-group:first-of-type { margin-top: 26px; }
+  .ctx-group + .ctx-group { margin-top: 44px; }
+  .ctx-group h3 { display: flex; align-items: center; gap: 10px; font: 400 19px/1.25 Georgia, serif; letter-spacing: -0.005em; color: #eef3f0; margin: 0 0 4px; }
+  .ctx-group h3 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; color: var(--group); }
+  .ctx-group h3 .count { margin-left: auto; font: 12px/1 Consolas, monospace; color: var(--soft); font-variant-numeric: tabular-nums; }
+  .ctx-group .group-say { margin-left: 28px; }
+  .ctx-group .empty { margin: 10px 0 0 28px; font-size: 13px; }
+  .ctx-list { list-style: none; margin: 8px 0 0; padding: 0; }
+  .ctx-item { border-bottom: 1px solid var(--line); }
+  .doc { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 14px; align-items: start; width: calc(100% + 20px); margin: 0 -10px;
+    padding: 11px 10px 12px; background: transparent; border: 0; border-radius: 10px; text-align: left; font: inherit; color: inherit;
+    transition: background-color .2s cubic-bezier(.16, 1, .3, 1), box-shadow .2s cubic-bezier(.16, 1, .3, 1); }
+  button.doc { cursor: pointer; }
+  button.doc:hover { background: #0f1615; }
+  .ctx-item.open > .doc { background: linear-gradient(180deg, #16201e, #111917); box-shadow: inset 0 0 0 1px var(--line); border-radius: 10px 10px 0 0; }
+  .chev { width: 12px; height: 12px; margin-top: 5px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: #74867f;
+    transition: transform .22s cubic-bezier(.16, 1, .3, 1), color .2s ease-out; }
+  button.doc:hover .chev { color: var(--text); }
+  .ctx-item.open .chev { transform: rotate(90deg); color: var(--mint); }
+  .missing .chev { color: #4f5f59; }
+  .doc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .doc-label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; font-size: 14.5px; color: var(--text); }
+  .doc-say { font-size: 12.75px; color: var(--soft); max-width: 58ch; }
+  .doc-where { font-size: 12px; color: #84968e; overflow-wrap: anywhere; }
+  .doc-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; padding-top: 2px; font-size: 12px; color: var(--soft); text-align: right; }
+  .doc-meta .num { font: 12px/1.2 Consolas, monospace; color: #9fb0a8; font-variant-numeric: tabular-nums; }
+  .missing .doc-label { color: #b9c6c0; }
+  .tag { font: 600 11px/1 'Segoe UI', sans-serif; color: #cfe0d6; border: 1px solid var(--edge); border-radius: 999px; padding: 3px 8px; }
+  .reader { width: calc(100% + 20px); margin: 0 -10px 14px; padding: 12px 14px 14px; background: #0c1211; border: 1px solid var(--line); border-top: 0;
+    border-radius: 0 0 12px 12px; box-shadow: 0 16px 30px -22px rgba(0, 0, 0, .95); animation: unfold .26s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes unfold { from { opacity: .3; clip-path: inset(0 0 70% 0); } to { opacity: 1; clip-path: inset(0); } }
+  .reader-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .btn.quiet { background: transparent; }
+  .reader-said { font-size: 12.75px; color: var(--soft); margin-left: 4px; }
+  .reader-said[data-tone="ok"] { color: var(--mint); }
+  .reader-said[data-tone="error"] { color: var(--refused); }
+  .reader-note { font-size: 12.5px; color: #c8d7cf; margin: 0 0 8px; }
+  .reader-wait { font-size: 13px; color: var(--soft); margin: 6px 0 2px; }
+  .text { margin: 0; max-height: min(58vh, 520px); overflow: auto; padding: 12px 14px; font: 13.5px/1.6 'Segoe UI', sans-serif; color: #d7e1dc;
+    white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: #080b0b; border: 1px solid #18211f; border-radius: 9px; }
+  .text .md-h { font: 400 15px/1.6 Georgia, serif; color: #f1f5f3; }
+  .text .masked { color: #8a9a93; background: #18211f; border-radius: 4px; padding: 0 3px; letter-spacing: .06em; }
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+  .pager .num { font: 12.5px/1 Consolas, monospace; color: var(--soft); font-variant-numeric: tabular-nums; }
+
   /* Narrower, a row's control goes under its words when they do not fit side by side. */
   @media (max-width: 780px) {
     .sheet { padding: 26px 24px 24px; }
@@ -160,10 +206,13 @@
     .sheet { padding: 22px 18px 20px; }
     .row { flex-wrap: wrap; gap: 10px; }
     .slider { width: 140px; }
+    .doc { grid-template-columns: 12px minmax(0, 1fr); row-gap: 6px; }
+    .doc-meta { grid-column: 2; flex-direction: row; align-items: baseline; gap: 10px; padding-top: 0; }
+    .ctx-group .group-say, .ctx-group .empty { margin-left: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .panel { animation: none; }
-    .switch, .knob, .tab, .opt, .field, .btn, .side-item, .side-name { transition: none; }
+    .panel, .reader { animation: none; }
+    .switch, .knob, .tab, .opt, .field, .btn, .side-item, .side-name, .doc, .chev { transition: none; }
   }
 </style>
 </head>
@@ -180,6 +229,7 @@
   <div id="commands" class="panel" hidden></div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
 </main>
+<script src="web/context-page.js"></script>
 <script src="web/settings.js"></script>
 </body>
 </html>

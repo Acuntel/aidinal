@@ -83,9 +83,12 @@ async function pick(h) {
     // The home leads with the main orb, from the real home.state door through the preload, and reaches Settings.
     const lead = await h.until(() => h.js(picker, "window.aidinal.call('home.state').then(s => s && s.main ? [s.main.name, s.entries.map(e => e.section).join(' ')].join(', ') : '')"),
       { what: 'the home to read its state' });
-    h.assert(lead === 'Main orb, account preferences devices workspace', `The home state was: ${lead}`);
+    h.assert(lead === 'Main orb, account preferences devices workspace context', `The home state was: ${lead}`);
     h.assert(await h.js(picker, "document.querySelector('#mainName').textContent") === 'Main orb', 'The home does not lead with the main orb.');
     h.note(`The home leads with ${lead}.`);
+    // What every orb is told is read only by the settings page: the home's own window is refused.
+    const told = await h.js(picker, "window.aidinal.call('context.list').then(r => (r && r.error) || 'answered')");
+    h.assert(told === 'The context.list door is not open to this window.', `The home was answered by context.list: ${told}`);
     await asksBeforeDownload(h, picker, ollama);
     await h.js(picker, `window.aidinal.pick(${JSON.stringify(MODEL)}); 1`);
     const rec = await h.until(() => [...ctx.orbs.values()].find(r => r.id === MODEL), { what: 'the picked orb' });

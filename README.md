@@ -23,7 +23,9 @@ npx electron .
 
 `aidinal.vbs` starts it without a console window, and `aidinal-quiet.vbs` starts it in the background with the orbs that were open. `watchdog.vbs` runs `watchdog.ps1` every five minutes with no window; `powershell -NoProfile -File watchdog.ps1 -Plan` prints what the watchdog would do, as JSON, and starts nothing.
 
-Settings and Commands are in the tray menu. Settings has four sections, listed on its left: Account, Preferences, Devices and Workspace. This computer's own settings are in `%APPDATA%\aidinal\config.json`, and orbs work in the Claude folder in your home folder unless Settings names another.
+Settings and Commands are in the tray menu. Settings has five sections, listed on its left: Account, Preferences, Devices, Workspace and Context. This computer's own settings are in `%APPDATA%\aidinal\config.json`, and orbs work in the Claude folder in your home folder unless Settings names another.
+
+Context shows what every orb is told, each file with where it lives and when it changed, kept apart by who reads it. Only you: your own `CLAUDE.md` in the `.claude` folder of your home folder (or wherever `CLAUDE_CONFIG_DIR` points), the files it pulls in with `@` lines, every rule file under its `rules` folder, Claude's memory for the folders orbs work in, and your Covort preferences in words. Where your orbs work: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.md` and `.claude/rules` in the folders orbs work in and the folders above them, then the projects right inside the work folder, each marked as in a repo or only on this computer. Everyone in a workspace: its shared rules, `workspace.json` and each person's notes list, from Covort's copy of the private repo. From Covort: the rules files it writes for orbs, the main orb and a workspace's orbs, and the newest context block an orb was given. It only reads: a file opens in place in parts, Open in editor and Show in folder hand it to Windows (Open in editor only for plain text kinds such as .md, .txt and .json, since Windows runs a script it is asked to open), and nothing it reads is sent anywhere, shown on the phone or written to a log. An @ line that points at a share on another computer is not followed. What looks like a key, a token or a password (a link's password too) is hidden in the view, which keeps it off a shared screen but is not a lock; the file itself is unchanged.
 
 ## Test
 
@@ -140,6 +142,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/computer-tools.js` | Computer use's tools as Claude Code sees them, each call's arguments checked, and what a call gives back. |
 | `lib/config.js` | This computer's own settings, config.json, with a default and a check for every key. |
 | `lib/context-block.js` | The small capped block every orb is given about the other orbs and its main orb. |
+| `lib/context-files.js` | What every orb is told, found where it lives for Settings, Context: your own files, the folders orbs work in, each workspace's shared files and Covort's own. |
+| `lib/context-text.js` | The words and text of Settings, Context: keys hidden, long files in parts, when a file changed, and the settings in words. |
 | `lib/copy.js` | The copy rules for words a model wrote, applied where they are shown: no em dashes, no exclamation marks, no emoji. |
 | `lib/device-rows.js` | The Devices rows in settings: this computer, and each teammate's computer online or offline. |
 | `lib/doctor.js` | The start gate, and `npm run doctor`: what orbs need on this computer, each in one sentence. |
@@ -182,7 +186,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/rules-file.js` | The rules files, style.md and hub.md, filled in from their placeholders. |
 | `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
 | `lib/satellite-model.js` | Every satellite as a water drop around its orb: its words, its colour and where it sits. |
-| `lib/settings-model.js` | The settings page's data, in sections that parts add, each in one of four groups. |
+| `lib/settings-model.js` | The settings page's data, in sections that parts add, each in one of five groups. |
 | `lib/short-reply.js` | Whether a prompt is a short reply such as "yes", "go ahead" or "hi", which keeps the task an orb works on and so its title, and the words of its own a prompt says. |
 | `lib/shortcuts.js` | The shortcuts file, and the key helper it writes for AutoHotkey. |
 | `lib/slots.js` | Keeps the person's own Claude Code setup in every sign-in slot. |
@@ -222,6 +226,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/60-phone.js` | The phone: its listener, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
+| `parts/72-context.js` | Settings, Context: the doors that list what every orb is told, read a file in parts, and open it or its folder, for the settings page only. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
 | `parts/82-computer.js` | Computer use: every orb's Claude Code gets the computer server, its calls run as that orb, and Stop halts them. |
@@ -232,6 +237,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | File | What it is |
 |---|---|
 | `web/` | Scripts and files the pages load. |
+| `web/context-page.js` | Settings, Context, drawn from data: each group of files, and a file opened in place with Open in editor and Show in folder. |
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away. |
@@ -268,6 +274,10 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/computer-seams.test.js` | Where computer use joins launch, main.js, the main orb, the Live part and the main orb's page. |
 | `test/computer-tools.test.js` | The computer tools' schemas, their arguments and their results. |
 | `test/context-overlap.test.js` | The context block, and who else touches what an orb changes. |
+| `test/context-files.test.js` | What every orb is told, found on a made-up computer in a temp folder. |
+| `test/context-page.test.js` | Settings, Context drawn from data, its clicks, and its place in the settings page. |
+| `test/context-part.test.js` | The context doors: open only to the settings page, keys hidden, nothing logged, nothing opened in the self-check. |
+| `test/context-text.test.js` | Keys hidden from a line, long files in parts, times and sizes in words, and the settings in words. |
 | `test/copy.test.js` | Every string the app shows keeps the copy rule. |
 | `test/doctor.test.js` | The start gate and npm run doctor. |
 | `test/fake-claude.test.js` | The fake Claude Code: its hooks, tool calls, files and terminal titles. |
@@ -326,7 +336,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/satellite-tools.test.js` | Satellites in the status, their transcripts, and how one is stopped. |
 | `test/seams.test.js` | Parts, doors, events, and main.js started under plain Node. |
 | `test/server.test.js` | The loopback server. |
-| `test/settings-groups.test.js` | Settings in four groups, the Devices rows, and the door that opens Settings at a section. |
+| `test/settings-groups.test.js` | Settings in five groups, the Devices rows, and the door that opens Settings at a section. |
 | `test/settings.test.js` | The settings page and its part. |
 | `test/short-reply.test.js` | Which prompts are short replies that keep an orb's task. |
 | `test/shortcuts-keys.test.js` | The shortcuts file and the orb's keys. |
@@ -390,8 +400,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
-| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings, the phone and the listening look. |
+| `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and its Context group, the phone, computer use's Approve lines and the listening look. |
 | `tools/render/screens/computer.js` | The main orb with computer use's Approve lines: a send in Outlook with its recipient and message, Enter in a chat, and a spend. |
+| `tools/render/screens/context.js` | Settings, Context at 900, 600 and 520 px from a made-up computer, a file open with a key hidden, and a long file on its second part. |
 | `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |

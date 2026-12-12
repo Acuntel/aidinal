@@ -1,15 +1,15 @@
 'use strict';
 // lib/home.js: what the Covort home shows. The main orb comes first, in its own card, with its Needs you count and one
-// button; the orbs now running are sub orbs, each with its model colour, name and state; four entries open Settings at
-// Account, Preferences, Devices and Workspace, through the settings.open door when it is there and answers, else
+// button; the orbs now running are sub orbs, each with its model colour, name and state; five entries open Settings at
+// Account, Preferences, Devices, Workspace and Context, through the settings.open door when it is there and answers, else
 // Settings at its top through the tray's Settings item.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const home = require('../lib/home');
 const { createDoors } = require('../lib/doors');
 
-test('the sections the home opens Settings at are account, preferences, devices and workspace', () => {
-  assert.deepEqual([...home.SECTIONS], ['account', 'preferences', 'devices', 'workspace']);
+test('the sections the home opens Settings at are account, preferences, devices, workspace and context', () => {
+  assert.deepEqual([...home.SECTIONS], ['account', 'preferences', 'devices', 'workspace', 'context']);
   assert.equal(home.MAIN_NAME, 'Main orb');
   assert.ok(Object.isFrozen(home.SECTIONS));
 });
@@ -70,16 +70,19 @@ test('sub orbs: anything without a key is left out, a long name is cut, and a li
   assert.ok(subs[0].name.endsWith('...'));
 });
 
-test('the entries: Account, Preferences, Devices and Workspace, each with one sentence from what is known', () => {
+test('the entries: Account, Preferences, Devices, Workspace and Context, each with one sentence from what is known', () => {
   const plain = home.entries({});
   assert.deepEqual(plain.map(e => [e.id, e.label, e.section]), [
     ['account', 'Account', 'account'], ['preferences', 'Preferences', 'preferences'], ['devices', 'Devices', 'devices'], ['workspace', 'Workspace', 'workspace'],
+    ['context', 'Context', 'context'],
   ]);
+  const CONTEXT_SAY = 'Read what every orb is told.';
   assert.deepEqual(plain.map(e => e.say), [
     'See who is signed in, each account as Yours or Pooled, and its usage.',
     'Set the look, the keys and how orbs start.',
     'See this computer, your phone and your teammates\' computers.',
     'Set up a workspace to share notes and orbs with your team.',
+    CONTEXT_SAY,
   ]);
   const known = home.entries({ person: { name: 'Sam' }, accounts: 2, phones: 1, workspaces: ['restomo', 'big-job'] });
   assert.deepEqual(known.map(e => e.say), [
@@ -87,9 +90,10 @@ test('the entries: Account, Preferences, Devices and Workspace, each with one se
     'Set the look, the keys and how orbs start.',
     'This computer and 1 phone are linked.',
     'You work in Restomo and Big Job.',
+    CONTEXT_SAY,
   ]);
   const one = home.entries({ person: { name: 'Brady' }, accounts: 1, phones: 3, workspaces: ['restomo'] });
-  assert.deepEqual(one.map(e => e.say).filter((s, i) => i !== 1), ['You are Brady, with 1 account on this computer.', 'This computer and 3 phones are linked.', 'You work in Restomo.']);
+  assert.deepEqual(one.map(e => e.say).filter((s, i) => i !== 1 && i !== 4), ['You are Brady, with 1 account on this computer.', 'This computer and 3 phones are linked.', 'You work in Restomo.']);
   const three = home.entries({ workspaces: ['a', 'b', 'c'] });
   assert.equal(three[3].say, 'You work in A, B and C.');
 });
@@ -108,7 +112,7 @@ test('the home state: the main orb first, then the sub orbs, the entries, the ne
   assert.equal(state.v, 1);
   assert.equal(state.main.name, 'Main orb');
   assert.deepEqual(state.subs.map(s => s.key), ['s#1']);
-  assert.equal(state.entries.length, 4);
+  assert.equal(state.entries.length, 5);
   assert.equal(state.newOrb, 'Start a new orb');
   assert.equal(state.settings, 'Settings');
   assert.deepEqual(home.homeState(undefined).subs, []);
