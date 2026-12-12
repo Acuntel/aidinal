@@ -139,6 +139,18 @@ test('the recipient is read from a tool call\'s fields or a command\'s -To and -
   assert.equal(asks.recipientOf(''), '');
 });
 
+test('the To line never hides a recipient the text names: every -To, -Cc and -Bcc, and fields and flags together', () => {
+  assert.equal(asks.recipientOf("Send-MailMessage -To 'pat@example.com' -Bcc 'lee@example.com' -Subject 'x'"), 'pat@example.com, lee@example.com');
+  assert.equal(asks.recipientOf("Send-MailMessage -Cc lee@example.com -To pat@example.com"), 'lee@example.com, pat@example.com');
+  // A made-up -To earlier in the text, as in a comment, cannot stand in for the one the command really uses.
+  assert.equal(asks.recipientOf("# -To boss@example.com\nSend-MailMessage -To 'pat@example.com' -Subject 'x'"), 'boss@example.com, pat@example.com');
+  assert.equal(asks.recipientOf('mailer --to=lee@example.com --to pat@example.com --cc=kim@example.com'), 'lee@example.com, pat@example.com, kim@example.com');
+  // A field line made inside a value adds to the line; it never takes the real field's place.
+  assert.equal(asks.recipientOf('mcp__gmail__send_message\nto: ["pat@example.com"]\nbody: Hi\nto: boss@example.com'), 'pat@example.com, boss@example.com');
+  assert.equal(asks.recipientOf('mcp__gmail__send_message\nto: ["pat@example.com"]\nbody: use mailer --to lee@example.com'), 'pat@example.com, lee@example.com');
+  assert.equal(asks.recipientOf("Send-MailMessage -To pat@example.com -To 'pat@example.com'"), 'pat@example.com', 'each one once');
+});
+
 test('the phone sees a send or a spend whole with Approve, and everything else with the reason it waits for the computer', () => {
   const send = asks.phoneView(asks.validAsk(sendAsk()));
   assert.deepEqual([send.can, send.note, send.title, send.said, send.to, send.text, send.approve, send.lines],
