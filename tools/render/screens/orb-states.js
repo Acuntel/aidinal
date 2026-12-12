@@ -15,7 +15,8 @@
 //                     a row: each edge in its colour, each glow in a light tone of it (lib/open-glass.js lightOf) that
 //                     stands clear of the dark desk
 // Small orbs stay round drops (SQ, 2026-12-11); open ones are squares or rectangles of dark glass with a thin edge and a
-// soft glow in the orb's own colour (ID, 2026-12-11). It reads back, from each page, the title shown, the whole title
+// soft glow in the orb's own colour (ID, 2026-12-11), their Plain a feed of what was asked and done for the state they
+// are in (PF1, 2026-12-12). It reads back, from each page, the title shown, the whole title
 // kept for hover and screen readers, the state look the page drew, and open, the chip, the name in the head row and the
 // edge's colour, and fails the run when any is wrong.
 const SMALL = Object.freeze({ width: 230, height: 204, gap: 16 });
@@ -24,6 +25,8 @@ const SQUARE = Object.freeze({ width: 420 + 48, height: 420 + 78, glass: 398 });
 const RECT = Object.freeze({ width: 640 + 70, height: 400 + 100, glass: 640 });
 // lib/orb-identity.js PALETTE: the colour of each slot, the first ones the most different.
 const { PALETTE } = require('../../../lib/orb-identity.js');
+// Each orb's Plain feed for its state (PF1): a long history, the working one at 4 of 7 with a workflow running.
+const FEED = require('../feed-sample.js');
 // [model id, state the status gives, the orb's title in live status, its palette slot, its number]
 const SHEET = Object.freeze([
   ['sonnet', 'idle', 'Owner report: email draft', 2, 1], ['fable', 'working', 'Estimates: room quantities', 0, 1], ['opus', 'done', 'Calendar: sync button', 4, 1],
@@ -61,8 +64,9 @@ const WANT = Object.freeze({ idle: '', working: 'working', done: 'needs', questi
 const BROUGHT_BACK = 'restored';
 const stateOf = state => (state === BROUGHT_BACK ? 'idle' : state);
 
-const statusOf = ([, state, name]) => ({ v: 2, id: 'x', name, state: stateOf(state), waiting: state === 'question' ? 'question' : null,
-  at: state === BROUGHT_BACK ? 0 : Date.now(), done: [], satellites: [], step: state === 'working' ? { n: 2, of: 5 } : null, minutes: state === 'working' ? 6 : 0,
+// An open orb's status comes after its Claude Code started (at in the future), so it shows Plain, its feed, not the terminal.
+const statusOf = ([, state, name], open = false) => ({ v: 2, id: 'x', name, state: stateOf(state), waiting: state === 'question' ? 'question' : null,
+  at: state === BROUGHT_BACK ? 0 : Date.now() + (open ? 600000 : 0), done: [], satellites: [], step: state === 'working' ? { n: 2, of: 5 } : null, minutes: state === 'working' ? 6 : 0,
   question: state === 'question' ? 'Which column is the list price?' : '' });
 
 // A row of orb pages, each with its own colour and number; open ones open themselves.
@@ -73,10 +77,11 @@ function sheetHtml(key, rows, win = SMALL, open = false, cols = rows.length) {
     '.row{display:flex;flex-wrap:wrap;width:' + cols * win.width + 'px;padding:' + SMALL.gap + 'px}iframe{width:' + win.width + 'px;height:' + win.height + 'px;border:0}</style></head><body><div class="row">' + frames + '</div></body></html>';
 }
 
-// Runs in the sheet: gives each orb its status, then its state word as the shell sends it.
+// Runs in the sheet: gives each orb its Plain feed and its status, then its state word as the shell sends it.
 function giveStates(rows) {
   document.querySelectorAll('iframe').forEach((f, i) => {
     const shell = f.contentWindow.__render, [, s] = rows[i].row, status = rows[i].status;
+    shell.emit('feed', rows[i].feed);
     shell.emit('status', status);
     if (s === 'listening') { shell.emit('state', 'working'); shell.emit('listening', true); shell.emit('word', [5, 8, 3]); }
     else shell.emit('state', s === 'question' || s === 'failed' ? 'waiting' : s === 'restored' ? 'idle' : s);
@@ -90,7 +95,9 @@ function readOrb(win) {
   return { title: t.textContent, full: d.querySelector('.tag span').title || '', glass: d.querySelector('#blob').getAttribute('aria-label') || '', look: d.body.dataset.look || '',
     cut: t.scrollWidth > t.clientWidth + 1, shown: getComputedStyle(d.querySelector('.tag')).display !== 'none' && t.getBoundingClientRect().height > 0,
     color: getComputedStyle(d.body).getPropertyValue('--glass').trim(), glow: getComputedStyle(d.body).getPropertyValue('--glow-rgb').trim(), name: d.querySelector('#full').textContent, head: d.querySelector('#otitle').textContent,
-    chip: chip.hidden ? '' : chip.textContent, edge: getComputedStyle(d.querySelector('#face')).borderTopColor, halo: Number(getComputedStyle(d.querySelector('#halo')).opacity) };
+    chip: chip.hidden ? '' : chip.textContent, edge: getComputedStyle(d.querySelector('#face')).borderTopColor, halo: Number(getComputedStyle(d.querySelector('#halo')).opacity),
+    feed: d.querySelectorAll('#plain .fd > *').length, statusWords: /It is working|It is done|It is ready for you/.test(d.querySelector('#plain').textContent),
+    drop: !d.querySelector('#plain .fd-now').hidden, plain: d.body.classList.contains('plain') };
 }
 
 // The chip an open orb shows for each state (lib/open-glass.js).
@@ -109,6 +116,8 @@ function problemsOf(rows, read, open = false) {
     if (!numbered || r.head !== head) out.push(who + ' heads its face ' + JSON.stringify([r.name, r.head]) + ', not its number and its title');
     if (r.chip !== CHIP[state]) out.push(who + ' shows the chip ' + JSON.stringify(r.chip) + ', not ' + JSON.stringify(CHIP[state]));
     if (r.edge !== rgbOf(color) || !(r.halo > 0.3)) out.push(who + ' has the edge ' + r.edge + ' and the glow ' + r.halo + ', not its own colour');
+    if (!r.plain || r.feed < 8 || r.statusWords) out.push(who + ' shows ' + (r.plain ? '' : 'its terminal, and ') + r.feed + ' lines of its feed' + (r.statusWords ? ' and a status word' : ''));
+    if (r.drop !== (state === 'working')) out.push(who + (r.drop ? ' shows the working drop' : ' shows no working drop'));
     return out;
   });
 }
@@ -119,7 +128,7 @@ async function sheet(kit, name, rows, open = false, cols = rows.length) {
   const win = open ? SQUARE : SMALL, inject = [kit.shell(open ? { glass: SQUARE.glass } : {}), OWN_SCRIPT], lines = Math.ceil(rows.length / cols);
   const page = await kit.open({ path: '/__render/sheet-' + name, width: cols * win.width + 2 * SMALL.gap, height: lines * win.height + 2 * SMALL.gap, inject });
   await page.until(DRAWN + (open ? " && !f.contentDocument.body.classList.contains('small'))" : ')'));
-  await page.js('(' + giveStates.toString() + ')(' + JSON.stringify(rows.map(row => ({ row, status: statusOf(row) }))) + ')');
+  await page.js('(' + giveStates.toString() + ')(' + JSON.stringify(rows.map(row => ({ row, status: statusOf(row, open), feed: FEED.part(FEED.feedFor(stateOf(row[1]))) }))) + ')');
   await page.wait(1200);
   const shot = await page.shot('states-' + name + '.png');
   const read = await page.js("[...document.querySelectorAll('iframe')].map(f => (" + readOrb.toString() + ')(f.contentWindow))');
@@ -134,7 +143,8 @@ async function openOrb(kit, row, file, win) {
   const page = await kit.open({ path: '/orb?id=' + row[0] + '&open&test' + ownOf(row[3], row[4]), width: win.width, height: win.height, transparent: true,
     inject: [kit.shell({ glass: win.glass }), OWN_SCRIPT] });
   await page.until("!document.body.classList.contains('small') && document.querySelector('#water').width > 0 && !!window.__render");
-  await page.js('window.__render.emit("status", ' + JSON.stringify(statusOf(row)) + '); window.__render.emit("state", ' + JSON.stringify(row[1]) + '); true');
+  await page.js(FEED.emitFeed(FEED.feedFor(stateOf(row[1]))));
+  await page.js('window.__render.emit("status", ' + JSON.stringify(statusOf(row, true)) + '); window.__render.emit("state", ' + JSON.stringify(row[1]) + '); true');
   await page.wait(900);
   const shot = await page.shot(file), read = await page.js('(' + readOrb.toString() + ')(window)');
   const after = row[1] === 'done' ? await page.js('(' + openedResult.toString() + ')(' + JSON.stringify(statusOf(row)) + ', ' + dragGlass.toString() + ')') : null;

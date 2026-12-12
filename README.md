@@ -81,7 +81,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `hub.js` | The main orb, Updates: its Needs you list and its chat, run one message at a time on its own account. |
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
 | `computer-mcp.js` | Computer use's MCP server, as an orb's Claude Code starts it over stdio; lib/computer-mcp.js does the work. |
-| `orb.html` | One orb in its own colour: a small round orb of water at rest, and opened, a square of dark glass with a thin edge and a soft glow in that colour around Plain and the real terminal, its state as a chip, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
+| `orb.html` | One orb in its own colour: a small round orb of water at rest, and opened, a square of dark glass with a thin edge and a soft glow in that colour around Plain (a feed of what you asked and what it did) and the real terminal, its state as a chip, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
 | `hub.html` | The main orb's page: Needs you and the chat inside its square of water, a rectangle when a corner is dragged, its size remembered. |
 | `app.html` | The Covort home: the main orb first, the running orbs as sub orbs, Settings and its sections, and Start a new orb with every model as a water drop. |
 | `viewer.html` | The read-only viewer: a helper's Plain and Terminal in a square of glass edged and lit in its orb's colour that a corner drag makes a rectangle, a teammate's small round orb with its owner's name and its card, and Suggest. |
@@ -148,6 +148,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/device-rows.js` | The Devices rows in settings: this computer, and each teammate's computer online or offline. |
 | `lib/doctor.js` | The start gate, and `npm run doctor`: what orbs need on this computer, each in one sentence. |
 | `lib/doors.js` | The doors between pages and the shell: named, open only to the window kinds they list, and capped at 64 KB. |
+| `lib/feed-keeper.js` | Each open orb's Plain feed for the status part: rebuilt after a restart, its turn summaries written, sent to its page. |
+| `lib/feed-words.js` | The Plain feed's words: a step in a few past-tense words, a helper's label, a turn's summary, never code or a path. |
 | `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
 | `lib/home.js` | What the Covort home shows: the main orb first, the running orbs as sub orbs, and the entries into Settings. |
 | `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
@@ -179,6 +181,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Covort was last seen. |
 | `lib/qr.js` | A QR code for a short text, such as the phone page's address, drawn as an SVG path. |
 | `lib/place.js` | Where an orb's window goes in each of its modes. |
+| `lib/plain-feed.js` | An orb's Plain feed: what you asked, its steps, plan, background work, questions and summaries, folded from its event lines. |
 | `lib/plain-model.js` | An orb's Plain face, built from its status and its meter. |
 | `lib/redact.js` | Keeps secrets, paths and code out of anything that leaves the computer. |
 | `lib/resize.js` | An open orb's glass resized from its corners, made bigger, smaller or square, and its size remembered. |
@@ -218,7 +221,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 |---|---|
 | `parts/` | Parts add to the app through ctx instead of editing main.js, and start in name order. |
 | `parts/.gitkeep` | Keeps the folder in git. |
-| `parts/20-status.js` | The status part: every orb's status, its satellites, Needs you lines, the board and the context block. |
+| `parts/20-status.js` | The status part: every orb's status, its satellites, its Plain feed, Needs you lines, the board and the context block. |
 | `parts/30-accounts.js` | Each orb's account, usage per model, and the offer of the next account when one runs out. |
 | `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
@@ -244,6 +247,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
 | `web/phone-icon-180.png` | The phone's home screen icon. |
 | `web/plain.js` | An orb's Plain face, drawn from data. |
+| `web/plain-feed.js` | The Plain feed drawn from data, kept in an orb's page as a history that follows its newest line, with the drop that jiggles while it works. |
 | `web/satellites.js` | The satellite drops' water, and a button over each drop, so it can be clicked and found by a screen reader. |
 | `web/settings.js` | The settings page and the Commands list, drawn from data. |
 | `web/viewer.js` | The viewer, the orb's account menu and the Live panel, drawn from data. |
@@ -281,6 +285,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/copy.test.js` | Every string the app shows keeps the copy rule. |
 | `test/doctor.test.js` | The start gate and npm run doctor. |
 | `test/fake-claude.test.js` | The fake Claude Code: its hooks, tool calls, files and terminal titles. |
+| `test/feed-keeper.test.js` | The Plain feed kept by the status part: sent to the page, its summaries written, and the same after a restart. |
+| `test/feed-words.test.js` | The Plain feed's words: steps in the past, labels, summaries and the measurement line. |
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
 | `test/git-sync.test.js` | The workspace repo kept in step. |
 | `test/guard-asks.test.js` | The guard's asks on the phone: written while its window is open, closed by the phone's answer, run without a window. |
@@ -326,6 +332,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/place-windows.test.js` | Where windows go, and the window factory. |
 | `test/qr.test.js` | The QR code against the standard's own numbers, read back by a reader of its own. |
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |
+| `test/plain-feed.test.js` | An orb's Plain feed folded from its event lines, and rebuilt from them. |
+| `test/plain-feed-page.test.js` | The Plain feed drawn, merged, made from a teammate's public view, and its drop. |
 | `test/plain-model.test.js` | An orb's Plain face. |
 | `test/preload.test.js` | Every channel preload.js uses is one main.js handles or sends. |
 | `test/product-name.test.js` | A person reads Covort everywhere, and every outside name keeps aidinal. |
@@ -402,6 +410,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
+| `tools/render/feed-sample.js` | A made-up Plain feed the screens draw: a long history, a plan at 4 of 7, a workflow, an agent done and a question. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and its Context group, the phone, computer use's Approve lines and the listening look. |
 | `tools/render/screens/computer.js` | The main orb with computer use's Approve lines: a send in Outlook with its recipient and message, Enter in a chat, and a spend. |
 | `tools/render/screens/context.js` | Settings, Context at 900, 600 and 520 px from a made-up computer, a file open with a key hidden, and a long file on its second part. |
@@ -410,7 +419,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
-| `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
+| `tools/render/screens/plain.js` | The orb's Plain feed at each size, scrolled back with Latest, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, the page after two refused changes, and Connect your phone at its certificates step and its QR code. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
 | `tools/render/screens/viewer.js` | The viewer: a helper's square, a rectangle and the smallest, a corner dragged and the window resized, its Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |

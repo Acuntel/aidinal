@@ -1,0 +1,304 @@
+// The Plain feed drawn from data: the items lib/plain-feed.js wire() gives (your own orb, in the orb and on your phone),
+// or fromStatus() of an orb's public status (a teammate's orb: never the words its owner typed). render(state) gives the
+// HTML: what you asked as one line, each step a short line with a dot (mint finished, orange failed, hollow running), a
+// plan as a row of real blocks with "4 of 7", background work in place, a question in orange with its choices, and each
+// turn's summary with the time and tokens it took. merge() takes a newer part of the feed (the event 'feed'). Nothing
+// here reads the page or the clock, so tests run it under Node; everything shown is escaped. In a page, createView()
+// keeps the feed in an element: it follows the newest line unless the person scrolled up (then a Latest pill brings it
+// back), and while the orb works a small drop of its own water (lib/water.js) jiggles at the foot beside the step it is
+// on (createLoader; under reduced motion it only swells). In a page this is window.AidinalPlainFeed.
+(function expose(root, build) {
+  'use strict';
+  const api = build();
+  const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
+  if (hasModule) module.exports = api;
+  if (!hasModule || typeof window === 'object') root.AidinalPlainFeed = api;
+}(typeof globalThis === 'object' ? globalThis : this, function build() {
+  'use strict';
+
+  const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
+  const MAX_ITEMS = 300;
+  const BLOCKS_MOST = 12;                 // a longer plan or workflow is drawn on 12 blocks
+  const DONE_SHOWN = 8;                   // a teammate's newest finished lines
+  const WORK_SHOWN = 4;                   // a teammate's newest finished helpers
+  const AT_END_PX = 12;                   // this close to the bottom still counts as following the newest line
+  const RUNNING = 'running';
+  const KIND_WORD = Object.freeze({ workflow: 'Workflow', agent: 'Agent' });
+  const END_WORD = Object.freeze({ done: 'done', failed: 'failed', stopped: 'stopped' });
+  const WORDS = Object.freeze({
+    restart: 'Restart Claude Code', restartSay: 'Start Claude Code in this orb again.', latest: 'Latest', latestSay: 'Go to the newest line',
+    choose: 'Choose an answer in the terminal.', answer: 'Answer in the box below.', plan: 'Plan', log: 'What it did',
+  });
+  const LOADER = Object.freeze({ diameter: 15, extent: 1.42, samples: 40, kick: 0.055, kickEveryMs: 1500, kickMoreMs: 1100, dprTop: 2 });
+
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const str = v => (typeof v === 'string' ? v : '');
+  const list = v => (Array.isArray(v) ? v : []);
+  const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  const esc = v => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, c => ESC[c]);
+  const isItem = i => isObj(i) && typeof i.id === 'string' && i.id !== '' && typeof i.k === 'string';
+  const dotOf = d => (['ok', 'bad', 'run'].includes(d) ? d : 'ok');
+  const stateDot = st => (st === RUNNING ? 'run' : st === 'done' ? 'ok' : 'bad');
+
+  // ---------- one item ----------
+
+  function blocksHtml(n, of) {
+    const total = num(of);
+    if (!total) return '';
+    const done = Math.min(num(n), total), shown = Math.min(total, BLOCKS_MOST), lit = Math.round((done / total) * shown);
+    const cells = Array.from({ length: shown }, (_, i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('');
+    return `<span class="fd-blocks" aria-hidden="true">${cells}</span><span class="fd-num">${done} of ${total}</span>`;
+  }
+
+  function askHtml(i, mine) {
+    const options = list(i.options).filter(o => typeof o === 'string' && o);
+    const opts = options.length ? `<ol class="fd-opts">${options.map(o => `<li>${esc(o)}</li>`).join('')}</ol>` : '';
+    const hint = i.open === true && mine ? `<p class="fd-hint">${esc(options.length ? WORDS.choose : WORDS.answer)}</p>` : '';
+    return `<div class="fd-ask${i.open === true ? ' open' : ''}"><p class="fd-q">${esc(i.text)}</p>${opts}${hint}</div>`;
+  }
+
+  // Running: its kind, its label and its blocks. Ended: how it ended in the same place ("Agent done: Review the diff").
+  function bgHtml(i) {
+    const ended = i.state !== RUNNING, label = str(i.label);
+    const kind = `${KIND_WORD[i.kind] || KIND_WORD.agent}${ended ? ` ${END_WORD[i.state] || END_WORD.done}` : ''}${ended && label ? ':' : ''}`;
+    return `<div class="fd-bg ${stateDot(i.state)}"><span class="fd-kind">${esc(kind)}</span>${label ? `<span class="fd-label">${esc(label)}</span>` : ''}${blocksHtml(i.n, i.of)}</div>`;
+  }
+
+  function endHtml(i) {
+    const text = str(i.text), meta = str(i.meta);
+    if (!text && !meta) return '';
+    return `<div class="fd-end ${dotOf(i.dot)}">${text ? `<p class="fd-sum">${esc(text)}</p>` : ''}${meta ? `<p class="fd-meta">${esc(meta)}</p>` : ''}</div>`;
+  }
+
+  const ITEM = Object.freeze({
+    you: (i, s) => (s.mine && str(i.text) ? `<p class="fd-you" title="${esc(i.text)}">${esc(i.text)}</p>` : ''),
+    step: i => (str(i.text) ? `<p class="fd-st ${dotOf(i.dot)}">${esc(i.text)}</p>` : ''),
+    plan: i => (num(i.of) ? `<div class="fd-plan"><span class="fd-label">${esc(str(i.title) || WORDS.plan)}</span>${blocksHtml(i.n, i.of)}</div>` : ''),
+    bg: i => bgHtml(i),
+    ask: (i, s) => (str(i.text) ? askHtml(i, s.mine) : ''),
+    end: i => endHtml(i),
+  });
+
+  /**
+   * The feed's HTML.
+   * @param {{items?: object[], mine?: boolean, ended?: boolean, skip?: string, empty?: string}} state items: wire items;
+   *   mine: your own orb, whose lines may show what you typed and how to answer; ended: Claude Code is not running after
+   *   it ran, so Restart shows; skip: the running step the drop at the foot stands for; empty: what an empty feed says
+   * @returns {string}
+   */
+  function render(state) {
+    const s = isObj(state) ? state : {};
+    const opts = { mine: s.mine === true };
+    const lines = list(s.items).filter(isItem).filter(i => i.id !== s.skip).map(i => (Object.hasOwn(ITEM, i.k) ? ITEM[i.k](i, opts) : '')).filter(Boolean);
+    const again = s.ended === true ? `<p class="fd-again"><button type="button" class="fd-restart" data-act="restart" title="${esc(WORDS.restartSay)}">${esc(WORDS.restart)}</button></p>` : '';
+    if (!lines.length && !again) return str(s.empty) ? `<p class="fd-empty">${esc(s.empty)}</p>` : '';
+    return lines.join('') + again;
+  }
+
+  // ---------- the feed's data ----------
+
+  /**
+   * The feed with a newer part of it: the part's items replace everything from the id it starts at, its running work
+   * lines replace theirs in place, and lines held here that are newer than the part stay at its end.
+   * @param {object[]} items what is held
+   * @param {{from?: string, items?: object[], live?: object[]}|object[]} part an event 'feed', or a whole feed
+   * @returns {object[]}
+   */
+  function merge(items, part) {
+    const have = list(items).filter(isItem);
+    const p = Array.isArray(part) ? { items: part, from: part.length ? part[0].id : '' } : isObj(part) ? part : {};
+    const incoming = list(p.items).filter(isItem);
+    if (!incoming.length) return Array.isArray(part) || isObj(part) ? [] : have;
+    const ids = new Set(incoming.map(i => i.id)), at = str(p.from) ? have.findIndex(i => i.id === p.from) : -1;
+    const lastT = incoming[incoming.length - 1].t;
+    const before = at >= 0 ? have.slice(0, at) : have.filter(i => i.t < incoming[0].t && !ids.has(i.id));
+    const after = have.filter(i => !ids.has(i.id) && i.t > lastT && !before.includes(i));
+    const live = new Map(list(p.live).filter(isItem).map(i => [i.id, i]));
+    return [...before, ...incoming, ...after].map(i => live.get(i.id) || i).slice(-MAX_ITEMS);
+  }
+
+  /**
+   * The step the feed is on now: its newest running step and its words, or null.
+   * @param {object[]} items
+   * @returns {{id: string, words: string}|null}
+   */
+  function nowOf(items) {
+    const all = list(items);
+    for (let i = all.length - 1; i >= 0; i -= 1) if (isItem(all[i]) && all[i].k === 'step' && all[i].dot === 'run') return { id: all[i].id, words: str(all[i].text) };
+    return null;
+  }
+
+  // Words of a public status that read as plain words: no path, no file, no code mark.
+  const plainOnly = t => { const s = str(t).replace(/\s+/g, ' ').trim(); return !s || /[\\/`{}<>|$]|\.[A-Za-z0-9]{1,5}\b|^\W/.test(s) ? '' : s; };
+  const helperLabel = say => plainOnly(str(say).replace(/^asking a helper:\s*/i, '')).replace(/^running a workflow$/i, '');
+
+  function workItems(sats) {
+    const work = list(sats).filter(x => isObj(x) && (x.kind === 'agent' || x.kind === 'workflow'));
+    const running = work.filter(x => x.state === RUNNING).map((x, i) => ({ id: `w${i}`, t: 0, k: 'bg', kind: x.kind, label: helperLabel(x.say), state: RUNNING, n: 0, of: 0 }));
+    const ended = work.filter(x => x.state !== RUNNING).slice(0, WORK_SHOWN).reverse().map((x, i) => {
+      const label = helperLabel(x.say);
+      return { id: `x${i}`, t: 0, k: 'step', dot: x.state === 'done' ? 'ok' : 'bad', text: `${KIND_WORD[x.kind]} ${END_WORD[x.state] || 'done'}${label ? `: ${label}` : ''}` };
+    });
+    return [...ended, ...running];
+  }
+
+  /**
+   * A feed from an orb's public status (lib/status.js publicView, as the mailbox or the phone carries a teammate's):
+   * what it finished, its plan, its helpers, what it does now, a question or a failure. Never the words its owner typed.
+   * @param {object} status
+   * @returns {object[]}
+   */
+  function fromStatus(status) {
+    const s = isObj(status) ? status : {};
+    const done = list(s.done).map(plainOnly).filter(Boolean).slice(-DONE_SHOWN).map((text, i) => ({ id: `d${i}`, t: 0, k: 'step', dot: 'ok', text }));
+    const step = isObj(s.step) && num(s.step.of) ? [{ id: 'p', t: 0, k: 'plan', title: '', n: Math.min(num(s.step.n), num(s.step.of)), of: num(s.step.of) }] : [];
+    const doing = s.state === 'working' && plainOnly(s.doing) ? [{ id: 'now', t: 0, k: 'step', dot: 'run', text: plainOnly(s.doing) }] : [];
+    const asked = str(s.question) && (s.waiting === 'question' || s.state === 'question')
+      ? [{ id: 'q', t: 0, k: 'ask', text: s.question, options: list(s.options).filter(o => typeof o === 'string'), open: true }] : [];
+    const failed = str(s.mainFailed) || (s.state === 'failed' ? str(s.failed) : '');
+    return [...done, ...step, ...workItems(s.satellites), ...doing, ...asked, ...(failed ? [{ id: 'f', t: 0, k: 'end', dot: 'bad', text: failed, meta: '' }] : [])];
+  }
+
+  /**
+   * Whether a scrolled box shows its end, so new lines should keep it there.
+   * @param {{scrollTop: number, clientHeight: number, scrollHeight: number}} box
+   * @returns {boolean}
+   */
+  const atEnd = box => !isObj(box) || num(box.scrollHeight) - num(box.clientHeight) - Number(box.scrollTop || 0) <= AT_END_PX;
+
+  // ---------- in a page ----------
+
+  /**
+   * The drop at the feed's foot: a small drop of the orb's own water that jiggles while the orb works, knocked gently now
+   * and then, in its own frame loop; under reduced motion it is drawn still and swells (a CSS animation). Its clock and
+   * frames are given, so tests run it under Node.
+   * @param {{canvas: object, water: object, color: Function, still: Function, jiggle: Function, raf: Function, caf: Function,
+   *   random?: Function, dpr?: Function}} deps
+   * @returns {{set: (on: boolean) => void, running: () => boolean}}
+   */
+  function createLoader(deps) {
+    const d = isObj(deps) ? deps : {};
+    if (!d.canvas || !isObj(d.water) || typeof d.raf !== 'function') throw new Error('The drop needs a canvas, the water and a frame clock.');
+    const water = d.water, g = d.canvas.getContext('2d'), angles = water.makeAngles(LOADER.samples), rnd = typeof d.random === 'function' ? d.random : Math.random;
+    let body = water.waterBody(), mode = 'off', frame = 0, stamp = 0, phase = 0, kickAt = 0;
+    const paint = paused => water.drawWater(g, body, { diameter: LOADER.diameter, extent: LOADER.extent, dpr: Math.min(typeof d.dpr === 'function' ? d.dpr() : 1, LOADER.dprTop),
+      phase, index: 0, color: d.color(), paused, angles });
+    function tick(t) {
+      if (mode !== 'move') { frame = 0; return; }
+      const dt = stamp ? Math.max(0, Math.min(2, (t - stamp) / 16.667)) : 1;
+      stamp = t; phase += dt / 60;
+      if (t >= kickAt) { body = water.disturb(body, rnd() * water.TAU, LOADER.kick * d.jiggle() / 0.4, {}); kickAt = t + LOADER.kickEveryMs + rnd() * LOADER.kickMoreMs; }
+      body = water.stepBody(body, { x: 0, y: 0 }, dt, { jiggle: d.jiggle() });
+      paint(false);
+      frame = d.raf(tick);
+    }
+    // off, still (reduced motion: drawn once, the swell is CSS) or move (its own frames)
+    function set(want) {
+      const calm = Boolean(d.still());
+      if (d.canvas.classList) d.canvas.classList.toggle('calm', calm);
+      const next = want !== true ? 'off' : calm ? 'still' : 'move';
+      if (next === mode) return;
+      mode = next;
+      if (frame && typeof d.caf === 'function') d.caf(frame);
+      frame = 0; stamp = 0;
+      if (mode === 'still') paint(true);
+      if (mode === 'move') frame = d.raf(tick);
+    }
+    return { set, running: () => Boolean(frame), mode: () => mode };
+  }
+
+  const STYLE_ID = 'fd-style';
+  const STYLE = [
+    '.fd{display:flex;flex-direction:column;max-width:74ch}',
+    '.fd p{margin:0}',
+    '.fd-faded{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px);mask-image:linear-gradient(to bottom,transparent 0,#000 18px)}',
+    '.fd-empty{margin:6px 0 0;color:#8fa59a}',
+    '.fd-you{position:relative;margin:14px 0 4px;color:#eef2ed;font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}',
+    '.fd-you:first-child{margin-top:0}',
+    '.fd-st,.fd-bg{position:relative;padding-left:14px;margin:1px 0 2px;color:#b8c8bf;font-size:calc(12px * var(--k, 1));line-height:1.36}',
+    '.fd-st::before,.fd-bg::before{content:"";position:absolute;left:2px;top:calc(.68em - 3px);width:6px;height:6px;border-radius:50%;box-sizing:border-box}',
+    '.fd-st.ok::before,.fd-bg.ok::before{background:#c2efd0}',
+    '.fd-st.bad::before,.fd-bg.bad::before{background:#ff8a1f}',
+    '.fd-st.run::before,.fd-bg.run::before{border:1.5px solid #c2efd0}',
+    '.fd-st.bad{color:#ffc79a}',
+    '.fd-plan,.fd-bg{display:flex;align-items:center;gap:5px;min-width:0}',
+    '.fd-plan{margin:5px 0 4px;color:#d5e0d9;font-size:calc(12px * var(--k, 1))}',
+    '.fd-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.fd-kind{flex:none;color:#9fb4ac}',
+    '.fd-bg .fd-label{color:#d5e0d9}',
+    '.fd-blocks{flex:none;display:flex;gap:2px;margin-left:auto;padding-left:8px}',
+    '.fd-blocks i{width:8px;height:6px;border-radius:1.5px;background:#26332e;box-shadow:inset 0 0 0 1px #34463e}',
+    '.fd-blocks i.on{background:#c2efd0;box-shadow:none}',
+    '.fd-num,.fd-meta{flex:none;font-family:Consolas,monospace;font-size:calc(10.5px * var(--k, 1));color:#9fb4ac;font-variant-numeric:tabular-nums}',
+    '.fd-ask{margin:6px 0 4px;color:#d5e0d9}',
+    '.fd-ask.open .fd-q{color:#ff8a1f}',
+    '.fd-opts{margin:3px 0 2px;padding-left:1.5em;color:#d5e0d9}',
+    '.fd-hint{margin-top:2px !important;color:#8fa59a;font-size:calc(11.5px * var(--k, 1))}',
+    '.fd-end{margin:6px 0 2px}',
+    '.fd-sum{color:#d5e0d9}',
+    '.fd-end.bad .fd-sum{color:#ff8a1f}',
+    '.fd-meta{margin-top:2px !important;color:#8fa59a}',
+    '.fd-again{margin:8px 0 4px !important}',
+    '.fd-restart{padding:3px 12px 4px;border-radius:11px;border:1px solid #3b5346;background:#1e3028;color:#eef2ed;font:inherit;cursor:pointer}',
+    '.fd-restart:hover{border-color:#fff}',
+    '.fd-now{display:flex;align-items:center;gap:6px;margin:3px 0 1px;min-height:22px;color:#b8c8bf;font-size:calc(12px * var(--k, 1))}',
+    '.fd-now[hidden]{display:none}',
+    '.fd-drop{flex:none;width:22px;height:22px;margin-left:-3px}',
+    '.fd-drop.calm{animation:fd-swell 2.4s ease-in-out infinite alternate}',
+    '@keyframes fd-swell{from{transform:scale(.9)}to{transform:scale(1.04)}}',
+    '.fd-doing{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.fd-latest{position:sticky;bottom:4px;display:flex;align-items:center;gap:6px;margin:6px auto 0;padding:3px 11px 4px;border-radius:11px;',
+    'border:1px solid #3b5346;background:#0e1513;color:#d5e0d9;font:11px/1.3 "Segoe UI",sans-serif;cursor:pointer;box-shadow:0 6px 14px -6px rgba(0,0,0,.7)}',
+    '.fd-latest::after{content:"";width:5px;height:5px;margin:-3px 1px 0 0;border:solid #9fb4ac;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}',
+    '.fd-latest:hover{border-color:#6f8f80;background:#142019}',
+    '.fd-latest[hidden]{display:none}',
+  ].join('');
+
+  /**
+   * Adds the feed's styles to a document once.
+   * @param {Document} doc
+   */
+  function style(doc) {
+    if (!doc || typeof doc.getElementById !== 'function' || typeof doc.createElement !== 'function' || !doc.head || doc.getElementById(STYLE_ID)) return;
+    const el = doc.createElement('style');
+    el.id = STYLE_ID; el.textContent = STYLE;
+    doc.head.append(el);
+  }
+
+  /**
+   * The feed kept in an element of the orb's page: take() a part or set() the whole, then draw() it. It follows the
+   * newest line unless the person scrolled up, and then shows Latest; while the orb works the drop at its foot jiggles.
+   * @param {{el: HTMLElement, doc: Document, water: object, still: Function, color: Function, jiggle: Function}} o
+   * @returns {{take: Function, set: Function, draw: Function, items: Function}}
+   */
+  function createView(o) {
+    const { el, doc } = o;
+    style(doc);
+    el.innerHTML = `<div class="fd" role="log" aria-label="${esc(WORDS.log)}"></div><div class="fd-now" hidden><canvas class="fd-drop" aria-hidden="true"></canvas>`
+      + `<span class="fd-doing"></span></div><button type="button" class="fd-latest" hidden title="${esc(WORDS.latestSay)}">${esc(WORDS.latest)}</button>`;
+    const box = el.querySelector('.fd'), nowEl = el.querySelector('.fd-now'), doing = el.querySelector('.fd-doing'), pill = el.querySelector('.fd-latest');
+    const win = doc.defaultView;
+    const loader = createLoader({ canvas: el.querySelector('.fd-drop'), water: o.water, color: o.color, still: o.still, jiggle: o.jiggle,
+      raf: cb => win.requestAnimationFrame(cb), caf: id => win.cancelAnimationFrame(id), dpr: () => win.devicePixelRatio || 1 });
+    let items = [], shown = null, follow = true;
+    // Scrolled at all, its top edge fades, so a line cut there reads as more above.
+    const edge = () => { if (el.classList) el.classList.toggle('fd-faded', el.scrollTop > 2); };
+    el.addEventListener('scroll', () => { follow = atEnd(el); pill.hidden = follow; edge(); });
+    pill.addEventListener('click', () => { follow = true; el.scrollTo({ top: el.scrollHeight, behavior: o.still() ? 'auto' : 'smooth' }); });
+    function draw(state) {
+      const s = isObj(state) ? state : {};
+      const now = s.working === true ? nowOf(items) : null;
+      const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty });
+      const keep = follow;
+      if (html !== shown) { box.innerHTML = html; shown = html; }
+      nowEl.hidden = s.working !== true; doing.textContent = now ? now.words : '';
+      loader.set(s.working === true && s.visible === true);
+      if (keep) el.scrollTop = el.scrollHeight;
+      pill.hidden = keep || atEnd(el);
+      edge();
+    }
+    return { take: part => { items = merge(items, part); }, set: all => { items = merge([], list(all)); }, draw, items: () => items };
+  }
+
+  return Object.freeze({ render, merge, nowOf, fromStatus, atEnd, createLoader, createView, style, esc, STYLE, WORDS, BLOCKS_MOST });
+}));

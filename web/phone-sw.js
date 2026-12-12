@@ -10,7 +10,7 @@ const VERSION = '__SHELL__';
 const CACHE_PREFIX = 'aidinal-phone-';
 const CACHE = CACHE_PREFIX + VERSION;
 const SHELL = Object.freeze(['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js',
-  '/x/phone-view.js', '/web/plain.js']);
+  '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js']);
 const FETCH_LIMIT_MS = 4000;
 const STATE_PATH = '/api/phone/state';
 const PASS_THROUGH = Object.freeze([/^\/api\/phone\/events$/, /^\/api\/phone\/mock\//]);

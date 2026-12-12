@@ -13,7 +13,7 @@
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
   const deps = {
     copy: need('AidinalCopy', '../lib/copy.js'), view: need('AidinalPhoneView', '../lib/phone-view.js'),
-    plainModel: need('AidinalPlainModel', '../lib/plain-model.js'), plainPage: need('AidinalPlainPage', './plain.js'),
+    plainModel: need('AidinalPlainModel', '../lib/plain-model.js'), plainPage: need('AidinalPlainPage', './plain.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js'),
   };
   if (!deps.copy || !deps.view) throw new Error('The phone page needs /x/copy.js and /x/phone-view.js, so load them first.');
   const api = build(deps);
@@ -22,7 +22,7 @@
   if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { copy, view: phoneView, plainModel, plainPage } = deps;
+  const { copy, view: phoneView, plainModel, plainPage, feedPage } = deps;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
   const PARTS = Object.freeze(['head', 'net', 'pair', 'orbs', 'needs', 'chat', 'composer', 'sheet']);
@@ -47,6 +47,7 @@
     deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', exactScreen: 'Exactly what it will do on the screen', leaves: 'Nothing leaves this computer until you approve.',
     tell: name => `Message ${name}`, told: 'Sent. It reaches the orb as its next prompt.', toldLater: 'Sent. It goes in as soon as the orb is ready.',
     keysWait: 'This orb is waiting for a key on the computer, so press it there.', pickWait: 'This orb is waiting for a choice in a menu, so pick it on the computer.',
+    feedEmpty: 'Nothing to show yet.',
   });
   const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key on the computer.',
     failed: 'It stopped.', done: 'Done.', idle: 'Ready.' });
@@ -262,7 +263,10 @@
     if (!orb) return `<p class="muted">${WORDS.orbGone}</p>`;
     // A teammate's orb names its owner in their colour here too, as its drop does; the words read "Brady's orb".
     const who = orb.own ? '' : `<span class="owner" style="--who:${colorOf(orb.color)}">${esc(plain(orb.ownerName) || WORDS.teammate)}</span>`;
-    const face = plainModel && plainPage ? plainPage.render({ view: plainModel.view(orb), ended: false, doneShown: DONE_SHOWN }) : '';
+    // Your own orb shows the newest part of its Plain feed; a teammate's, a feed made from its public view, never their words.
+    const items = orb.own === true ? list(orb.feed) : feedPage ? feedPage.fromStatus(orb) : [];
+    const face = feedPage ? feedPage.render({ items, mine: orb.own === true, empty: WORDS.feedEmpty })
+      : plainModel && plainPage ? plainPage.render({ view: plainModel.view(orb), ended: false, doneShown: DONE_SHOWN }) : '';
     // A dot of the orb's own glass, as its drop is drawn, so the sheet you text it from is plainly that orb.
     const glass = `<i class="glass-dot" style="--glass:${dropColor(orb)}" aria-hidden="true"></i>`;
     return `<p class="sheet-meta">${glass}${who}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>${tellHtml(orb, u, live)}`;
@@ -362,6 +366,7 @@
       space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
     };
     wire(p);
+    if (feedPage) feedPage.style(doc);
     registerWorker(win);
     paint(p);
     readSeen(win).then(at => { p.lastOkAt = Math.max(p.lastOkAt, at); return load(p); });
@@ -389,14 +394,22 @@
       if (typingIn && p.el[k].contains(typingIn)) { p.deferred = true; continue; }
       const box = BOXES[k];
       const said = box ? draftIn(p, box) : null;
+      const feedBox = p.el[k].querySelector('.plain'), follow = !feedBox || !feedPage || feedPage.atEnd(feedBox);
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
       if (said !== null) restoreDraft(p, box, said);
+      followFeed(p.el[k], follow, feedBox ? feedBox.scrollTop : 0);
       if (k === 'orbs' || k === 'net') drawAll(p);
     }
     p.app.dataset.mode = p.ui.mode;
     p.doc.body.classList.toggle('has-sheet', Boolean(p.ui.sheet));
     loop(p);
+  }
+
+  // An orb's feed in its sheet follows the newest line, unless the person had scrolled up in it before it was written again.
+  function followFeed(part, follow, top) {
+    const feedBox = part.querySelector('.plain');
+    if (feedBox) feedBox.scrollTop = follow ? feedBox.scrollHeight : top;
   }
 
   // A message box is written again with its part, so it is always found afresh: the one on the page now. The main
