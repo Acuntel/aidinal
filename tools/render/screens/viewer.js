@@ -28,6 +28,8 @@
 // each time it opens (after a look at its limits, and after a switch), the orb's page tells what waits unsent in Claude
 // Code's prompt, and the Live panel keeps its Stop while its words change.
 
+const { PALETTE } = require('../../../lib/orb-identity.js');
+
 const NOW = Date.UTC(2026, 11, 9, 14, 30);
 const FACE = Object.freeze({ sat: { width: 500, height: 500 }, peer: { width: 230, height: 204 }, card: { width: 380, height: 440 } });
 // A helper's window is its glass and 30 px of see-through room on each side (lib/viewer-drag.js PAD).
@@ -38,15 +40,16 @@ const openWindow = size => ({ width: size + 48, height: size + 78, glass: size -
 const PANEL = Object.freeze({ width: 300, height: 96 });
 const STILL_MS = 250;                    // two looks at a canvas this far apart differ only if its water moves
 
+// A helper takes its orb's own colour (lib/orb-identity.js): both of these belong to Estimates, this computer's first orb.
 const AGENT = Object.freeze({
   as: 'sat', id: 'a2', kind: 'agent', kindWord: 'agent', state: 'running', running: true, label: 'An agent is running.', heading: 'Check the tax table against the price book.',
   minutes: 4, model: 'Sonnet', step: { n: 2, of: 4, label: 'Step 2 of 4' }, done: ['Read the tax table.', 'Listed the 14 items with a tax code.'],
-  touching: ['estimates/tax.ts', 'estimates/price-book.ts'], orb: { name: 'Estimates: room quantities', model: 'Fable' }, color: '#2563EB', glow: 'working',
+  touching: ['estimates/tax.ts', 'estimates/price-book.ts'], orb: { name: 'Estimates: room quantities', model: 'Fable' }, color: PALETTE[0], glow: 'working',
   stop: { how: 'ask-orb', say: 'Stop asks the orb to end this background task and leave the rest running.', offer: [] }, terminal: 'transcript',
 });
 const SHELL = Object.freeze({
   ...AGENT, id: 'toolu_bg1', kind: 'shell', kindWord: 'shell', label: 'A shell is running.', heading: 'Run the build and the page tests.', minutes: 3, model: '',
-  step: null, done: [], touching: ['apps/web/build.ts'], color: '#E2620E', terminal: 'live',
+  step: null, done: [], touching: ['apps/web/build.ts'], terminal: 'live',
 });
 const WAITING = 'The orb is waiting for an answer, so Stop cannot ask it now. Answer it in the orb, or stop the whole orb.';
 const SHELL_WAITING = Object.freeze({ ...SHELL, stop: { how: 'waiting', say: 'The orb is waiting for an answer, so Stop cannot ask it now.', offer: [{ kind: 'orb', id: 'pcone_orb_1' }] } });
@@ -92,7 +95,7 @@ const LIVE_STATUS = Object.freeze({ ...STATUS, name: 'Calendar: sync button', do
 const METER = Object.freeze({ v: 1, at: 1, model: 'Fable', tokens: { in: 48000, out: 210 } });
 const KEYS = Object.freeze({ engine: { talkKey: 'RightAlt' } });
 // The open orb's own colour and number, as views.state gives them (lib/orb-identity.js): Fable 2.
-const OWN = Object.freeze({ color: '#6e69f3', number: 2 });
+const OWN = Object.freeze({ color: PALETTE[1], number: 2 });
 
 // Runs in the page before its own scripts, after the stand-in shell: the doors answer from the made-up answers given.
 // An answer is one value, a list given in turn (the last one again after), or { byFrom } for the read-only Terminal,
@@ -204,9 +207,12 @@ async function satPlain(kit) {
   const square = await page.js("(() => { const b = document.querySelector('#blob').getBoundingClientRect(), f = getComputedStyle(document.querySelector('#face')); " +
     "return { w: Math.round(b.width), h: Math.round(b.height), face: f.borderTopLeftRadius, grips: document.querySelectorAll('.grip').length }; })()");
   if (square.w !== 440 || square.h !== 440 || square.face === '50%' || square.grips !== 4) kit.fail('The helper\'s viewer is not a 440 px square with four grips: ' + JSON.stringify(square));
-  // ID, 2026-12-11: no water band; the edge and the glow are its orb's own colour, and its state is a chip in its head row.
+  // ID, 2026-12-11: no water band; the edge is its orb's own colour and the glow a light tone of it
+  // (lib/open-glass.js lightOf), and its state is a chip in its head row.
   const own = await page.js(OPEN_LOOK);
-  if (own.edge !== 'rgb(37, 99, 235)' || !own.glow.includes('rgba(37, 99, 235,') || own.water !== 'none' || own.chip !== 'Working') kit.fail('The helper does not look like an open orb in its orb\'s colour: ' + JSON.stringify(own));
+  const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+  const edge = rgbOf(AGENT.color), glow = rgbOf(require('../../../lib/open-glass.js').lightOf(AGENT.color));
+  if (own.edge !== 'rgb(' + edge + ')' || !own.glow.includes('rgba(' + glow + ',') || own.water !== 'none' || own.chip !== 'Working') kit.fail('The helper does not look like an open orb in its orb\'s colour: ' + JSON.stringify(own));
   await page.js("window.__stop = document.querySelector('[data-act=\"stop\"]'); window.__stop.focus(); true");
   await page.wait(2400);
   if (!(await page.js("document.querySelector('[data-act=\"stop\"]') === window.__stop && document.activeElement === window.__stop"))) {

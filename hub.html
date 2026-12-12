@@ -54,7 +54,7 @@
      space sits under the name until the glass is wide enough to hold them in one row */
   .head { flex:none; display:grid; grid-template-columns:22px minmax(0, 1fr) 22px; grid-template-areas:"home title hide" "where where where"; align-items:center;
           column-gap:10px; row-gap:8px; padding-bottom:14px; cursor:grab; }
-  .title { grid-area:title; min-width:0; margin:0; text-align:center; font:normal 21px/1.1 Georgia,serif; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .title { grid-area:title; min-width:0; margin:0; text-align:center; font:normal 21px/1.1 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .where { grid-area:where; min-width:0; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
   @container inner (min-width: 540px) {
     .head { grid-template-columns:22px auto minmax(0, 1fr) 22px; grid-template-areas:"home title where hide"; column-gap:14px; }

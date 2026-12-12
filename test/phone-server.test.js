@@ -711,12 +711,19 @@ test('each orb shows its count under its name, and its label says the whole sent
 
 test('a teammate\'s orb on the phone carries its owner\'s name in their colour, your own carry none, and each drop is the orb\'s own glass', () => {
   const out = page.render(deepFreeze(onlineUi(madeUpState()))).orbs;
-  assert.match(out, /<li class="orb is-working theirs">[^]*?<\/button><span class="owner" style="--who:#e3a6ff" aria-hidden="true">Brady<\/span><span class="name">Owner report<\/span>/);
+  assert.match(out, /<li class="orb is-working theirs">[^]*?<\/button><span class="name">Owner report<\/span><span class="owner" style="--who:#e3a6ff" aria-hidden="true">Brady<\/span>/,
+    'after its name for the order it is read in; phone.html sets it on the drop\'s glass');
   assert.equal((out.match(/class="owner"/g) || []).length, 1, 'only the teammate\'s orb is labelled');
   assert.doesNotMatch(out, /class="who"/, 'a name, not only a dot');
   assert.match(out, /aria-label="Owner report\. Brady&#39;s orb\. Working\."/);
   const odd = page.render(deepFreeze(onlineUi(madeUpState({ peers: [{ id: 'b1', owner: 'brady', ownerName: '', name: 'Owner report', workspace: 'restomo', state: 'idle', model: { id: 'sonnet', name: 'Sonnet' }, at: 1 }], colors: {} })))).orbs;
   assert.match(odd, /<span class="owner" style="--who:#8fa59a" aria-hidden="true">brady<\/span>/, 'no name or colour known: their id, in the plain colour');
+  const state = madeUpState(), brady = state.orbs.find(o => !o.own);
+  const theirs = page.render(deepFreeze(onlineUi(state, { sheet: { kind: 'orb', id: brady.id, owner: brady.owner, title: brady.name } }))).sheet;
+  assert.match(theirs, /<p class="sheet-meta"><span class="owner" style="--who:#e3a6ff">Brady<\/span>Sonnet<\/p>/, 'its sheet names its owner in their colour too');
+  const own = state.orbs.find(o => o.own);
+  const mine = page.render(deepFreeze(onlineUi(state, { sheet: { kind: 'orb', id: own.id, owner: own.owner, title: own.name } }))).sheet;
+  assert.doesNotMatch(mine, /class="owner"/, 'your own orb\'s sheet carries no owner');
   assert.equal(page.dropColor({ glass: '#7cc61d', model: { color: '#D97757' } }), '#7cc61d', 'the orb\'s own glass');
   assert.equal(page.dropColor({ glass: 'url(x)', model: { color: '#D97757' } }), '#D97757', 'else its model\'s');
   for (const bad of [null, {}, { glass: 7, model: 'x' }]) assert.equal(page.dropColor(bad), '#64748B', JSON.stringify(bad));

@@ -15,10 +15,32 @@ test('colorOf: the orb\'s own colour in lowercase, else the fallback, else the p
   assert.equal(G.colorOf({}, null), G.NO_COLOR);
 });
 
-test('varsOf: the glass colour and its red, green and blue for the page\'s styles', () => {
-  assert.deepEqual(G.varsOf('#1364b0'), { '--glass': '#1364b0', '--glass-rgb': '19, 100, 176' });
-  assert.deepEqual(G.varsOf('not a colour'), { '--glass': G.NO_COLOR, '--glass-rgb': '159, 180, 172' });
+test('varsOf: the glass colour and its red, green and blue for the page\'s styles, and the glow\'s', () => {
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+  assert.deepEqual(G.varsOf('#1364b0'), { '--glass': '#1364b0', '--glass-rgb': '19, 100, 176', '--glow-rgb': rgb(G.lightOf('#1364b0')) });
+  assert.deepEqual(G.varsOf('not a colour'), { '--glass': G.NO_COLOR, '--glass-rgb': '159, 180, 172', '--glow-rgb': '159, 180, 172' });
   assert.ok(Object.isFrozen(G.varsOf('#ffffff')));
+});
+
+// A reviewer measured the first orb's blue glow at a third of a lime one on the dark desk: the glow is drawn from a
+// lighter colour of the same hue, so every orb lights the desk about as much, while its edge keeps the true colour.
+test('lightOf: the glow\'s colour is the glass colour made light enough to show on the dark desk, in the same hue', () => {
+  const I = require('../lib/orb-identity.js');
+  const DESK = '#1b2a3a';
+  const hueOf = hex => { const [, a, b] = I.oklab(hex); return Math.atan2(b, a) * 180 / Math.PI; };
+  for (const c of I.PALETTE) {
+    const glow = G.lightOf(c);
+    assert.match(glow, /^#[0-9a-f]{6}$/);
+    assert.ok(I.oklab(glow)[0] >= G.GLOW_L - 0.01, `${c} glows at lightness ${I.oklab(glow)[0].toFixed(2)}`);
+    const turn = Math.abs(((hueOf(glow) - hueOf(c)) + 540) % 360 - 180);
+    assert.ok(turn <= 6, `${c} keeps its hue (${turn.toFixed(1)} degrees off)`);
+    assert.ok(I.distance(glow, DESK) >= 0.44, `${c}'s glow stands ${I.distance(glow, DESK).toFixed(2)} from the desk`);
+  }
+  const glows = I.PALETTE.map(G.lightOf);
+  const spread = Math.max(...glows.map(g => I.distance(g, DESK))) / Math.min(...glows.map(g => I.distance(g, DESK)));
+  assert.ok(spread < 1.25, `the strongest glow stands at most 1.25 times as far from the desk as the faintest (${spread.toFixed(2)})`);
+  assert.equal(G.lightOf('#c2efd0'), '#c2efd0', 'a colour light enough already is kept');
+  assert.equal(G.lightOf('nope'), G.NO_COLOR);
 });
 
 test('chipOf: a mint Working, an orange Needs you or Done, Failed for a helper, and none when idle', () => {
@@ -26,7 +48,14 @@ test('chipOf: a mint Working, an orange Needs you or Done, Failed for a helper, 
   assert.deepEqual(G.chipOf('waiting'), { word: 'Needs you', tone: 'needs' });
   assert.deepEqual(G.chipOf('done'), { word: 'Done', tone: 'needs' });
   assert.deepEqual(G.chipOf('failed'), { word: 'Failed', tone: 'failed' });
-  for (const s of ['idle', '', 'off', 'listening', undefined, 7, 'constructor', '__proto__']) assert.equal(G.chipOf(s), null, String(s));
+  for (const s of ['idle', '', 'off', undefined, 7, 'constructor', '__proto__']) assert.equal(G.chipOf(s), null, String(s));
+});
+
+test('chipOf: a white Listening chip while someone holds the open orb to talk, before a sound arrives', () => {
+  assert.deepEqual(G.chipOf('listening'), { word: 'Listening', tone: 'listening' });
+  assert.deepEqual(G.chipFor('working', true), G.chipOf('listening'), 'listening shows over any state');
+  assert.deepEqual(G.chipFor('working', false), G.chipOf('working'));
+  assert.equal(G.chipFor('idle', false), null);
 });
 
 test('satChipOf: a helper running works, a finished one is done, a failed one failed, a stopped one has no chip', () => {

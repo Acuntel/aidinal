@@ -14,7 +14,7 @@
      Brady's, from lib/water.js. The window is see-through around the glass. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
-  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --d:440px; --x:1.136; }
+  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; font-variant-numeric:lining-nums; user-select:none; -webkit-user-select:none; --d:440px; --x:1.136; }
   body.test { background:#1b2a3a; }
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
   button:focus-visible, textarea:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
@@ -33,12 +33,13 @@
   .blob { position:absolute; left:50%; top:50%; width:var(--d); height:var(--d); margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2); }
   .water { position:absolute; left:50%; top:50%; width:calc(var(--d) * var(--x)); height:calc(var(--d) * var(--x));
            margin:calc(var(--d) * var(--x) / -2) 0 0 calc(var(--d) * var(--x) / -2); pointer-events:none; filter:drop-shadow(0 9px 8px #040e1780); }
-  body.as-sat { --pad:30px; --round:28px; --glass:#9fb4ac; --glass-rgb:159, 180, 172; }
+  body.as-sat { --pad:30px; --round:28px; --glass:#9fb4ac; --glass-rgb:159, 180, 172; --glow-rgb:159, 180, 172; }
   body.as-sat .blob { left:var(--pad); top:var(--pad); right:var(--pad); bottom:var(--pad); width:auto; height:auto; margin:0; }
   body.as-sat .water, body:not(.as-sat) .halo { display:none; }
-  /* the glow in the orb's colour; the page changes only its opacity, breathing while the helper runs */
+  /* the glow in a light tone of the orb's colour (lib/open-glass.js lightOf); the page changes only its opacity, breathing
+     while the helper runs */
   .halo { position:absolute; inset:0; border-radius:var(--round); pointer-events:none; will-change:opacity; opacity:.8;
-          box-shadow:0 0 22px 2px rgba(var(--glass-rgb), .85), 0 0 5px rgba(var(--glass-rgb), .5); }
+          box-shadow:0 0 22px 2px rgba(var(--glow-rgb), .85), 0 0 5px rgba(var(--glow-rgb), .5); }
   .rnd { width:24px; height:24px; border-radius:50%; background:#1e3028; border:1px solid #3b5346; display:grid; place-items:center; font:13px/1 "Segoe UI",sans-serif; }
   .rnd:hover { border-color:#fff; }
 
@@ -59,12 +60,12 @@
   /* a narrow helper keeps Plain and Terminal clear of the chip by setting both a little tighter */
   body.narrow .views button { padding:2px 9px 3px; } body.narrow .state-chip { padding:1px 6px 2px; }
   .face .cap button { -webkit-app-region:no-drag; }
-  .face .cap .name { min-width:0; max-width:calc(50% - 84px); padding:0 2px; font:normal 15px/1.1 Georgia,serif; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .face .cap .name { min-width:0; max-width:calc(50% - 84px); padding:0 2px; font:normal 15px/1.1 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .views { grid-row:1; grid-column:1 / -1; justify-self:center; align-self:center; position:relative; z-index:1; display:flex; gap:2px; padding:2px; border-radius:13px;
            border:1px solid #2a3a33; background:rgba(255,255,255,.03); -webkit-app-region:no-drag; }
   .views button { padding:2px 12px 3px; border-radius:10px; font-size:11.5px; line-height:1.3; color:#9fb4ac; }
   .views button:hover { color:#eef2ed; }
-  .views button[aria-selected="true"] { background:#c2efd0; color:#13221a; }
+  .views button[aria-selected="true"] { background:#e5f2ea; color:#13221a; }   /* neutral, so mint means only working */
   .plain { grid-row:3; grid-column:1 / -1; min-height:0; margin:16px 0 12px; overflow:hidden; font-size:12.5px; line-height:1.38; overflow-wrap:anywhere;
            user-select:text; -webkit-user-select:text; }
   .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
@@ -165,7 +166,7 @@
   /* a drawn lock: its body, and the shackle over it */
   .card .who .lock::before { content:''; position:absolute; left:1px; top:7px; width:9px; height:7px; border:1.3px solid currentColor; border-radius:1.5px; }
   .card .who .lock::after { content:''; position:absolute; left:3px; top:2.5px; width:5px; height:5px; border:1.3px solid currentColor; border-bottom:0; border-radius:3px 3px 0 0; }
-  .card .title { margin:12px 0 3px; font:normal 22px/1.18 Georgia,serif; letter-spacing:-.015em; }
+  .card .title { margin:12px 0 3px; font:normal 22px/1.18 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.015em; }
   .card .meta.num { margin:0 0 13px; font:11px/1.3 Consolas,monospace; color:#c2efd0; }
   .card .now { margin:0 0 8px; font-size:13.5px; line-height:1.4; }
   .card .said { margin:10px 0 0; font-size:12px; line-height:1.4; color:#b8c8bf; }

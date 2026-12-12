@@ -112,7 +112,8 @@
     return counts ? `${said} ${counts[0].toUpperCase()}${counts.slice(1)}.` : said;
   }
 
-  // A teammate's orb carries its owner's name in their own colour on its drop's rim (Sam, 2026-12-11); yours carry none.
+  // A teammate's orb carries its owner's name in their own colour on its drop's glass, inside its state ring (Sam,
+  // 2026-12-11); yours carry none.
   // The drop's label already says whose it is, so the name is not read twice.
   const ownerHtml = o => (o.own ? '' : `<span class="owner" style="--who:${colorOf(o.color)}" aria-hidden="true">${esc(plain(o.ownerName) || WORDS.teammate)}</span>`);
 
@@ -120,7 +121,7 @@
     const count = countOf(o.sats);
     return `<li class="orb is-${esc(o.state)}${o.own ? '' : ' theirs'}">`
       + `<button type="button" class="drop" data-act="orb" data-orb="${i}" aria-label="${esc(orbLabel(o))}"><canvas data-drop="${i}" aria-hidden="true"></canvas></button>`
-      + `${ownerHtml(o)}<span class="name">${esc(shortName(o.name))}</span>`
+      + `<span class="name">${esc(shortName(o.name))}</span>${ownerHtml(o)}`
       + (count ? `<span class="count" aria-hidden="true">${esc(count)}</span>` : '') + '</li>';
   }
 
@@ -215,9 +216,10 @@
   function orbSheet(s, sh) {
     const orb = s ? list(s.orbs).find(o => isObj(o) && o.id === sh.id && o.owner === sh.owner) : null;
     if (!orb) return `<p class="muted">${WORDS.orbGone}</p>`;
-    const who = orb.own ? '' : `${plain(orb.ownerName)}, `;
+    // A teammate's orb names its owner in their colour here too, as its drop does; the words read "Brady's orb".
+    const who = orb.own ? '' : `<span class="owner" style="--who:${colorOf(orb.color)}">${esc(plain(orb.ownerName) || WORDS.teammate)}</span>`;
     const face = plainModel && plainPage ? plainPage.render({ view: plainModel.view(orb), ended: false, doneShown: DONE_SHOWN }) : '';
-    return `<p class="sheet-meta">${esc(who)}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>`;
+    return `<p class="sheet-meta">${who}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>`;
   }
 
   function sheetHtml(s, u) {

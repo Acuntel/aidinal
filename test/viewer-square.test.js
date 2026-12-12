@@ -209,7 +209,7 @@ test('the helper\'s face is the whole glass with its corners, a thin edge and a 
   assert.match(face, /border-radius:\s*var\(--round\)/);
   assert.match(face, /border:\s*1\.5px solid var\(--glass\)/, 'the edge is the orb\'s own colour');
   assert.doesNotMatch(face, /border-radius:\s*50%/);
-  assert.match(css('.halo'), /box-shadow:0 0 22px 2px rgba\(var\(--glass-rgb\), \.85\)/, 'and so is the glow');
+  assert.match(css('.halo'), /box-shadow:0 0 22px 2px rgba\(var\(--glow-rgb\), \.85\)/, 'and so is the glow, in a light tone of it');
   assert.match(css('body.as-sat .water, body:not(.as-sat) .halo'), /display:none/, 'no water band; the glow is the helper\'s alone');
   assert.match(PAGE, /OPEN\.styleOf\(OPEN\.glowOf\(\{ look: glass\.glow === 'working' \? 'working' : '', seconds: phase, paused: still\(\) \}\)\)\.opacity/, 'it breathes while the helper runs');
   assert.match(PAGE, /st\.chip = OPEN\.satChipOf\(v\.state\)/, 'its state is a chip in its head row');

@@ -12,8 +12,8 @@
      which also opens by itself when Claude Code needs keys or failed. Every helper is a smaller round drop around it. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; } body.test { background:#1b2a3a; }
-  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; --gw:116px; --gh:116px; --ww:191.4px; --wh:191.4px;
-         --band:0px; --fr:28px; --round:28px; --top:46px; --c:#9fb4ac; --glass:#9fb4ac; --glass-rgb:159, 180, 172; --k:1; }
+  body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; font-variant-numeric:lining-nums; user-select:none; -webkit-user-select:none; --gw:116px; --gh:116px; --ww:191.4px; --wh:191.4px;
+         --band:0px; --fr:28px; --round:28px; --top:46px; --c:#9fb4ac; --glass:#9fb4ac; --glass-rgb:159, 180, 172; --glow-rgb:159, 180, 172; --k:1; }
   button { font:inherit; cursor:pointer; color:inherit; background:none; border:0; }
   button:focus-visible, .box:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   [hidden] { display:none !important; }
@@ -24,11 +24,11 @@
   /* the small drop's water is drawn larger than the glass so its waves and glow have room. It alone trails the window. */
   .water { position:absolute; left:calc(50% - var(--ww) / 2); top:calc(50% - var(--wh) / 2); width:var(--ww); height:var(--wh);
            pointer-events:none; will-change:transform; filter:drop-shadow(0 9px 8px #040e1780); } body:not(.small) .water { display:none; }
-  /* open, the glow round the glass in the orb's colour, and a wider one a voice spreads it into; the page changes only
-     their opacity (lib/open-glass.js) */
+  /* open, the glow round the glass in a light tone of the orb's colour (lib/open-glass.js lightOf), and a wider one a voice
+     spreads it into; the page changes only their opacity */
   .halo { position:absolute; inset:0; border-radius:var(--round); pointer-events:none; will-change:opacity; opacity:.8;
-          box-shadow:0 0 22px 2px rgba(var(--glass-rgb), .85), 0 0 5px rgba(var(--glass-rgb), .5); } body.small .halo { display:none; }
-  .halo::before { content:''; position:absolute; inset:0; border-radius:inherit; opacity:var(--far, 0); box-shadow:0 0 26px 7px rgba(var(--glass-rgb), .6); }
+          box-shadow:0 0 22px 2px rgba(var(--glow-rgb), .85), 0 0 5px rgba(var(--glow-rgb), .5); } body.small .halo { display:none; }
+  .halo::before { content:''; position:absolute; inset:0; border-radius:inherit; opacity:var(--far, 0); box-shadow:0 0 26px 7px rgba(var(--glow-rgb), .6); }
   /* a grip on each corner of the open glass, 20 px: 6 outside the glass and 14 in. Its L-shaped mark follows the glass's
      rounded corner just outside its edge, faint while the pointer is on the orb and whole on the grip itself. */
   .grip { position:absolute; width:20px; height:20px; padding:0; z-index:2; touch-action:none; }
@@ -62,13 +62,14 @@
   body.narrow, body.crowded { --top:80px; } body.narrow .cap, body.crowded .cap { grid-template-columns:minmax(0, 1fr) auto; } body.narrow .acts, body.crowded .acts { grid-area:1 / 2; }
   body.narrow .views, body.crowded .views { grid-area:2 / 1 / 3 / -1; justify-self:center; } body.narrow .state-chip, body.crowded .state-chip { grid-area:2 / 1; justify-self:start; }
   .lead { display:flex; align-items:center; gap:7px; min-width:0; } .acts { display:flex; gap:5px; justify-self:end; }
-  .lead b { font:normal 14.5px/1.1 Georgia,serif; letter-spacing:-.03em; white-space:nowrap; padding-left:1px; }
+  .lead b { font:normal 14.5px/1.1 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.03em; white-space:nowrap; padding-left:1px; }
   .otitle { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#9fb4ac; }
   /* the state, off the outline: a small chip after the title (under it, when the head is crowded), mint while it works,
-     orange when it needs you or is done */
+     orange when it needs you or is done, white while someone holds it to talk */
   .state-chip { flex:none; padding:1px 8px 2px; border-radius:9px; border:1px solid; font:600 10.5px/1.35 "Segoe UI",sans-serif; letter-spacing:.01em; white-space:nowrap; }
   .state-chip.working { color:#c2efd0; border-color:rgba(194,239,208,.42); background:rgba(194,239,208,.1); }
   .state-chip.needs { color:#ff8a1f; border-color:rgba(255,138,31,.5); background:rgba(255,138,31,.1); }
+  .state-chip.listening { color:#fff; border-color:rgba(255,255,255,.55); background:rgba(255,255,255,.1); }
   .rnd.lit { background:#c2efd0; color:#13221a; border-color:#c2efd0; }
   .star { position:absolute; right:14%; top:8%; width:20px; height:20px; border-radius:50%; background:#c2efd0; color:#13221a; display:none; place-items:center; font:12px/1 "Segoe UI",sans-serif; pointer-events:none; }
   body.small.pinned .star { display:grid; }
@@ -76,7 +77,7 @@
   .rnd:hover { border-color:#fff; } #close:hover { background:#7a2a22; border-color:#ffb4a8; }
   .views { justify-self:center; min-width:max-content; display:flex; gap:2px; padding:3px; border-radius:15px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
   .views button { padding:4px 13px 5px; border-radius:11px; font-size:11.5px; line-height:1.3; color:#9fb4ac; white-space:nowrap; }
-  .views button:hover { color:#eef2ed; } .views button[aria-selected="true"] { background:#c2efd0; color:#13221a; }
+  .views button:hover { color:#eef2ed; } .views button[aria-selected="true"] { background:#e5f2ea; color:#13221a; }
   /* the terminal or Plain fills the middle, from under the head to over the foot. Hidden, the terminal keeps its size. */
   .screen { position:absolute; left:14px; right:14px; top:var(--top); bottom:62px; user-select:text; -webkit-user-select:text; }
   .screen .xterm { height:100%; } .screen .xterm-viewport { background:transparent !important; overflow-y:hidden !important; }
@@ -165,7 +166,7 @@
   body.live .blob, body.live .tag, body.live .sats, body.live .satbtns { display:none; }
   .lglass { flex:none; width:84px; height:84px; margin:0 -8px 0 -6px; }
   .ltext { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
-  .lname { font:normal 14.5px/1.2 Georgia,serif; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lname { font:normal 14.5px/1.2 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .lmeta.num { font:10.5px/1.3 Consolas,monospace; color:#c2efd0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ldoing { font-size:11.5px; line-height:1.3; color:#d5e0d9; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
   .lstop { flex:none; display:flex; align-items:center; gap:7px; padding:5px 11px 6px 10px; border-radius:10px; border:1px solid #7a2a22; background:rgba(122,42,34,.3);
@@ -371,11 +372,11 @@ function nameTag() {
   $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();
   blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
+  const chip = OPEN.chipFor(state, listening), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');
 }
 function paintTag() {
   if (!M) return;
   document.body.classList.remove('working', 'done', 'waiting'); if (state !== 'idle') document.body.classList.add(state);
-  const chip = OPEN.chipOf(state), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');
   nameTag();
   if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
 }

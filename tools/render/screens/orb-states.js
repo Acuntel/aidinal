@@ -9,6 +9,11 @@
 //                     head row and under the glass
 //   states-open-done.png     an open rectangle (a corner dragged) that finished: the Done chip, its edge on the rectangle
 //   states-open-three.png    three open Fable squares side by side, working, needing you and idle, each its own colour
+//   states-palette-small.png every one of the 12 palette colours as a small drop, in slot order, working and needing you,
+//                     six to a row
+//   states-palette-open.png, states-palette-open-2.png  the same 12 as open squares, slots 1 to 6 then 7 to 12, three to
+//                     a row: each edge in its colour, each glow in a light tone of it (lib/open-glass.js lightOf) that
+//                     stands clear of the dark desk
 // Small orbs stay round drops (SQ, 2026-12-11); open ones are squares or rectangles of dark glass with a thin edge and a
 // soft glow in the orb's own colour (ID, 2026-12-11). It reads back, from each page, the title shown, the whole title
 // kept for hover and screen readers, the state look the page drew, and open, the chip, the name in the head row and the
@@ -32,6 +37,13 @@ const LONG = Object.freeze([
 ]);
 // Three orbs of one model: nothing named the last two, so their status names them by number (lib/orb-name.js).
 const SAME = Object.freeze([['fable', 'working', 'Estimates: room quantities', 0, 1], ['fable', 'question', 'Fable 2', 1, 2], ['fable', 'idle', 'Fable 3', 2, 3]]);
+// Every palette colour in slot order, as twelve Fable orbs open at once would get them, working and needing you in turn.
+const PALETTE_ROWS = Object.freeze(PALETTE.map((c, i) => ['fable', i % 2 ? 'question' : 'working', 'Fable ' + (i + 1), i, i + 1]));
+// Drops and open squares to a row; a window is at most the screen, 1920 by about 1030 px, so the open ones take two sheets.
+const PER_ROW = Object.freeze({ small: 6, open: 3 });
+const OPEN_HALVES = Object.freeze([PALETTE_ROWS.slice(0, 6), PALETTE_ROWS.slice(6)]);
+const DESK = '#1b2a3a';                  // the sheet's desk, as body.test draws it
+const GLOW_FROM_DESK = 0.44;             // the least OKLab distance an open glow's colour keeps from the desk
 
 // Runs in a page before its own scripts, after the stand-in shell: views.state answers the orb's own colour and number
 // from its address (own=<rrggbb>.<n>), as main.js gives them. Every other door is the stand-in's.
@@ -54,11 +66,11 @@ const statusOf = ([, state, name]) => ({ v: 2, id: 'x', name, state: stateOf(sta
   question: state === 'question' ? 'Which column is the list price?' : '' });
 
 // A row of orb pages, each with its own colour and number; open ones open themselves.
-function sheetHtml(key, rows, win = SMALL, open = false) {
+function sheetHtml(key, rows, win = SMALL, open = false, cols = rows.length) {
   const safe = String(key || '').replace(/[^a-z0-9]/g, '');
   const frames = rows.map(([id, , , slot, n], i) => '<iframe title="' + id + i + '" src="/orb?id=' + id + (open ? '&open' : '') + '&test' + ownOf(slot, n) + '&__render=' + safe + '"></iframe>').join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Orb states</title><style>html,body{margin:0;background:#1b2a3a;overflow:hidden}' +
-    '.row{display:flex;padding:' + SMALL.gap + 'px}iframe{width:' + win.width + 'px;height:' + win.height + 'px;border:0}</style></head><body><div class="row">' + frames + '</div></body></html>';
+    '.row{display:flex;flex-wrap:wrap;width:' + cols * win.width + 'px;padding:' + SMALL.gap + 'px}iframe{width:' + win.width + 'px;height:' + win.height + 'px;border:0}</style></head><body><div class="row">' + frames + '</div></body></html>';
 }
 
 // Runs in the sheet: gives each orb its status, then its state word as the shell sends it.
@@ -77,7 +89,7 @@ function readOrb(win) {
   const d = win.document, t = d.querySelector('#title'), chip = d.querySelector('#chip');
   return { title: t.textContent, full: d.querySelector('.tag span').title || '', glass: d.querySelector('#blob').getAttribute('aria-label') || '', look: d.body.dataset.look || '',
     cut: t.scrollWidth > t.clientWidth + 1, shown: getComputedStyle(d.querySelector('.tag')).display !== 'none' && t.getBoundingClientRect().height > 0,
-    color: getComputedStyle(d.body).getPropertyValue('--glass').trim(), name: d.querySelector('#full').textContent, head: d.querySelector('#otitle').textContent,
+    color: getComputedStyle(d.body).getPropertyValue('--glass').trim(), glow: getComputedStyle(d.body).getPropertyValue('--glow-rgb').trim(), name: d.querySelector('#full').textContent, head: d.querySelector('#otitle').textContent,
     chip: chip.hidden ? '' : chip.textContent, edge: getComputedStyle(d.querySelector('#face')).borderTopColor, halo: Number(getComputedStyle(d.querySelector('#halo')).opacity) };
 }
 
@@ -103,9 +115,9 @@ function problemsOf(rows, read, open = false) {
 
 const DRAWN = "[...document.querySelectorAll('iframe')].every(f => f.contentDocument && f.contentDocument.querySelector('#title') && f.contentDocument.querySelector('#title').textContent";
 
-async function sheet(kit, name, rows, open = false) {
-  const win = open ? SQUARE : SMALL, inject = [kit.shell(open ? { glass: SQUARE.glass } : {}), OWN_SCRIPT];
-  const page = await kit.open({ path: '/__render/sheet-' + name, width: rows.length * win.width + 2 * SMALL.gap, height: win.height + 2 * SMALL.gap, inject });
+async function sheet(kit, name, rows, open = false, cols = rows.length) {
+  const win = open ? SQUARE : SMALL, inject = [kit.shell(open ? { glass: SQUARE.glass } : {}), OWN_SCRIPT], lines = Math.ceil(rows.length / cols);
+  const page = await kit.open({ path: '/__render/sheet-' + name, width: cols * win.width + 2 * SMALL.gap, height: lines * win.height + 2 * SMALL.gap, inject });
   await page.until(DRAWN + (open ? " && !f.contentDocument.body.classList.contains('small'))" : ')'));
   await page.js('(' + giveStates.toString() + ')(' + JSON.stringify(rows.map(row => ({ row, status: statusOf(row) }))) + ')');
   await page.wait(1200);
@@ -160,6 +172,16 @@ async function openedResult(status, drag) {
   return out;
 }
 
+// An open glow stands clear of the desk: its colour (--glow-rgb) at least GLOW_FROM_DESK away in OKLab.
+function faintGlows(rows, read) {
+  const { distance } = require('../../../lib/orb-identity.js');
+  const hexOf = rgb => '#' + rgb.split(',').map(v => Number(v).toString(16).padStart(2, '0')).join('');
+  return rows.flatMap((row, i) => {
+    const far = distance(hexOf(read[i].glow), DESK);
+    return far >= GLOW_FROM_DESK ? [] : ['slot ' + row[3] + ' glows only ' + (Number.isFinite(far) ? far.toFixed(2) : 'nothing') + ' from the desk'];
+  });
+}
+
 // Each orb of one model is drawn in a colour of its own.
 const sameColours = read => (new Set(read.map(r => r.color)).size === read.length ? [] : ['two orbs of one model share a colour: ' + read.map(r => r.color).join(', ')]);
 
@@ -168,18 +190,26 @@ module.exports = Object.assign(async function orbStates(kit) {
   kit.route('GET /__render/sheet-long', url => sheetHtml(url.searchParams.get('__render'), LONG));
   kit.route('GET /__render/sheet-same', url => sheetHtml(url.searchParams.get('__render'), SAME));
   kit.route('GET /__render/sheet-open-three', url => sheetHtml(url.searchParams.get('__render'), SAME, SQUARE, true));
+  kit.route('GET /__render/sheet-palette-small', url => sheetHtml(url.searchParams.get('__render'), PALETTE_ROWS, SMALL, false, PER_ROW.small));
+  kit.route('GET /__render/sheet-palette-open', url => sheetHtml(url.searchParams.get('__render'), OPEN_HALVES[0], SQUARE, true, PER_ROW.open));
+  kit.route('GET /__render/sheet-palette-open-2', url => sheetHtml(url.searchParams.get('__render'), OPEN_HALVES[1], SQUARE, true, PER_ROW.open));
   const small = await sheet(kit, 'small', SHEET), long = await sheet(kit, 'long', LONG), same = await sheet(kit, 'same', SAME);
   const WORKING = ['fable', 'working', 'Estimates: room quantities', 0, 1], DONE = ['opus', 'done', 'Calendar: sync button', 4, 1];
   const working = await openOrb(kit, WORKING, 'states-open-working.png', SQUARE);
   const done = await openOrb(kit, DONE, 'states-open-done.png', RECT);
   const three = await sheet(kit, 'open-three', SAME, true);
+  const small12 = await sheet(kit, 'palette-small', PALETTE_ROWS, false, PER_ROW.small);
+  const halves = [await sheet(kit, 'palette-open', OPEN_HALVES[0], true, PER_ROW.open), await sheet(kit, 'palette-open-2', OPEN_HALVES[1], true, PER_ROW.open)];
+  const palette = { small: small12, open: { shots: halves.map(h => h.shot), read: halves.flatMap(h => h.read) } };
   const problems = [...problemsOf(SHEET, small.read), ...problemsOf(LONG, long.read), ...problemsOf(SAME, same.read), ...sameColours(same.read),
-    ...problemsOf([WORKING, DONE], [working.read, done.read], true), ...problemsOf(SAME, three.read, true), ...sameColours(three.read)];
+    ...problemsOf([WORKING, DONE], [working.read, done.read], true), ...problemsOf(SAME, three.read, true), ...sameColours(three.read),
+    ...problemsOf(PALETTE_ROWS, palette.small.read), ...problemsOf(PALETTE_ROWS, palette.open.read, true), ...sameColours(palette.open.read),
+    ...faintGlows(PALETTE_ROWS, palette.open.read)];
   if (!long.read[0].cut) problems.push('the long title is not cut with an ellipsis');
   // pressed once, dragged, the same done again, the next turn, its end, seen, then a double tap that opens the mock
   const seenLooks = ['needs', 'needs', 'needs', 'needs', 'working', 'needs', 'idle', 'idle'];
   if (JSON.stringify(done.after) !== JSON.stringify(seenLooks)) problems.push('opening a finished result went ' + JSON.stringify(done.after) + ', not ' + JSON.stringify(seenLooks));
   [...small.dragged, ...long.dragged].forEach(l => { if (l !== null && l !== 'needs') problems.push('a finished small orb dragged out of the way looks ' + l + ', not needs'); });
   if (problems.length) kit.fail('Orb states: ' + problems.join('; ') + '.');
-  return { small, long, same, open: { working, done, three } };
+  return { small, long, same, open: { working, done, three }, palette };
 }, { OWN_SCRIPT, ownOf });

@@ -1,7 +1,8 @@
 'use strict';
 // The water orb, rendered hidden (see tools/render/harness.js):
 //   bench.json     300 frames of the open 540 orb (a square) being dragged while words arrive, with 5 small drops beside it
-//   orb-open.png   the open square while someone talks: dark glass with a thin edge and a soft glow in its own colour
+//   orb-open.png   the open square while someone talks: dark glass with a thin edge in its own colour, a soft glow in a
+//                  light tone of it, and the white Listening chip
 //   orb-rect.png   the same orb after its bottom right corner was dragged into a rectangle, the grip's mark showing
 //   orb-small.png  small round orbs idle, working, done, waiting on you and listening, each in its own colour
 //   picker.png     the Covort home's water drops
@@ -162,11 +163,13 @@ function openLook() {
     water: getComputedStyle(document.querySelector('#water')).display, chip: chip.hidden ? '' : chip.textContent, name: document.querySelector('#full').textContent };
 }
 const OPEN_LOOK = '(' + openLook.toString() + ')()';
-// An open orb (ID, 2026-12-11): no water band, its edge 1.5 px and its glow in its own colour, the state in its chip.
+// An open orb (ID, 2026-12-11): no water band, its edge 1.5 px in its own colour and its glow in a light tone of it
+// (lib/open-glass.js lightOf), the state in its chip (Listening while someone talks into it).
 function openProblem(look, color, chip) {
-  const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).join(', ');
+  const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+  const rgb = rgbOf(color), glow = rgbOf(require('../../../lib/open-glass.js').lightOf(color));
   return [look.edge === 'rgb(' + rgb + ')' && look.width >= 1 && look.width <= 1.5 ? '' : 'its edge is ' + look.width + ' px of ' + look.edge + ', not 1.5 px of ' + color,   // a border is drawn in whole device pixels
-    look.glow.includes('rgba(' + rgb + ',') && look.opacity >= 0.3 ? '' : 'its glow is ' + look.glow + ' at ' + look.opacity + ', not its own colour',
+    look.glow.includes('rgba(' + glow + ',') && look.opacity >= 0.3 ? '' : 'its glow is ' + look.glow + ' at ' + look.opacity + ', not a light tone of its own colour',
     look.water === 'none' ? '' : 'its water band still shows', look.chip === chip ? '' : 'its chip says ' + JSON.stringify(look.chip) + ', not ' + JSON.stringify(chip),
     /\s2$/.test(look.name) ? '' : 'its head row names it ' + JSON.stringify(look.name) + ', without its number'].filter(Boolean).join('; ');
 }
@@ -179,7 +182,7 @@ async function openOrb(kit) {
   const shot = await page.shot('orb-open.png'), look = await page.js(OPEN_LOOK);
   const rest = await settles(page, "window.__render.emit('listening', false); true", 'frameId === 0');
   page.close();
-  const problem = openProblem(look, PALETTE[OPEN_OWN.slot], '');
+  const problem = openProblem(look, PALETTE[OPEN_OWN.slot], 'Listening');
   if (problem) kit.fail('On the open orb, ' + problem + '.');
   return { shot: shot.file, look, loopStopsAtRest: rest };
 }
