@@ -8,6 +8,7 @@
 //   commands-end.png   the same list scrolled to its end
 //   settings-refused.png  Preferences after two refused changes: a work folder that does not exist, typed in its box,
 //                      and a switch that could not be saved because the settings file could not be read
+// The Context group reads files from its own doors, so tools/render/screens/context.js draws it.
 // The data comes from the real parts where they need nothing on disk: parts/70-settings.js, parts/65-devices.js (with a
 // made-up computer name and two made-up teammates) and parts/60-phone.js (in the self-check, so it never listens or
 // asks Tailscale, with a temp data folder that is removed after). The Accounts and Workspace sections need sign-ins
@@ -33,7 +34,7 @@ const SETTLE_MS = 450;        // the panel's arrival takes 280 ms
 const SCROLL_MS = 200;
 const MINUTE_MS = 60 * 1000;
 const LOCALFLOW = Object.freeze({ v: 1, engine: 'localflow', type: 'hello', talkKey: 'LeftAlt', askKey: 'RightAlt' });
-const GROUPS = Object.freeze(settingsModel.GROUPS.map(g => g.id));
+const GROUPS = Object.freeze(settingsModel.GROUPS.map(g => g.id).filter(id => id !== 'context'));
 const COMMANDS = Object.freeze({ view: 'commands', file: 'commands.png', rows: 18, width: 600 });
 const REFUSED_FILE = 'settings-refused.png';
 // A work folder that does not exist on any computer, at the top of the drive the temp folder is on.
