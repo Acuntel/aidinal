@@ -8,6 +8,11 @@
 //   commands-end.png   the same list scrolled to its end
 //   settings-refused.png  Preferences after two refused changes: a work folder that does not exist, typed in its box,
 //                      and a switch that could not be saved because the settings file could not be read
+//   settings-phone-certs-900.png  Devices with Connect your phone at step 3 of 5, the one step only the person can do:
+//                      HTTPS certificates in the Tailscale admin console, with Open the DNS page and Check again
+//   settings-phone-scan-900.png and -520.png  Connect your phone at step 5 of 5: the phone page's address as a QR code
+//                      to open on the iPhone, and pairing (lib/phone-connect.js rows for a made-up tailnet; the self-check
+//                      never asks Tailscale, so these two steps come from made-up facts)
 // The data comes from the real parts where they need nothing on disk: parts/70-settings.js, parts/65-devices.js (with a
 // made-up computer name and two made-up teammates) and parts/60-phone.js (in the self-check, so it never listens or
 // asks Tailscale, with a temp data folder that is removed after). The Accounts and Workspace sections need sign-ins
@@ -24,6 +29,7 @@ const settingsModel = require('../../../lib/settings-model');
 const part = require('../../../parts/70-settings');
 const devicesPart = require('../../../parts/65-devices');
 const phonePart = require('../../../parts/60-phone');
+const phoneConnect = require('../../../lib/phone-connect');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const HEIGHT = 820;
@@ -69,6 +75,25 @@ function standIns(model) {
       { key: 'workspace.restomo.show', label: 'Show', kind: 'choice', value: 'everyone', options: options(['everyone', 'Everyone'], ['mine', 'Mine']) },
       { key: 'workspace.restomo.syncOn', label: 'Sync on this computer', kind: 'toggle', value: true },
     ] });
+}
+
+// Connect your phone at a step, for a made-up tailnet: the card's own rows, cleaned by the settings model as the page
+// gets them, in the place of the self-check's Phone section.
+const MADE_UP_URL = 'https://studio-pc.tail0000.ts.net:8443/phone';
+const CARD_STEPS = Object.freeze({
+  certs: { smoke: false, installed: true, tailnet: { running: true, dnsName: 'studio-pc.tail0000.ts.net', certsOn: false, phones: 1 }, enabled: false, setup: null,
+    url: '', paired: 0, code: null, full: false },
+  scan: { smoke: false, installed: true, tailnet: { running: true, dnsName: 'studio-pc.tail0000.ts.net', certsOn: true, phones: 1 }, enabled: true,
+    setup: { state: 'ok', steps: '' }, url: MADE_UP_URL, paired: 0, code: { code: '418207' }, full: false },
+});
+
+function withCard(data, step) {
+  const shown = data.sections.find(s => s.id === 'phone');
+  const model = settingsModel.createSettings({});
+  model.addSection({ id: 'phone', title: shown.title, group: 'devices', say: shown.say,
+    rows: phoneConnect.connectRows(CARD_STEPS[step]).map(({ act, ...row }) => (act ? { ...row, run: () => {} } : row)) });
+  const card = model.sections()[0];
+  return { ...data, sections: data.sections.map(s => (s.id === 'phone' ? card : s)) };
 }
 
 function peers(now) {
@@ -138,7 +163,7 @@ async function measure(page, view) {
   })()`);
 }
 
-async function shoot(kit, data, { view, section, width, file, ready }) {
+async function shoot(kit, data, { view, section, width, file, ready, card }) {
   const page = await kit.open({ path: '/settings', width, height: HEIGHT, inject: [shellScript(data, section ? { view, section } : { view })] });
   await page.until(ready);
   await page.wait(SETTLE_MS);
@@ -151,6 +176,7 @@ async function shoot(kit, data, { view, section, width, file, ready }) {
     end = await page.shot(file.replace(/\.png$/, '-end.png'));
   }
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
+  if (card) await judgeCard(kit, { card, shot }, page);
   page.close();
   return { view, section: section || '', width, shot, end, seen, errors };
 }
@@ -218,7 +244,22 @@ function judgeRefused(kit, data, { seen, errors }) {
 function specs() {
   const groups = GROUPS.flatMap(section => WIDTHS.map(width => ({ view: 'settings', section, width, file: `settings-${section}-${width}.png`, ready: drawnGroup(section) })));
   const tabs = { view: 'settings', section: 'devices', width: TABS_WIDTH, file: `settings-tabs-${TABS_WIDTH}.png`, ready: drawnGroup('devices') };
-  return [...groups, tabs, { ...COMMANDS, ready: drawnCommands(COMMANDS.rows) }];
+  const card = (step, width) => ({ view: 'settings', section: 'devices', width, file: `settings-phone-${step}-${width}.png`, ready: drawnGroup('devices'), card: step });
+  return [...groups, tabs, card('certs', 900), card('scan', 900), card('scan', TABS_WIDTH), { ...COMMANDS, ready: drawnCommands(COMMANDS.rows) }];
+}
+
+// What a Connect your phone view must show, and that its QR code is drawn.
+const CARD_WORDS = Object.freeze({
+  certs: ['Connect your phone', 'Step 3 of 5', 'Turn on HTTPS certificates', 'Enable HTTPS', 'Open the DNS page', 'Check again'],
+  scan: ['Connect your phone', 'Step 5 of 5', 'Open it on your iPhone', MADE_UP_URL, 'Make a code', '418 207'],
+});
+
+async function judgeCard(kit, result, page) {
+  const words = CARD_WORDS[result.card] || [];
+  const text = await page.js('document.getElementById(\'settings\').innerText');
+  words.forEach(w => { if (!String(text).includes(w)) kit.fail(`${result.shot.file}: Connect your phone does not say ${JSON.stringify(w)}.`); });
+  const drawn = await page.js(`(() => { const s = document.querySelector('svg.qr'); return s ? Math.round(s.getBoundingClientRect().width) : 0; })()`);
+  if (result.card === 'scan' && drawn < 150) kit.fail(`${result.shot.file}: the QR code is ${drawn} px wide, too small for a camera at a glance.`);
 }
 
 module.exports = async function settingsScreen(kit) {
@@ -230,7 +271,7 @@ module.exports = async function settingsScreen(kit) {
   if (!talk || talk.keys[0] !== 'Hold Left Alt') kit.fail('The Commands list does not show the talk key LocalFlow reported.');
   const results = [];
   for (const spec of specs()) {
-    const result = await shoot(kit, data, spec);
+    const result = await shoot(kit, spec.card ? withCard(data, spec.card) : data, spec);
     judge(kit, result);
     results.push(result);
   }

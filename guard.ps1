@@ -45,7 +45,7 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # The guard's parts, loaded in this order (later parts use what earlier ones define). A part that is missing or
 # broken blocks the call: nothing can be decided without it.
-$script:Parts = @('util', 'rules', 'paths', 'words', 'psread', 'pswalk', 'programs', 'ruletext', 'gitstate', 'inner', 'runners', 'valuerun','writes', 'sed', 'anywrite', 'loops', 'runwritten', 'capscan', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'window', 'check')
+$script:Parts = @('util', 'rules', 'paths', 'words', 'psread', 'pswalk', 'programs', 'ruletext', 'gitstate', 'inner', 'runners', 'valuerun','writes', 'sed', 'anywrite', 'loops', 'runwritten', 'capscan', 'commands', 'ships', 'drive', 'connectors', 'say', 'log', 'asks', 'window', 'check')
 try {
   foreach ($script:Part in $script:Parts) { . (Join-Path $PSScriptRoot ('guard/' + $script:Part + '.ps1')) }
 } catch {
@@ -64,15 +64,19 @@ function Stop-Call($ctx, $d, [string]$text) {
 # While the window is open its marker blocks every driving step of every orb and stops every lease from counting,
 # and leases are ended first. If a lease cannot be ended, the window does not open. An approved driving step is
 # refused when another Approve window opened while this one was up: run now, its click could land on that window.
+# What the window shows is also an ask the phone can answer (guard/asks.ps1), gone when the window closes.
 function Invoke-Ask($d, [string]$subject, $ctx) {
   $script:Stage = 'window'
   $offset = Get-WindowOffset $ctx
   $marker = Open-WindowMarker $ctx
+  $ask = $null
   try {
     Clear-DriveLeases $ctx
     if ((Get-EnvValue $ctx 'AIDINAL_GUARD_FORCE_ERROR') -eq 'build') { throw 'The window step was told to fail for a test.' }
-    $answer = Show-Dialog (New-DialogView $d $subject $ctx $false) $offset
-  } finally { Close-WindowMarker $marker }
+    $view = New-DialogView $d $subject $ctx $false
+    $ask = Open-Ask $ctx $d $view $subject.Length
+    $answer = Show-Dialog $view $offset $ask
+  } finally { Close-Ask $ask; Close-WindowMarker $marker }
   $script:Stage = 'decide'
   if ($answer -eq 'approve' -and $d.why -eq 'drive' -and (Get-OtherMarkers $ctx).Count -gt 0) {
     return (Stop-Call $ctx $d (Get-DriveLateText $ctx))

@@ -4,38 +4,37 @@
 // at https://<MagicDNS name>:<httpsPort>/phone. It only ever calls that library, which runs `tailscale status`,
 // `tailscale serve status` and the one `tailscale serve --bg` for the phone port, never funnel. A setup step the person
 // has to take (HTTPS certificates, an administrator, another site on the port) is said once as a notice, and Tailscale
-// is asked again now and then, so the page is published by itself once that step is done. Pairing is a six-digit code
-// made in settings and typed in the app on the phone; phone.json keeps only hashes. In the self-check nothing listens
-// until ctx.phone.listen is called, and Tailscale is never asked.
+// is asked again now and then, so the page is published by itself once that step is done.
+// Settings, Devices shows Connect your phone (lib/phone-connect.js): each step checked by itself and only the next one
+// shown, ending in a QR code of the phone page's address and a six-digit pairing code; phone.json keeps only hashes.
+// While the page is off, the card reads `tailscale status` only; while it is on, the publishing above reads it.
+// ctx.asks (lib/asks.js) is the asks waiting for Approve in <data>/guard-asks, which the phone shows and answers.
+// In the self-check nothing listens until ctx.phone.listen is called, and Tailscale is never asked.
 const path = require('path');
 const phoneAuth = require('../lib/phone-auth');
 const tailscale = require('../lib/tailscale');
+const asksLib = require('../lib/asks');
+const connect = require('../lib/phone-connect');
 const settingsModel = require('../lib/settings-model');
 const { lastSeenText } = require('../lib/phone-view');
 const { createPhoneServer, readPhone, writePhone, SAY: SERVER_SAY } = require('../lib/phone-server');
 
 const RECHECK_MS = 5 * 60 * 1000;          // while the page is not published, Tailscale is asked again this often
 const SETTLED_MS = 30 * 60 * 1000;         // and once it is, now and then in case its name or the serve config changed
+const LOOK_STALE_MS = 15 * 1000;           // the card looks again when settings are read and its last look is older
 const DEVICES_MAX = 8;
 const DEFAULTS = Object.freeze({ enabled: false, port: 47318, httpsPort: 8443 });
 const SAY = Object.freeze({
-  section: 'Your phone shows your orbs, Needs you and the main orb inside your tailnet only. Approving stays on the computer.',
-  toggle: 'Runs the phone page on this computer and publishes it in your tailnet with Tailscale.',
-  off: 'The phone page is off.',
-  asking: 'Covort is asking Tailscale for the address of this computer.',
-  smoke: 'The self-check never publishes the phone page.',
-  pair: 'Makes a six-digit code to type in the Covort app on the phone. It works once, for 5 minutes.',
-  code: 'Type this code in the Covort app on the phone. It works once, for 5 minutes.',
-  full: 'Eight phones are paired already, so remove one first.',
-  address: 'Open this address on the phone, then choose Add to Home Screen.',
+  section: 'Your phone shows your orbs, Needs you and the main orb, texts any of your orbs, and takes your Approve for sends and spends, inside your tailnet only.',
+  toggle: 'Runs the phone page on this computer and publishes it in your tailnet with Tailscale. Off, the phone cannot reach Covort.',
   inUse: port => `The phone port ${port} is used by another program, so the phone page is off. Choose another phone port in config.json.`,
   noListen: e => `The phone page could not start (${e}).`,
   noFile: 'The phone part needs the app\'s data folder.',
+  noBrowser: 'Covort could not open the Tailscale page, so open login.tailscale.com/admin/dns in your browser.',
 });
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
-const spaced = code => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 function phoneConfig(ctx) {
   const p = isObj(ctx.config) && isObj(ctx.config.phone) ? ctx.config.phone : {};
@@ -55,6 +54,14 @@ function notice(state, line) {
   if (!line || state.said.has(line)) return;
   state.said.add(line);
   try { state.ctx.notice(line); } catch (e) { problem(state, `Covort could not show a notice about the phone (${why(e)}).`); }
+}
+
+// An open settings page draws the card again whenever what it shows changed.
+function tellSettings(state) {
+  const seen = JSON.stringify({ t: state.tailnet, s: state.setup, u: state.url });
+  if (seen === state.toldSettings) return;
+  state.toldSettings = seen;
+  try { state.ctx.send('settings', 'settings.changed', {}); } catch { /* no settings page is open */ }
 }
 
 // ---------- the listener ----------
@@ -88,9 +95,12 @@ function runnerOf(state) {
   return tailscale.runner(tailscale.find({ tools: isObj(state.ctx.tools) ? state.ctx.tools : {} }));
 }
 
+const installed = state => typeof state.d.runner === 'function' || Boolean(tailscale.find({ tools: isObj(state.ctx.tools) ? state.ctx.tools : {} }));
+
 async function outcomeOf(state, exec, httpsPort, port) {
   const st = await tailscale.status(exec);
   state.dns = st.dnsName;
+  state.tailnet = st;
   const served = st.running && st.dnsName && st.certsOn ? await tailscale.serveStatus(exec) : { entries: [], denied: false };
   const p = tailscale.plan({ status: st, entries: served.entries, denied: served.denied, httpsPort, phonePort: port });
   state.url = p.url;
@@ -104,12 +114,26 @@ async function publish(state, port) {
     outcome = { state: 'no-tailscale', steps: `Covort could not ask Tailscale about the phone page (${why(e)}).` };
   }
   state.setup = outcome;
+  tellSettings(state);
   const data = readOf(state);
   if (data.unreadable) return outcome;   // the next look at Tailscale saves the setup and says its step
   const told = tailscale.noticeFor(data.setup, outcome, state.d.now());
   writePhone(state.file, { ...data, setup: told.setup });
   if (told.say) notice(state, told.say);
   return outcome;
+}
+
+// While the page is off, the card's own look: `tailscale status` and nothing else.
+async function look(state) {
+  if (state.ctx.SMOKE || state.stopped || state.looking || phoneConfig(state.ctx).enabled) return;
+  state.looking = true;
+  state.lookedAt = state.d.now();
+  try {
+    state.tailnet = installed(state) ? await tailscale.status(runnerOf(state)) : null;
+  } catch (e) {
+    state.tailnet = { running: false, dnsName: '', certsOn: false, phones: 0, problem: `Covort could not run Tailscale (${why(e)}).` };
+  } finally { state.looking = false; }
+  tellSettings(state);
 }
 
 function schedule(state, ms) {
@@ -124,7 +148,7 @@ function schedule(state, ms) {
 async function followNow(state) {
   const cfg = phoneConfig(state.ctx);
   if (state.stopped || state.ctx.SMOKE) return;
-  if (!cfg.enabled) { schedule(state, 0); state.setup = null; await close(state); return; }
+  if (!cfg.enabled) { schedule(state, 0); state.setup = null; await close(state); await look(state); return; }
   const want = Number.isInteger(state.d.port) ? state.d.port : cfg.port;
   if (state.server && state.listenedFor !== want) await close(state);
   try {
@@ -168,28 +192,41 @@ function revoke(state, id) {
   return { ok: devicesLeft.length < data.devices.length };
 }
 
-// ---------- settings ----------
+// ---------- settings: Connect your phone ----------
 
-function addressOf(state, cfg) {
-  if (!cfg.enabled) return SAY.off;
-  if (state.ctx.SMOKE) return SAY.smoke;
-  if (state.setup && state.setup.state === 'ok' && state.url) return state.url;
-  if (state.setup && state.setup.steps) return state.setup.steps;
-  return SAY.asking;
+// What each of the card's buttons does.
+function actions(state) {
+  const ctx = state.ctx;
+  return {
+    check: () => (phoneConfig(ctx).enabled ? follow(state) : look(state)),
+    'open-dns': async () => {
+      if (ctx.SMOKE) return;
+      try { await state.d.openUrl(connect.DNS_PAGE); } catch { throw new Error(SAY.noBrowser); }
+    },
+    'turn-on': () => ctx.setConfig({ ...ctx.config, phone: { ...(isObj(ctx.config.phone) ? ctx.config.phone : {}), enabled: true } }),
+    'make-code': () => { const r = newCode(state); if (r.error) throw new Error(r.error); },
+  };
+}
+
+function factsOf(state, cfg, paired, now) {
+  const code = state.code && state.code.until > now ? state.code : null;
+  return {
+    smoke: state.ctx.SMOKE === true, installed: state.ctx.SMOKE === true || installed(state), tailnet: state.tailnet, enabled: cfg.enabled,
+    setup: state.setup, url: state.setup && state.setup.state === 'ok' ? state.url : '', paired: paired.length, code, full: paired.length >= DEVICES_MAX,
+  };
 }
 
 function rows(state) {
   const cfg = phoneConfig(state.ctx);
   const now = state.d.now();
+  const stale = !state.lookedAt || now - state.lookedAt > LOOK_STALE_MS;
+  if (!cfg.enabled && stale && !state.ctx.SMOKE) look(state);
   const paired = devices(state);
-  const code = state.code && state.code.until > now ? state.code : null;
-  const full = paired.length >= DEVICES_MAX;
+  const acts = actions(state);
+  const card = connect.connectRows(factsOf(state, cfg, paired, now)).map(({ act, ...row }) => (act ? { ...row, run: acts[act] } : row));
   return [
-    { key: 'phone.enabled', label: 'Phone page', kind: 'toggle', value: cfg.enabled, say: SAY.toggle },
-    { key: 'phone.address', label: 'Address', kind: 'shown', value: addressOf(state, cfg), say: SAY.address },
-    { key: 'phone.pair', label: 'Pair a phone', kind: 'button', value: 'Make a code', say: SAY.pair, disabled: full, ...(full ? { note: SAY.full } : {}),
-      run: () => { const r = newCode(state); if (r.error) throw new Error(r.error); } },
-    ...(code ? [{ key: 'phone.code', label: 'Code', kind: 'shown', value: spaced(code.code), say: SAY.code }] : []),
+    ...card,
+    ...(cfg.enabled ? [{ key: 'phone.enabled', label: 'Phone page', kind: 'toggle', value: true, say: SAY.toggle }] : []),
     ...paired.map(d => ({ key: `phone.remove.d${d.id}`, label: d.name, kind: 'button', value: 'Remove', say: lastSeenText(d.lastSeen, now),
       run: () => { const r = revoke(state, d.id); if (r.why) throw new Error(r.why); } })),
   ];
@@ -197,21 +234,25 @@ function rows(state) {
 
 // ---------- start ----------
 
+const openExternal = url => require('electron').shell.openExternal(url);
+
 /**
- * Starts the phone part: ctx.phone, the Phone section in settings, and the listener while the phone page is on.
+ * Starts the phone part: ctx.phone, ctx.asks, Connect your phone in settings, and the listener while the phone page is on.
  * @param {object} ctx the shell context
- * @param {{now?: Function, runner?: Function, port?: number, setTimeout?: Function, clearTimeout?: Function}} [deps]
- *   stand-ins for tests: the clock, the Tailscale runner (never the real one in a test), the port the part listens on
- *   instead of config.phone.port, and the timer
+ * @param {{now?: Function, runner?: Function, port?: number, setTimeout?: Function, clearTimeout?: Function,
+ *   openUrl?: (url: string) => Promise<void>}} [deps] stand-ins for tests: the clock, the Tailscale runner (never the
+ *   real one in a test), the port the part listens on instead of config.phone.port, the timer, and how a web page opens
  * @returns {object} ctx.phone
  */
 function start(ctx, deps = {}) {
   if (!isObj(ctx) || !path.isAbsolute(String(ctx.dataDir || ''))) throw new Error(SAY.noFile);
-  const d = { now: Date.now, setTimeout, clearTimeout, ...(isObj(deps) ? deps : {}) };
+  const d = { now: Date.now, setTimeout, clearTimeout, openUrl: openExternal, ...(isObj(deps) ? deps : {}) };
   const state = {
     ctx, d, file: path.join(ctx.dataDir, 'phone.json'), server: null, listenedFor: null, dns: '', url: '', setup: null, code: null,
-    timer: null, queue: Promise.resolve(), stopped: false, said: new Set(),
+    tailnet: null, lookedAt: 0, looking: false, toldSettings: '', timer: null, queue: Promise.resolve(), stopped: false, said: new Set(),
   };
+  ctx.asks = asksLib.createAsks({ dir: path.join(ctx.dataDir, asksLib.ASK_DIR), now: d.now });
+  ctx.asks.sweep();
   ctx.phone = Object.freeze({
     listen: (o = {}) => listen(state, isObj(o) && Number.isInteger(o.port) ? o.port : phoneConfig(ctx).port),
     close: () => close(state),

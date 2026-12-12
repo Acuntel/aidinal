@@ -39,12 +39,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File guard.ps1 -Check test/fixtur
 
 ## The phone
 
-The phone page shows your orbs, Needs you and the chat with your main orb. It is reached only inside your own tailnet, and approving a send or a spend stays on the computer.
+The phone page shows your orbs, Needs you and the chat with your main orb, and it is a remote: it is reached only inside your own tailnet.
 
-1. Install Tailscale on this computer and on the phone, sign both in to the same tailnet, and turn on HTTPS certificates for the tailnet.
-2. In Settings, turn on Phone page. Covort listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If Tailscale needs something first, Covort says what, once.
-3. Open that address on the phone and choose Add to Home Screen.
-4. In Settings, press Pair a phone and type the six-digit code in the app on the phone. Each phone gets its own token and can be removed on its own.
+- Text any of your own orbs from its sheet, typed or dictated with the phone's keyboard. The words go in as that orb's next prompt, exactly as if typed at the computer, so the phone reaches whatever the orb can: the screen, through computer use, and every connector its Claude Code has. A message from the box at the bottom goes to the main orb. Words that start with `!` or `/`, an orb waiting for a key or a menu choice, and a teammate's orb stay on the computer.
+- Approve on the phone. While the guard's Approve window is open, it writes what the window shows, word for word, to `guard-asks/<id>.json` in Covort's data folder, and the phone shows it at the top of Needs you with who it goes to, the exact text, Deny and Approve. Tapping one writes `<id>.answer.json`; the window takes it within half a second and closes, and its files go, so a decision on either side clears the ask on both. Sends, spends, going live and the screen can be approved there; a change to Covort's own files, text too long to show whole, and text that holds a key or a password say to approve them on the computer, and Deny always works. Like the guard, this is a tripwire, not a lock: the guard asks before an orb writes into `guard-asks` or `phone.json`, but a program the person runs could still write there.
+
+Settings, Devices, Connect your phone checks each step itself and shows only the next one:
+
+1. Tailscale on this computer, running and signed in.
+2. Tailscale on the phone, signed in to the same tailnet. Covort sees the phone in the tailnet by itself.
+3. HTTPS certificates for the tailnet, the one step only you can do: in the Tailscale admin console, open DNS (`https://login.tailscale.com/admin/dns`), check that MagicDNS is on, and under HTTPS Certificates choose Enable HTTPS. The card's Open the DNS page button opens it.
+4. Turn on phone access; once it is on, the Phone page switch turns it off again. Covort listens on 127.0.0.1 only (port 47318) and publishes that with `tailscale serve` at `https://<this computer's MagicDNS name>:8443/phone`, never with funnel. If Tailscale needs something first, Covort says what, once.
+5. Pair a phone: point the iPhone camera at the QR code of that address, open it, choose Add to Home Screen, then press Make a code and type the six digits in the app. Each phone gets its own token and can be removed on its own.
+
+While phone access is off, the card only reads `tailscale status`; it never runs `serve` until you turn access on.
 
 Turning the phone page off stops the listener but leaves Tailscale's serve entry in place. Remove it by hand with:
 
@@ -82,7 +90,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `models.json` | The models an orb can run, with each one's colour, kind, cost, what it is good at and its usage limit keys. |
 | `shortcuts.json` | Every key and gesture, which drive the orb's own keys, the key helper and the Commands list. |
 | `guard.ps1` | The Approve guard, a PreToolUse hook: a send, a spend, a ship, driving the screen or a change to Covort's own files waits for the person's Approve. |
-| `guard/` | The guard's parts, which guard.ps1 loads in this order: util, rules, paths, words, psread, pswalk, programs, ruletext, gitstate, inner, runners, valuerun, writes, sed, anywrite, loops, runwritten, capscan, commands, ships, drive, connectors, say, log, window and check. |
+| `guard/` | The guard's parts, which guard.ps1 loads in this order: util, rules, paths, words, psread, pswalk, programs, ruletext, gitstate, inner, runners, valuerun, writes, sed, anywrite, loops, runwritten, capscan, commands, ships, drive, connectors, say, log, asks, window and check. |
 | `guard-rules.json` | What the guard judges: the programs that send, spend and ship, the connectors, the screen and browser tools, and the files it protects. |
 | `accounts.ps1` | Sign-in slots: each account signed in once, in its own folder, for CLAUDE_CONFIG_DIR. |
 | `aidinal.vbs` | Starts Covort from the folder it is in. |
@@ -112,6 +120,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/` | The app's logic, in small modules with tests. A module whose first line is `// page-safe` is also served to pages. |
 | `lib/account-switch.js` | The next account for an orb whose account ran out, always for the same model, and how its chat comes along. |
 | `lib/accounts.js` | Accounts as sign-in slots: the menu of yours and pooled ones, with their tags. |
+| `lib/asks.js` | The asks waiting for Approve: what the guard's window shows, word for word, read for the phone, answered once from either side. |
 | `lib/atomic.js` | Files that never end half written: JSON written through a temp file and a rename, and capped logs. |
 | `lib/auth.js` | The checks every request to a loopback listener passes: its Host, no other site's Origin, the token and the body size. |
 | `lib/bg-output.js` | Where a shell's command and output are kept, and where a background task's output file is. |
@@ -158,9 +167,13 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
 | `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
 | `lib/paths.js` | The tools and folders Covort needs, found on whatever computer it runs on. |
+| `lib/phone-connect.js` | Connect your phone: which setup step the phone is on, and only the next one, as settings rows. |
+| `lib/phone-file.js` | The file of paired phones, phone.json: each phone as a hash, the pairing code and the setup state, read and written in its own shape. |
 | `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
 | `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes. |
+| `lib/phone-remote.js` | The phone as a remote: Approve and Deny on an ask, and a message typed into one of your own orbs as its prompt. |
 | `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Covort was last seen. |
+| `lib/qr.js` | A QR code for a short text, such as the phone page's address, drawn as an SVG path. |
 | `lib/place.js` | Where an orb's window goes in each of its modes. |
 | `lib/plain-model.js` | An orb's Plain face, built from its status and its meter. |
 | `lib/redact.js` | Keeps secrets, paths and code out of anything that leaves the computer. |
@@ -206,7 +219,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
-| `parts/60-phone.js` | The phone: its listener, its place in the tailnet, and pairing. |
+| `parts/60-phone.js` | The phone: its listener, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
@@ -237,6 +250,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/account-switch.test.js` | The next account for the same model, and the chat carried over. |
 | `test/accounts-part.test.js` | The accounts part and accounts.ps1. |
 | `test/accounts-slots.test.js` | The account menu, its tags, and the slot folders. |
+| `test/asks.test.js` | The asks waiting for Approve: listed, answered once, raised and swept, and what the phone sees of each. |
 | `test/atomic-config.test.js` | Files that never end half written, and the per-computer config. |
 | `test/board.test.js` | The team board. |
 | `test/computer-actions.test.js` | Computer use's actions as small steps, and Stop between them. |
@@ -259,6 +273,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/fake-claude.test.js` | The fake Claude Code: its hooks, tool calls, files and terminal titles. |
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
 | `test/git-sync.test.js` | The workspace repo kept in step. |
+| `test/guard-asks.test.js` | The guard's asks on the phone: written while its window is open, closed by the phone's answer, run without a window. |
 | `test/guard.test.js` | The Approve guard, run without a window. |
 | `test/home-model.test.js` | What the Covort home shows, and how it opens Settings at a section. |
 | `test/home-page.test.js` | The Covort home's page and the main orb's name and Home button, read as text. |
@@ -292,9 +307,12 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
 | `test/no-user-paths.test.js` | No user folder path in any tracked file. |
 | `test/paths.test.js` | Tools and folders found on any computer. |
+| `test/phone-connect.test.js` | Connect your phone: each step from what Tailscale says, the QR code row, and the part's buttons. |
 | `test/phone-offline.test.js` | The phone when the computer cannot be reached. |
 | `test/phone-server.test.js` | The phone's listener, its part and its page. |
+| `test/phone-remote.test.js` | The phone as a remote: Approve and Deny on the phone, and a message to one of your orbs. |
 | `test/place-windows.test.js` | Where windows go, and the window factory. |
+| `test/qr.test.js` | The QR code against the standard's own numbers, read back by a reader of its own. |
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |
 | `test/plain-model.test.js` | An orb's Plain face. |
 | `test/preload.test.js` | Every channel preload.js uses is one main.js handles or sends. |
@@ -378,9 +396,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
-| `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, offline, after the computer went away, a question opened, an orb, a mock and pairing. |
+| `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
 | `tools/render/screens/plain.js` | The orb's Plain face at each size, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
-| `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, and the page after two refused changes. |
+| `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, the page after two refused changes, and Connect your phone at its certificates step and its QR code. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
 | `tools/render/screens/viewer.js` | The viewer: a helper's square, a rectangle and the smallest, a corner dragged and the window resized, its Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
 

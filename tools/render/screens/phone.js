@@ -1,11 +1,14 @@
 'use strict';
 // The phone page, rendered hidden (see tools/render/harness.js) in a window the size of a phone, 390 by 844:
 //   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the chat with the main orb,
-//                      as the PhoneMain board lays them out, without Approve, Hold to answer or Hold to talk
+//                      as the PhoneMain board lays them out, without Hold to answer or Hold to talk
+//   phone-approve.png  an ask waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
+//                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep)
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
-//   phone-orb.png      an orb tapped: its Plain face in a sheet, which takes the focus and gives it back on Escape
+//   phone-orb.png      an orb tapped: its Plain face in a sheet with a box to message it, which takes the focus and
+//                      gives it back on Escape
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
 //   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
@@ -19,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
+const asks = require('../../../lib/asks');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
@@ -28,7 +32,12 @@ const SEEN_AGO_MS = 4 * 60 * 1000;
 const FIELD_MIN_PX = 16;      // a smaller box or switch makes an iPhone zoom the page in when it is tapped
 const EDGE_BAND = 16;         // CSS px at each side of the screen, where the outer drops' glow fades out
 const STEP_MAX = 6;           // the most two neighbouring pixels of a fading glow differ by, in any colour channel
-const NEVER = Object.freeze(['Approve', 'Hold to answer', 'Hold to talk']);
+const NEVER = Object.freeze(['Hold to answer', 'Hold to talk']);
+// The guard's own sample send (guard/window.ps1 Get-SampleCall), as its Approve window would write it for the phone.
+const SAMPLE_SEND = "Send-MailMessage -To owner@example.com -Subject 'Your weekly report' -Body 'Last week you closed 4 jobs and collected $18,240. "
+  + "Two jobs are waiting on an adjuster.' -SmtpServer smtp.example.com";
+const APPROVE_WORDS = Object.freeze(['Needs you', 'Owner report: email draft', 'Sonnet wants to send an email.', 'This looks like sending a message to a person.',
+  'To', 'owner@example.com', 'Exactly what will run', '1 line', 'Nothing leaves this computer until you approve.', 'Deny', 'Approve and send']);
 const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
   'Calendar: sync button', 'Finished. The mock is ready.', 'Open mock', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No',
   'You: Is Brady on the room scan?', 'Yes. He is on step 2 of 6, changing how walls snap to corners.', 'Message the main orb', '2 running']);
@@ -53,10 +62,22 @@ function sameState(now) {
   });
 }
 
-// Sam's orbs in the Restomo workspace and one of Brady's, the three lines of the board, and the board's chat.
-function boardState(now) {
+// One send waiting for Approve, as the guard writes it while its window is open (lib/asks.js reads it).
+function sampleAsk(now, models) {
+  const sonnet = models.find(m => m.id === 'sonnet') || {};
+  return asks.phoneView(asks.validAsk({
+    v: 1, id: 'a1b2c3d4e5f60718', pid: 1, at: now - 20000, why: 'send', tool: 'PowerShell', orb: 'o4', header: `Owner report: email draft ${String.fromCharCode(0xb7)} Sonnet`,
+    color: /^#[0-9a-f]{6}$/i.test(String(sonnet.color)) ? sonnet.color : '#8fa59a', title: 'Sonnet wants to send an email',
+    reason: 'This looks like sending a message to a person.', approve: 'Approve and send', box: SAMPLE_SEND, lines: '1 line', cut: false, phone: true,
+  }));
+}
+
+// Sam's orbs in the Restomo workspace and one of Brady's, the three lines of the board, and the board's chat. With
+// waiting, one send also waits for Approve.
+function boardState(now, waiting = false) {
   const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
   return phoneState({
+    asks: waiting ? [sampleAsk(now, models)] : [],
     now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
     space: 'restomo', view: 'everyone', models,
     own: [
@@ -97,7 +118,7 @@ function routes(kit, how) {
   kit.route('GET /api/phone/state', () => {
     if (how.mode === 'offline') return { status: 503, body: { error: 'Covort cannot be reached right now.' } };
     if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Covort on the computer and type it here.' } };
-    return how.mode === 'same' ? sameState(Date.now()) : boardState(Date.now());
+    return how.mode === 'same' ? sameState(Date.now()) : boardState(Date.now(), how.asks === true);
   });
 }
 
@@ -107,7 +128,8 @@ const seedSeen = at => `new Promise(resolve => { const o = indexedDB.open('aidin
 
 // Words that must show whole: everything but an orb's name and count, a line's title and a sheet's title, which may end
 // in an ellipsis when they are long.
-const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .count, .plain .head, .plain .said, .plain li, .btn';
+const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .count, .plain .head, .plain .said, .plain li, .btn, '
+  + '.ask-said, .ask-to span, .ask-label span';
 
 // Runs in the page: overflow, words cut off, what the page says, the fonts in use, and whether every drop drew.
 function measureScript() {
@@ -178,6 +200,7 @@ async function online(kit, how) {
   await page.js(`document.querySelector('[data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
   const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Reading the room sizes', '1 agent and 1 shell running, 1 done', 'Close']);
   const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
+  const approve = await asked(kit, page, how);
   // The computer goes away: the event stream breaks or the next look fails, and what the page last saw stays, dimmed.
   how.mode = 'offline';
   await page.js(`window.dispatchEvent(new Event('online')); true`);
@@ -186,7 +209,22 @@ async function online(kit, how) {
   judge(kit, lost, ['Offline', 'Last seen less than a minute ago.', 'Try again', 'Estimates']);
   await page.js(seedSeen(`Date.now() - ${SEEN_AGO_MS}`));
   page.close();
-  return [r, answer, orb, mock, lost];
+  return [r, approve, answer, orb, mock, lost];
+}
+
+// A send comes to wait for Approve: it leads Needs you, its Approve asleep at first and awake a moment later. Then it
+// is answered on the computer and leaves.
+async function asked(kit, page, how) {
+  how.asks = true;
+  await page.js(`window.dispatchEvent(new Event('online')); true`);
+  await page.until(`(() => { const b = document.querySelector('.ask [data-answer="approve"]'); return Boolean(b && b.disabled); })()`);
+  await page.until(`(() => { const b = document.querySelector('.ask [data-answer="approve"]'); return Boolean(b && !b.disabled); })()`);
+  const shot = await shoot(kit, page, 'phone-approve.png');
+  judge(kit, shot, APPROVE_WORDS);
+  how.asks = false;
+  await page.js(`window.dispatchEvent(new Event('online')); true`);
+  await page.until(`!document.querySelector('.ask')`);
+  return shot;
 }
 
 // A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from.
