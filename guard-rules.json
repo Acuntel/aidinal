@@ -169,7 +169,7 @@
     "data": ["generated", "generated/*", "config.json", "orbs/*/drive-lease.json", "orbs/*/checks.json", "orbs/*/check-starts", "orbs/*/check-starts/*",
       "orbs/*/write-marks.jsonl*", "guard-open", "guard-open/*", "workspaces/*/repo/workspace.json",
       "orbs/*/blocked-prompt.json", "orbs/*/blocked-write.json", "orbs/*/go-ahead.json", "orbs/*/touching-others.json", "orbs/*/context.txt",
-      "needs.json"],
+      "needs.json", "guard-asks", "guard-asks/*", "phone.json"],
     "orb": ["drive-lease.json", "checks.json", "check-starts", "check-starts/*", "write-marks.jsonl*",
       "blocked-prompt.json", "blocked-write.json", "go-ahead.json", "touching-others.json", "context.txt"],
     "anywhere": [".claude/settings.json", ".claude/settings.local.json"],

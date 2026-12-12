@@ -194,10 +194,12 @@ function Restart-Wake { $script:GuardApprove.IsEnabled = $false; $script:WakeTim
 
 # Builds the window without showing it. It opens at the center, moved $offset down and right so it never sits
 # exactly on a window already open, and Approve sleeps again each time the window is activated, so a second
-# click meant for the window above cannot press it.
-function New-GuardWindow($view, [int]$offset) {
+# click meant for the window above cannot press it. With an ask (guard/asks.ps1), a timer looks for the phone's
+# answer and closes the window with it.
+function New-GuardWindow($view, [int]$offset, $ask = $null) {
   $root = New-DialogRoot $view
-  $script:GuardAnswer = 'deny'; $script:GuardOffset = $offset
+  $script:GuardAnswer = 'deny'; $script:GuardOffset = $offset; $script:GuardAsk = $ask
+  $script:AskTimer = if ($ask) { New-Timer $script:ASK_POLL_MS { Update-FromPhone } } else { $null }
   $script:GuardWin = New-Object System.Windows.Window
   $w = $script:GuardWin
   $w.Title = 'Covort: approve or deny'; $w.Content = $root
@@ -213,15 +215,20 @@ function New-GuardWindow($view, [int]$offset) {
   $script:LimitTimer = New-Timer ($script:ANSWER_LIMIT_S * 1000) { $script:LimitTimer.Stop(); $script:GuardAnswer = 'timeout'; $script:GuardWin.Close() }
   $w.Add_Activated({ Restart-Wake })
   $w.Add_Loaded({ if ($script:GuardOffset -gt 0) { $script:GuardWin.Left += $script:GuardOffset; $script:GuardWin.Top += $script:GuardOffset } })
-  $w.Add_ContentRendered({ $script:GuardWin.Activate(); [void]$script:GuardDeny.Focus(); Restart-Wake; $script:LimitTimer.Start() })
+  $w.Add_ContentRendered({
+    $script:GuardWin.Activate(); [void]$script:GuardDeny.Focus(); Restart-Wake; $script:LimitTimer.Start()
+    if ($script:AskTimer) { $script:AskTimer.Start() }
+  })
   return $w
 }
 
-# Shows the window and waits. Returns approve, deny or timeout. Deny is the default for Enter and Esc.
-function Show-Dialog($view, [int]$offset = 0) {
-  $w = New-GuardWindow $view $offset
+# Shows the window and waits. Returns approve, deny or timeout, from the window or the phone. Deny is the default for
+# Enter and Esc.
+function Show-Dialog($view, [int]$offset = 0, $ask = $null) {
+  $w = New-GuardWindow $view $offset $ask
   [void]$w.ShowDialog()
   $script:WakeTimer.Stop(); $script:LimitTimer.Stop()
+  if ($script:AskTimer) { $script:AskTimer.Stop() }
   return $script:GuardAnswer
 }
 
