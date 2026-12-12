@@ -28,6 +28,7 @@ const needsLib = require('../lib/needs.js');
 const gates = require('../lib/hook-prewrite.js');
 const doors = require('../lib/doors.js');
 const orbName = require('../lib/orb-name.js');
+const feedKeeper = require('../lib/feed-keeper.js');   // each orb's Plain feed, folded with every line this part folds
 
 const FILES = Object.freeze({ events: 'events.jsonl', status: 'status.json', context: 'context.txt', needs: 'needs.json', shells: 'shells' });
 const SWEEP_MS = 1000;                  // problems and notices are looked at this often, even with no orb open
@@ -42,9 +43,7 @@ const SLIM = Object.freeze(['touching', 'done', 'atp']);   // what a satellite i
 const NAME_MAX = orbName.MAX;           // lib/orb-name.js never names an orb longer, so such a name shows whole
 const INBOX_HEAD = 'Messages to you:';  // lib/context-block.js heads the messages it shows with this line
 const INBOX_SHOWN = 10;                 // and shows at most this many
-const TEXT_MAX = 140;
-const DETAIL_MAX = 600;
-const WORDS_MAX = 4000;
+const TEXT_MAX = 140, DETAIL_MAX = 600, WORDS_MAX = 4000;
 const NOTICE_TEXT = 'Covort has something to tell you.';
 const HELD_COMMAND = 'The held prompt starts with an exclamation mark, which Claude Code would run as a command, so it was not typed back.';
 const HELD_UNSHOWN = 'This line does not show the held prompt it would type, so nothing was typed.';
@@ -74,8 +73,7 @@ const PASTE_START = '\x1b[200~';
 const PASTE_END = '\x1b[201~';
 const REDUCE_OPTS = Object.freeze({ repoOf: file => touching.repoOf(file) });
 
-const str = v => (typeof v === 'string' ? v : '');
-const list = v => (Array.isArray(v) ? v : []);
+const str = v => (typeof v === 'string' ? v : ''), list = v => (Array.isArray(v) ? v : []);
 const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const why = e => String(e && e.message ? e.message : e).replace(/[.\s]+$/, '');
 // Words a line only shows lose the characters no one can see (lib/needs.js refuses a line that holds them), as the hook
@@ -97,8 +95,7 @@ function shortName(s, n = NAME_MAX) {
   const end = cut.lastIndexOf(' ');
   return (end > 0 ? cut.slice(0, end) : needsLib.cutText(whole, n)).replace(/[\s.,:;]+$/, '');
 }
-const configOf = state => (isObj(state.ctx.config) ? state.ctx.config : {});
-const personOf = state => (isObj(configOf(state).person) ? configOf(state).person : {});
+const configOf = state => (isObj(state.ctx.config) ? state.ctx.config : {}), personOf = state => (isObj(configOf(state).person) ? configOf(state).person : {});
 
 // A problem goes into ctx.problems once, as main.js's own do; the sweep then makes it a notice line.
 function report(state, sentence) {
@@ -151,6 +148,7 @@ function openTracker(state, rec) {
     echoes: [], replies: [], contexts: [], word: '', since: 0, lines: {}, written: {}, seen: {}, metas: new Map(),
   };
   state.trackers.set(rec.key, t);
+  state.feeds.open(t);
   return t;
 }
 
@@ -224,6 +222,7 @@ function withSeen(seen, runId, ids) {
 
 function foldOne(state, t, ev) {
   t.status = statusLib.reduce(t.status, ev, REDUCE_OPTS);
+  state.feeds.fold(t, ev);
   const forBoard = ev.e === 'stop' ? { ...ev, reply: replyFor(t, ev.t) } : ev;
   state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t), task: str(t.status.local.task), color: t.status.color, number: t.status.number }, forBoard));
   if (RESOLVES.has(ev.e)) state.store.resolveFor(str(t.rec.orbId), ev);
@@ -329,6 +328,7 @@ function publish(state, t, now) {
   const sent = JSON.stringify(open);
   // An event the sender refused (it answers 0) goes again on the next beat.
   if (sent !== t.written.sent && state.ctx.send([t.rec, 'hub'], 'status', open) !== 0) t.written = { ...t.written, sent };
+  state.feeds.publish(t);
   needLines(state, t);
 }
 
@@ -781,6 +781,7 @@ function start(ctx) {
   state.board = boardStore(isObj(ctx.board) ? ctx.board : {}, line => report(state, line));
   ctx.board = state.board.api;
   ctx.needs = needsApi(state);
+  state.feeds = feedKeeper.createFeeds(ctx, { write: (t, line) => writeLine(state, t, line), reply: replyFor, tracker: key => state.trackers.get(key) });
   const notice = typeof ctx.notice === 'function' ? ctx.notice : null;
   ctx.notice = line => { if (notice) notice(line); noticeOnce(state, line); };
   ctx.bus.on('orb-open', rec => { openTracker(state, rec); });
