@@ -134,15 +134,16 @@ function handyRunning(execFileFn) {
 
 const memoryNow = () => ({ total: Math.round(os.totalmem() / GB), used: Math.round((os.totalmem() - os.freemem()) / GB) });
 
-function createStatus(ctx, o, emit, engineNow) {
+function createStatus(ctx, o, emit, { engineNow, warmNow }) {
   let ollama = { up: false, live: {}, disk: {} }, voice = { installed: false, on: false, engine: '' }, pulls = {};
   const now = () => ({ ollama, voice, pulls, memory: memoryNow() });
   const tell = () => emit('status', now());
   const engineOrNone = () => { try { return engineNow(); } catch { return null; } };
+  const warmOrNone = () => { try { return warmNow(); } catch { return null; } };
   // Never fails: Ollama that does not answer is down, and a dictation program that cannot be found is not there.
   async function poll() {
     ollama = await readOllama(ctx.cfg.ollama, o.fetch);
-    const engine = engineOrNone();
+    const engine = warmOrNone() || engineOrNone();
     voice = !engine ? { installed: false, on: false, engine: '' }
       : { installed: true, on: engine.kind === 'handy' ? await handyRunning(o.execFile) : true, engine: engine.kind };
     tell();
@@ -165,7 +166,7 @@ function createStatus(ctx, o, emit, engineNow) {
     child.on('error', () => setPull(m.id, null));
     child.on('exit', () => { setPull(m.id, null); poll(); });
   }
-  return { now, poll, pull, engineNow: engineOrNone, ollama: () => ollama };
+  return { now, poll, pull, engineNow: engineOrNone, warmNow: warmOrNone, ollama: () => ollama };
 }
 
 // ---------- tidy up dictated words ----------
@@ -226,17 +227,24 @@ function createEvents() {
 
 const configOf = ctx => (isPlain(ctx.config) ? ctx.config : {});
 
-// Holding an orb: its recording becomes words with whatever this computer has, through a temp WAV file removed after.
+// Holding an orb: its recording becomes words with whatever this computer has. The running LocalFlow's warm door gets
+// the WAV from memory; a program run for it gets a temp WAV file, removed after. A warm call that fails leaves the hold
+// to the next engine at once.
 function transcribeRoute(ctx, o, status) {
   return async (req, res, { body }) => {
     const pcm = isPlain(body) && typeof body.pcm === 'string' ? Buffer.from(body.pcm, 'base64') : Buffer.alloc(0);
     if (!pcm.length || pcm.length % 2 || pcm.length > MAX_PCM) return json(res, 400, { error: SHORT });
+    const wavBytes = Buffer.concat([transcribe.wavHeader(pcm.length), pcm]);
+    const warm = status.warmNow();
+    if (warm) {
+      try { return json(res, 200, { text: await transcribe.runWarm(warm, wavBytes) }); } catch { /* the next engine takes this hold */ }
+    }
     const engine = status.engineNow();
     if (!engine) return json(res, 503, { error: transcribe.NONE });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-voice-'));
     try {
       const wav = path.join(dir, 'hold.wav');
-      fs.writeFileSync(wav, Buffer.concat([transcribe.wavHeader(pcm.length), pcm]));
+      fs.writeFileSync(wav, wavBytes);
       const text = await transcribe.run(engine, wav, o.execFile);
       return json(res, 200, { text: engine.tidy ? await tidy(text, { cfg: ctx.cfg, disk: status.ollama().disk, fetchFn: o.fetch }) : text });
     } catch {
@@ -403,7 +411,8 @@ async function start(ctx, opts) {
   const events = createEvents();
   const feed = feedFor(ctx, o);
   const engineNow = () => transcribe.engineFor(configOf(ctx), { env: o.env, home: o.home, ...(o.exists ? { exists: o.exists } : {}) });
-  const status = createStatus(ctx, o, events.emit, engineNow);
+  const warmNow = () => transcribe.warmFor(configOf(ctx), { env: o.env });
+  const status = createStatus(ctx, o, events.emit, { engineNow, warmNow });
   const table = buildTable(ctx, apiRoutes(ctx, o, { status, events, feed }));
   const server = http.createServer(createHandler(ctx, o, { table, voiceRate: auth.rateLimiter(o.voiceRate), getPort: () => port }));
   port = await listenAny(server, o.port);

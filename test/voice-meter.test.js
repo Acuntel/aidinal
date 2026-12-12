@@ -317,14 +317,23 @@ test('a press on a control is the control\'s, and anywhere else in the bubble ma
 
 // ---------- the recording, for the transcribe door ----------
 
+// A decoder as an OfflineAudioContext at 16 kHz gives it: the recording already at the context's rate, in channels.
+function offlineDecoder(made, channels) {
+  return function O(ch, n, rate) {
+    made.push([ch, n, rate]);
+    return { decodeAudioData: async buf => {
+      const length = buf.byteLength * 16;                            // a byte here stands for a millisecond of sound
+      const data = channels.map(f => Float32Array.from({ length }, (_, i) => f(i)));
+      return { length, sampleRate: rate, numberOfChannels: data.length, getChannelData: c => data[c] };
+    } };
+  };
+}
+
 test('pcmOf turns a recording into 16 kHz mono 16-bit PCM in base64, at most 45 seconds', async () => {
-  const closed = [];
+  const made = [];
   const deps = {
-    AudioContext: function A() { return { decodeAudioData: async buf => ({ duration: buf.byteLength / 1000 }), close: async () => { closed.push(true); } }; },
-    OfflineAudioContext: function O(ch, n, rate) {
-      assert.equal(ch, 1); assert.equal(rate, 16000);
-      return { destination: {}, createBufferSource: () => ({ connect() {}, start() {} }), startRendering: async () => ({ getChannelData: () => Float32Array.from({ length: n }, (_, i) => (i === 0 ? 1 : i === 1 ? -1 : 2)) }) };
-    },
+    AudioContext: function A() { throw new Error('letting go must not open the speakers'); },
+    OfflineAudioContext: offlineDecoder(made, [i => (i === 0 ? 1 : i === 1 ? -1 : 2)]),
     btoa: s => Buffer.from(s, 'binary').toString('base64'),
   };
   const blob = { arrayBuffer: async () => new ArrayBuffer(2) };     // 2 ms of sound: 32 samples
@@ -333,10 +342,18 @@ test('pcmOf turns a recording into 16 kHz mono 16-bit PCM in base64, at most 45 
   assert.equal(bytes.readInt16LE(0), 32767);
   assert.equal(bytes.readInt16LE(2), -32767);
   assert.equal(bytes.readInt16LE(4), 32767, 'past full scale is held at it');
-  assert.equal(closed.length, 1);
+  assert.deepEqual(made[0], [1, 1, 16000], 'decoded straight to 16 kHz by an offline context, with no device opened');
   const long = { arrayBuffer: async () => new ArrayBuffer(60000) };  // a minute
   assert.equal(Buffer.from(await M.pcmOf(long, deps), 'base64').length, M.MAX_SAMPLES * 2);
   await assert.rejects(M.pcmOf({ arrayBuffer: async () => new ArrayBuffer(0) }, deps), /no sound/);
+});
+
+test('pcmOf mixes a stereo recording to mono, as the speakers rule does', async () => {
+  const deps = { OfflineAudioContext: offlineDecoder([], [() => 0.5, () => -0.25]), btoa: s => Buffer.from(s, 'binary').toString('base64') };
+  const bytes = Buffer.from(await M.pcmOf({ arrayBuffer: async () => new ArrayBuffer(1) }, deps), 'base64');
+  assert.equal(bytes.length, 32);
+  assert.equal(bytes.readInt16LE(0), Math.round(0.125 * 32767));
+  assert.equal(bytes.readInt16LE(30), Math.round(0.125 * 32767));
 });
 
 test('voice-meter is page-safe and loads as window.AidinalVoiceMeter after voice-level.js', () => {

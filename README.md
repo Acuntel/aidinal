@@ -163,7 +163,7 @@ tailscale serve --https=8443 off
 | `lib/tailscale.js` | Publishes the phone listener in the person's tailnet with `tailscale serve`, never with funnel. |
 | `lib/task-notes.js` | The task notes Claude Code writes in a session when a background task reports. |
 | `lib/touching.js` | What an orb touches: a project and paths inside it, the same on every computer. |
-| `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has. |
+| `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has, the running LocalFlow's warm door first. |
 | `lib/transcript-text.js` | A sub-agent's transcript as read-only terminal lines. |
 | `lib/usage.js` | Usage per model, from what Claude Code already reports. |
 | `lib/viewer-drag.js` | A helper's viewer resized from its corners: what the page may say of a drag, the window's bounds from it, and the size the next one opens at. |
@@ -287,6 +287,7 @@ tailscale serve --https=8443 off
 | `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
 | `test/touching-name.test.js` | What an orb touches, and its name. |
 | `test/transcribe.test.js` | Holding an orb with the mouse to talk. |
+| `test/transcribe-warm.test.js` | Holding an orb with LocalFlow running: its warm door first, and the next engine when it fails. |
 | `test/tree-cross.test.js` | A check's working folder fingerprint, the same from the hook and the guard. |
 | `test/usage.test.js` | Usage per model. |
 | `test/viewer-page.test.js` | The viewer's drawing, the account menu and the Live panel. |
@@ -330,6 +331,7 @@ tailscale serve --https=8443 off
 | `tools/capture-hooks.js` | Captures real hook inputs, scrubbed, to become test fixtures. |
 | `tools/scrub-fixture.js` | Replaces user paths, ids, emails and tokens in a captured input with made-up values. |
 | `tools/feed-check.js` | Checks a dictation engine against the word feed without Covort running. |
+| `tools/hold-bench.js` | Times holding an orb to talk, from letting go to the words, in a hidden window, warm beside cold. |
 | `tools/resume-probe.js` | Checks by hand whether a chat resumes across two sign-in slots. |
 | `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
