@@ -189,6 +189,72 @@ test('acting calls from different orbs run one at a time, never mixed', async t 
   assert.deepEqual(order, ['move', 'button', 'button', 'text']);
 });
 
+test('a control the helper could not read is read once more, and judged by what that second look finds', async t => {
+  const send = { ...NOTEPAD, process: 'olk', title: 'Lunch - Message', element: { name: 'Send', type: 'button', label: 'Send', value: '' } };
+  const unread = { ...send, element: { name: '', type: '', label: '', value: '', unread: true } };
+  const reads = [unread, send, send];
+  const r = rig(t, { at: unread });
+  const answers = { at: () => reads.shift() || send };
+  const runner = runLib.createRunner({
+    request: async (op, args) => { r.sent.push([op, args]); return { ok: true, ...(answers[op] ? answers[op]() : {}) }; },
+    displays: () => DISPLAYS, capture: async () => 'QUJD', own: () => OWN, guardOpen: () => false, asks: r.asks, sleep: async () => {},
+  });
+  const pending = runner.call(FABLE, 'click', { x: 10, y: 10 });
+  await new Promise(res => setImmediate(res));
+  const [line] = r.needs.list();
+  assert.ok(line, 'the second look found Send, so it asks');
+  assert.equal(line.text, 'It wants to press "Send" in Outlook, which may send something to a person.');
+  r.needs.act(line.id, 'approve');
+  assert.match(textOf(await pending), /^Clicked left at 10,10\.$/);
+});
+
+test('a click Covort could not read in a chat app asks, and once approved it clicks the same window even when it can read it now', async t => {
+  const unread = { ...NOTEPAD, process: 'slack', title: 'general - Slack', element: { name: '', type: '', label: '', value: '', unread: true } };
+  const r = rig(t, { at: unread });
+  const pending = r.runner.call(FABLE, 'click', { x: 10, y: 10 });
+  await new Promise(res => setImmediate(res));
+  const [line] = r.needs.list();
+  assert.match(line.text, /could not read what is there/);
+  assert.equal(r.sent.filter(([op]) => op === 'at').length, 2, 'it looked twice before asking');
+  r.places.at = { ...unread, element: { name: 'Send now', type: 'button', label: 'Send now', value: '' } };
+  r.needs.act(line.id, 'approve');
+  assert.match(textOf(await pending), /^Clicked left at 10,10\.$/);
+});
+
+test('an acting call that queued behind another orb\'s Approve does not act while that Approve is being raised', async t => {
+  const r = rig(t, { at: { ...NOTEPAD, element: { name: 'Send', type: 'button', label: 'Send', value: '' } } });
+  const asking = r.runner.call(FABLE, 'click', { x: 1, y: 1 });
+  const other = await r.runner.call(BRADY, 'key', { keys: 'a' });
+  assert.match(textOf(other), /An Approve is waiting/);
+  assert.deepEqual(inputs(r.sent), [], 'nothing was pressed while the Approve waited');
+  await new Promise(res => setImmediate(res));
+  r.needs.act(r.needs.list()[0].id, 'deny');
+  await asking;
+  assert.match(textOf(await r.runner.call(BRADY, 'key', { keys: 'a' })), /^Pressed a\.$/);
+});
+
+test('Stop also stops an open_app or focus_window that waits its turn', async t => {
+  let release;
+  const gate = new Promise(res => { release = res; });
+  let held = true;
+  const r = rig(t, { during: async op => { if (held && op === 'button') { held = false; await gate; } }, windows: [{ hwnd: 50, pid: 300, process: 'olk', title: 'Inbox - Outlook' }] });
+  const click = r.runner.call(FABLE, 'click', { x: 1, y: 1 });
+  const open = r.runner.call(FABLE, 'open_app', { name: 'Outlook' });
+  const focus = r.runner.call(FABLE, 'focus_window', { app: 'olk' });
+  await new Promise(res => setImmediate(res));
+  r.runner.stop('fable#1');
+  release();
+  await click;
+  assert.match(textOf(await open), /pressed Stop/);
+  assert.match(textOf(await focus), /pressed Stop/);
+  assert.equal(r.sent.filter(([op]) => op === 'open' || op === 'activate').length, 0);
+});
+
+test('element_at says when Covort could not read the control', async t => {
+  const r = rig(t, { at: { ...NOTEPAD, element: { name: '', type: '', label: '', value: '', unread: true } } });
+  assert.equal(textOf(await r.runner.call(FABLE, 'element_at', { x: 3, y: 4 })), 'At 3,4: Covort could not read the control, in the window "notes.txt - Notepad" (Notepad).');
+});
+
 test('list_windows names what is open and in front, without Covort\'s own, and the displays', async t => {
   const r = rig(t, { windows: [
     { hwnd: 50, pid: 300, process: 'olk', title: 'Inbox - Outlook', front: true, minimized: false },

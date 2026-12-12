@@ -60,6 +60,11 @@ test('a bad argument names the field and what it must be', () => {
   assert.match(err('wait', { seconds: 11 }), /seconds must be a number from 0 to 10/);
   assert.match(err('open_app', { name: 'C:\\Windows\\notepad.exe' }), /an app name like Outlook or Notepad, not a path/);
   assert.match(err('open_app', { name: 'ms-settings:' }), /not a path/);
+  for (const name of ['cleanup.bat', 'run.CMD', 'setup.ps1', 'x.vbs', 'go.js', 'a.lnk', 'b.hta', 'c.msi', 'tool.py']) {
+    assert.match(err('open_app', { name }), /not a script or a file/, `${name} would run past the guard`);
+  }
+  assert.equal(tools.parseCall('open_app', { name: 'notepad.exe' }).ok, true, 'a program by its name still opens');
+  assert.equal(tools.parseCall('open_app', { name: 'Notepad++' }).ok, true);
   assert.match(err('focus_window', {}), /focus_window needs title or app/);
   assert.match(err('screenshot', { display: 0 }), /display must be a whole number from 1/);
   assert.match(err('screenshot', { region: [1, 2] }), /region must be an object/);

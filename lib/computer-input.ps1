@@ -58,6 +58,8 @@ public static class CovortInput {
   const uint WHEEL = 0x0800, HWHEEL = 0x1000;
   const int WHEEL_DELTA = 120;
   const int UIA_MS = 900;
+  const int CONTEXT_MS = 2000;           // the look for To, Subject and Message stops here with what it found
+  const int CONTEXT_WAIT_MS = 2500;      // and is given up on here, when one app does not answer at all
   public static readonly List<string> Last = new List<string>();
   public static bool Dry = false;
 
@@ -177,10 +179,22 @@ public static class CovortInput {
     return GetForegroundWindow() == h;
   }
 
-  // ---------- UI Automation, each call given at most UIA_MS ----------
+  // ---------- UI Automation, each call given a time limit ----------
 
-  static T Within<T>(Func<T> f, T fallback) {
-    try { Task<T> t = Task.Run(f); return t.Wait(UIA_MS) ? t.Result : fallback; } catch (Exception) { return fallback; }
+  // Each read runs on a pool thread, made per-monitor DPI aware as this process is, so a point means the same
+  // physical pixel there even when only the thread could be made aware (Init's fallback).
+  static T Within<T>(Func<T> f, T fallback, int ms) {
+    try {
+      Task<T> t = Task.Run(() => { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (Exception) { } return f(); });
+      return t.Wait(ms) ? t.Result : fallback;
+    } catch (Exception) { return fallback; }
+  }
+
+  // A control that could not be read in time, or at all: Covort's rules treat it as unknown, never as harmless.
+  static Dictionary<string, object> Unread() {
+    Dictionary<string, object> d = new Dictionary<string, object>();
+    d["name"] = ""; d["type"] = ""; d["value"] = ""; d["label"] = ""; d["unread"] = true;
+    return d;
   }
 
   static string Clean(string s) { if (string.IsNullOrEmpty(s)) return ""; string one = Regex.Replace(s, @"\s+", " ").Trim(); return one.Length > 600 ? one.Substring(0, 600) : one; }
@@ -210,11 +224,11 @@ public static class CovortInput {
   }
 
   public static Dictionary<string, object> ElementAt(int x, int y) {
-    return Within(() => Describe(AutomationElement.FromPoint(new System.Windows.Point(x, y))), new Dictionary<string, object>());
+    return Within(() => Describe(AutomationElement.FromPoint(new System.Windows.Point(x, y))), Unread(), UIA_MS);
   }
 
   public static Dictionary<string, object> Focused() {
-    return Within(() => { AutomationElement e = AutomationElement.FocusedElement; return e == null ? new Dictionary<string, object>() : Describe(e); }, new Dictionary<string, object>());
+    return Within(() => { AutomationElement e = AutomationElement.FocusedElement; return e == null ? Unread() : Describe(e); }, Unread(), UIA_MS);
   }
 
   static readonly Regex ToName = new Regex(@"^(to|to:|to recipients|recipients|send to|add recipients|to field)$", RegexOptions.IgnoreCase);
@@ -228,25 +242,31 @@ public static class CovortInput {
     return string.Join("; ", names.ToArray());
   }
 
+  static bool AllFound(Dictionary<string, object> d) { return (string)d["to"] != "" && (string)d["subject"] != "" && (string)d["body"] != ""; }
+
   // The recipients, subject and message of a mail or chat window, as far as its controls name them. A bounded look:
-  // at most 700 controls, breadth first, inside the UIA time limit.
+  // at most 700 controls, breadth first, for at most CONTEXT_MS, giving what it found by then (each control is a
+  // call into the app, so a whole compose window rarely fits in the UIA limit). A control that goes away is skipped.
   public static Dictionary<string, object> Context(long handle) {
     return Within(() => {
       Dictionary<string, object> d = new Dictionary<string, object>(); d["to"] = ""; d["subject"] = ""; d["body"] = "";
       Queue<AutomationElement> queue = new Queue<AutomationElement>();
       queue.Enqueue(AutomationElement.FromHandle(new IntPtr(handle)));
+      Stopwatch clock = Stopwatch.StartNew();
       int seen = 0;
-      while (queue.Count > 0 && seen < 700) {
+      while (queue.Count > 0 && seen < 700 && clock.ElapsedMilliseconds < CONTEXT_MS && !AllFound(d)) {
         AutomationElement e = queue.Dequeue(); seen++;
-        string name = Clean(e.Current.Name);
-        if ((string)d["to"] == "" && ToName.IsMatch(name)) { string v = ValueOf(e); d["to"] = v.Length > 0 ? v : ChildNames(e); }
-        else if ((string)d["subject"] == "" && SubjectName.IsMatch(name)) d["subject"] = ValueOf(e);
-        else if ((string)d["body"] == "" && BodyName.IsMatch(name)) d["body"] = ValueOf(e);
-        AutomationElement c = TreeWalker.ControlViewWalker.GetFirstChild(e);
-        while (c != null) { queue.Enqueue(c); c = TreeWalker.ControlViewWalker.GetNextSibling(c); }
+        try {
+          string name = Clean(e.Current.Name);
+          if ((string)d["to"] == "" && ToName.IsMatch(name)) { string v = ValueOf(e); d["to"] = v.Length > 0 ? v : ChildNames(e); }
+          else if ((string)d["subject"] == "" && SubjectName.IsMatch(name)) d["subject"] = ValueOf(e);
+          else if ((string)d["body"] == "" && BodyName.IsMatch(name)) d["body"] = ValueOf(e);
+          AutomationElement c = TreeWalker.ControlViewWalker.GetFirstChild(e);
+          while (c != null) { queue.Enqueue(c); c = TreeWalker.ControlViewWalker.GetNextSibling(c); }
+        } catch (Exception) { }
       }
       return d;
-    }, new Dictionary<string, object>());
+    }, new Dictionary<string, object>(), CONTEXT_WAIT_MS);
   }
 }
 '@

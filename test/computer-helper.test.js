@@ -83,6 +83,18 @@ test('a request with no answer in time rejects, and a helper that never says rea
   h2.close();
 });
 
+test('a helper that stops answering is stopped, so what it still holds never runs late, and the next request starts a new one', async () => {
+  let first = true;
+  const f = fakeSpawn(req => { if (first) { first = false; return null; } return { ok: true, op: req.op }; });
+  const h = helperLib.createHelper({ spawn: f.spawn, powershell: 'ps', script: SCRIPT, timeoutMs: 30 });
+  await assert.rejects(h.request('button', { down: true }), /did not answer in time/);
+  assert.equal(f.made[0].child.killed, true, 'the helper that did not answer is stopped');
+  await new Promise(res => setImmediate(res));
+  assert.equal((await h.request('ping')).op, 'ping');
+  assert.equal(f.made.length, 2, 'a new helper answers the next request');
+  h.close();
+});
+
 test('a helper that ends rejects what waits, and the next request starts a new one', async () => {
   const f = fakeSpawn((req, child) => { if (req.op === 'die') { child.emit('exit', 3); return null; } return { ok: true }; });
   const h = helperLib.createHelper({ spawn: f.spawn, powershell: 'ps', script: SCRIPT });

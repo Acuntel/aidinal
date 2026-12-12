@@ -3,6 +3,8 @@
 //   computer-approve.png   an orb that would press Send in Outlook waits in Needs you: who, what, the app and why, the
 //                          recipient, subject and message read from the screen, with Approve and Deny
 //   computer-chat.png      Enter in WhatsApp after the orb typed a message, and a spend, beside an ordinary line
+//   computer-unread.png    a click Covort could not read in Slack, a button with no name in WhatsApp, and Enter on a
+//                          focused Place your order button: the asks that do not wait for a word on the control
 // The lines are made the way parts/82-computer.js makes them (lib/computer-rules.js approvalLine, lib/computer-tools.js
 // parseCall, lib/needs.js) and shown through lib/hub-chat.js, so the page draws what the shell would give it. A
 // stand-in window.aidinal answers the hub doors. Nothing is started, clicked or shown on screen.
@@ -27,6 +29,10 @@ const SEND = approval('Estimates: owner email', 'sampc-fable-1', ['click', { x: 
   { context: { to: 'Pat Example', subject: 'Owner report for 14 Elm Street', body: 'Hi Pat, the drying is done and the report is attached. We start the rebuild on Monday.' } });
 const CHAT = approval('Fable 2', 'sampc-fable-2', ['key', { keys: 'enter' }], place('whatsapp', 'WhatsApp', 'Type a message'), { typed: 'On my way, there in 20 minutes.' });
 const SPEND = approval('Supplies: dehumidifier', 'sampc-fable-3', ['click', { x: 10, y: 10 }], place('msedge', 'Checkout - Microsoft Edge', 'Place your order'));
+const element = (type, label, extra = {}) => ({ name: label, type, label, value: '', ...extra });
+const UNREAD = approval('Fable 2', 'sampc-fable-2', ['click', { x: 812, y: 640 }], { ...place('slack', 'general - Acme - Slack', ''), element: element('', '', { unread: true }) });
+const ICON = approval('Estimates: owner email', 'sampc-fable-1', ['click', { x: 1190, y: 702 }], { ...place('whatsapp', 'WhatsApp', ''), element: element('button', '') }, { typed: 'The report is in your inbox.' });
+const FOCUSED = approval('Supplies: dehumidifier', 'sampc-fable-3', ['key', { keys: 'enter' }], place('msedge', 'Your cart - Microsoft Edge', 'Place your order'));
 const FINISHED = { kind: 'finished', orb: 'sampc-opus-1', orbName: 'Calendar: sync button', text: 'Calendar: sync button is done.', detail: 'The mock is ready.', data: { mock: 'mock.html' } };
 
 function lineOf(fields, i) {
@@ -45,6 +51,7 @@ function stateOf(lines) {
 const VIEWS = Object.freeze([
   { file: 'computer-approve.png', state: stateOf([SEND, FINISHED]) },
   { file: 'computer-chat.png', state: stateOf([CHAT, SPEND, FINISHED]) },
+  { file: 'computer-unread.png', state: stateOf([UNREAD, ICON, FOCUSED]) },
 ]);
 
 function shellScript(state) {

@@ -83,6 +83,80 @@ test('Enter in a terminal or the Run box runs a command past the guard, so it as
   assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'explorer', cls: 'CabinetWClass', title: 'Downloads' })), null);
 });
 
+test('Enter or Space on a control named Send or Pay that has the keyboard asks, wherever it is, and so does typing into one', () => {
+  const order = place({ process: 'msedge', title: 'Your cart - Microsoft Edge', element: { name: 'Place your order', type: 'button', label: 'Place your order', value: '' } });
+  for (const keys of ['enter', 'space', 'shift+enter']) {
+    const a = rules.askFor(cmd('key', { keys }), order);
+    assert.ok(a, keys);
+    assert.equal(a.why, 'spend', keys);
+    assert.equal(a.button, 'Place your order', keys);
+  }
+  assert.equal(rules.askFor(cmd('key', { keys: 'tab' }), order), null, 'moving the keyboard on presses nothing');
+  const send = place({ process: 'acmecrm', title: 'Note to Pat', element: { name: '', type: 'image', label: 'Send', value: '' } });
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), send).why, 'send', 'a name from the control around the icon counts');
+  assert.equal(rules.askFor(cmd('type', { text: 'ok\n' }), send).why, 'send', 'a typed line break is Enter');
+  assert.equal(rules.askFor(cmd('type', { text: ' ' }), at('Pay now')).why, 'spend', 'typing into a button can press it');
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), at('Next')), null);
+  const file = place({ process: 'explorer', cls: 'CabinetWClass', title: 'Downloads', element: { name: 'Pay stub.pdf', type: 'listitem', label: 'Pay stub.pdf', value: '' } });
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), file), null, 'Enter on a file opens it, whatever it is called');
+  assert.equal(rules.askFor(cmd('type', { text: 'p' }), file), null);
+});
+
+test('Enter in a field named for a send sends, so it asks; typing into it and Shift+Enter do not', () => {
+  const twitch = place({ process: 'msedge', title: 'pat - Twitch - Microsoft Edge', element: { name: 'Send a message', type: 'edit', label: 'Send a message', value: '' } });
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), twitch).why, 'send');
+  assert.equal(rules.askFor(cmd('type', { text: 'gg\n' }), twitch).why, 'send');
+  assert.equal(rules.askFor(cmd('type', { text: 'gg' }), twitch), null);
+  assert.equal(rules.askFor(cmd('key', { keys: 'shift+enter' }), twitch), null);
+  const doc = place({ process: 'winword', title: 'Submit list.docx - Word', element: { name: 'Submit list', type: 'document', label: 'Submit list', value: '' } });
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), doc), null, 'Enter in a document is a new line, whatever it is called');
+});
+
+test('Enter in a browser on a checkout or payment page asks, since it can submit the order', () => {
+  for (const title of ['Checkout - Amazon.com - Microsoft Edge', 'Payment - Google Chrome', 'Place Your Order - Amazon.com Checkout - Microsoft Edge']) {
+    assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'msedge', title })).why, 'spend', title);
+    assert.equal(rules.askFor(cmd('type', { text: '4111\n' }), place({ process: 'chrome', title })).why, 'spend', title);
+  }
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'msedge', title: 'Apartments for rent - Microsoft Edge' })), null);
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'notepad', title: 'checkout notes.txt - Notepad' })), null, 'only a browser page');
+});
+
+test('a control Covort could not read asks in a mail or chat app or a browser, and nowhere else', () => {
+  const unread = over => place({ element: { name: '', type: '', label: '', value: '', unread: true }, ...over });
+  const slack = unread({ process: 'slack', title: 'general - Acme - Slack' });
+  const edge = unread({ process: 'msedge', title: 'Weather - Microsoft Edge' });
+  for (const p of [slack, edge]) {
+    const a = rules.askFor(cmd('click', { x: 3, y: 4 }), p);
+    assert.ok(a, p.process);
+    assert.equal(a.why, 'unread', p.process);
+    assert.equal(a.action, 'click at 3, 4');
+  }
+  assert.equal(rules.askFor(cmd('key', { keys: 'space' }), edge).why, 'unread');
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), edge).why, 'unread');
+  assert.equal(rules.askFor(cmd('type', { text: 'hi\n' }), edge).why, 'unread');
+  assert.equal(rules.askFor(cmd('type', { text: 'hi' }), edge), null, 'typing without a line break presses nothing');
+  assert.equal(rules.askFor(cmd('key', { keys: 'a' }), edge), null);
+  assert.equal(rules.askFor(cmd('click', { x: 3, y: 4 }), unread()), null, 'Notepad sends nothing');
+  const line = rules.approvalLine({ ask: rules.askFor(cmd('click', { x: 3, y: 4 }), slack), orbName: 'Fable 2', orbId: 'pc_one', id: 'u1', context: {}, typed: '' });
+  assert.equal(line.text, 'It wants to click at 3, 4 in Slack, which may send something or spend money, and Covort could not read what is there.');
+  assert.equal(needs.validateLine(line).ok, true, needs.validateLine(line).why);
+});
+
+test('a button with no name in a mail or chat app asks, since a Send drawn as an icon has none', () => {
+  const icon = over => place({ process: 'whatsapp', title: 'WhatsApp', element: { name: '', type: 'button', label: '', value: '' }, ...over });
+  const a = rules.askFor(cmd('click', { x: 1, y: 1 }), icon());
+  assert.equal(a.why, 'send');
+  assert.equal(a.action, 'press a button with no name');
+  assert.equal(rules.askFor(cmd('click', { x: 1, y: 1 }), icon({ element: { name: '', type: 'image', label: '', value: '' } })).why, 'send');
+  assert.equal(rules.askFor(cmd('click', { x: 1, y: 1 }), icon({ element: { name: '', type: 'pane', label: '', value: '' } })), null, 'a blank part of the window');
+  assert.equal(rules.askFor(cmd('click', { x: 1, y: 1 }), icon({ process: 'notepad', title: 'x' })), null, 'only in a mail or chat app');
+});
+
+test('Alt+S asks in any mail app, not only Outlook', () => {
+  assert.equal(rules.askFor(cmd('key', { keys: 'alt+s' }), place({ process: 'hxoutlook', title: 'Mail' })).why, 'send');
+  assert.equal(rules.askFor(cmd('key', { keys: 'alt+s' }), place({ process: 'thunderbird', title: 'Write: Lunch' })).why, 'send');
+});
+
 test('irreversible true asks for a click, a key and typing, and says the orb marked it', () => {
   assert.equal(rules.askFor(cmd('click', { x: 3, y: 4, irreversible: true }), at('Next')).why, 'flagged');
   assert.equal(rules.askFor(cmd('click', { x: 3, y: 4, irreversible: true }), at('')).action, 'click at 3, 4');
@@ -95,6 +169,8 @@ test('moving, dragging, scrolling, opening apps and looking never ask', () => {
     ['open_app', { name: 'Outlook' }], ['focus_window', { app: 'outlook' }], ['screenshot', {}], ['list_windows', {}], ['element_at', { x: 1, y: 1 }], ['wait', { seconds: 1 }]]) {
     assert.equal(rules.askFor(cmd(name, args), at('Send')), null, name);
   }
+  assert.equal(rules.askFor(cmd('click', { x: 1, y: 1 }), place({ process: 'whatsapp', title: 'WhatsApp', element: { name: 'Type a message', type: 'edit', label: 'Type a message', value: '' } })), null,
+    'a click into a chat\'s message box');
 });
 
 test('Covort\'s own windows, and an Approve window the guard has open, are never driven', () => {
