@@ -176,6 +176,18 @@ test('when the phone answered first, a press on the computer is refused and the 
   assert.deepEqual(r.needs.list(), []);
 });
 
+test('when the shared answer cannot be written, a press on the computer still decides, and the phone\'s copy is withdrawn', async t => {
+  const r = sharedRig(t);
+  const broken = askLib.createAsks({ needs: r.needs, store: { ...r.shared, answer: () => { throw new Error('The disk is full.'); } }, waitMs: 1000,
+    timers: { set: () => 0, clear: () => {} } });
+  broken.attach();
+  const waiting = broken.ask(line, { key: 'k', signal: new AbortController().signal, shared: SHARED });
+  assert.equal(r.shared.list().length, 1);
+  assert.equal(r.needs.act(r.needs.list()[0].id, 'approve').ok, true);
+  assert.equal(await waiting, 'approve');
+  assert.deepEqual([r.needs.list(), r.shared.list()], [[], []]);
+});
+
 test('Stop, the end of the wait and a line that leaves some other way all take the ask off the phone too', async t => {
   const r = sharedRig(t);
   r.asks.attach();
