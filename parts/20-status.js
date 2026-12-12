@@ -19,7 +19,7 @@ const crypto = require('crypto');
 const atomic = require('../lib/atomic.js');
 const statusLib = require('../lib/status.js');
 const boardLib = require('../lib/board.js');
-const { createTail } = require('../lib/tail.js');
+const { createTail, lastLines } = require('../lib/tail.js');
 const taskNotes = require('../lib/task-notes.js');
 const satSources = require('../lib/sat-sources.js');
 const touching = require('../lib/touching.js');
@@ -36,6 +36,7 @@ const KEPT = 20;                        // replies and printed context blocks re
 const ECHOES_KEPT = 200;                // lines this part wrote, remembered until it reads them back
 const RUN_LOOK_MS = 30 * 1000;          // a workflow's folder is looked at for this long after the workflow ended
 const EVENT_MAX = 56 * 1024;            // evt:status stays under the 64 KB a page event may carry
+const REPLAY_BYTES = 256 * 1024;        // the end of a restored orb's saved lines read to name it again
 const SATS_IN_EVENT = 40;
 const SLIM = Object.freeze(['touching', 'done', 'atp']);   // what a satellite in a cut-down evt:status leaves out
 const NAME_MAX = orbName.MAX;           // lib/orb-name.js never names an orb longer, so such a name shows whole
@@ -131,11 +132,10 @@ function modelFor(ctx, id) {
   return { id: str(id), name: m ? str(m.name) : str(id) };
 }
 
-// The lines an orb saved before this start, the older file first (lib/atomic.js moves a full log to <file>.1).
-const savedEvents = dir => [`${FILES.events}.1`, FILES.events].flatMap(f => { try { return fs.readFileSync(path.join(dir, f), 'utf8').split('\n'); } catch { return []; } });
 // An orb brought back after a restart keeps its project, task and title from its own status.json (lib/status.js carry),
-// and is named once by today's rules from the lines it saved (renameFrom), numbered while nothing names it.
-const renamedIf = (fresh, carried, dir) => (carried === fresh ? fresh : statusLib.renameFrom(carried, savedEvents(dir)));
+// and is named once by today's rules from the end of the lines it saved and their .1 (renameFrom), numbered while nothing
+// names it. Only REPLAY_BYTES are read, so a restart with busy orbs never stalls the main process.
+const renamedIf = (fresh, carried, dir) => (carried === fresh ? fresh : statusLib.renameFrom(carried, lastLines(path.join(dir, FILES.events), REPLAY_BYTES)));
 const restored = (status, rec) => renamedIf(status, statusLib.carry(status, atomic.readJson(path.join(rec.dir, FILES.status), null), NAME_MAX), rec.dir);
 
 // An orb's space is the one current when it opened, and stays. A new orb starts with the numbered name, colour and

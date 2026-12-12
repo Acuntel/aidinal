@@ -159,7 +159,7 @@ tailscale serve --https=8443 off
 | `lib/stop-now.js` | Whether a helper's Stop may type into its orb now: never while it waits on a menu or words wait unsent. |
 | `lib/stop-plan.js` | How one helper is stopped through the orb's own Claude Code, or why it cannot be stopped alone. |
 | `lib/suggest.js` | A teammate's suggestion, from their Suggest box to the owner's Needs you as From the teammate. |
-| `lib/tail.js` | Reads only the new lines of a growing file. |
+| `lib/tail.js` | Reads only the new lines of a growing file, and only the end of a long log. |
 | `lib/tailscale.js` | Publishes the phone listener in the person's tailnet with `tailscale serve`, never with funnel. |
 | `lib/task-notes.js` | The task notes Claude Code writes in a session when a background task reports. |
 | `lib/touching.js` | What an orb touches: a project and paths inside it, the same on every computer. |
@@ -248,6 +248,7 @@ tailscale serve --https=8443 off
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-identity.test.js` | The palette measured in OKLab, the lowest free colour and number, and which prompts are too vague to name an orb. |
 | `test/orb-identity-part.test.js` | An orb's colour and number in status.json, its events and the board, its numbered name, and a restored orb named again. |
+| `test/orb-answer.test.js` | An answer never names an orb, with every line built as the real hooks build it, and a new request after a question still moves it on. |
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
 | `test/open-glass.test.js` | An open orb's edge and glow in its own colour, the glow's breath and voice, its state chip and its head row's name. |
 | `test/orb-account-page.test.js` | The open orb's account pill and menu on a made-up page: the doors asked, a switch, and the menu closed. |

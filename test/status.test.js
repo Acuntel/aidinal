@@ -556,12 +556,65 @@ test('a prompt that answers the orb\'s question or picker never renames it or ch
   const work = 'Fix the layout of the estimates tab so it matches the scan';
   const s1 = fold([ev('prompt', { task: work }), ev('stop', { questions: ['Should the totals move too?'] })], S.empty(NUMBERED));
   const s2 = fold([ev('prompt', { task: 'Add the storm items to the price book and wire the totals into the report' })], s1);
-  assert.deepEqual([s2.name, s2.local.task], [s1.name, work]);
+  assert.deepEqual([s2.name, s2.local.task], [s1.name, work], 'it takes up the question\'s own words, so it answers it');
   const picker = fold([ev('prompt', { task: 'Build the export page for estimates' }), ev('pre', { id: 'ask1', tool: 'AskUserQuestion', ask: 'Which format?', options: ['CSV', 'PDF'] })], S.empty(NUMBERED));
-  const s3 = fold([ev('prompt', { task: 'Make the summary page print on one sheet' })], picker);
+  const s3 = fold([ev('prompt', { task: 'Use the PDF one, and print the summary page on one sheet' })], picker);
   assert.deepEqual([s3.name, s3.local.task], ['Build the export page for estimates', 'Build the export page for estimates']);
   const free = fold([ev('stop', {}), ev('prompt', { task: 'Make the summary page print on one sheet' })], s3);
   assert.equal(free.name, 'Make the summary page print on one sheet', 'once nothing is asked, a new request renames it');
+});
+
+// A reviewer's sequence: style.md has every orb end finished work with a Questions section when it has open questions,
+// so a new request after one must still move the orb on.
+test('a new request after a stop that asked something moves the orb on, and an answer does not', () => {
+  const asked = fold([ev('session', { source: 'startup' }), ev('prompt', { task: 'Fix the login bug on the estimates page' }),
+    ev('stop', { questions: ['Should the session last longer than a day?'] })], S.empty(NUMBERED));
+  const moved = fold([ev('prompt', { task: 'Now add the storm items to the price book' })], asked);
+  assert.deepEqual([moved.name, moved.local.task], ['Add the storm items to the price book', 'Now add the storm items to the price book']);
+  for (const answer of ['Yes, make it last a week', 'no', 'a week', 'Keep the session as it is and log it out at midnight']) {
+    const kept = fold([ev('prompt', { task: answer })], asked);
+    assert.deepEqual([kept.name, kept.local.task], ['Fix the login bug on the estimates page', 'Fix the login bug on the estimates page'], answer);
+  }
+  const picked = fold([ev('pre', { id: 'ask2', tool: 'AskUserQuestion', ask: 'Which page?', options: ['Estimates', 'Summary'] }),
+    ev('prompt', { task: 'Summary' })], asked);
+  assert.equal(picked.name, 'Fix the login bug on the estimates page');
+});
+
+test('a stop that ends on a plain question, with no Questions section, is asking too, and its answer never names the orb', () => {
+  const plain = q => ev('stop', { asks: q });
+  const lead = fold([ev('session', { source: 'startup' }), ev('prompt', { task: 'ji' }), plain('Do you mean the lead agent, or a file?'),
+    ev('prompt', { task: 'lead agent' }), ev('stop', {})], S.empty(NUMBERED));
+  assert.deepEqual([lead.name, lead.local.task], ['Fable 1', 'ji']);
+  const stopped = fold([ev('prompt', { task: 'ji' }), plain('Did you mean to carry on with the estimates, or start something new?')], S.empty(NUMBERED));
+  assert.deepEqual([stopped.state, stopped.waiting, stopped.question], ['done', null, ''], 'a plain question changes nothing the orb shows');
+  assert.equal(fold([ev('prompt', { task: 'something new' })], stopped).name, 'Fable 1');
+  const work = fold([ev('prompt', { task: 'ji' }), plain('What should I work on?'), ev('prompt', { task: 'Add the storm items to the price book' })],
+    S.empty(NUMBERED));
+  assert.equal(work.name, 'Add the storm items to the price book', 'work asked for in answer to "what should I work on" names it');
+  const after = fold([ev('stop', {}), ev('prompt', { task: 'lead agent' })], lead);
+  assert.equal(after.local.asked, '', 'the next prompt ends the plain question');
+  assert.equal(fold([plain(42)], S.empty(NUMBERED)).local.asked, '');
+});
+
+test('small talk names nothing, and gives way to the next prompt that says more', () => {
+  for (const first of ['testing', 'can you hear me', 'hey how are you', 'one two three']) {
+    const s = fold([ev('session', { source: 'startup' }), ev('prompt', { task: first }), ev('stop', {})], S.empty(NUMBERED));
+    assert.equal(s.name, 'Fable 1', first);
+    assert.equal(fold([ev('prompt', { task: 'wheres the head model' })], s).name, 'Wheres the head model', first);
+  }
+});
+
+test('renameFrom keeps the name an orb carried when its saved lines are missing or start partway through', () => {
+  const work = 'Add the storm items to the price book';
+  const carried = deepFreeze({ ...S.empty(NUMBERED), name: work, local: { ...S.empty(NUMBERED).local, task: work } });
+  assert.equal(S.renameFrom(carried, []).name, work, 'no saved lines');
+  const rotated = [ev('prompt', { task: 'yes go ahead' }), ev('stop', {})];
+  assert.equal(S.renameFrom(carried, rotated).name, work, 'a log moved to .1 whose oldest kept prompt is a reply');
+  assert.equal(S.renameFrom(carried, [...rotated, ev('prompt', { task: 'Fix the tax rounding on the summary' })]).name, 'Fix the tax rounding on the summary');
+  const titled = { ...S.empty(NUMBERED), name: 'Room quantities', local: { ...S.empty(NUMBERED).local, task: 'x', title: 'Room quantities' } };
+  assert.equal(S.renameFrom(titled, []).name, 'Room quantities', 'a titled orb with no saved lines');
+  const fresh = [ev('session', { source: 'startup' }), ev('prompt', { task: 'yes go ahead' })];
+  assert.equal(S.renameFrom(carried, fresh).name, 'Fable 1', 'a log that starts at its first session is replayed from nothing');
 });
 
 test('renameFrom names a restored orb again from its saved events by today\'s rules, once', () => {

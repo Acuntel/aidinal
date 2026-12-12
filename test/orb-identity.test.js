@@ -23,7 +23,12 @@ test('every two palette colours are far apart in OKLab and in hue, and the first
   assert.ok(nearest(I.PALETTE) >= 0.13, `the closest two are ${nearest(I.PALETTE).toFixed(3)} apart`);
   assert.ok(pairs(I.PALETTE).every(([a, b]) => hueGap(a, b) >= 16), 'no two share a hue');
   assert.ok(nearest(I.PALETTE.slice(0, 3)) >= 0.3, 'the first three never look alike');
-  assert.ok(nearest(I.PALETTE.slice(0, 4)) >= 0.2, 'nor the first four');
+  assert.ok(nearest(I.PALETTE.slice(0, 4)) >= 0.16, 'nor the first four');
+  // A reviewer: OKLab counts lightness as much as hue, so a dark green fourth beside a lime second was "the green one"
+  // twice. The first four are told apart by hue first, and the first six keep a clear hue each.
+  const hueSpread = list => Math.min(...pairs(list).map(([a, b]) => hueGap(a, b)));
+  assert.ok(hueSpread(I.PALETTE.slice(0, 4)) >= 50, `the first four are ${hueSpread(I.PALETTE.slice(0, 4)).toFixed(0)} degrees apart at least`);
+  assert.ok(hueSpread(I.PALETTE.slice(0, 6)) >= 25, `the first six are ${hueSpread(I.PALETTE.slice(0, 6)).toFixed(0)} degrees apart at least`);
   // Each next colour is the one farthest from those before it, so a prefix is never closer than the whole.
   for (let n = 3; n <= 12; n += 1) assert.ok(nearest(I.PALETTE.slice(0, n)) >= nearest(I.PALETTE) - 1e-9);
 });
@@ -34,6 +39,14 @@ test('no palette colour is near the state colours, white or the person dots', ()
     assert.ok(hueGap(c, '#ff8a1f') >= 24, `${c} shares the hue of the orange that means needs you`);
   }
   assert.deepEqual(Object.values(I.RESERVED).sort(), [...STATE_AND_PEOPLE].sort());
+});
+
+test('the colours nearest a person dot and the red that could read as an alarm are the last ones handed out', () => {
+  const nearPerson = c => Math.min(I.distance(c, '#8ccbff'), I.distance(c, '#e3a6ff'));
+  const order = [...I.PALETTE].sort((a, b) => nearPerson(a) - nearPerson(b));
+  assert.ok(I.PALETTE.indexOf(order[0]) >= 9 && I.PALETTE.indexOf(order[1]) >= 9, `${order[0]} and ${order[1]} sit nearest a person dot`);
+  const red = I.PALETTE.find(c => { const h = hueOf(c); return h >= 15 && h < 40; });
+  assert.equal(I.PALETTE.indexOf(red), 11, 'the red is last');
 });
 
 test('each palette colour is good as water on the dark glass: not too dark, not too light, not grey', () => {
@@ -143,8 +156,27 @@ test('a prompt is too vague to name an orb by: none, a greeting, one stray word,
 });
 
 test('a prompt with words of its own names the orb, as Sam\'s orbs were asked', () => {
-  for (const named of ['wheres the head model', 'lead agent', 'Add storm items', 'Fix the login bug', 'hi, fix the login bug',
-    'Estimates: room quantities', 'Can you check the build?', 'Yes, add the storm items to the price book', 'Totals', 'Estimates.', 'Raport']) {
+  for (const named of ['wheres the head model', 'Add storm items', 'Fix the login bug', 'hi, fix the login bug',
+    'Estimates: room quantities', 'Can you check the build?', 'Yes, add the storm items to the price book', 'Run the tests',
+    'Hello, how are the storm items priced', 'test the hub', 'why is the build red', 'Hey, can you hear the hold bench now']) {
     assert.equal(I.tooVague(named), false, named);
+  }
+});
+
+// The first things said to a new orb by voice, as a reviewer found them naming orbs.
+test('small talk, mic checks and stretched greetings are too vague to name an orb by', () => {
+  for (const vague of ['how are you', 'hey whats up', "what's up", 'hello how are you doing today', "how's it going", 'how is it going',
+    'can you hear me', 'hello can you hear me', 'are you there', 'test', 'testing', 'testing testing', 'test test test', 'one two three',
+    'mic check', 'hey there buddy', 'sure thing buddy', 'helo', 'hii', 'hiii', 'heyy', 'Hellooo!', 'yooo', 'Bonjour', 'hola', 'cześć',
+    'dzień dobry', 'um so like', 'lmao', 'what can you do']) {
+    assert.equal(I.tooVague(vague), true, vague);
+  }
+});
+
+test('bare control words and bare replies are too vague to name an orb by', () => {
+  for (const vague of ['more', 'm', 'stop', 'wait', 'cancel', 'never mind', 'nevermind', 'undo', 'hold on', 'one sec', 'help', 'status',
+    'what', 'whats next', 'see above', 'what happened', 'nice work', 'lead agent', 'the lead agent', 'a file', 'option 2', 'asdf',
+    'Totals', 'Estimates.', 'Raport', 'Deploy', 'resume', 'retry']) {
+    assert.equal(I.tooVague(vague), true, vague);
   }
 });

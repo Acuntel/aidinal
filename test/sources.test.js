@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createTail } = require('../lib/tail.js');
+const { createTail, lastLines } = require('../lib/tail.js');
 const notes = require('../lib/task-notes.js');
 const sources = require('../lib/sat-sources.js');
 const status = require('../lib/status.js');
@@ -83,6 +83,22 @@ test('a tail drops a line longer than maxLine and goes on with the next one', ()
   for (let i = 0; i < 10; i++) got.push(...tail.read());
   assert.deepEqual(got, ['{"ok":1}']);
   assert.throws(() => createTail(''), /file/);
+});
+
+test('lastLines reads the end of a log and the end of its .1 before it, at most the bytes asked, never a cut line', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'events.jsonl');
+  assert.deepEqual(lastLines(file, 1000), [], 'no log gives nothing');
+  fs.writeFileSync(file + '.1', '{"n":1}\n{"n":2}\n');
+  fs.writeFileSync(file, '{"n":3}\r\n\n{"n":4}\n');
+  assert.deepEqual(lastLines(file, 1000), ['{"n":1}', '{"n":2}', '{"n":3}', '{"n":4}'], 'the older file first');
+  assert.deepEqual(lastLines(file, 15), ['{"n":4}'], 'the newer file fills the room, and its cut first line is passed over');
+  assert.deepEqual(lastLines(file, 24), ['{"n":3}', '{"n":4}'], 'too little room for a whole line of the older one');
+  assert.deepEqual(lastLines(file, 26), ['{"n":2}', '{"n":3}', '{"n":4}'], 'a room that starts on a line keeps that line');
+  assert.deepEqual(lastLines(file, 0), []);
+  assert.deepEqual(lastLines('', 10), []);
+  fs.writeFileSync(file, '{"w":"é"}\n');
+  assert.deepEqual(lastLines(file, 9), [], 'a character cut at the start of the room is never half read');
 });
 
 // ---------- task notes ----------

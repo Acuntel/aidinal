@@ -150,8 +150,9 @@ test('a reply never renames the orb', () => {
   const prev = { project: '', title: '', task: 'Fix the layout of the estimates tab so it matches' };
   for (const task of ['yes', '1', 'Continue where you left off.']) assert.equal(shouldRename(prev, { ...prev, task }), false, task);
   assert.equal(shouldRename(prev, { ...prev, task: 'Add the storm items to the price book' }), true);
-  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'Totals' }), true, 'an orb\'s first prompt names it, however short, when it says something');
+  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'Room scan totals' }), true, 'an orb\'s first prompt names it, however short, when it says something');
   assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'ji' }), false, 'one stray word is too vague to name it');
+  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'Totals' }), false, 'nor is one bare word');
 });
 
 const FABLE = { id: 'fable', name: 'Fable' };

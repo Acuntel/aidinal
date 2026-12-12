@@ -62,6 +62,33 @@ test('an orb brought back after a restart, named Lead agent by an answer, comes 
   assert.deepEqual([back.name, back.local.task, back.color, back.number], ['Wheres the head model', 'wheres the head model', '#1364b0', 1]);
 });
 
+// A reviewer replayed Sam's account on the old code and never got "Lead agent" from his prompts: the title came from
+// Claude Code's own terminal title, which the orb showed while its status name was the model's bare name. A numbered
+// name is never the bare model name, so the terminal title no longer stands in for it.
+test('a numbered orb shows its number, never the terminal title Claude Code gave it', () => {
+  const LOOK = require('../lib/orb-look.js');
+  const model = { name: 'Fable' };
+  assert.equal(LOOK.titleOf({ status: { name: 'Fable' }, topic: 'Lead agent', model }), 'Lead agent', 'the old bare name let the terminal title through');
+  assert.equal(LOOK.titleOf({ status: { name: 'Fable 1' }, topic: 'Lead agent', model }), 'Fable 1');
+  assert.equal(LOOK.tagOf({ status: { name: 'Fable 2', state: 'idle' }, topic: 'Lead agent', model, state: 'idle' }).title, 'Fable 2');
+});
+
+test('an orb brought back with long saved logs is named from their ends only, and from what it carried when they start partway', () => {
+  const t = H.setup();
+  const t0 = ago(600000);
+  const step = i => JSON.stringify({ t: t0 + 100 + i, e: 'pre', id: `toolu_${i}`, tool: 'Bash', say: 'Running the tests for the price book page' });
+  const filler = (from, n) => Array.from({ length: n }, (_, i) => step(from + i)).join('\n') + '\n';
+  const older = lines(session('', t0), prompt('', t0 + 10, 'Add the storm items to the price book')) + filler(0, 20000);
+  const newer = filler(20000, 8000) + lines(prompt('', t0 + 90000, 'yes go ahead'), stop('', t0 + 90010));
+  const had = { v: 2, name: 'Fix the tax rounding on the summary', touching: { project: '' }, local: { task: 'Fix the tax rounding on the summary', title: '' } };
+  const rec = ownOrb(t, { number: 4, files: id => ({ 'events.jsonl.1': older, 'events.jsonl': newer, 'status.json': { ...had, id } }) });
+  assert.ok(older.length + newer.length > 2_000_000, 'logs of a busy orb');
+  const started = Date.now();
+  t.beat(rec);
+  assert.ok(Date.now() - started < 5000, 'restored without reading every line');
+  assert.equal(H.statusOf(rec).name, 'Fix the tax rounding on the summary', 'the prompt that named it lies past what is read, so it keeps its carried name');
+});
+
 test('an orb brought back with nothing in its saved lines to name it is numbered, and keeps its project', () => {
   const t = H.setup();
   const plain = ownOrb(t, { number: 3, files: () => ({ 'events.jsonl': lines(prompt('', ago(9000), 'hi')) }) });
