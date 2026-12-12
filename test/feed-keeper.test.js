@@ -62,7 +62,7 @@ test('an orb brought back after a restart has the same history, its summaries in
 test('a long log is rebuilt in parts, and the lines that come meanwhile are held and folded after it, in order', async () => {
   const dir = H.tempDir('feed-long');
   const t0 = Date.UTC(2026, 11, 12, 9, 0, 0);
-  const lines = Array.from({ length: keeper.CHUNK * 2 + 7 }, (_, i) => JSON.stringify({ t: t0 + i, e: 'prompt', task: `Message ${i}` }));
+  const lines = Array.from({ length: Math.max(feedLib.MAX_ITEMS + 20, keeper.CHUNK * 2 + 7) }, (_, i) => JSON.stringify({ t: t0 + i, e: 'prompt', task: `Message ${i}` }));
   fs.writeFileSync(path.join(dir, 'events.jsonl'), lines.join('\n') + '\n');
   const turns = [], sent = [];
   const t = { rec: { key: 'long', dir }, status: null };
