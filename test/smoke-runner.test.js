@@ -370,7 +370,7 @@ test('tools/smoke.js makes temp userData, board, hub, voice file, work folder an
   assert.equal(env.AIDINAL_SMOKE_NO_PROMPT, undefined);
   assert.equal(env.AIDINAL_SMOKE_REAL, undefined);
   assert.equal(env.CLAUDE_CONFIG_DIR, env.AIDINAL_SMOKE_CLAUDE_CONFIG);
-  for (const key of ['AIDINAL_USERDATA', 'AIDINAL_BOARD_FILE', 'AIDINAL_HUB_KEEP', 'AIDINAL_VOICE_FILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', 'TEMP', 'TMP']) {
+  for (const key of ['AIDINAL_USERDATA', 'AIDINAL_BOARD_FILE', 'AIDINAL_HUB_KEEP', 'AIDINAL_VOICE_FILE', 'LOCALFLOW_SERVE_FILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', 'TEMP', 'TMP']) {
     assert.ok(env[key].startsWith(during.root + path.sep), `${key} is inside the temp folder`);
   }
   assert.ok(during.root.startsWith(os.tmpdir()));

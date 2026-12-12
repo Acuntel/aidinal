@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Starts the hidden self-check. It makes temp folders for everything the app would touch (userData, board, hub, voice
-// file, work folder, Claude Code's config and temp folders), points the app at the fake Claude Code, or with --real at
+// file, LocalFlow's serve file, work folder, Claude Code's config and temp folders), points the app at the fake Claude Code, or with --real at
 // the claude.exe found on this computer with no prompt, runs Electron hidden, and prints what the check found.
 // Flags: --real, --no-prompt, --only <step prefixes, comma separated>, --out <folder for smoke.json and pictures>.
 const fs = require('fs');
@@ -64,6 +64,8 @@ function plan(opts, env, claude) {
     AIDINAL_SMOKE: '1', AIDINAL_SMOKE_DIR: out, AIDINAL_USERDATA: dirs.userData, AIDINAL_BOARD_FILE: at('board.json'), AIDINAL_HUB_KEEP: at('hub.json'),
     AIDINAL_VOICE_FILE: at('voice.json'), AIDINAL_SMOKE_CLAUDE_CONFIG: dirs.config, CLAUDE_CONFIG_DIR: dirs.config, CLAUDE_CODE_TMPDIR: dirs.claudeTmp,
     TEMP: dirs.tmp, TMP: dirs.tmp, AIDINAL_CLAUDE: claude,
+    // The running LocalFlow's warm door is real state too: the check's status poll reads this file instead, which never exists.
+    LOCALFLOW_SERVE_FILE: at('serve.json'),
   };
   const choices = { ...(opts.only ? { AIDINAL_SMOKE_ONLY: opts.only } : {}), ...(opts.noPrompt || opts.real ? { AIDINAL_SMOKE_NO_PROMPT: '1' } : {}), ...(opts.real ? { AIDINAL_SMOKE_REAL: '1' } : {}) };
   return { root, out, env: { ...base, ...smoke, ...choices } };
