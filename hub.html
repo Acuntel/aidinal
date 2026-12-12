@@ -4,14 +4,17 @@
 <meta charset="utf-8">
 <title>Main orb</title>
 <style>
-  /* The main orb. Its window is the size of the orb and see-through; only the glass and its corner grips take clicks.
-     It is open, so it is a square of Brady's water (lib/water.js) by default and a rectangle once a corner is dragged,
-     laid out from its own window size, round a dark face that holds two things: Needs you, and the chat. The glow is
-     the state: orange when something needs you, mint while the main orb works on a message, white while it listens. */
+  /* The main orb. Its window is the size of the orb and see-through; only the glass, its glow and its corner grips take
+     clicks. It is open, so it is a square by default and a rectangle once a corner is dragged, laid out from its own
+     window size. It wears an open sub orb's look (lib/open-glass.js): a dark glass face that fills the glass, with its
+     rounded corners, an edge and a soft glow round it. The main orb's edge and glow are orange, the edge twice as thick
+     and the glow a little stronger, so it is the main one at a glance (Sam, 2026-12-12). The face holds two things:
+     Needs you, and the chat. The glow breathes while the main orb works on a message and moves with a voice; the Needs
+     you count says when it needs you. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
   body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; caret-color:#c2efd0;
-         --w:512px; --h:512px; --round:28px; --band:23px; --face-round:5px; --cw:620px; --ch:620px; }
+         --w:512px; --h:512px; --round:28px; }
   body.test { background:#1b2a3a; }
   button, input, select { font:inherit; color:inherit; }
   button { cursor:pointer; background:none; border:0; padding:0; }
@@ -19,24 +22,24 @@
   ::selection { background:#3b5346; color:#fff; }
   [hidden] { display:none !important; }
 
-  .blob { position:absolute; left:50%; top:50%; width:var(--w); height:var(--h); margin:calc(var(--h) / -2) 0 0 calc(var(--w) / -2); border-radius:var(--round); cursor:grab; }
-  /* the main orb's own mark, the same on the Covort home: a steel double rim just past its glow line, on no other orb.
-     It is no state colour, so the glow alone says working or needs you. Round the open glass it is a rounded rectangle
-     whose corner keeps the glass's own curve, the rim gap further out. */
-  .blob { --main-rim: rgba(208, 224, 233, .78); --main-rim-soft: rgba(208, 224, 233, .3); --rim-gap: 14px;
+  /* the main orb's own colour, the same on the Covort home's preview: orange (no sub orb is ever orange, lib/orb-identity.js) */
+  .blob { position:absolute; left:50%; top:50%; width:var(--w); height:var(--h); margin:calc(var(--h) / -2) 0 0 calc(var(--w) / -2); border-radius:var(--round); cursor:grab;
+          --main-color:#ff8a1f; --main-rgb:255, 138, 31;
           --arm-round: calc(var(--round) + 10px); --arm: calc(var(--round) + 16px); --grip-mark: rgba(238, 248, 242, .94); }
-  .blob::before { content:""; position:absolute; inset:calc(var(--rim-gap) * -1); border-radius:calc(var(--round) + var(--rim-gap)); border:1.5px solid var(--main-rim); outline:1px solid var(--main-rim-soft); outline-offset:3px; pointer-events:none; }
-  .blob.dragging { cursor:grabbing; }
-  /* the water is drawn larger than the glass (its margin on each side, from lib/water.js) so its waves and glow have
-     room; one soft shadow beneath it */
-  .water { position:absolute; left:50%; top:50%; width:var(--cw); height:var(--ch); margin:calc(var(--ch) / -2) 0 0 calc(var(--cw) / -2);
-           pointer-events:none; filter:drop-shadow(0 12px 14px #040e1799); }
-  .face { position:absolute; inset:var(--band); border-radius:var(--face-round); overflow:hidden; cursor:default;
-          background:radial-gradient(ellipse at 50% 30%, #142019 0%, #0b100f 58%, #060909 100%); box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), inset 0 10px 40px rgba(0,0,0,.55); }
+  .blob.dragging, .blob.dragging * { cursor:grabbing; }
+  /* the glow round the glass in the main orb's orange, and a wider one a voice spreads it into; the page changes only their
+     opacity (lib/open-glass.js glowOf). A little stronger than a sub orb's glow, and held inside the window's 34 px. */
+  .halo { position:absolute; inset:0; border-radius:var(--round); pointer-events:none; will-change:opacity; opacity:.8;
+          box-shadow:0 0 26px 3px rgba(var(--main-rgb), .9), 0 0 6px rgba(var(--main-rgb), .6); }
+  .halo::before { content:''; position:absolute; inset:0; border-radius:inherit; opacity:var(--far, 0); box-shadow:0 0 26px 8px rgba(var(--main-rgb), .62); }
+  /* the face: the whole glass with its corners, a 3 px orange edge over the glow (a sub orb's is 1.5 px in its own colour),
+     and a soft shadow under it. Anything on it but the lists, the chat and the controls moves it. */
+  .face { position:absolute; inset:0; border-radius:var(--round); overflow:hidden; cursor:grab; border:3px solid var(--main-color);
+          background:radial-gradient(ellipse at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 40px rgba(0,0,0,.6), 0 14px 26px -10px rgba(2,8,12,.7); }
   .inner { position:absolute; inset:16px 20px 16px; display:flex; flex-direction:column; min-height:0; container:inner / inline-size; }
 
-  /* the four corner grips: a 20 px hit area on each corner of the glass. An L round the glass's corner, 10 px out (past the
-     state line, inside the rim), shows faintly while the pointer is on the orb and whole on a grip and while it is dragged */
+  /* the four corner grips: a 20 px hit area on each corner of the glass. An L round the glass's corner, 10 px out (in its
+     glow), shows faintly while the pointer is on the orb and whole on a grip and while it is dragged */
   .grip { position:absolute; z-index:2; width:20px; height:20px; touch-action:none; }
   .grip[data-corner="nw"] { left:-12px; top:-12px; cursor:nwse-resize; }
   .grip[data-corner="ne"] { right:-12px; top:-12px; cursor:nesw-resize; }
@@ -91,7 +94,7 @@
   .asks h2 { flex:none; margin:0 0 8px; display:flex; align-items:center; gap:7px; font:600 12px/1.2 "Segoe UI",sans-serif; color:#9fb4ac; letter-spacing:.01em; }
   .count { min-width:17px; height:17px; padding:0 4px; border-radius:9px; display:inline-grid; place-items:center; background:#ff8a1f; color:#1a0f02; font:700 10.5px/1 Consolas,monospace; }
   .count.zero { background:#26332e; color:#9fb4ac; }
-  .lines { margin:0; padding:0 4px 0 0; list-style:none; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
+  .lines { margin:0; padding:0 4px 0 0; list-style:none; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; cursor:default; }
   .lines.fade-bottom { mask-image:linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
   .lines.fade-top { mask-image:linear-gradient(to bottom, transparent, #000 22px); }
   .lines.fade-top.fade-bottom { mask-image:linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 30px), transparent); }
@@ -121,7 +124,7 @@
 
   /* the chat: what room Needs you leaves, never less than two lines */
   .rule { flex:none; height:1px; margin:12px 2px; background:linear-gradient(90deg, transparent, #2c3b35 18%, #2c3b35 82%, transparent); }
-  .talk { flex:1 1 0; min-height:44px; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding:0 4px 2px 0; user-select:text; -webkit-user-select:text; }
+  .talk { flex:1 1 0; min-height:44px; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding:0 4px 2px 0; cursor:default; user-select:text; -webkit-user-select:text; }
   .msg { margin:0; font-size:12.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
   .msg.you { color:#9fb4ac; }
   .msg .wait { margin-left:6px; color:#7d9188; font-size:11px; }
@@ -139,8 +142,8 @@
 </style>
 </head>
 <body>
-<div class="blob" id="blob" aria-label="The main orb. Drag its rim to move it, or hold it still anywhere to talk.">
-  <canvas class="water" id="water" aria-hidden="true"></canvas>
+<div class="blob" id="blob" aria-label="The main orb. Drag it by its edge or its heading to move it, or hold it still anywhere on it to talk.">
+  <div class="halo" id="halo" aria-hidden="true"></div>
   <div class="face" id="face">
     <div class="inner">
       <header class="head" id="head">
@@ -177,85 +180,77 @@
   <span class="grip" data-corner="se" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
 </div>
 <script src="/x/water.js"></script>
-<script src="/x/water-loop.js"></script>
+<script src="/x/open-glass.js"></script>
 <script src="/x/voice-level.js"></script>
 <script src="/x/voice-meter.js"></script>
 <script>
 const T = '__TOKEN__', shell = window.aidinal, $ = s => document.querySelector(s), blob = $('#blob');
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 if (new URLSearchParams(location.search).has('test')) document.body.classList.add('test');
 let H = null, drawn = {}, sayTimer = 0;
 
-/* ---------- the water: Brady's water as an open square (a rectangle once a corner is dragged), round the face. It shakes
-   when dragged and moves with your voice ---------- */
-const WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop, water = $('#water'), pen = water.getContext('2d');
+/* ---------- the glass: an open square (a rectangle once a corner is dragged) of dark glass, its edge and glow orange.
+   The glow breathes while the main orb works and moves with your voice, as an open sub orb's does ---------- */
+const WATER = window.AidinalWater, OPEN = window.AidinalOpenGlass;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const MARGIN = 34;
 const LEAST = 200;
-const FACE_LEAST = 4;
-const GLASS = [143, 163, 176];        // the main orb's own glass is steel, so orange and mint stay the state's
-let look = WATER.readLook({}), reduce = 'system', drop = { ...WATER.waterBody(), x: 0, y: 0 }, held = false, listening = false;
-let view = WATER.boxView({ look, w: 512, h: 512 }), phase = 0, level = 0, counters = {}, frameId = 0, stamp = 0;
-const angles = new Map();
-const anglesFor = n => { if (!angles.has(n)) angles.set(n, WATER.makeAngles(n)); return angles.get(n); };
+let look = WATER.readLook({}), reduce = 'system', listening = false, heard = { k: 0, swell: 1 };
+let glass = { w: 512, h: 512, round: 28 }, frameId = 0;
 const still = () => (reduce === 'on' ? true : reduce === 'off' ? false : calm.matches);
-const glowNow = () => (listening ? 'listening' : H && H.glow === 'needs' ? 'needs' : H && H.busy ? 'working' : 'idle');
-// The glass from the window's size: the window less MARGIN px on each side (the room for its rim ring, its waves and its
-// glow; hub.js makes the window that much larger), never smaller than LEAST px a side.
+// The glass from the window's size: the window less MARGIN px on each side (the room for its glow; hub.js makes the
+// window that much larger), never smaller than LEAST px a side.
 function glassOf(width, height) {
   return { w: Math.max(LEAST, Math.round(width - 2 * MARGIN)), h: Math.max(LEAST, Math.round(height - 2 * MARGIN)) };
 }
-// How the page lays itself out in a window this size: the glass's box of water (lib/water.js boxView, its swell held
-// inside the MARGIN px the window has round the glass), the band of water round the face, the face's corner (the
-// glass's less the band, at least FACE_LEAST px), and the canvas's CSS size, the glass with the water's margin on each
-// side, never past the window.
-function layoutOf(width, height, l) {
-  const g = glassOf(width, height), own = WATER.boxView({ look: l, w: g.w, h: g.h, room: MARGIN }), band = WATER.bandOf(g.w, g.h);
-  const margin = Math.min(own.margin, MARGIN), v = { ...own, margin };
-  return { view: v, band, faceRound: Math.max(FACE_LEAST, v.box.round - band), canvas: { w: g.w + 2 * margin, h: g.h + 2 * margin } };
+// The glass in a window this size: its sides and its corner (lib/water.js roundOf). The face fills all of it.
+function boxOf(width, height) {
+  const g = glassOf(width, height);
+  return { w: g.w, h: g.h, round: WATER.roundOf(g.w, g.h) };
 }
-function sizeWater() {
-  const l = layoutOf(innerWidth, innerHeight, look), px = { '--w': l.view.box.w, '--h': l.view.box.h, '--round': l.view.box.round, '--band': l.band,
-    '--face-round': l.faceRound, '--cw': l.canvas.w, '--ch': l.canvas.h };
-  view = l.view;
-  Object.entries(px).forEach(([k, v]) => document.body.style.setProperty(k, v + 'px'));
-  draw();
+function layout() {
+  glass = boxOf(innerWidth, innerHeight);
+  Object.entries({ '--w': glass.w, '--h': glass.h, '--round': glass.round }).forEach(([k, v]) => document.body.style.setProperty(k, v + 'px'));
+  openGlow();
 }
-function draw() {
-  const lv = LOOP.LEVELS[level], o = { ...view, dpr: Math.min(devicePixelRatio || 1, lv.dpr), phase, index: 3, color: GLASS, paused: still(), angles: anglesFor(lv.samples) };
-  WATER.drawGlow(pen, drop, glowNow(), { ...o, points: WATER.drawWater(pen, drop, o) });
+// What moves the glow: a voice while someone talks into the main orb, a slow breath while it works, else nothing. That
+// something needs you is the Needs you count's to say.
+function glowLook(h, on) {
+  if (on) return 'listening';
+  return h && h.busy ? 'working' : 'idle';
 }
-const facts = () => ({ hidden: document.hidden, reducedMotion: still(), dragging: held, listening, working: !!(H && H.busy), energy: WATER.energy(drop) });
-function run() { if (frameId || !LOOP.shouldRun(facts())) return; stamp = 0; frameId = requestAnimationFrame(frame); }
-function frame(now) {
-  const began = performance.now(), opts = { jiggle: look.jiggle };
-  let dt = stamp ? clamp((now - stamp) / 16.667, 0, 2) : 1; stamp = now; phase += dt / 60;
-  while (dt > .001) { const s = Math.min(1, dt); drop = WATER.stepBody(drop, { x: 0, y: 0, dragging: held }, s, opts); dt -= s; }
-  draw();
-  const next = LOOP.nextLevel(level, performance.now() - began, counters); level = next.level; counters = next.counters;
-  if (next.log) console.warn(next.log);
-  frameId = LOOP.shouldRun(facts()) ? requestAnimationFrame(frame) : 0;
+// The glow's strength and its wider glow at a moment (lib/open-glass.js), as an open sub orb's glow is: at is
+// { look, seconds, paused, heard }, heard the voice as OPEN.heard keeps it.
+function glowStyle(at) {
+  const v = at.heard && typeof at.heard === 'object' ? at.heard : { k: 0, swell: 1 };
+  return OPEN.styleOf(OPEN.glowOf({ look: at.look, seconds: at.seconds, paused: at.paused, voice: v.k, swell: v.swell }));
 }
-function nudge(power) { drop = WATER.disturb(drop, Math.random() * WATER.TAU, power * look.jiggle, { paused: still() }); run(); }
-// While you talk into the main orb, by its key or by holding it, the water moves with your voice's loudness frame by
+function openGlow() {
+  const s = glowStyle({ look: glowLook(H, listening), seconds: performance.now() / 1000, paused: still(), heard }), h = $('#halo');
+  h.style.opacity = s.opacity; h.style.setProperty('--far', s.far);
+}
+// The glow breathes only while the main orb works, the page shows and motion is not reduced, and stops by itself after.
+const breathing = () => !document.hidden && !still() && glowLook(H, listening) === 'working';
+function run() { if (frameId || !breathing()) return; frameId = requestAnimationFrame(frame); }
+function frame() { frameId = 0; openGlow(); run(); }
+// While you talk into the main orb, by its key or by holding it, the glow moves with your voice's loudness frame by
 // frame (lib/voice-meter.js); under reduced motion it swells gently instead. Nothing is recorded for this.
-const VOICE = window.AidinalVoiceMeter, VL = window.AidinalVoiceLevel;
+const VOICE = window.AidinalVoiceMeter;
 const voice = VOICE.createVoice({ settings: () => ({ jiggle: look.jiggle, reduced: still() }), onStep: sound, talkKey: () => (H && H.talkKey) || '' });
 function sound(s) {
-  if (s.push) { drop = VL.apply(WATER, drop, s.push); run(); }
-  water.style.scale = s.scale === 1 ? '' : s.scale.toFixed(4);
+  heard = OPEN.heard(heard, s);
+  openGlow();
 }
-function hear(on) { listening = !!on; draw(); run(); }
+function hear(on) { listening = !!on; openGlow(); run(); }
 function applyLook(l) {
   const o = l && typeof l === 'object' ? l : {};
   look = WATER.readLook({ look: o }); reduce = ['on', 'off'].includes(o.reduceMotion) ? o.reduceMotion : 'system';
-  sizeWater(); run();
+  layout(); run();
 }
 document.addEventListener('visibilitychange', run);
-calm.addEventListener('change', () => { draw(); run(); });
-window.addEventListener('resize', sizeWater);
+calm.addEventListener('change', () => { openGlow(); run(); });
+window.addEventListener('resize', layout);
 
 /* ---------- what the main orb holds: the header, Needs you and the chat, from the hub.state door ---------- */
 const LINK_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
@@ -264,7 +259,7 @@ let replyOpen = null;                 // the line whose box is open: {id, button
 let refreshing = null, again = false;
 async function refresh() {
   if (refreshing) { again = true; return refreshing; }
-  refreshing = call('hub.state').then(s => { if (s && !s.error && s.v === 1) { const was = glowNow(); H = s; render(); if (glowNow() !== was) { draw(); nudge(.03); } run(); } });
+  refreshing = call('hub.state').then(s => { if (s && !s.error && s.v === 1) { H = s; render(); openGlow(); run(); } });
   await refreshing; refreshing = null;
   if (again) { again = false; refresh(); }
 }
@@ -398,10 +393,12 @@ $('#box').addEventListener('keydown', async e => {
   refresh();
 });
 
-/* ---------- the window: drag the rim or the head to move it; hold still anywhere on it to talk, except on a control.
-   Pressing the lists or the chat and moving scrolls or selects, as before. Outside it clicks go to what is behind ---------- */
+/* ---------- the window: drag its edge, its glow, the head or the face round the lists to move it; hold still anywhere
+   on it to talk, except on a control. Pressing the lists or the chat and moving scrolls or selects, as before. Outside
+   it clicks go to what is behind ---------- */
 let press0 = null, moveDx = 0, moveDy = 0, movePending = false;
 const NOT_BUBBLE = '.views, .reply, .grip';
+const SCROLLS = '#needs, #talk';
 const SLOP = 10;
 const GRIP = Object.freeze({ half: 10, out: 2 });
 const GRIPS = Object.freeze([['nw', -1, -1], ['ne', 1, -1], ['sw', -1, 1], ['se', 1, 1]]);
@@ -419,14 +416,13 @@ function takes(x, y, box) {
   return WATER.inBox(x, y, box, SLOP) || gripAt(x, y, box) !== '';
 }
 function fromMiddle(e) { const r = blob.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; }
-blob.addEventListener('pointerdown', e => {
+// A press on the glass or in the glow round it (the window takes both); the glow lies outside the glass, so the window
+// hears the press.
+window.addEventListener('pointerdown', e => {
   const [x, y] = fromMiddle(e);
-  if (e.button !== 0 || press0 || sizing || VOICE.onControl(e.target) || e.target.closest(NOT_BUBBLE) || onScrollbar(e) || !WATER.inBox(x, y, view.box, 0)) return;
-  const inside = !!e.target.closest('#face') && !e.target.closest('#head');
-  if (!inside) {
-    e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ }
-    drop = WATER.press(drop, Math.atan2(y, x), { jiggle: look.jiggle, paused: still() }); run();
-  }
+  if (e.button !== 0 || press0 || sizing || VOICE.onControl(e.target) || e.target.closest(NOT_BUBBLE) || onScrollbar(e) || !takes(x, y, glass)) return;
+  const inside = !!e.target.closest(SCROLLS);
+  if (!inside) { e.preventDefault(); try { blob.setPointerCapture(e.pointerId); } catch { /* the pointer let go first */ } }
   const p = press0 = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, kind: 'tap', inside };
   p.timer = setTimeout(() => talk(p), 450);
 });
@@ -434,15 +430,13 @@ window.addEventListener('pointermove', e => {
   const p = press0; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
   if (p.kind === 'tap' && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 6) return;
   clearTimeout(p.timer);
-  if (p.inside) { press0 = null; return; }               // moving inside the face scrolls or selects, so leave it alone
-  p.kind = 'drag'; blob.classList.add('dragging'); held = true;
+  if (p.inside) { press0 = null; return; }               // moving in the lists or the chat scrolls or selects, so leave it alone
+  p.kind = 'drag'; blob.classList.add('dragging');
   const dx = e.screenX - p.lx, dy = e.screenY - p.ly; p.lx = e.screenX; p.ly = e.screenY;
   moveDx += dx; moveDy += dy; if (!movePending) { movePending = true; requestAnimationFrame(sendMove); }
-  if (!still()) { drop = { ...drop, x: drop.x - dx, y: drop.y - dy }; run(); }
 });
 function letGo(cancel) {
-  const p = press0; if (!p) return; press0 = null; clearTimeout(p.timer); clearTimeout(p.limit); blob.classList.remove('dragging'); held = false;
-  if (!p.inside) { drop = WATER.release(drop, { jiggle: look.jiggle, paused: still() }); run(); }   // letting go of the rim flicks the drop
+  const p = press0; if (!p) return; press0 = null; clearTimeout(p.timer); clearTimeout(p.limit); blob.classList.remove('dragging');
   if (p.kind === 'drag') { sendMove(); call('hub.settle'); }
   if (p.kind === 'voice') { voice.release(); hear(false); p.cancel = cancel; if (p.rec && p.rec.state === 'recording') p.rec.stop(); }
 }
@@ -452,7 +446,7 @@ window.addEventListener('blur', () => { letGo(true); endSize(); });
 if (shell) {
   let out = true;
   window.addEventListener('mousemove', e => {
-    const [x, y] = fromMiddle(e), o = !takes(x, y, view.box);
+    const [x, y] = fromMiddle(e), o = !takes(x, y, glass);
     if (o !== out && !press0 && !sizing) { out = o; call('hub.through', { on: o }); }
   });
 }
@@ -529,10 +523,9 @@ if (shell && shell.on) {
   shell.on('look', l => applyLook(l));
 }
 (async function boot() {
-  sizeWater();
+  layout();
   await refresh();
   applyLook(H && H.look);
-  nudge(.04);
 })();
 </script>
 </body>
