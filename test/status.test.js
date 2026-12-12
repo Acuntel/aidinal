@@ -511,3 +511,74 @@ test('carry ignores another orb, an older version, a broken file and a secret-lo
   assert.equal(S.carry({ ...fresh, id: '' }, { v: 2, id: '', name: 'No id' }, 40).name, fresh.name);
   assert.equal(S.carry(fresh, { v: 2, id: ORB.id, name: fakeKey(ANT + '-api03-', 60) }, 40).name, '');
 });
+
+// ---------- each orb's own colour and number, its numbered name, and answers that never rename it ----------
+const NUMBERED = { ...ORB, name: '', color: '#1364B0', number: 1 };
+
+test('empty holds the orb\'s own colour and number, checked, and publicView carries them', () => {
+  const s = S.empty(NUMBERED);
+  assert.deepEqual([s.color, s.number], ['#1364b0', 1]);
+  assert.deepEqual([S.empty({ ...ORB, color: 'blue', number: 1.5 }).color, S.empty({ ...ORB, color: 'blue', number: 1.5 }).number], ['', 0]);
+  const v = S.publicView(s);
+  assert.deepEqual([v.color, v.number], ['#1364b0', 1]);
+  assert.ok(S.PUBLIC_KEYS.includes('color') && S.PUBLIC_KEYS.includes('number'));
+  const bad = S.publicView({ ...s, color: 'url(x)', number: -3 });
+  assert.deepEqual([bad.color, bad.number], ['', 0]);
+});
+
+test('an orb with nothing to be named from is numbered, and its first prompt that says enough names it', () => {
+  const started = fold([ev('session', { session: 's1', source: 'startup' })], S.empty(NUMBERED));
+  assert.equal(started.name, 'Fable 1');
+  for (const vague of ['hi', 'ji', 'yes', '/compact', 'hey claude']) {
+    assert.equal(fold([ev('prompt', { task: vague }), ev('stop', {})], started).name, 'Fable 1', vague);
+  }
+  assert.equal(fold([ev('prompt', { task: 'Add the storm items to the price book' })], started).name, 'Add the storm items to the price book');
+  assert.equal(fold([ev('session', { source: 'startup' })], S.empty({ ...NUMBERED, number: 2 })).name, 'Fable 2');
+});
+
+test('Sam\'s orb: "ji", "wheres the head model", a question, then "lead agent" never names it Lead agent', () => {
+  const asked = () => ev('stop', { questions: ['Do you mean the lead agent, or a file?'] });
+  const steps = [ev('session', { session: 's1', source: 'startup' }), ev('prompt', { task: 'ji' }), ev('stop', {})];
+  const afterJi = fold(steps, S.empty(NUMBERED));
+  assert.equal(afterJi.name, 'Fable 1', 'a stray word is too vague to name it');
+  const named = fold([ev('prompt', { task: 'wheres the head model' }), asked()], afterJi);
+  assert.equal(named.name, 'Wheres the head model', 'a vague task gives way to the first prompt that names it');
+  assert.equal(named.waiting, 'question');
+  const answered = fold([ev('prompt', { task: 'lead agent' }), ev('stop', {})], named);
+  assert.deepEqual([answered.name, answered.local.task], ['Wheres the head model', 'wheres the head model']);
+  // The same with "ji" answered by a question first: the answer names nothing, so it stays numbered.
+  const askedFirst = fold([ev('session', { source: 'startup' }), ev('prompt', { task: 'ji' }), ev('stop', { questions: ['What did you mean?'] }),
+    ev('prompt', { task: 'wheres the head model' }), asked(), ev('prompt', { task: 'lead agent' })], S.empty(NUMBERED));
+  assert.equal(askedFirst.name, 'Fable 1');
+});
+
+test('a prompt that answers the orb\'s question or picker never renames it or changes its task, however it reads', () => {
+  const work = 'Fix the layout of the estimates tab so it matches the scan';
+  const s1 = fold([ev('prompt', { task: work }), ev('stop', { questions: ['Should the totals move too?'] })], S.empty(NUMBERED));
+  const s2 = fold([ev('prompt', { task: 'Add the storm items to the price book and wire the totals into the report' })], s1);
+  assert.deepEqual([s2.name, s2.local.task], [s1.name, work]);
+  const picker = fold([ev('prompt', { task: 'Build the export page for estimates' }), ev('pre', { id: 'ask1', tool: 'AskUserQuestion', ask: 'Which format?', options: ['CSV', 'PDF'] })], S.empty(NUMBERED));
+  const s3 = fold([ev('prompt', { task: 'Make the summary page print on one sheet' })], picker);
+  assert.deepEqual([s3.name, s3.local.task], ['Build the export page for estimates', 'Build the export page for estimates']);
+  const free = fold([ev('stop', {}), ev('prompt', { task: 'Make the summary page print on one sheet' })], s3);
+  assert.equal(free.name, 'Make the summary page print on one sheet', 'once nothing is asked, a new request renames it');
+});
+
+test('renameFrom names a restored orb again from its saved events by today\'s rules, once', () => {
+  const carried = { ...S.empty(NUMBERED), name: 'Lead agent', local: { ...S.empty(NUMBERED).local, task: 'lead agent' } };
+  const log = [ev('session', { source: 'startup' }), ev('prompt', { task: 'ji' }), ev('stop', {}), ev('prompt', { task: 'wheres the head model' }),
+    ev('pre', { id: 't1', tool: 'Bash', say: 'Looking' }), ev('stop', { questions: ['Do you mean the lead agent, or a file?'] }),
+    ev('prompt', { task: 'lead agent' }), ev('stop', {}), null, 'not an event', { e: 'prompt' }];
+  deepFreeze(carried);
+  const back = S.renameFrom(carried, log);
+  assert.deepEqual([back.name, back.local.task], ['Wheres the head model', 'wheres the head model']);
+  assert.deepEqual([back.color, back.number, back.id], [carried.color, carried.number, carried.id], 'its colour, number and id stay');
+  assert.deepEqual(back.satellites, [], 'only the name, task and title come from the replay');
+  const asText = S.renameFrom(carried, [...log.filter(Boolean).map(e => JSON.stringify(e)), '{not json', '']);
+  assert.deepEqual([asText.name, asText.local.task], [back.name, back.local.task], 'events.jsonl\'s lines as text name it the same');
+  assert.equal(S.renameFrom(carried, []).name, 'Fable 1', 'with nothing saved to name it from, it is numbered');
+  assert.equal(S.renameFrom(carried, [ev('prompt', { task: 'ji' })]).name, 'Fable 1');
+  const project = { ...carried, touching: { ...carried.touching, project: 'restomo' } };
+  assert.equal(S.renameFrom(project, [ev('prompt', { task: 'hi' })]).name, 'Restomo', 'its project still names it');
+  assert.equal(S.renameFrom(null, log), null);
+});

@@ -486,7 +486,7 @@ function contextFor(state, q) {
   const members = workspace.membersOf(sp.ws);
   const orbs = sp.peers.filter(p => onlineNow(p, now)).flatMap(p => p.orbs.filter(o => o.workspace === space).map(o => ({
     id: o.id, owner: p.person, ownerName: suggest.nameOf(p.person, members), name: o.name, workspace: o.workspace, state: o.state, at: o.at,
-    step: o.step, touching: o.touching, done: o.done, doing: o.doing, sats: o.sats, model: o.model,
+    step: o.step, touching: o.touching, done: o.done, doing: o.doing, sats: o.sats, model: o.model, color: o.color, number: o.number,
   })));
   return orbs.length ? { orbs } : {};
 }

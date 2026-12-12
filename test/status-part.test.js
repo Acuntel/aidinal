@@ -785,6 +785,6 @@ test('a status.json of another orb, an older version or a broken file gives the 
     t.ctx.orbs.set(rec.key, rec);
     t.ctx.bus.emit('orb-open', rec);
     t.beat(rec);
-    assert.equal(H.statusOf(rec).name, '', `${JSON.stringify(body)} is not taken`);
+    assert.equal(H.statusOf(rec).name, 'Sonnet', `${JSON.stringify(body)} is not taken: the orb keeps the board name it opened with`);
   }
 });

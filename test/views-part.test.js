@@ -213,8 +213,10 @@ test('views.state tells an orb page its view, whether Claude Code runs, the room
   const st = await call('views.state', undefined, 'orb', rec);
   assert.deepEqual(st, {
     key: 'fable#1', orbId: 'pcone_orb_1', view: 'terminal', running: true, startedAt: 4242, pad: 12, links: '/vendor/@xterm/addon-web-links',
-    small: { width: place.SMALL.w, height: place.SMALL.h }, open: { trim: 22, pad: place.PAD, label: place.LABEL },
+    small: { width: place.SMALL.w, height: place.SMALL.h }, open: { trim: 22, pad: place.PAD, label: place.LABEL }, color: '', number: 0,
   });
+  const own = await call('views.state', undefined, 'orb', orbRec(dir, { color: '#7CC61D', number: 2 }));
+  assert.deepEqual([own.color, own.number], ['#7cc61d', 2], 'the page is given its orb\'s own glass colour and number');
   assert.deepEqual((await call('views.state', undefined, 'orb', orbRec(dir))).view, 'plain', 'Plain is the default');
   const termFirst = startPart(t, {}, { config: configLib.validate({ look: { view: 'terminal' } }).config });
   assert.equal((await termFirst.call('views.state', undefined, 'orb', orbRec(dir))).view, 'terminal', 'a new orb opens on the view the settings give');

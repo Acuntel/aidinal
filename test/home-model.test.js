@@ -52,6 +52,15 @@ test('sub orbs: each running orb with its model colour, name and state, in the o
   ]);
 });
 
+test('sub orbs: two orbs of one model each keep their own colour and number', () => {
+  const subs = home.subOrbs([
+    { key: 'fable#1', name: 'Fable 1', model: 'Fable', color: '#7cc61d', number: 1, state: 'idle' },
+    { key: 'fable#2', name: 'Estimates: room quantities', model: 'Fable', color: '#ed4a78', number: 2, state: 'working' },
+    { key: 'fable#3', name: 'Fable', model: 'Fable', color: '#1364b0', number: 'x', state: 'idle' },
+  ]);
+  assert.deepEqual(subs.map(s => [s.name, s.color, s.number]), [['Fable 1', '#7cc61d', 1], ['Estimates: room quantities', '#ed4a78', 2], ['Fable', '#1364b0', 0]]);
+});
+
 test('sub orbs: anything without a key is left out, a long name is cut, and a list that is not one gives none', () => {
   assert.deepEqual(home.subOrbs('nope'), []);
   assert.deepEqual(home.subOrbs(null), []);

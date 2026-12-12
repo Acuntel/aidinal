@@ -189,7 +189,7 @@ test('teammates\' public orbs reach each workspace orb\'s context, never a perso
   const origin = R.bareOrigin({ 'workspace.json': WS });
   const now = Date.now();
   R.seed(origin, 'mailbox', {
-    'mailbox/brady/status.json': statusNow(now),
+    'mailbox/brady/status.json': { ...statusNow(now), orbs: [R.publicOrb({ at: now, color: '#ED4A78', number: 2 })] },
     'mailbox/brady/accounts.json': { v: 1, pooled: [{ id: 'brady-max', label: 'Brady Max', provider: 'anthropic' }] },
   });
   const t = setup({ remote: origin });
@@ -198,6 +198,7 @@ test('teammates\' public orbs reach each workspace orb\'s context, never a perso
   const [source] = t.ctx.context.sources();
   const got = source({ key: 'opus#1', orb: { id: R.ORB.sam, workspace: 'restomo' } });
   assert.deepEqual(got.orbs.map(o => [o.id, o.owner, o.ownerName, o.workspace, o.state, o.name]), [[R.ORB.brady, 'brady', 'Brady', 'restomo', 'working', 'Romo: owner report']]);
+  assert.deepEqual(got.orbs.map(o => [o.color, o.number]), [['#ed4a78', 2]], 'a teammate\'s orb keeps the colour and number its own computer gave it');
   assert.deepEqual(source({ key: 'opus#1', orb: { id: R.ORB.sam, workspace: 'personal' } }), {});
   const rec = openOrb(t);
   beat(t, rec);

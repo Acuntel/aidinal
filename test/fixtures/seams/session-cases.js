@@ -162,7 +162,7 @@ test('a session.json from before this start never counts, even one that could no
     });
     try { ctx.restartTerm(rec); ctx.restartTerm(rec); } finally { held.mock.restore(); }
     assert.equal(fs.existsSync(path.join(rec.dir, 'session.json')), true);
-    const said = 'Covort could not remove the session file an earlier start of Sonnet left (EBUSY: resource busy or locked).';
+    const said = 'Covort could not remove the session file an earlier start of Sonnet 1 left (EBUSY: resource busy or locked).';
     assert.equal(ctx.problems.filter(p => p === said).length, 1, ctx.problems.join('\n'));
     assert.equal(ctx.typeWhenReady(rec, 'and the tests', { enter: true }), 'queued');
     app.tick(3000);

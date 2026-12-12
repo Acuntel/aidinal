@@ -94,6 +94,13 @@ test('sat.view of an agent says what it was asked, the step it is on and what it
   assert.equal(v.terminal, 'transcript');
 });
 
+test('sat.view wears its orb\'s own glass colour when the orb has one, whatever model the helper runs', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat({ id: 'agent1', kind: 'agent', bg: true, taskId: 'agent1', say: 'check the login page', model: 'claude-opus-5-5' })], {}, { color: '#7CC61D', number: 2 });
+  const v = await r.viewerCall('sat.view', {}, await viewerFor(r, 'agent1'));
+  assert.equal(v.color, '#7cc61d');
+});
+
 test('a helper the status part joined with another goes on under the id it kept, through the status\'s alias', async t => {
   const r = rig(t);
   writeStatus(r, [sat({ id: 'toolu_bg1' })]);
@@ -628,6 +635,13 @@ test('peer.state shows only the public view of a teammate\'s orb', async t => {
   assert.deepEqual(a.me, { id: 'pat', name: 'Pat' }, 'the person looking, so the card can say what the owner sees');
   assert.doesNotMatch(JSON.stringify(a), /sess-9|made\/up|token-file|everything said|"local"/);
   assert.deepEqual(await r.viewerCall('peer.state', {}, fakeWin()), { error: 'This window shows no teammate\'s orb.' });
+});
+
+test('peer.state gives a teammate\'s orb the glass colour its own computer gave it, the model\'s only without one', async t => {
+  const r = rig(t, { peers: [teammate({ color: '#ED4A78', number: 2 })] });
+  r.handle.tick();
+  const a = await r.viewerCall('peer.state', {}, r.windows[0]);
+  assert.deepEqual([a.color, a.orb.color, a.orb.number], ['#ed4a78', '#ed4a78', 2]);
 });
 
 test('people.colors gives an orb page each person\'s dot colour: the person, then the teammates of every workspace', async t => {

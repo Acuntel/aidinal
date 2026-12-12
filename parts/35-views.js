@@ -20,6 +20,7 @@ const path = require('path');
 const atomic = require('../lib/atomic');
 const placeLib = require('../lib/place');
 const plainModel = require('../lib/plain-model');
+const identity = require('../lib/orb-identity');
 
 const VENDOR = '@xterm/addon-web-links';
 const VENDOR_FILE = Object.freeze(['node_modules', '@xterm', 'addon-web-links', 'lib', 'addon-web-links.js']);
@@ -93,6 +94,7 @@ function stateDoor(ctx, links) {
   return rec => ({
     key: String(rec.key || ''), orbId: String(rec.orbId || ''), view: viewOf(ctx, rec), running: Boolean(rec.term),
     startedAt: count(rec.startedAt) ? rec.startedAt : 0, pad: count(rec.viewsPad) ? rec.viewsPad : 0, links: links(),
+    color: identity.cleanColor(rec.color), number: identity.cleanNumber(rec.number),   // the orb's own glass colour and number (main.js)
     small: { width: placeLib.SMALL.w, height: placeLib.SMALL.h }, open: { trim: glassTrim(), pad: placeLib.PAD, label: placeLib.LABEL },
   });
 }

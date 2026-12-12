@@ -1,0 +1,73 @@
+'use strict';
+// An orb's own colour and number on the status part's paths (parts/20-status.js): status.json, evt:status and the board
+// carry them, an orb with nothing to be named from is numbered from its first beat, and an orb brought back after a
+// restart is named again once by today's rules from its saved event lines. All on a fake ctx with temp folders
+// (test/fixtures/status-part/helpers.js): no window, no Claude Code, no real user folder.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const H = require('./fixtures/status-part/helpers.js');
+const { ago, session, prompt, stop } = require('./fixtures/status/overlap.js');
+
+let seq = 0;
+// An orb as main.js makes it: its folder, its own colour and number, and its numbered board name.
+function ownOrb(t, { color = '#7cc61d', number = 2, files = () => ({}) } = {}) {
+  seq += 1;
+  const orbId = `patpc0a1b_id${seq}`;
+  const dir = path.join(t.data, 'orbs', orbId);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, body] of Object.entries(files(orbId))) fs.writeFileSync(path.join(dir, name), typeof body === 'string' ? body : JSON.stringify(body));
+  const rec = { key: `sonnet#id${seq}`, id: 'sonnet', orbId, dir, boardName: `Sonnet ${number}`, color, number, mode: 'small', ready: true, name: '',
+    win: { isDestroyed: () => false }, term: { write() {} } };
+  t.ctx.orbs.set(rec.key, rec);
+  t.ctx.bus.emit('orb-open', rec);
+  return rec;
+}
+const lines = (...events) => events.map(e => JSON.stringify(e)).join('\n') + '\n';
+
+test('a new orb is numbered from its first beat, and status.json, evt:status and the board carry its colour and number', () => {
+  const t = H.setup();
+  const rec = ownOrb(t);
+  t.beat(rec);
+  const first = H.statusOf(rec);
+  assert.deepEqual([first.name, first.color, first.number], ['Sonnet 2', '#7cc61d', 2]);
+  const tr = H.transcript(t);
+  const t0 = ago(5000);
+  H.hookLines(rec, session(tr.tp, t0), prompt(tr.tp, t0 + 10, 'ji'), stop(tr.tp, t0 + 20));
+  t.beat(rec);
+  assert.equal(H.statusOf(rec).name, 'Sonnet 2', 'a stray word leaves it numbered');
+  const sent = t.ctx.called('send').filter(a => a[1] === 'status').map(a => a[2]);
+  assert.deepEqual([sent[sent.length - 1].color, sent[sent.length - 1].number], ['#7cc61d', 2]);
+  const onBoard = t.ctx.board.read().orbs[rec.key];
+  assert.deepEqual([onBoard.name, onBoard.color, onBoard.number], ['Sonnet 2', '#7cc61d', 2]);
+  H.hookLines(rec, prompt(tr.tp, t0 + 30, 'wheres the head model'), stop(tr.tp, t0 + 40, { questions: ['Do you mean the lead agent, or a file?'] }),
+    prompt(tr.tp, t0 + 50, 'lead agent'));
+  t.beat(rec);
+  assert.equal(H.statusOf(rec).name, 'Wheres the head model', 'the answer to its question never names it');
+  assert.equal(t.ctx.board.read().orbs[rec.key].name, 'Wheres the head model');
+});
+
+test('an orb brought back after a restart, named Lead agent by an answer, comes back named by today\'s rules', () => {
+  const t = H.setup();
+  const t0 = ago(60000);
+  const older = lines(session('', t0), prompt('', t0 + 10, 'ji'), stop('', t0 + 20));
+  const newer = lines(prompt('', t0 + 30, 'wheres the head model'), stop('', t0 + 40, { questions: ['Do you mean the lead agent, or a file?'] }),
+    prompt('', t0 + 50, 'lead agent'), stop('', t0 + 60), { t: t0 + 70, e: 'exit', code: 0 }) + 'not json\n';
+  const had = { v: 2, id: '', name: 'Lead agent', touching: { project: '' }, local: { task: 'lead agent', title: '' } };
+  const rec = ownOrb(t, { color: '#1364b0', number: 1, files: id => ({ 'events.jsonl.1': older, 'events.jsonl': newer, 'status.json': { ...had, id } }) });
+  t.beat(rec);
+  const back = H.statusOf(rec);
+  assert.deepEqual([back.name, back.local.task, back.color, back.number], ['Wheres the head model', 'wheres the head model', '#1364b0', 1]);
+});
+
+test('an orb brought back with nothing in its saved lines to name it is numbered, and keeps its project', () => {
+  const t = H.setup();
+  const plain = ownOrb(t, { number: 3, files: () => ({ 'events.jsonl': lines(prompt('', ago(9000), 'hi')) }) });
+  t.beat(plain);
+  assert.equal(H.statusOf(plain).name, 'Sonnet 3');
+  const rec = ownOrb(t, { number: 1, files: id => ({ 'status.json': { v: 2, id, name: 'Lead agent', touching: { project: 'restomo' }, local: {} } }) });
+  t.beat(rec);
+  assert.equal(H.statusOf(rec).name, 'Restomo');
+});

@@ -14,6 +14,7 @@ const { createDoors, createSender, sizeOf, MAX_BYTES } = require('../lib/doors')
 const { fakeCtx } = require('../test-support/fake-ctx');
 const windows = require('../lib/windows');
 const paths = require('../lib/paths');
+const identity = require('../lib/orb-identity');
 const { boot, until, withApp, TIMEOUT } = require('./fixtures/seams/boot');
 const hubFake = require('./launch.hub-fake');
 
@@ -528,6 +529,19 @@ test('events go to pages by window kind, window or orb, and a refused one is nam
   });
 });
 
+test('each new orb gets the lowest free colour and its model\'s lowest free number, and a closed orb frees both', TIMEOUT, async t => {
+  await withApp(t, {}, async app => {
+    const { ctx } = app;
+    const [a, b, c] = [ctx.openOrb('sonnet', { quiet: true }), ctx.openOrb('sonnet', { quiet: true }), ctx.openOrb('haiku', { quiet: true })];
+    assert.deepEqual([a, b, c].map(r => [r.slot, r.color, r.number, r.boardName]),
+      [[0, identity.PALETTE[0], 1, 'Sonnet 1'], [1, identity.PALETTE[1], 2, 'Sonnet 2'], [2, identity.PALETTE[2], 1, 'Haiku 1']]);
+    a.win.close();
+    const d = ctx.openOrb('sonnet', { quiet: true });
+    assert.deepEqual([d.slot, d.number, d.boardName], [0, 1, 'Sonnet 1'], 'the colour and number a closed orb had are free again');
+    assert.deepEqual([b.slot, b.number], [1, 2], 'an open orb keeps its own for its life');
+  });
+});
+
 test('the menus keep their items and add the ones parts give, and a layout a part adds places its mode', TIMEOUT, async t => {
   await withApp(t, { partsDir: BOOT_PARTS }, async app => {
     const { ctx, electron } = app;
@@ -609,7 +623,9 @@ test('an old orbs.json loads, and saved.open keeps each orb\'s id', TIMEOUT, asy
     assert.deepEqual(electron.log, ['showInactive'], 'a brought back orb returns quietly');
     app.tick(15000);
     first = JSON.parse(fs.readFileSync(path.join(app.dirs.userData, 'orbs.json'), 'utf8'));
-    assert.deepEqual(first.open, [{ id: 'sonnet', orbId: rec.orbId, session: '', cx: 700, cy: 500, working: false }]);
+    assert.deepEqual(first.open, [{ id: 'sonnet', orbId: rec.orbId, session: '', cx: 700, cy: 500, working: false, slot: 0, number: 1 }],
+      'an orb from an old orbs.json gets the first colour and number, and they are kept with it');
+    assert.deepEqual([rec.color, rec.boardName], [identity.PALETTE[0], 'Sonnet 1']);
     assert.deepEqual(first.sonnet, old.sonnet);
     // The tray lists the orb and keeps the items parts add.
     ctx.menus.tray.push({ label: 'From a part', click: () => ctx.notice('Clicked.') });
@@ -623,6 +639,13 @@ test('an old orbs.json loads, and saved.open keeps each orb\'s id', TIMEOUT, asy
     app.tick(500);
     const back = [...app.ctx.orbs.values()];
     assert.deepEqual(back.map(r => r.orbId), first.open.map(o => o.orbId), 'the orb came back with a new id');
+  });
+  const kept = { ...first, open: [{ ...first.open[0], slot: 5, number: 3 }, { ...first.open[0], orbId: undefined, slot: 5, number: 3 }] };
+  await withApp(t, { smoke: false, orbsJson: kept }, async app => {
+    app.tick(500);
+    const back = [...app.ctx.orbs.values()].map(r => [r.slot, r.color, r.number, r.boardName]);
+    assert.deepEqual(back, [[5, identity.PALETTE[5], 3, 'Sonnet 3'], [0, identity.PALETTE[0], 1, 'Sonnet 1']],
+      'a restored orb keeps its colour and number; a second one saved with the same ones gets the first free ones');
   });
 });
 

@@ -131,16 +131,21 @@ function modelFor(ctx, id) {
   return { id: str(id), name: m ? str(m.name) : str(id) };
 }
 
-// An orb brought back after a restart keeps its name, project, task and title from its own status.json (lib/status.js carry).
-const restored = (status, rec) => statusLib.carry(status, atomic.readJson(path.join(rec.dir, FILES.status), null), NAME_MAX);
+// The lines an orb saved before this start, the older file first (lib/atomic.js moves a full log to <file>.1).
+const savedEvents = dir => [`${FILES.events}.1`, FILES.events].flatMap(f => { try { return fs.readFileSync(path.join(dir, f), 'utf8').split('\n'); } catch { return []; } });
+// An orb brought back after a restart keeps its project, task and title from its own status.json (lib/status.js carry),
+// and is named once by today's rules from the lines it saved (renameFrom), numbered while nothing names it.
+const renamedIf = (fresh, carried, dir) => (carried === fresh ? fresh : statusLib.renameFrom(carried, savedEvents(dir)));
+const restored = (status, rec) => renamedIf(status, statusLib.carry(status, atomic.readJson(path.join(rec.dir, FILES.status), null), NAME_MAX), rec.dir);
 
-// An orb's space is the one current when it opened, and stays.
+// An orb's space is the one current when it opened, and stays. A new orb starts with the numbered name, colour and
+// number main.js gave it.
 function openTracker(state, rec) {
   if (!isObj(rec) || !str(rec.key) || !path.isAbsolute(str(rec.dir))) return null;
   if (state.trackers.has(rec.key)) return state.trackers.get(rec.key);
   const config = configOf(state);
-  const status = restored(statusLib.empty({ id: str(rec.orbId), owner: str(personOf(state).id), computer: str(config.computer), model: modelFor(state.ctx, rec.id),
-    workspace: str(config.space) || 'personal' }), rec);
+  const status = restored(statusLib.empty({ id: str(rec.orbId), name: str(rec.boardName), owner: str(personOf(state).id), computer: str(config.computer),
+    model: modelFor(state.ctx, rec.id), workspace: str(config.space) || 'personal', color: rec.color, number: rec.number }), rec);
   const t = {
     rec, status, shown: status, events: createTail(path.join(rec.dir, FILES.events), { from: 'end' }), transcript: null, tp: '',
     echoes: [], replies: [], contexts: [], word: '', since: 0, lines: {}, written: {}, seen: {}, metas: new Map(),
@@ -220,7 +225,7 @@ function withSeen(seen, runId, ids) {
 function foldOne(state, t, ev) {
   t.status = statusLib.reduce(t.status, ev, REDUCE_OPTS);
   const forBoard = ev.e === 'stop' ? { ...ev, reply: replyFor(t, ev.t) } : ev;
-  state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t), task: str(t.status.local.task) }, forBoard));
+  state.board.update(b => boardLib.apply(b, t.rec.key, { name: nameOf(t), task: str(t.status.local.task), color: t.status.color, number: t.status.number }, forBoard));
   if (RESOLVES.has(ev.e)) state.store.resolveFor(str(t.rec.orbId), ev);
   if (ev.e === 'prompt') {
     t.lines = {};

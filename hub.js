@@ -17,6 +17,7 @@ const needsLib = require('./lib/needs');
 const suggest = require('./lib/suggest');
 const settingsModel = require('./lib/settings-model');
 const resize = require('./lib/resize');
+const identity = require('./lib/orb-identity');
 const { isFullSentence, plain } = require('./lib/copy');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
@@ -109,17 +110,19 @@ module.exports = function startHub(S) {
     if (!r.term && state === 'working') return 'idle';
     return !r.term && !word ? 'off' : state;
   }
+  // An orb's own glass colour (lib/orb-identity.js), or its model's when it has none.
+  const glassOf = r => identity.cleanColor(r.color) || str(modelOf(r.id).color);
   function look() {
     const board = boardOrbs();
     return [...orbs.values()].map(r => {
       const o = isObj(board[r.key]) ? board[r.key] : {}, m = modelOf(r.id), topic = str(r.name).split(' · ')[0];
       const name = str(o.name) || (topic && topic !== m.name ? topic : '') || str(r.boardName) || m.name;
       const mock = str(o.mock) && fs.existsSync(o.mock) ? o.mock : '';
-      return { key: r.key, orbId: str(r.orbId), name, boardName: str(r.boardName), model: str(m.name) || r.id, color: str(m.color), state: stateOf(r),
+      return { key: r.key, orbId: str(r.orbId), name, boardName: str(r.boardName), model: str(m.name) || r.id, color: glassOf(r), number: identity.cleanNumber(r.number), state: stateOf(r),
         task: str(o.task), last: str(o.last), mock };
     });
   }
-  const colorOf = orbId => { const r = orbId ? [...orbs.values()].find(x => x.orbId === orbId) : null; return r ? str(modelOf(r.id).color) : ''; };
+  const colorOf = orbId => { const r = orbId ? [...orbs.values()].find(x => x.orbId === orbId) : null; return r ? glassOf(r) : ''; };
   // Only this computer's orbs: a teammate's orb is never steered from here.
   function find(name) {
     const want = str(name).trim().toLowerCase();
@@ -635,7 +638,7 @@ module.exports = function startHub(S) {
       v: 1, person: { id: str(person().id), name: owner(), color: str(person().color) }, space: spaceNow(), view: viewNow(), spaces: spaces(),
       busy: hub.busy, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length, chat: chat.list(CHAT_SHOWN, { links: true }),
       glow: needs.length ? 'needs' : hub.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
-      orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, state: o.state })),
+      orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, number: o.number, state: o.state })),
     };
   }
   const state = () => ({ busy: hub.busy, space: spaceNow(), view: viewNow(), queued: chat.queued(), paused: pausedNow(), account: chat.meta().account,

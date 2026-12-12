@@ -21,6 +21,8 @@ const atomic = require('./lib/atomic');
 const windows = require('./lib/windows');
 const placeLib = require('./lib/place');
 const { createOrbSize } = require('./lib/orb-size');
+const identity = require('./lib/orb-identity');
+const { nameFor } = require('./lib/orb-name');
 const parts = require('./lib/parts');
 const { createDoors, createSender } = require('./lib/doors');
 
@@ -316,8 +318,10 @@ function openOrb(id, opt = {}) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { problem(`Covort could not make the folder for an orb (${why(e)}).`); }
   const at = orbPlace(id, opt);
   const win = orbWindow(id, at, opt);
-  const key = id + '#' + (++seq), same = [...orbs.values()].filter(o => o.id === id).length;
-  const rec = { win, id, key, orbId, dir, sides: at.sides, size: at.sides.w, pin: at.pin, name: '', boardName: modelOf(id).name + (same ? ' ' + (same + 1) : ''), mode: 'small', term: null,
+  // Its own glass colour and number, the lowest free ones or those it was saved with (lib/orb-identity.js), kept for its
+  // life; while nothing names it, it is called by its model and number ("Fable 1").
+  const key = id + '#' + (++seq), own = identity.assign([...orbs.values()], id, opt);
+  const rec = { win, id, key, orbId, dir, sides: at.sides, size: at.sides.w, pin: at.pin, name: '', ...own, boardName: nameFor({ model: modelOf(id), number: own.number }), mode: 'small', term: null,
     session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy,
     stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0 };
   orbs.set(key, rec);
@@ -352,7 +356,7 @@ function saveOpen() {
   const open = [...orbs.values()].map(r => {
     const o = asObject(b[r.key]);
     if (boardSessionWins(r, o)) r.session = o.session;
-    return { id: r.id, orbId: r.orbId, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working' };
+    return { id: r.id, orbId: r.orbId, session: r.session || '', cx: r.cx, cy: r.cy, working: o.status === 'working', slot: r.slot, number: r.number };
   });
   saved = { ...saved, open };
   keep();
@@ -360,7 +364,8 @@ function saveOpen() {
 // The orbs written down at the last stop that can come back: known models only, from any version of orbs.json.
 function reopenable() {
   return (Array.isArray(saved.open) ? saved.open : []).filter(o => o && typeof o === 'object' && cfg.models.some(m => m.id === o.id))
-    .map(o => ({ id: o.id, quiet: true, orbId: o.orbId, session: typeof o.session === 'string' ? o.session : '', cx: o.cx, cy: o.cy, wasWorking: o.working === true }));
+    .map(o => ({ id: o.id, quiet: true, orbId: o.orbId, session: typeof o.session === 'string' ? o.session : '', cx: o.cx, cy: o.cy, wasWorking: o.working === true,
+      slot: o.slot, number: o.number }));   // its colour and number come back with it (lib/orb-identity.js checks them)
 }
 
 // Open or fold an orb around its own middle, in the bounds lib/place.js gives its mode. A part's layout that fails is

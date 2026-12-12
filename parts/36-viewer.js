@@ -227,13 +227,13 @@ function viewSat(state, caller) {
   if (f.error) return { error: f.error };
   const { rec, status, sat } = f;
   const v = satModel.view(sat, state.d.now());
-  const orbModel = isObj(status.model) ? status.model : {};
+  const orbModel = isObj(status.model) ? status.model : {}, own = HEX.test(str(status.color)) ? status.color.toLowerCase() : '';   // the orb's own glass
   return {
     as: 'sat', id: v.id, kind: v.kind, kindWord: v.kindWord, state: v.state, running: v.running, label: v.label,
     heading: asSentence(v.say) || v.label, minutes: v.minutes, model: v.model, step: stepOf(sat.step),
     done: list(sat.done).filter(x => typeof x === 'string' && x).slice(-8), touching: relFiles(sat.touching),
     orb: { name: str(status.name) || str(rec.name) || str(orbModel.name), model: str(orbModel.name) },
-    color: satModel.glassFor(sat, modelEntry(state, str(orbModel.id)), state.ctx.cfg), glow: v.running ? 'working' : v.state === 'failed' ? 'failed' : '',
+    color: own || satModel.glassFor(sat, modelEntry(state, str(orbModel.id)), state.ctx.cfg), glow: v.running ? 'working' : v.state === 'failed' ? 'failed' : '',
     stop: stopNow.previewOf(stopNow.planFor(sat, status, holdsUnsent(state, rec))), terminal: terminalKind(sat),
   };
 }
@@ -605,9 +605,9 @@ function peerTarget(state, caller) {
   return t && (t.type === 'peer' || t.type === 'card') ? t : null;
 }
 
-function glassOf(state, orb) {
+function glassOf(state, orb) {   // the colour its own computer gave the orb, else its model's
   const m = modelEntry(state, orb.model.id);
-  return colorOr(m ? m.color : '');
+  return colorOr(HEX.test(str(orb.color)) ? orb.color.toLowerCase() : m ? m.color : '');
 }
 
 function peerState(state, caller) {

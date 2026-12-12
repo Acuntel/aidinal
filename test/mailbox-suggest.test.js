@@ -208,6 +208,14 @@ test('a teammate\'s orb leaves out every text holding a hidden character, and a 
   assert.equal(readStatus(dir).main.doing, '', 'the main orb\'s line too');
 });
 
+test('a teammate\'s orb keeps the colour and number its own computer gave it, and nothing that is not one', () => {
+  const o = mailbox.cleanOrb(R.publicOrb({ color: '#1364B0', number: 2 }));
+  assert.deepEqual([o.color, o.number], ['#1364b0', 2]);
+  const bad = mailbox.cleanOrb(R.publicOrb({ color: 'red;background:url(x)', number: 2.5 }));
+  assert.deepEqual([bad.color, bad.number], ['', 0]);
+  assert.deepEqual(mailbox.refusedKeys({ v: 1, orbs: [{ id: 'x', color: '#1364b0', number: 1 }] }), [], 'both may leave the computer');
+});
+
 test('a suggestion line names the orb as the owner\'s computer knows it, never with the sender\'s orb name', () => {
   const msg = message({ orbName: 'Notes draft', text: 'make the summary shorter and plainer for the owner' });
   const line = suggest.toNeedsLine(msg, MEMBERS, 'restomo', 'Release prod');

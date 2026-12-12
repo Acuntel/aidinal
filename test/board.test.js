@@ -45,6 +45,19 @@ test('a prompt says what the orb was asked, that it is working, and its session'
   assert.equal(again.orbs.k1.session, 's1', 'a prompt without a session keeps the one before');
 });
 
+test('the board keeps each orb\'s own colour and number beside its name, from any line, and only when they change', () => {
+  const own = { name: 'Fable 1', color: '#1364B0', number: 1 };
+  const prompted = board.apply(twoOrbs(), 'k1', own, { t: T + 5, e: 'prompt', task: 'ji' });
+  assert.deepEqual([prompted.orbs.k1.name, prompted.orbs.k1.color, prompted.orbs.k1.number], ['Fable 1', '#1364b0', 1]);
+  const stopped = board.apply(twoOrbs(), 'k2', { ...own, color: '#7cc61d', number: 2 }, { t: T + 5, e: 'stop', did: ['Wired it.'] });
+  assert.deepEqual([stopped.orbs.k2.color, stopped.orbs.k2.number, stopped.orbs.k2.last], ['#7cc61d', 2, 'Wired it.']);
+  const seen = board.apply(twoOrbs(), 'k1', own, { t: T + 5, e: 'pre', tool: 'Read' });
+  assert.deepEqual([seen.orbs.k1.color, seen.orbs.k1.number], ['#1364b0', 1], 'any line brings them');
+  assert.equal(board.apply(seen, 'k1', own, { t: T + 6, e: 'pre', tool: 'Read' }), seen, 'nothing new: the same board');
+  const plain = board.apply(twoOrbs(), 'k1', { name: 'Shop', color: 'red', number: -1 }, { t: T + 5, e: 'prompt', task: 'Next' });
+  assert.ok(!('color' in plain.orbs.k1) && !('number' in plain.orbs.k1), 'what is not a colour or number is left out');
+});
+
 test('a short reply to an orb that has a task keeps the task, and a new request replaces it', () => {
   const work = 'Fix the layout of the estimates tab so it matches the scan';
   const first = board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 1, e: 'prompt', task: 'yes' });

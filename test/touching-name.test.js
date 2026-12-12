@@ -150,5 +150,29 @@ test('a reply never renames the orb', () => {
   const prev = { project: '', title: '', task: 'Fix the layout of the estimates tab so it matches' };
   for (const task of ['yes', '1', 'Continue where you left off.']) assert.equal(shouldRename(prev, { ...prev, task }), false, task);
   assert.equal(shouldRename(prev, { ...prev, task: 'Add the storm items to the price book' }), true);
-  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'Totals' }), true, 'an orb\'s first prompt names it, however short');
+  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'Totals' }), true, 'an orb\'s first prompt names it, however short, when it says something');
+  assert.equal(shouldRename({ ...prev, task: '' }, { ...prev, task: 'ji' }), false, 'one stray word is too vague to name it');
+});
+
+const FABLE = { id: 'fable', name: 'Fable' };
+
+test('an orb with nothing to be named from is numbered after its model', () => {
+  assert.equal(nameFor({ model: FABLE, number: 1 }), 'Fable 1');
+  assert.equal(nameFor({ model: FABLE, number: 2, task: '' }), 'Fable 2');
+  for (const task of ['ji', 'hi', 'yes', '/compact', 'Continue where you left off.', 'hey claude', 'fix it']) {
+    assert.equal(nameFor({ model: FABLE, number: 3, task }), 'Fable 3', task);
+  }
+  assert.equal(nameFor({ model: { id: 'qwen27', name: 'Qwen 27B' }, number: 1 }), 'Qwen 27B 1');
+  assert.equal(nameFor({ model: FABLE, number: 0 }), 'Fable', 'no number, the model alone as before');
+  assert.equal(nameFor({ model: FABLE, number: 1, project: 'restomo', task: 'ji' }), 'Restomo', 'the project is context to name it by');
+  assert.equal(nameFor({ model: FABLE, number: 1, title: 'Room quantities', task: 'ji' }), 'Room quantities');
+  assert.equal(nameFor({ model: FABLE, number: 1, task: 'wheres the head model' }), 'Wheres the head model');
+  assert.equal(nameFor({ model: FABLE, number: 1, task: 'Hi, add the storm items' }), 'Add the storm items', 'a greeting is no part of the name');
+});
+
+test('a task too vague to name the orb gives way to the first prompt that names it', () => {
+  const base = { project: '', title: '', model: FABLE, number: 1 };
+  assert.equal(shouldRename({ ...base, task: 'ji' }, { ...base, task: 'wheres the head model' }), true);
+  assert.equal(shouldRename({ ...base, task: 'ji' }, { ...base, task: 'ok' }), false);
+  assert.equal(shouldRename({ ...base, task: '' }, { ...base, task: 'ji' }), false, 'a stray word leaves it numbered');
 });

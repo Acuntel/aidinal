@@ -129,9 +129,10 @@ tailscale serve --https=8443 off
 | `lib/needs.js` | The Needs you list, saved to needs.json. |
 | `lib/notes.js` | Saved notes in the private repo, one file per note, as docs/notes-format.md describes. |
 | `lib/orb-frame.js` | An open orb's square or rectangle laid out from its window: the glass, the face, the corner grips and the drag. |
+| `lib/orb-identity.js` | Each orb's own glass colour from a palette of 12 and its number among the orbs of its model, kept across restarts, and when a prompt is too vague to name an orb. |
 | `lib/orb-keys.js` | What a key press in an orb does, from the shortcuts file and the dictation program's keys. |
 | `lib/orb-look.js` | An orb's title under its glass, and how its state looks on its outline: mint breathing while it works, orange when it needs you. |
-| `lib/orb-name.js` | An orb's name, project then current idea, and when it changes. |
+| `lib/orb-name.js` | An orb's name, project then current idea, numbered after its model while nothing names it, and when it changes. |
 | `lib/orb-size.js` | An open orb's size as the shell changes it: a corner drag, and the menu's bigger, smaller and square. |
 | `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
 | `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
@@ -148,7 +149,7 @@ tailscale serve --https=8443 off
 | `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
 | `lib/satellite-model.js` | Every satellite as a water drop around its orb: its words, its colour and where it sits. |
 | `lib/settings-model.js` | The settings page's data, in sections that parts add, each in one of four groups. |
-| `lib/short-reply.js` | Whether a prompt is a short reply such as "yes" or "go ahead", which keeps the task an orb works on and so its title. |
+| `lib/short-reply.js` | Whether a prompt is a short reply such as "yes", "go ahead" or "hi", which keeps the task an orb works on and so its title, and the words of its own a prompt says. |
 | `lib/shortcuts.js` | The shortcuts file, and the key helper it writes for AutoHotkey. |
 | `lib/slots.js` | Keeps the person's own Claude Code setup in every sign-in slot. |
 | `lib/status.js` | An orb's hook lines folded into the status it publishes: its main agent, satellites, plan and state. |
@@ -243,6 +244,8 @@ tailscale serve --https=8443 off
 | `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
+| `test/orb-identity.test.js` | The palette measured in OKLab, the lowest free colour and number, and which prompts are too vague to name an orb. |
+| `test/orb-identity-part.test.js` | An orb's colour and number in status.json, its events and the board, its numbered name, and a restored orb named again. |
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
 | `test/orb-resize.test.js` | An open orb resized from a corner and from its menu, and its size remembered. |
 | `test/orb-size.test.js` | An open orb's corner drag and size items, with a made-up window. |

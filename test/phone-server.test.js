@@ -656,6 +656,20 @@ test('phoneState is pure: the same facts give the same state, and the facts are 
   assert.equal(a.orbs[3].own, false);
 });
 
+test('each orb on the phone carries its own glass colour and number, and its Needs lines its colour; the model\'s only without one', () => {
+  const s = madeUpState({
+    own: [
+      { id: 'o1', name: 'Fable 1', model: { id: 'fable', name: 'Fable' }, color: '#7CC61D', number: 1, workspace: 'restomo', state: 'working', at: 1 },
+      { id: 'o2', name: 'Fable 2', model: { id: 'fable', name: 'Fable' }, color: '#ed4a78', number: 2, workspace: 'restomo', state: 'question', at: 1 },
+      { id: 'o3', name: 'Calendar', model: { id: 'opus', name: 'Opus' }, color: 'url(x)', workspace: 'restomo', state: 'done', at: 1 },
+    ],
+    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' }, color: '#1364b0', number: 1, at: 1 }],
+  });
+  assert.deepEqual(s.orbs.map(o => [o.name, o.glass, o.number]), [['Fable 1', '#7cc61d', 1], ['Fable 2', '#ed4a78', 2], ['Calendar', '#7C3AED', 0], ['Owner report', '#1364b0', 1]]);
+  assert.equal(s.orbs[3].color, '#e3a6ff', 'color stays the owner\'s dot');
+  assert.deepEqual(s.needs.filter(l => l.kind === 'question').map(l => [l.title, l.color]), [['Price book: import', '#ed4a78'], ['Estimates', '#7cc61d']]);
+});
+
 test('web/phone.js exports a pure render(state) that runs under Node with no window', () => {
   assert.equal(typeof page.render, 'function');
   const ui = deepFreeze(onlineUi(madeUpState()));
