@@ -3,7 +3,8 @@
 // open only to the settings page, never to the phone, an orb, the main orb or the home:
 //   context.list  the groups: Only you, where your orbs work, everyone in each workspace, and what Covort adds
 //   context.read  {id, part?} one part of one file with what looks like a key hidden (lib/context-text.js)
-//   context.open  {id} the file in its own editor; your preferences open as config.json
+//   context.open  {id} the file in its own editor, only when it is a plain text kind (Windows runs a script it is asked
+//                 to open); your preferences open as config.json
 //   context.show  {id} the file in its folder
 // Reading is all it does: nothing it reads goes into a notice, a problem, a log or any message but the answer to the
 // settings page. Your own files are in the .claude folder of your home folder, or where CLAUDE_CONFIG_DIR says; the
@@ -22,6 +23,7 @@ const SAY = Object.freeze({
   gone: 'That file is no longer in the list, so look again.',
   noFile: 'There is no file here yet to open.',
   smoke: 'The self-check never opens files.',
+  mayRun: 'This file could run as a program, so Covort does not open it. Show it in its folder instead.',
 });
 
 const str = v => (typeof v === 'string' ? v : '');
@@ -100,9 +102,11 @@ function fileFor(state, payload) {
   return { file: found.item.file };
 }
 
+// Windows runs a script or a program it is asked to open, so only a plain text file is opened.
 async function open(state, payload) {
   const target = fileFor(state, payload);
   if (target.error) return { error: target.error };
+  if (!files.opensAsText(target.file)) return { error: SAY.mayRun };
   try {
     const failed = str(await state.d.openPath(target.file));
     return failed ? { error: `Your editor could not open it (${why(failed)}).` } : { ok: true };

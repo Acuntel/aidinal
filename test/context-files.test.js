@@ -175,6 +175,39 @@ test('imports: an @ after a space or at a line start, outside code, with trailin
   assert.deepEqual(F.importsOf(null), []);
 });
 
+// A file system that records every path it is asked about and answers a share on another computer as missing, so the
+// test itself never reaches the network.
+function recording(paths) {
+  const remote = p => /^[\\/]{2}/.test(String(p));
+  const look = fn => (p, ...rest) => { paths.push(String(p)); if (remote(p)) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return fn(p, ...rest); };
+  return { ...fs, statSync: look(fs.statSync), readFileSync: look(fs.readFileSync), realpathSync: look(fs.realpathSync), readdirSync: look(fs.readdirSync), openSync: look(fs.openSync) };
+}
+
+test('an @ line that names a share on another computer or a device is never followed, so listing stays on this computer', t => {
+  const { facts, claude } = tree(t);
+  write(path.join(claude, 'CLAUDE.md'), ['Mine.', '@//files.example.com/share/a.md', '@\\\\files.example.com\\share\\b.md', '@\\\\?\\UNC\\files.example.com\\share\\c.md', '@~/notes.md'].join('\n'));
+  const paths = [];
+  const personal = groupOf(F.gather(facts, { fsx: recording(paths) }), 'personal');
+  assert.deepEqual(labels(personal).filter(l => l.startsWith('Pulled in')), ['Pulled in: notes.md'], 'a local import is still followed');
+  assert.deepEqual(paths.filter(p => /^[\\/]{2}/.test(p)), [], 'no path on another computer or a device was looked at');
+});
+
+test('a rules folder that leads into a huge tree is walked only so far, and the list still comes back', () => {
+  const top = path.join(os.tmpdir(), 'covort-context-never-made', 'claude');
+  const names = Array.from({ length: 20 }, (_, i) => `d${i}`);
+  let listed = 0;
+  const dirStat = { isDirectory: () => true, isFile: () => false };
+  const endless = {
+    ...fs,
+    readdirSync: () => { listed += 1; if (listed > 20000) throw new Error('runaway'); return names; },
+    statSync: p => { if (p === path.join(top, 'rules') || names.includes(path.basename(p))) return dirStat; throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
+    realpathSync: p => p,
+  };
+  const list = F.gather({ home: path.dirname(top), claudeDir: top, workdir: '', dataDir: '', orbs: [], spaces: [] }, { fsx: endless });
+  assert.ok(Array.isArray(list.groups));
+  assert.ok(listed <= 200, `${listed} folders were listed`);
+});
+
 test('memorySlug is the folder name Claude Code keeps a folder\'s memory under', () => {
   assert.equal(F.memorySlug(path.join(path.parse(os.tmpdir()).root, 'Work', 'my proj')), path.join(path.parse(os.tmpdir()).root, 'Work', 'my proj').replace(/[^A-Za-z0-9]/g, '-'));
   assert.equal(F.memorySlug(''), '');

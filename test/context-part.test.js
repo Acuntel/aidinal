@@ -113,6 +113,23 @@ test('context.open opens the file in its own editor, and context.show shows it i
   assert.equal((await door(ctx, 'context.open', { id: missing.id })).error, 'There is no file here yet to open.');
 });
 
+test('Open in editor never starts a program: a pulled-in file that could run is refused, and Show in folder still works', async t => {
+  const { ctx, claude, opened, shown } = app(t);
+  write(path.join(claude, 'CLAUDE.md'), ['Mine.', '@tools/run.js', '@tools/setup.cmd', '@tools/page.html', '@tools/notes.txt', '@tools/Makefile'].join('\n'));
+  for (const name of ['run.js', 'setup.cmd', 'page.html', 'notes.txt', 'Makefile']) write(path.join(claude, 'tools', name), 'Words.');
+  const list = await door(ctx, 'context.list');
+  for (const name of ['run.js', 'setup.cmd', 'page.html', 'Makefile']) {
+    const item = byLabel(list, `Pulled in: ${name}`);
+    assert.equal((await door(ctx, 'context.open', { id: item.id })).error, part.SAY.mayRun, name);
+    assert.deepEqual(await door(ctx, 'context.show', { id: item.id }), { ok: true }, name);
+    assert.equal((await door(ctx, 'context.read', { id: item.id })).text, 'Words.', `${name} is still read in place`);
+  }
+  assert.deepEqual(opened, [], 'nothing that could run was handed to Windows to open');
+  assert.equal(shown.length, 4);
+  assert.deepEqual(await door(ctx, 'context.open', { id: byLabel(list, 'Pulled in: notes.txt').id }), { ok: true }, 'a text file opens');
+  assert.deepEqual(opened, [path.join(claude, 'tools', 'notes.txt')]);
+});
+
 test('a file the editor cannot open says why, and an id the list no longer holds is looked up again first', async t => {
   const { ctx, claude } = app(t, { openFails: 'No application is associated with the file' });
   const list = await door(ctx, 'context.list');
