@@ -39,6 +39,22 @@ test('an ask adds its line and waits; Approve resolves it and the line leaves', 
   assert.equal(r.asks.pending(), 0);
 });
 
+test('onChange hears which orbs have an Approve waiting, each time that changes', async t => {
+  const heard = [];
+  const r = rig(t, { onChange: keys => heard.push([...keys].sort()) });
+  r.asks.attach();
+  const one = r.asks.ask(line, { key: 'fable#1', signal: new AbortController().signal });
+  const two = r.asks.ask(line, { key: 'opus#1', signal: new AbortController().signal });
+  await flush();
+  assert.deepEqual(heard, [['fable#1'], ['fable#1', 'opus#1']]);
+  assert.deepEqual([...r.asks.waiting()].sort(), ['fable#1', 'opus#1']);
+  r.needs.act(r.needs.list()[0].id, 'approve');
+  assert.equal(await one, 'approve');
+  r.asks.cancel('opus#1');
+  assert.equal(await two, 'stopped');
+  assert.deepEqual(heard.slice(2), [['opus#1'], []]);
+});
+
 test('Deny, a dismiss and a line that goes some other way all say no', async t => {
   const r = rig(t);
   r.asks.attach();

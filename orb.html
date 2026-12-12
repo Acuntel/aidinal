@@ -746,8 +746,10 @@ if (shell && shell.on) shell.on('account', () => ACCOUNT.load());
    is never pulled from under a press, and its glass moves in the orb's own water loop. Stop presses Esc in the orb. ---------- */
 const PANEL = Object.freeze({ width: 300, height: 96, glass: 50 });
 const panelSized = () => Math.abs(innerWidth - PANEL.width) <= 2 && Math.abs(innerHeight - PANEL.height) <= 2;
-const liveNow = () => ({ name: LOOKS.titleOf({ status: orbStatus, topic, model: M }), model: M.name, doing: orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '' });
-const liveGlass = () => VIEWER.smallGlass(WATER, $('#liveGlass'), drop, { diameter: PANEL.glass, gap: 3, blur: 6, width: 1.6, glow: 'working', color: M.rgb, phase, index,
+const liveNow = () => ({ name: LOOKS.titleOf({ status: orbStatus, topic, model: M }), model: M.name, doing: orbStatus && typeof orbStatus.doing === 'string' ? orbStatus.doing : '',
+  waiting: Boolean(live && live.waiting) });
+// While its Approve waits, the panel's glass glows as needing the person and its words say where to answer.
+const liveGlass = () => VIEWER.smallGlass(WATER, $('#liveGlass'), drop, { diameter: PANEL.glass, gap: 3, blur: 6, width: 1.6, glow: live && live.waiting ? 'needs' : 'working', color: M.rgb, phase, index,
   paused: still(), angles: anglesFor(96), dpr: Math.min(devicePixelRatio || 1, 2) });
 function paintLive() {
   if (!live || !M) return;
@@ -755,7 +757,7 @@ function paintLive() {
 }
 function onLayout(p) {
   if (p && typeof p === 'object' && p.mode === 'live') {
-    live = { tool: typeof p.tool === 'string' ? p.tool : '' };
+    live = { tool: typeof p.tool === 'string' ? p.tool : '', waiting: p.waiting === true };
     ACCOUNT.close(); document.body.classList.add('live'); paintLive(); run();
     if (shell) shell.through(false);
     return;
@@ -769,6 +771,7 @@ $('#live').addEventListener('click', async e => {
   if (a && (a.said || a.why || a.error)) tell(a.said || a.why || a.error, a.ok ? 'on' : 'bad');
 });
 if (shell && shell.on) shell.on('layout', onLayout);
+if (shell && shell.on) shell.on('live-wait', p => { if (!live) return; live = { ...live, waiting: Boolean(p && p.waiting === true) }; paintLive(); liveGlass(); });
 
 (async function boot() {
   const own = await call('views.state'), vs = own && typeof own === 'object' && !own.error ? own : {};

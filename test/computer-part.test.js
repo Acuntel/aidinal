@@ -114,6 +114,19 @@ test('with ctx.asks a send is one Approve for the computer and the phone: the or
   assert.deepEqual([r.needs.list(), shared.list()], [[], []], 'cleared on both');
 });
 
+test('while an orb\'s Approve waits, its Live panel is told, and told again once it is answered', async t => {
+  const r = await rig(t, { place: { ...NOTEPAD, process: 'olk', title: 'Lunch', element: { name: 'Send', type: 'button', label: 'Send', value: '' } } });
+  const waits = [];
+  r.ctx.bus.on('live-wait', (rec, info) => waits.push([rec.key, info.on]));
+  const token = readConfig(r.configFor(r.rec)).mcpServers.computer.env.AIDINAL_COMPUTER_TOKEN;
+  const pending = post(r.handle.port(), token, 'click', { x: 1, y: 1 });
+  for (let i = 0; i < 100 && !r.needs.list().length; i++) await new Promise(res => setTimeout(res, 10));
+  assert.deepEqual(waits, [['fable#1', true]]);
+  r.ctx.needs.act(r.needs.list()[0].id, 'approve');
+  await pending;
+  assert.deepEqual(waits, [['fable#1', true], ['fable#1', false]]);
+});
+
 test('Stop on the Live panel ends the orb\'s Approve, and closing the orb drops its token and its file', async t => {
   const r = await rig(t, { place: { ...NOTEPAD, element: { name: 'Pay now', type: 'button', label: 'Pay now', value: '' } } });
   const file = r.configFor(r.rec);

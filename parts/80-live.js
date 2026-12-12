@@ -42,7 +42,7 @@ function parse(line) {
 function trackerOf(state, rec) {
   if (!state.trackers.has(rec.key)) {
     const tail = typeof rec.dir === 'string' && rec.dir ? createTail(path.join(rec.dir, EVENTS), { from: 'end' }) : null;
-    state.trackers.set(rec.key, { rec, tail, saved: null, linger: null });
+    state.trackers.set(rec.key, { rec, tail, saved: null, linger: null, waiting: false });
   }
   return state.trackers.get(rec.key);
 }
@@ -66,7 +66,7 @@ function goLive(state, t, tool) {
   rec.mode = MODE;
   state.ctx.place(rec);
   rec.win.setAlwaysOnTop(true, LEVEL);
-  state.ctx.send(rec, 'layout', { mode: MODE, corner: cornerOf(state), tool });
+  state.ctx.send(rec, 'layout', { mode: MODE, corner: cornerOf(state), tool, ...(t.waiting ? { waiting: true } : {}) });
   state.ctx.bus.emit('live', rec, { on: true, tool });
 }
 
@@ -124,6 +124,15 @@ function stopLive(state, rec) {
   return { ok: true, said: SAY.stopped };
 }
 
+// Computer use says when this orb's Approve begins or ends waiting (parts/82-computer.js): the panel says so at once,
+// and a panel made while it waits starts out saying so.
+function onWait(state, rec, info) {
+  if (!isOpenRec(rec) || typeof rec.key !== 'string') return;
+  const t = trackerOf(state, rec);
+  t.waiting = isObj(info) && info.on === true;
+  if (t.saved) state.ctx.send(rec, 'live-wait', { waiting: t.waiting });
+}
+
 function leave(state, rec) {
   if (!isObj(rec)) return { error: SAY.noOrb };
   const t = state.trackers.get(rec.key);
@@ -151,6 +160,7 @@ function start(ctx, deps) {
   ctx.doors.handle('live.leave', ['orb'], (payload, caller) => leave(state, caller && caller.rec));
   settingsModel.of(ctx).addSection({ id: 'live', title: 'Live on screen', order: 90, rows: () => [cornerRow(ctx.config)] });
   ctx.bus.on('orb-open', rec => { if (isOpenRec(rec) && typeof rec.key === 'string') trackerOf(state, rec); });
+  ctx.bus.on('live-wait', (rec, info) => onWait(state, rec, info));
   ctx.bus.on('orb-closed', rec => { const t = isObj(rec) ? state.trackers.get(rec.key) : null; if (t) { cancelLinger(state, t); state.trackers.delete(rec.key); } });
   ctx.bus.on('term-exit', rec => { const t = isObj(rec) ? state.trackers.get(rec.key) : null; if (t) back(state, t); });
   ctx.bus.on('config', () => { if (!enabled(state)) for (const t of state.trackers.values()) back(state, t); });

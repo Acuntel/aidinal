@@ -125,6 +125,18 @@ function quit(state) {
   state.listener.close();
 }
 
+// Each orb whose Approve began or ended waiting hears it on the bus ('live-wait'), so its Live panel says so.
+function tellWaits(state, keys) {
+  const was = state.waits;
+  state.waits = keys;
+  const orbs = state.ctx.orbs && typeof state.ctx.orbs.get === 'function' ? state.ctx.orbs : null;
+  const changed = [...new Set([...was, ...keys])].filter(k => was.has(k) !== keys.has(k));
+  for (const key of changed) {
+    const rec = orbs ? orbs.get(key) : null;
+    if (isObj(rec)) state.ctx.bus.emit('live-wait', rec, { on: keys.has(key) });
+  }
+}
+
 function listen(state) {
   const { ctx } = state;
   const stop = rec => { if (isObj(rec) && typeof rec.key === 'string') state.runner.stop(rec.key); };
@@ -144,10 +156,10 @@ function listen(state) {
  */
 function start(ctx, deps = {}) {
   const d = isObj(deps) ? deps : {};
-  const state = { ctx, d, helper: null, files: new Map(), closed: false };
+  const state = { ctx, d, helper: null, files: new Map(), closed: false, waits: new Set() };
   // One Approve for the computer and the phone: ctx.asks (parts/60-phone.js, lib/asks.js) holds it for the phone, and
-  // the main orb's Needs you shows it on the computer.
-  state.asks = createAsks({ needs: isObj(ctx.needs) ? ctx.needs : null, store: isObj(ctx.asks) ? ctx.asks : null });
+  // the main orb's Needs you shows it on the computer. The orb's Live panel says while it waits.
+  state.asks = createAsks({ needs: isObj(ctx.needs) ? ctx.needs : null, store: isObj(ctx.asks) ? ctx.asks : null, onChange: keys => tellWaits(state, keys) });
   const run = appDeps(state);
   state.runner = createRunner({ request: run.request, capture: run.capture, displays: run.displays, own: run.own, guardOpen: () => run.guardPids().length > 0, asks: state.asks });
   const call = (key, name, args) => (ctx.SMOKE ? Promise.resolve(tools.error(SAY.smoke)) : state.runner.call(whoOf(state, key), name, args));

@@ -111,6 +111,32 @@ test('the Live part always knows the computer tools and tells computer use when 
   assert.deepEqual(rec.term.writes, ['\x1b']);
 });
 
+test('the Live panel says when the orb\'s Approve waits: at once while it is the panel, and on its layout when it becomes one', t => {
+  const { fakeCtx } = require('../test-support/fake-ctx');
+  const { createDoors } = require('../lib/doors');
+  const livePart = require('../parts/80-live.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-live-wait-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rec = { key: 'fable#1', orbId: 'pcone_mb2k1x9z_4c1a', dir, mode: 'open', pin: false, cx: 1, cy: 1,
+    win: { setAlwaysOnTop() {}, isDestroyed: () => false }, term: { write() {} } };
+  const sent = [];
+  const ctx = fakeCtx({ config: { ...configLib.DEFAULTS, live: { enabled: true, tools: [], corner: 'top-right' } }, orbs: new Map([[rec.key, rec]]),
+    doors: createDoors({ kindOf: s => s.kind, callerOf: s => ({ rec: s.rec }) }), place: () => ({}), send: (r, name, payload) => sent.push([name, payload]) });
+  const h = livePart.start(ctx, { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {} });
+  t.after(() => h.stop());
+  h.tick();
+  ctx.bus.emit('live-wait', rec, { on: true });
+  assert.deepEqual(sent, [], 'not the panel yet, so nothing is sent');
+  fs.appendFileSync(path.join(dir, 'events.jsonl'), JSON.stringify({ t: 1, e: 'pre', tool: 'mcp__computer__click' }) + '\n');
+  h.tick();
+  assert.deepEqual(sent.map(([n, p]) => [n, p.mode, p.waiting]), [['layout', 'live', true]], 'it becomes the panel already waiting');
+  ctx.bus.emit('live-wait', rec, { on: false });
+  assert.deepEqual(sent[1], ['live-wait', { waiting: false }]);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8');
+  assert.match(page, /shell\.on\('live-wait'/, 'the orb page hears it');
+  assert.match(page, /glow: live && live\.waiting \? 'needs' : 'working'/, 'and its glass glows as needing the person');
+});
+
 test('an Approve line on the main orb\'s page holds the whole message from its shared ask, never the cut one', () => {
   const body = `Hi Pat, the drying is done. ${'The moisture readings are all in range now. '.repeat(10)}We will not start the rebuild until you sign the change order.`;
   const box = `It wants to press "Send" in Outlook.\nTo: pat@example.com\nMessage: ${body}\nButton: Send\nWindow: Drying - Message`;

@@ -37,6 +37,7 @@
     stopOrb: 'Stop the whole orb', stopOrbYes: 'Stop the orb', keep: 'Keep it running', resume: 'Resume', viewOnly: 'View only',
     suggest: 'Suggest a change', startMine: 'Start my own from this', what: 'What should change', sentHere: 'Sent from here',
     finished: 'It has finished, so there is nothing to stop.', liveOn: 'Live on screen', liveDoing: 'It is working on the screen.',
+    liveWaiting: 'Waiting for your Approve, in the main orb or on your phone.',
     yours: 'Yours', pooled: 'Pooled', onIt: 'This orb is on it.', switchTo: 'Switch account', limits: 'Limits', sending: 'Sending…',
   });
   const SWITCHED = Object.freeze({ same: 'This orb is already on that account.', set: 'This orb uses that account the next time Claude Code starts.',
@@ -317,13 +318,13 @@
 
   /**
    * The Live panel's changing words as text, for the page to set without drawing the panel again: its name and what it
-   * is doing.
-   * @param {{name?: string, model?: string, doing?: string}} state
+   * is doing, or that its Approve waits for the person.
+   * @param {{name?: string, model?: string, doing?: string, waiting?: boolean}} state
    * @returns {{name: string, doing: string}}
    */
   function liveText(state) {
     const s = isObj(state) ? state : {};
-    return { name: str(s.name) || str(s.model), doing: sentence(s.doing) || WORDS.liveDoing };
+    return { name: str(s.name) || str(s.model), doing: s.waiting === true ? WORDS.liveWaiting : sentence(s.doing) || WORDS.liveDoing };
   }
 
   /**

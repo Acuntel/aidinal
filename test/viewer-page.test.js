@@ -315,6 +315,8 @@ test('orb.html tells the viewer part when words are routed by voice into another
 test('the Live panel\'s words come as text, so the page can change them without drawing the panel again', () => {
   assert.deepEqual(VIEW.liveText({ name: 'Calendar: sync <b>', model: 'Opus', doing: 'clicking Save' }), { name: 'Calendar: sync <b>', doing: 'clicking Save.' });
   assert.deepEqual(VIEW.liveText({ model: 'Opus' }), { name: 'Opus', doing: 'It is working on the screen.' });
+  assert.deepEqual(VIEW.liveText({ name: 'Fable 2', doing: 'clicking Send', waiting: true }), { name: 'Fable 2', doing: 'Waiting for your Approve, in the main orb or on your phone.' },
+    'while its Approve waits, the panel says so instead of what it was doing');
 });
 
 // A stand-in for an element: its text, what it was set to, and the keyboard.
