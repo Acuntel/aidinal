@@ -75,7 +75,7 @@ function hubShell() {
 }
 
 const SURFACES = Object.freeze([
-  { name: 'small', path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, ready: "!!window.__render && document.querySelector('#water').width > 0" },
+  { name: 'small', path: '/orb?id=fable&test' + ownOf(1, 2), width: SMALL.width, height: SMALL.height, ready: "!!window.__render && document.querySelector('#water').width > 0" },
   { name: 'open', open: true, path: '/orb?id=fable&open&test' + ownOf(1, 2), width: OPEN.width, height: OPEN.height, glass: OPEN.glass,
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
   { name: 'rect', open: true, path: '/orb?id=sonnet&open&test' + ownOf(6, 1), width: RECT.width, height: RECT.height, glass: RECT.glass,

@@ -142,7 +142,8 @@ test('the page draws a qr row as the code itself, with the address under it and 
   const html = settingsPage.sectionsHtml([{ id: 'phone', title: 'Phone', rows: [{ key: 'phone.connect.qr', label: 'Open it on your iPhone', kind: 'qr', value: URL, code }] }], {});
   assert.match(html, new RegExp(`<svg class="qr" viewBox="0 0 ${code.box} ${code.box}" role="img" aria-label="A QR code of ${URL.replace(/[.]/g, '\\.')}"`));
   assert.ok(html.includes(`<path d="${code.d}"`), 'the code drawn is the encoder\'s own');
-  assert.match(html, new RegExp(`<span class="qr-address">${URL.replace(/[.]/g, '\\.')}</span>`));
+  const broken = URL.replace(/[./]/g, '$&<wbr>').replace(/[.]/g, '\\.');
+  assert.match(html, new RegExp(`<span class="qr-address">${broken}</span>`), 'the address may break only after a dot or a slash, never inside a word');
   assert.match(html, /<li class="row kind-qr"/);
   for (const bad of [null, { box: 37, d: '"><script>' }, { box: -1, d: 'M1 1h1v1h-1z' }]) {
     const missing = settingsPage.sectionsHtml([{ id: 'phone', title: 'Phone', rows: [{ key: 'phone.connect.qr', label: 'Open it', kind: 'qr', value: URL, code: bad }] }], {});

@@ -92,7 +92,8 @@
     const good = c && Number.isInteger(c.box) && c.box > 0 && c.box <= QR_BOX_MAX && typeof c.d === 'string' && QR_PATH.test(c.d);
     const svg = good ? `<svg class="qr" viewBox="0 0 ${c.box} ${c.box}" role="img" aria-label="A QR code of ${esc(row.value)}" shape-rendering="crispEdges">`
       + `<rect width="${c.box}" height="${c.box}" fill="#f2f6f3"/><path d="${c.d}" fill="#0b120f"/></svg>` : '';
-    return `<div class="qr-wrap">${svg}<span class="qr-address">${esc(row.value)}</span></div>`;
+    // The address breaks only after a dot or a slash, so a line never ends inside a word or leaves one letter alone.
+    return `<div class="qr-wrap">${svg}<span class="qr-address">${esc(row.value).replace(/[./]/g, '$&<wbr>')}</span></div>`;
   }
 
   function controlHtml(row, id, said) {

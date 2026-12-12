@@ -83,8 +83,8 @@ function lookRows(config) {
   return [
     { key: 'look.jiggle', label: 'Jiggle', kind: 'slider', min: 0, max: 1.2, step: 0.05, value: config.look.jiggle,
       say: 'How much the water moves when you drag an orb or words come in.' },
-    { key: 'look.openDepth', label: 'Open depth', kind: 'slider', min: 0, max: 1, step: 0.05, value: config.look.openDepth,
-      say: 'How much the water in an open orb moves, compared with a small one.' },
+    { key: 'look.openDepth', label: 'Main orb depth', kind: 'slider', min: 0, max: 1, step: 0.05, value: config.look.openDepth,
+      say: 'How much the water around the open main orb moves. Other open orbs are dark glass, so it does not change them.' },
   ];
 }
 

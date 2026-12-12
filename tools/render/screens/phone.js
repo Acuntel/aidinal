@@ -5,6 +5,7 @@
 //   phone-approve.png  asks waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
 //                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
 //                      guard's send, and computer use's Send in Outlook with its dot in its orb's own colour
+//   phone-approve-2.png  the same, scrolled to computer use's ask: exactly what it will do on the screen, whole
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
@@ -221,7 +222,7 @@ async function online(kit, how) {
   judge(kit, lost, ['Offline', 'Last seen less than a minute ago.', 'Try again', 'Estimates']);
   await page.js(seedSeen(`Date.now() - ${SEEN_AGO_MS}`));
   page.close();
-  return [r, approve, answer, orb, mock, lost];
+  return [r, ...approve, answer, orb, mock, lost];
 }
 
 // A send comes to wait for Approve: it leads Needs you, its Approve asleep at first and awake a moment later. Then it
@@ -235,10 +236,16 @@ async function asked(kit, page, how) {
   judge(kit, shot, APPROVE_WORDS);
   const dots = await page.js("[...document.querySelectorAll('.ask .line-head')].map(h => h.style.getPropertyValue('--c').trim().toLowerCase())");
   if (!dots.includes(PALETTE[0].toLowerCase())) kit.fail(`phone-approve.png: computer use's ask is not drawn in its orb's own colour: ${JSON.stringify(dots)}.`);
+  // Computer use's ask scrolled into view: who asks, what it will press, the whole message, and Approve and send.
+  const found = await page.js("(() => { const a = [...document.querySelectorAll('.ask')].find(x => x.textContent.includes('Exactly what it will do on the screen')); if (a) a.scrollIntoView({ block: 'start' }); return Boolean(a); })()");
+  if (!found) kit.fail('phone-approve-2.png: computer use\'s ask does not say it shows what it will do on the screen.');
+  const screenAsk = await shoot(kit, page, 'phone-approve-2.png');
+  judge(kit, screenAsk, ['Estimates: room quantities', 'Exactly what it will do on the screen', 'Approve and send']);
+  await page.js('window.scrollTo(0, 0); true');
   how.asks = false;
   await page.js(`window.dispatchEvent(new Event('online')); true`);
   await page.until(`!document.querySelector('.ask')`);
-  return shot;
+  return [shot, screenAsk];
 }
 
 // A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from.

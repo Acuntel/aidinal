@@ -1,7 +1,8 @@
 'use strict';
 // The Context group of the settings page, rendered hidden (see tools/render/harness.js):
 //   context-900.png        what every orb is told, at 900 px: Only you, where your orbs work, everyone in Restomo and
-//                          what Covort adds (and context-900-end.png when it runs past the window)
+//                          what Covort adds (and context-900-end.png when it runs past the window; a page taller than
+//                          two windows is also shot every 700 px between, as context-900-at-700.png and on)
 //   context-600.png        the same at 600 px, the narrowest width that keeps the list of groups on the left
 //   context-520.png        at 520 px, where the groups become tabs along the top and a file's size goes under its name
 //   context-read-900.png   your instructions open: Markdown headings, a key hidden, Open in editor and Show in folder
@@ -23,6 +24,7 @@ const contextPart = require('../../../parts/72-context');
 const HEIGHT = 820;
 const SETTLE_MS = 450;
 const SCROLL_MS = 200;
+const MIDDLE_STEP = 700;         // px between the shots of a page taller than two windows
 const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 // A made-up key, built at run time so this file holds none.
 const KEY = `s${'k'}-live-${Array.from({ length: 28 }, (_, i) => ALNUM[(i * 11 + 5) % ALNUM.length]).join('')}`;
@@ -157,6 +159,14 @@ async function shoot(kit, data, { width, file, steps = [] }) {
   await page.wait(SETTLE_MS);
   const seen = await measure(page);
   const shot = await page.shot(file);
+  // A page taller than two windows is shot at each step between its top and its end too, so every group (the orbs'
+  // chips among them) is in some picture.
+  const middles = [];
+  for (let y = MIDDLE_STEP; !steps.length && seen.height > 2 * HEIGHT && y < seen.height - HEIGHT; y += MIDDLE_STEP) {
+    await page.js(`window.scrollTo(0, ${y}); true`);
+    await page.wait(SCROLL_MS);
+    middles.push(await page.shot(file.replace(/\.png$/, `-at-${y}.png`)));
+  }
   let end = null;
   if (!steps.length && seen.height > HEIGHT) {
     await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
@@ -165,7 +175,7 @@ async function shoot(kit, data, { width, file, steps = [] }) {
   }
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
-  return { file, width, shot, end, seen, errors };
+  return { file, width, shot, middles, end, seen, errors };
 }
 
 const TITLES = ['Only you', 'Where your orbs work', 'Everyone in Restomo', 'From Covort'];
@@ -220,7 +230,7 @@ module.exports = async function contextScreen(kit) {
     if (spec.want) judgeReader(kit, spec.file, result.seen, spec.want);
     results.push(result);
   }
-  const summary = results.map(r => ({ files: [r.shot, r.end].filter(Boolean).map(s => path.basename(s.file)), width: r.width, pageHeight: r.seen.height, items: r.seen.items, reader: r.seen.reader }));
+  const summary = results.map(r => ({ files: [r.shot, ...(r.middles || []), r.end].filter(Boolean).map(s => path.basename(s.file)), width: r.width, pageHeight: r.seen.height, items: r.seen.items, reader: r.seen.reader }));
   kit.write('context.json', { views: summary, groups: data.list.groups.map(g => `${g.title}: ${g.items.length}`) });
   return { views: summary };
 };

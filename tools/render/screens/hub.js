@@ -6,6 +6,8 @@
 //   hub-workspace.png  a workspace with Everyone or Only mine, a teammate's line and a message waiting (the Workspace board)
 //   hub-rect-drag.png  the main orb while its south east grip is dragged: a rectangle, the grip's corner lit
 //   hub-rect.png       the same rectangle once the grip is let go: the head in one row, the lists and chat filling it
+//   hub-driving.png    the main orb driving the screen: the bar with Stop under the head, and computer use's Approve with
+//                      the whole message in a box that scrolls, its Approve awake after its moment
 //   picker.png         the picker after a click on a local model that is not on this computer: it asks first
 // The main orb is open, so it is a square by default and a rectangle once a corner is dragged (SQ, 2026-12-11). The
 // rectangle is made the way the app makes it: in-page pointer events drag the grip, the page sends the hub.resize
@@ -33,11 +35,19 @@ const { PALETTE } = require('../../../lib/orb-identity.js');
 const COLORS = Object.freeze({ 'sampc-fable-1': PALETTE[0], 'sampc-fable-2': PALETTE[1], 'sampc-fable-3': PALETTE[2], 'sampc-sonnet-2': PALETTE[3], 'sampc-opus-2': PALETTE[4] });
 const ORANGE = [255, 138, 31];
 
+// Computer use's Approve for the main orb, as its shared ask holds it whole (lib/computer-rules.js sharedAsk): a long
+// message the line itself shows cut.
+const ASK_ID = '0123456789abcdef';
+const SEND_BODY = 'Hi Pat, the drying is done and every room reads dry. The moisture readings are all in range now, and the equipment '
+  + 'comes out tomorrow morning. The kitchen subfloor took two extra days, so the dehumidifier stayed on there until today. I attached '
+  + 'the final readings and the drying log for your file. We will not start the rebuild until you sign the change order.';
+const BOXES = Object.freeze({ [ASK_ID]: `It wants to press "Send" in Outlook.\nTo: pat@example.com\nSubject: Drying is done\nMessage: ${SEND_BODY}\nButton: Send\nWindow: Drying is done - Message` });
+
 // A line as the Needs you list keeps it, then as the main orb's page shows it.
 function lineOf(fields, i, me = 'sam') {
   const r = needsLib.validateLine({ id: `line${i}`, at: NOW - i * 60000, ...fields });
   if (!r.ok) throw new Error(`The made-up line ${i} was refused: ${r.why}`);
-  return hubChat.lineView(r.line, { colorOf: orb => COLORS[String(orb)] || '', me });
+  return hubChat.lineView(r.line, { colorOf: orb => COLORS[String(orb)] || '', me, boxOf: id => BOXES[id] || '' });
 }
 
 const MAIN_LINES = [
@@ -52,12 +62,17 @@ const ANSWER_LINES = [
   { kind: 'failed', orb: 'sampc-fable-3', orbName: 'Owner report: email draft', text: 'The tests are red, and 3 failed.', buttons: ['open-orb'] },
 ];
 const WORKSPACE_LINES = [MAIN_LINES[0], ANSWER_LINES[2], MAIN_LINES[1]];
+const DRIVING_LINES = [
+  { kind: 'approval', orb: '', orbName: 'Main orb', text: 'It wants to press "Send" in Outlook, which may send something to a person.',
+    detail: 'To: pat@example.com\nNothing happens until you press Approve.', buttons: ['approve', 'deny'], data: { computer: { ask: ASK_ID } }, dedupe: `approval|computer|${ASK_ID}` },
+  MAIN_LINES[0],
+];
 
-function stateOf({ space, view, lines, chat, busy = false, me = 'sam' }) {
+function stateOf({ space, view, lines, chat, busy = false, driving = false, me = 'sam' }) {
   const needs = lines.map((l, i) => lineOf(l, i, me));
   return {
     v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space, view, spaces: [{ id: 'personal', label: 'Personal' }, { id: 'restomo', label: 'Restomo' }],
-    busy, paused: false, queued: chat.filter(m => m.queued).length, needs, needsCount: needs.length, chat, glow: needs.length ? 'needs' : busy ? 'working' : '',
+    busy, driving, paused: false, queued: chat.filter(m => m.queued).length, needs, needsCount: needs.length, chat, glow: needs.length ? 'needs' : busy ? 'working' : '',
     look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' }, talkKey: 'Alt', account: 'Main', orbs: [],
   };
 }
@@ -70,6 +85,8 @@ const VIEWS = Object.freeze([
     chat: [msg(1, 'person', 'Is Brady on the room scan?'), msg(2, 'main', 'Yes. He is on step 2 of 6, changing how walls snap to corners.'), msg(3, 'phone', 'Then start the summary.', { queued: true })] }) },
   { file: 'hub-rect.png', held: 'hub-rect-drag.png', drag: DRAG, state: stateOf({ space: 'restomo', view: 'everyone', lines: WORKSPACE_LINES,
     chat: [msg(1, 'person', 'What is left on the estimates tab?'), msg(2, 'main', 'Three steps: quantities, notes, then the summary.')] }) },
+  { file: 'hub-driving.png', driving: true, state: stateOf({ space: 'personal', view: 'mine', lines: DRIVING_LINES, busy: true, driving: true,
+    chat: [msg(1, 'phone', 'Send Pat the drying report from Outlook.')] }) },
 ]);
 
 // A stand-in for preload.js's window.aidinal that answers the main orb's doors and records each call.
@@ -109,6 +126,8 @@ function looked() {
     count: document.querySelector('#count').textContent, title: document.querySelector('.title').textContent, views: !document.querySelector('#views').hidden,
     buttons: [...document.querySelectorAll('#needs .btn')].map(b => b.textContent), box: document.querySelector('#box').placeholder, reply: !!reply, focused: !!reply && document.activeElement === reply,
     replyHint: reply ? reply.placeholder : '',
+    live: !document.querySelector('#live').hidden, approveAsleep: [...document.querySelectorAll('#needs button[data-b="approve"]')].some(b => b.disabled),
+    whole: (() => { const d = document.querySelector('.detail.whole'); return d ? { scrolls: d.scrollHeight > d.clientHeight + 1, text: d.textContent } : null; })(),
   };
 }
 const measure = page => page.js('(' + looked.toString() + ')()');
@@ -177,6 +196,10 @@ async function shoot(kit, spec) {
   }
   const dragged = spec.drag ? await dragCorner(kit, page, spec) : null;
   await page.wait(SETTLE_MS);
+  if (spec.driving) {
+    await page.until("[...document.querySelectorAll('#needs button[data-b=\"approve\"]')].every(b => !b.disabled)");
+    await page.wait(SETTLE_MS);              // a frame drawn after Approve woke
+  }
   const seen = await measure(page);
   const shot = await page.shot(spec.file);
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
@@ -189,6 +212,11 @@ async function shoot(kit, spec) {
   const HINT = 'Hold anywhere or hold Alt to talk', where = seen.reply ? seen.replyHint : seen.box;
   if (where !== HINT) kit.fail(`${spec.file} gives the talk hint where held words land as ${JSON.stringify(where)}.`);
   if (seen.reply && seen.box === HINT) kit.fail(`${spec.file} shows the talk hint twice while an answer is open.`);
+  if (seen.live !== Boolean(spec.driving)) kit.fail(`${spec.file} ${seen.live ? 'shows' : 'does not show'} the driving bar with Stop.`);
+  if (spec.driving && !(seen.whole && seen.whole.text.includes('We will not start the rebuild until you sign the change order.'))) {
+    kit.fail(`${spec.file} does not show computer use's whole message in its Approve line.`);
+  }
+  if (spec.driving && seen.approveAsleep) kit.fail(`${spec.file}: Approve is still asleep after its moment.`);
   return { file: path.basename(shot.file), width: shot.width, height: shot.height, ...seen, ...(dragged ? { dragged } : {}) };
 }
 

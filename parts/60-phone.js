@@ -25,7 +25,7 @@ const LOOK_STALE_MS = 15 * 1000;           // the card looks again when settings
 const DEVICES_MAX = 8;
 const DEFAULTS = Object.freeze({ enabled: false, port: 47318, httpsPort: 8443 });
 const SAY = Object.freeze({
-  section: 'Your phone shows your orbs, Needs you and the main orb, texts any of your orbs, and takes your Approve for sends and spends, inside your tailnet only.',
+  section: 'Your phone shows your orbs, Needs you and the main orb, texts any of your orbs, and takes your Approve for sends, spends and the steps an orb asks about on the screen, inside your tailnet only.',
   toggle: 'Runs the phone page on this computer and publishes it in your tailnet with Tailscale. Off, the phone cannot reach Covort.',
   inUse: port => `The phone port ${port} is used by another program, so the phone page is off. Choose another phone port in config.json.`,
   noListen: e => `The phone page could not start (${e}).`,
