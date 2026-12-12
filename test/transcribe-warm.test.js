@@ -105,7 +105,7 @@ test('readServe: nothing when the LocalFlow that wrote it is gone', t => {
 test('warmFor: the warm LocalFlow when serve.json is good, but never over a mouse-hold command', t => {
   const m = machine(t, { serve: serveFor(4321) });
   const w = transcribe.warmFor(config(), { env: m.env });
-  assert.deepEqual({ ...w }, { kind: 'localflow-warm', name: 'LocalFlow', port: 4321, token: TOKEN, tidy: false });
+  assert.deepEqual({ ...w }, { kind: 'localflow-warm', name: 'LocalFlow', port: 4321, token: TOKEN, pid: process.pid, tidy: false });
   assert.ok(Object.isFrozen(w));
   assert.equal(transcribe.warmFor(config(['stt.exe']), { env: m.env }), null, 'an explicit choice wins');
   assert.equal(transcribe.warmFor(config(), { env: machine(t).env }), null, 'no serve.json');
@@ -150,6 +150,51 @@ test('runWarm fails on a refusal, an odd answer, a closed port or a door that ne
   assert.ok(Date.now() - t0 < 5000);
   await assert.rejects(transcribe.runWarm(null, wav), /No dictation program/);
   await assert.rejects(transcribe.runWarm({ name: 'LocalFlow', port: 4321, token: TOKEN }, 'not bytes'), /recording/);
+});
+
+test('runWarm says what kind of failure it was, and fallbackOf says whether the door is dead for this run, in a sentence', async t => {
+  const wav = Buffer.concat([transcribe.wavHeader(PCM.length), PCM]);
+  const kindOf = async (answer, opts) => {
+    const door = await fakeDoor(t, answer);
+    try { await transcribe.runWarm({ name: 'LocalFlow', port: door.port, token: TOKEN }, wav, opts); } catch (e) { return [e.kind, e.status]; }
+    return null;
+  };
+  assert.deepEqual(await kindOf(() => ({ status: 403, body: {} })), ['status', 403]);
+  assert.deepEqual(await kindOf(() => ({ status: 200, body: 'x' })), ['answer', undefined]);
+  assert.deepEqual(await kindOf(() => null, { timeoutMs: 150 }), ['timeout', undefined]);
+  const of = (kind, status) => transcribe.fallbackOf(Object.assign(new Error('x'), { kind, status }));
+  for (const [kind, status] of [['refused'], ['timeout'], ['answer'], ['status', 403], ['status', 404], ['status', 405]]) {
+    const f = of(kind, status);
+    assert.equal(f.dead, true, `${kind} ${status || ''}`);
+    assert.match(f.line, /^LocalFlow's warm door [^.]+, so held orbs use the slower way until LocalFlow starts again\.$/);
+    assert.doesNotMatch(f.line, new RegExp(TOKEN));
+  }
+  for (const status of [400, 413, 500, 503]) assert.deepEqual([of('status', status).dead, of('status', status).line], [false, ''], `${status} may pass`);
+  assert.equal(transcribe.fallbackOf(new Error('plain')).dead, false);
+  assert.equal(transcribe.fallbackOf(null).dead, false);
+  assert.equal(transcribe.doorKey({ pid: 7, port: 4321, token: TOKEN }), `7:4321:${TOKEN}`);
+});
+
+test('a warm door that is dead is skipped for this run until serve.json names another, and says why once', async t => {
+  const door = await fakeDoor(t, () => ({ status: 403, body: { error: 'token' } }));
+  const m = machine(t, { serve: serveFor(door.port), localflow: true });
+  const rig = await serverWith(t, m);
+  const hold = () => rig.post('/api/orb-transcribe', { pcm: PCM.toString('base64') });
+  assert.deepEqual((await hold()).json, { text: 'cold words' });
+  assert.deepEqual((await hold()).json, { text: 'cold words' });
+  assert.equal(door.got.length, 1, 'the second hold did not wait on the dead door');
+  assert.deepEqual(rig.ctx.problems.filter(p => /warm door/.test(p)).length, 1);
+  fs.writeFileSync(m.file, JSON.stringify(serveFor(door.port, { token: 'cd'.repeat(32) })));
+  await hold();
+  assert.equal(door.got.length, 2, 'a new start of LocalFlow is tried again');
+});
+
+test('a warm door that is still loading is asked again at the next hold, and puts no line in Needs you', async t => {
+  const door = await fakeDoor(t, () => ({ status: 503, body: { error: 'loading' } }));
+  const rig = await serverWith(t, machine(t, { serve: serveFor(door.port), localflow: true }));
+  for (let i = 0; i < 2; i += 1) await rig.post('/api/orb-transcribe', { pcm: PCM.toString('base64') });
+  assert.equal(door.got.length, 2);
+  assert.deepEqual(rig.ctx.problems.filter(p => /warm door/.test(p)), []);
 });
 
 test('a warm call waits at most 20 seconds before the next engine takes the hold', () => {

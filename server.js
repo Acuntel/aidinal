@@ -229,15 +229,23 @@ const configOf = ctx => (isPlain(ctx.config) ? ctx.config : {});
 
 // Holding an orb: its recording becomes words with whatever this computer has. The running LocalFlow's warm door gets
 // the WAV from memory; a program run for it gets a temp WAV file, removed after. A warm call that fails leaves the hold
-// to the next engine at once.
+// to the next engine at once. A door that is not the running LocalFlow's (lib/transcribe.js fallbackOf) is passed over
+// for the rest of this run until serve.json names another, and says why once in the Needs you list (its kind and status
+// only), so no later hold waits on it.
 function transcribeRoute(ctx, o, status) {
+  let dead = new Set();
   return async (req, res, { body }) => {
     const pcm = isPlain(body) && typeof body.pcm === 'string' ? Buffer.from(body.pcm, 'base64') : Buffer.alloc(0);
     if (!pcm.length || pcm.length % 2 || pcm.length > MAX_PCM) return json(res, 400, { error: SHORT });
     const wavBytes = Buffer.concat([transcribe.wavHeader(pcm.length), pcm]);
     const warm = status.warmNow();
-    if (warm) {
-      try { return json(res, 200, { text: await transcribe.runWarm(warm, wavBytes) }); } catch { /* the next engine takes this hold */ }
+    if (warm && !dead.has(transcribe.doorKey(warm))) {
+      try {
+        return json(res, 200, { text: await transcribe.runWarm(warm, wavBytes) });
+      } catch (e) {
+        const fell = transcribe.fallbackOf(e);   // the next engine takes this hold
+        if (fell.dead) { dead = new Set([...dead, transcribe.doorKey(warm)]); addProblem(ctx, fell.line); }
+      }
     }
     const engine = status.engineNow();
     if (!engine) return json(res, 503, { error: transcribe.NONE });
