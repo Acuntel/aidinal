@@ -89,6 +89,7 @@ test('stepText says a run of the same kind once, counted, in the past; doingText
 test('labelOf keeps a helper\'s own words and drops the generic ones', () => {
   assert.equal(W.labelOf('Asking a helper: Review the diff'), 'Review the diff');
   assert.equal(W.labelOf('Running a workflow'), '');
+  assert.equal(W.labelOf('Running a workflow: Restomo update'), 'Restomo update', 'a workflow is labelled by its name');
   assert.equal(W.labelOf('Asking a helper'), '');
   assert.equal(W.labelOf('Review every room estimate and the tax table and the totals'), 'Review every room estimate and the…');
   assert.equal(W.labelOf('npm run build'), '', 'a command is no label');

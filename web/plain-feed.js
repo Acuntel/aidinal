@@ -130,7 +130,8 @@
 
   // Words of a public status that read as plain words: no path, no file, no code mark.
   const plainOnly = t => { const s = str(t).replace(/\s+/g, ' ').trim(); return !s || /[\\/`{}<>|$]|\.[A-Za-z0-9]{1,5}\b|^\W/.test(s) ? '' : s; };
-  const helperLabel = say => plainOnly(str(say).replace(/^asking a helper:\s*/i, '')).replace(/^running a workflow$/i, '');
+  // A helper's own words, or a workflow's name (lib/hook-run.js workflowSay), without the words every one starts with.
+  const helperLabel = say => plainOnly(str(say).replace(/^(?:asking a helper|running a workflow):\s*/i, '')).replace(/^running a workflow$/i, '');
 
   function workItems(sats) {
     const work = list(sats).filter(x => isObj(x) && (x.kind === 'agent' || x.kind === 'workflow'));

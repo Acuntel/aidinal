@@ -67,6 +67,20 @@ test('toEvent reads only what it knows and returns null for an unknown word or i
   assert.deepEqual(hookRun.toEvent('stop', { last_assistant_message: 42 }, 1), { t: 1, e: 'stop' });
 });
 
+test('a Workflow\'s post line says which workflow ran, in a few plain words, and only plain ones', () => {
+  const post = name => hookRun.toEvent('post', { session_id: SESSION, tool_name: 'Workflow', tool_use_id: 'toolu_w1', tool_input: { script: '// x\n' },
+    tool_response: { runId: 'wf_1', taskId: 'w1', status: 'async_launched', workflowName: name } }, 1).say;
+  assert.equal(post('restomo-update'), 'Running a workflow: Restomo update');
+  assert.equal(post('reviewTheEstimate'), 'Running a workflow: Review the estimate');
+  assert.equal(post('wave_2 review'), 'Running a workflow: Wave 2 review');
+  assert.equal(post('PF-build'), 'Running a workflow: PF build', 'a word in capitals stays in capitals');
+  for (const odd of [undefined, 42, {}, '', '  ', '-_-', '../../etc', 'C:\\work\\x', 'run; rm -rf', MADE_UP_KEY, 'a'.repeat(60), 'one two three four five six seven']) {
+    assert.equal(post(odd), 'Running a workflow', JSON.stringify(odd || null).slice(0, 24));
+  }
+  const pre = hookRun.toEvent('pre', { session_id: SESSION, tool_name: 'Workflow', tool_use_id: 'toolu_w1', tool_input: { script: 'x' } }, 1);
+  assert.equal(pre.say, 'Running a workflow', 'the call itself has no name yet');
+});
+
 test('a Stop\'s background task list is never halved: it stays whole, or as a last resort it is gone', () => {
   const tasks = n => Array.from({ length: n }, (_, i) => ({ id: 'b' + String(i).padStart(127, '0'), type: 'local_bash', status: 'running' }));
   const stop = (n, extra = {}) => hookRun.toEvent('stop', { session_id: SESSION, background_tasks: tasks(n), ...extra }, 1);

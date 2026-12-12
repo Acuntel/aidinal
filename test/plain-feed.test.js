@@ -129,6 +129,20 @@ test('background work: a workflow counts its agents in place and says when it is
   assert.deepEqual(steps(agentFar.feed).slice(-1), [['ok', 'Agent done: Check the tax table']]);
 });
 
+test('a workflow its post line names shows its name, and its end says it: "Workflow done: Restomo update"', () => {
+  clock = 0;
+  const wf = { taskId: 'wt9', runId: 'run9' };
+  const mid = play([
+    { t: at(), e: 'prompt', task: 'Update Restomo' },
+    { t: at(), e: 'pre', id: 'w9', tool: 'Workflow', say: 'Running a workflow' },
+    { t: at(), e: 'post', id: 'w9', tool: 'Workflow', say: 'Running a workflow: Restomo update', ok: true, bg: true, bgId: 'wt9', wf },
+  ]);
+  assert.deepEqual(wire(mid.feed).filter(i => i.k === 'bg').map(i => [i.kind, i.label, i.state]), [['workflow', 'Restomo update', 'running']]);
+  const later = [1, 2, 3, 4, 5, 6, 7].map(i => ({ t: at(), e: 'prompt', task: `Look again ${i}` }));
+  const far = play([...later, { t: at(), e: 'bgend', bgId: 'wt9', status: 'completed' }], mid);
+  assert.deepEqual(steps(far.feed).slice(-1), [['ok', 'Workflow done: Restomo update']]);
+});
+
 test('a question asked at the end of a turn shows open, then answered at the next prompt; a picker keeps its choices', () => {
   clock = 0;
   const asked = play([{ t: at(), e: 'prompt', task: 'Set up the summary' }, { t: at(), e: 'stop', questions: ['Should overhead sit above tax?'] }]);

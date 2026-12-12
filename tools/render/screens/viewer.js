@@ -74,7 +74,7 @@ const PEOPLE = Object.freeze([{ id: 'pat', name: 'Pat', color: '#8ccbff' }, { id
 const LEE_ORB = Object.freeze({ id: 'lee_orb_1', name: 'Owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14, step: { n: 3, of: 5 },
   doing: 'Writing the Monday summary', done: ['Pulled last week\'s jobs and payments.', 'Drafted the layout of the email.'], touching: { files: ['reports/owner.ts'] },
   // its public helpers, newest finished first as a public view lists them: a workflow running and an agent done
-  satellites: [{ kind: 'workflow', state: 'running', say: 'Running a workflow', minutes: 4, model: '' }, { kind: 'agent', state: 'done', say: 'Asking a helper: Total the payments', minutes: 2, model: '' }] });
+  satellites: [{ kind: 'workflow', state: 'running', say: 'Running a workflow: Weekly totals', minutes: 4, model: '' }, { kind: 'agent', state: 'done', say: 'Asking a helper: Total the payments', minutes: 2, model: '' }] });
 const PEER = Object.freeze({ person: LEE, orb: LEE_ORB, color: '#1fb895', me: { id: 'pat', name: 'Pat' },
   view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: LEE_ORB.done, say: '', tone: 'working' },
   sent: [{ text: 'Use the short job names in the table.', at: NOW - 40 * 60000 }, { text: 'Send it on Friday, not Monday.', at: NOW - 3 * 3600000 }] });
@@ -378,7 +378,7 @@ async function peerCard(kit) {
   if (!(await card.js("window.__render.calls.filter(c => c[1] === 'viewer.fit').length"))) kit.fail('The card never asked for its window to fit it.');
   // Its Plain is the feed from its public view (PF1): what it finished, its plan, its helpers and what it does now.
   const feed = await card.js("(() => { const f = document.querySelector('#cardFeed'); return f ? { text: f.textContent, you: f.querySelectorAll('.fd-you').length, plan: f.querySelectorAll('.fd-plan').length } : null; })()");
-  if (!feed || feed.you || !feed.plan || !['3 of 5', 'Agent done: Total the payments', 'Workflow', 'Writing the Monday summary', 'Pulled last week'].every(w => feed.text.includes(w))) {
+  if (!feed || feed.you || !feed.plan || !['3 of 5', 'Agent done: Total the payments', 'Weekly totals', 'Writing the Monday summary', 'Pulled last week'].every(w => feed.text.includes(w))) {
     kit.fail('The card\'s Plain is not the feed of its public view: ' + JSON.stringify(feed));
   }
   const through = await card.js(pointerAt([[2, 2], [190, 100]]));

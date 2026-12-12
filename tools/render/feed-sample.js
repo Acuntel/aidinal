@@ -25,7 +25,7 @@ const RUNNING_TURN = Object.freeze([
   item('plan', { title: 'Wire quantities to the room size', n: 4, of: 7 }),
   step('ok', 'Read 4 files'),
   item('bg', { kind: 'agent', label: 'Check the tax table', state: 'done', n: 0, of: 0 }),
-  item('bg', { kind: 'workflow', label: '', state: 'running', n: 12, of: 30 }),
+  item('bg', { kind: 'workflow', label: 'Restomo update', state: 'running', n: 12, of: 30 }),
   step('ok', 'Edited the room quantities'),
   step('run', 'Run the tests'),
 ]);

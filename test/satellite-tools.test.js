@@ -59,6 +59,16 @@ test('workflow agents are children of their workflow, in either order', () => {
   assert.equal(S.countsLine(S.counts(alone)), '1 running');
 });
 
+test('a Workflow\'s post line names its workflow, also when its agents came first, and one with no words keeps the call\'s', () => {
+  const wf = { taskId: 'wt1', runId: 'run1' }, named = 'Running a workflow: Restomo update';
+  const s = fold([ev('pre', { id: 'w1', tool: 'Workflow', say: 'Running a workflow', bg: true }), ev('post', { id: 'w1', tool: 'Workflow', say: named, bg: true, bgId: 'wt1', wf })]);
+  assert.equal(sat(s, 'w1').say, named);
+  const early = fold([ev('substart', { agent: 'a6', wf }), ev('pre', { id: 'w2', tool: 'Workflow', say: 'Running a workflow', bg: true }), ev('post', { id: 'w2', tool: 'Workflow', say: named, bg: true, bgId: 'wt1', wf })]);
+  assert.deepEqual(early.satellites.filter(x => x.kind === 'workflow').map(x => x.say), [named]);
+  const plain = fold([ev('pre', { id: 'w3', tool: 'Workflow', say: 'Reviewing', bg: true }), ev('post', { id: 'w3', tool: 'Workflow', bg: true, bgId: 'wt3', wf: { taskId: 'wt3', runId: 'run3' } })]);
+  assert.equal(sat(plain, 'w3').say, 'Reviewing');
+});
+
 test('the end of a workflow ends its agents', () => {
   const wf = { taskId: 'wt1', runId: 'run1' };
   const s = fold([ev('pre', { id: 'w1', tool: 'Workflow', say: 'Reviewing', bg: true }), ev('post', { id: 'w1', tool: 'Workflow', bg: true, bgId: 'wt1', wf }), ev('substart', { agent: 'a4', wf }), ev('bgend', { bgId: 'wt1', status: 'completed' })]);

@@ -88,6 +88,9 @@ test('fromStatus makes a teammate\'s feed from the public status alone, with no 
   assert.deepEqual(FEED.fromStatus({ state: 'failed', failed: 'Claude Code stopped.' }).map(i => [i.k, i.dot, i.text]), [['end', 'bad', 'Claude Code stopped.']]);
   assert.deepEqual(FEED.fromStatus({ state: 'working', doing: 'Checking the totals' }).map(i => [i.k, i.dot, i.text]), [['step', 'run', 'Checking the totals']]);
   assert.deepEqual(FEED.fromStatus(null), []);
+  const named = FEED.fromStatus({ state: 'working', satellites: [{ kind: 'workflow', state: 'running', say: 'Running a workflow: Restomo update' },
+    { kind: 'workflow', state: 'done', say: 'Running a workflow: Monday report' }] });
+  assert.deepEqual(named.map(i => [i.k, i.label || i.text]), [['step', 'Workflow done: Monday report'], ['bg', 'Restomo update']], 'a workflow is labelled by its name');
 });
 
 test('atEnd says whether a scrolled box shows its newest line', () => {
