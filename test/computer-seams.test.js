@@ -111,6 +111,23 @@ test('the Live part always knows the computer tools and tells computer use when 
   assert.deepEqual(rec.term.writes, ['\x1b']);
 });
 
+test('an Approve line on the main orb\'s page holds the whole message from its shared ask, never the cut one', () => {
+  const body = `Hi Pat, the drying is done. ${'The moisture readings are all in range now. '.repeat(10)}We will not start the rebuild until you sign the change order.`;
+  const box = `It wants to press "Send" in Outlook.\nTo: pat@example.com\nMessage: ${body}\nButton: Send\nWindow: Drying - Message`;
+  const line = { id: 'l1', kind: 'approval', orb: 'pcone', orbName: 'Fable 2', text: 'It wants to press "Send" in Outlook, which may send something to a person.',
+    detail: 'To: pat@example.com\nMessage: Hi Pat...\nThe message is longer than this. Read it whole in the app before you approve.\nNothing happens until you press Approve.',
+    buttons: ['approve', 'deny'], data: { computer: { ask: '0123456789abcdef' } } };
+  const view = hubChat.lineView(line, { boxOf: id => (id === '0123456789abcdef' ? box : '') });
+  assert.equal(view.whole, true);
+  assert.equal(view.more, `To: pat@example.com\nMessage: ${body}\nButton: Send\nWindow: Drying - Message\nNothing happens until you press Approve.`);
+  assert.ok(view.more.includes('We will not start the rebuild until you sign the change order.'), 'the last sentence is there');
+  assert.equal(hubChat.lineView(line, { boxOf: () => '' }).more, line.detail, 'without its shared ask, the line as it was written');
+  assert.equal(Boolean(hubChat.lineView(line, { boxOf: () => `${box}‮` }).whole), false, 'a box holding a hidden character is not shown whole');
+  assert.equal(Boolean(hubChat.lineView({ ...line, kind: 'question' }, { boxOf: () => box }).whole), false, 'only an Approve line');
+  const page = fs.readFileSync(path.join(__dirname, '..', 'hub.html'), 'utf8');
+  assert.match(page, /\.detail\.whole \{[^}]*max-height:[^}]*overflow-y:auto/, 'the whole message scrolls in its own box');
+});
+
 test('an Approve line shows Approve and Deny on the main orb\'s page', () => {
   const view = hubChat.lineView({ id: 'l1', kind: 'approval', orb: 'pcone', orbName: 'Fable 2', text: 'Fable 2 wants to press "Send" in Outlook, which may send something to a person.',
     detail: 'To: Pat\nNothing happens until you press Approve.', buttons: ['approve', 'deny'], data: { computer: { ask: 'a1' } } });

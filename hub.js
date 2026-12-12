@@ -18,6 +18,7 @@ const suggest = require('./lib/suggest');
 const settingsModel = require('./lib/settings-model');
 const resize = require('./lib/resize');
 const identity = require('./lib/orb-identity');
+const computerTools = require('./lib/computer-tools');
 const { isFullSentence, plain } = require('./lib/copy');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
@@ -40,6 +41,8 @@ const COMMAND = /^[a-z][a-z-]{0,30}$/;
 const SPACE = /^[a-z0-9-]{1,40}$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VIEWS = Object.freeze(['everyone', 'mine']);
+const DRIVING = new RegExp(computerTools.TOOL_PATTERN);   // a tool call that drives the screen (computer use)
+const COMPUTER_KEY = 'hub';                               // the main orb's key in computer use (parts/82-computer.js HUB_KEY)
 const BRIEF = Object.freeze({ owner: 300, orbs: 1100, peers: 600, usage: 200 });
 const SAY = Object.freeze({
   noAnswer: 'I did not get an answer. Ask me again.',
@@ -57,6 +60,9 @@ const SAY = Object.freeze({
   sentence: 'Write one full sentence of at most 140 characters, such as: Sonnet needs your eyes on the login page.',
   hidden: 'The words hold a control or hidden character, so nothing was sent.',
   command: 'Words that start with an exclamation mark or a slash run as a command in Claude Code, so nothing was sent.',
+  stopping: 'Stopping the main orb.',
+  stopped: 'You pressed Stop, so I stopped. Nothing more happens on the screen until you ask me again.',
+  notBusy: 'The main orb is not working on anything, so there was nothing to stop.',
 });
 const MAIN_ACCOUNT = Object.freeze({ id: '', label: 'Main', slot: '' });
 
@@ -91,7 +97,7 @@ module.exports = function startHub(S) {
   // paused is null until a saved usage-limit line was looked for; turn is the running turn's message, its space and
   // account; written is the space each waiting or running message was written in (memory only).
   const hub = { win: null, busy: false, child: null, ready: false, paused: null, turn: null, quitting: false, written: {}, usage: { at: 0, windows: [] },
-    briefs: [], commands: {}, told: false, needsHeard: false, size: null, resizing: null };
+    briefs: [], commands: {}, told: false, needsHeard: false, size: null, resizing: null, driving: false, stopping: null };
 
   // ---------- what the shell knows now ----------
   const config = () => (isObj(S.config) ? S.config : {});
@@ -306,6 +312,7 @@ module.exports = function startHub(S) {
   // app quits, nothing more is taken from it.
   function heard(line, id) {
     if (hub.quitting) return;
+    if (!hub.driving && drives(line)) startDriving();
     if (line.type === 'rate_limit_event') { const w = usageLib.parseRateEvent(line); if (w.length) hub.usage = { at: Date.now(), windows: w }; told(); }
     if (line.type !== 'result' || line.is_error === true || !str(line.result).trim()) return;
     keepSession(line.session_id);
@@ -317,9 +324,10 @@ module.exports = function startHub(S) {
   // usage limit keeps the conversation and offers the next account. A turn a quit cut gets no answer: its message
   // waits in the queue for the next start.
   function ended(r, t, fresh) {
-    Object.assign(hub, { busy: false, child: null, turn: null });
+    Object.assign(hub, { busy: false, child: null, turn: null, driving: false });
     told();
     if (hub.quitting) return;
+    if (hub.stopping && hub.stopping === t.id) { hub.stopping = null; forget(t.id); answer(SAY.stopped); drain(); return; }
     const seen = r.seen;
     if (seen.results.some(x => !x.isError && x.text.trim())) { keepSession(seen.session); forget(t.id); limitOver(); drain(); return; }
     if (r.error && !seen.results.length && !seen.rejected) { forget(t.id); answer(r.error === 'timeout' ? SAY.tooLong : `I could not start Claude Code (${r.error}).`); drain(); return; }
@@ -330,6 +338,23 @@ module.exports = function startHub(S) {
     forget(t.id);
     answer(kind === 'auth' ? SAY.signIn : SAY.noAnswer);
     drain();
+  }
+  // Live on screen for the main orb: from its turn's first computer-use tool call to the turn's end, its page shows a bar
+  // with Stop, and a hidden main orb comes back (without the keyboard) so the bar can be seen.
+  const drives = line => line.type === 'assistant' && isObj(line.message) && Array.isArray(line.message.content)
+    && line.message.content.some(c => isObj(c) && c.type === 'tool_use' && DRIVING.test(str(c.name)));
+  function startDriving() {
+    hub.driving = true;
+    if (live() && !SMOKE && typeof hub.win.isVisible === 'function' && !hub.win.isVisible()) callSafe(() => hub.win.showInactive());
+    told();
+  }
+  // Stop: what the main orb does on the screen halts at once (its action and its Approve), and its turn ends.
+  function stopTurn() {
+    if (!hub.busy || !hub.turn) return { ok: false, why: SAY.notBusy };
+    hub.stopping = hub.turn.id;
+    if (isObj(S.computer) && typeof S.computer.stop === 'function') callSafe(() => S.computer.stop(COMPUTER_KEY));
+    if (hub.child) callSafe(() => hub.child.kill());
+    return { ok: true, said: SAY.stopping };
   }
   // A quit cuts the running turn. Its message, when no answer came yet, waits again at the head of the queue, and
   // nothing more starts, so every waiting message is still in hub.json for the next start.
@@ -409,7 +434,14 @@ module.exports = function startHub(S) {
     const needs = needsNow();
     if (!needs) return [];
     if (!hub.needsHeard && typeof needs.on === 'function') { hub.needsHeard = true; callSafe(() => needs.on(() => told())); }
-    return callSafe(() => needs.list(), []).filter(isObj).map(l => hubChat.lineView(l, { colorOf, me: str(person().id) }));
+    const lines = callSafe(() => needs.list(), []).filter(isObj);
+    const boxes = new Map(lines.some(l => l.kind === 'approval') ? askBoxes() : []);   // computer use's Approve, shown whole
+    return lines.map(l => hubChat.lineView(l, { colorOf, me: str(person().id), boxOf: id => boxes.get(id) || '' }));
+  }
+  // The exact text of each ask waiting for Approve (ctx.asks, lib/asks.js), by its id.
+  function askBoxes() {
+    const asks = isObj(S.asks) && typeof S.asks.list === 'function' ? S.asks : null;
+    return asks ? callSafe(() => asks.list(), []).filter(isObj).map(a => [str(a.id), str(a.box)]) : [];
   }
 
   // ---------- the hands: what hubctl.js asks for ----------
@@ -637,7 +669,7 @@ module.exports = function startHub(S) {
     const needs = needsView();
     return {
       v: 1, person: { id: str(person().id), name: owner(), color: str(person().color) }, space: spaceNow(), view: viewNow(), spaces: spaces(),
-      busy: hub.busy, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length, chat: chat.list(CHAT_SHOWN, { links: true }),
+      busy: hub.busy, driving: hub.driving, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length, chat: chat.list(CHAT_SHOWN, { links: true }),
       glow: needs.length ? 'needs' : hub.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
       orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, number: o.number, state: o.state })),
     };
@@ -684,6 +716,7 @@ module.exports = function startHub(S) {
   door('hub.resize.square', () => makeSquare());
   door('hub.through', p => { if (live()) hub.win.setIgnoreMouseEvents(!(isObj(p) && p.on === false), { forward: true }); return { ok: true }; });
   door('hub.hide', () => { if (live()) hub.win.hide(); return { ok: true }; });
+  door('hub.stop', () => stopTurn());
   settingsModel.of(S).addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you and the chat. New orbs join the space it shows.',
     rows: () => [
       { key: 'main.space', label: 'Space', kind: 'choice', value: spaceNow(), options: spaces().map(s => ({ value: s.id, label: s.label })), apply: (c, v) => ({ ...c, space: v }),

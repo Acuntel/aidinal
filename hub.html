@@ -74,6 +74,15 @@
   .home { grid-area:home; width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
   .home:hover { border-color:#b9f4cf; color:#eef2ed; }
 
+  /* Live on screen: while the main orb drives the screen through computer use, a bar under the head says so, with Stop */
+  .live { flex:none; display:flex; align-items:center; gap:9px; margin:0 0 12px; padding:6px 6px 6px 12px; border-radius:12px; background:rgba(194,239,208,.07); box-shadow:inset 0 0 0 1px #2f4a3c; }
+  .live[hidden] { display:none; }
+  .live .ldot { flex:none; width:8px; height:8px; border-radius:50%; background:#c2efd0; }
+  .live .lsay { flex:1; min-width:0; color:#dfe8e2; font-size:12.5px; line-height:1.3; }
+  .live .stop { flex:none; padding:4px 14px 5px; border-radius:11px; border:1px solid #c2efd0; color:#eef2ed; font-size:12px; font-weight:600; }
+  .live .stop:hover { background:#c2efd0; color:#13221a; }
+  .btn[disabled] { opacity:.45; cursor:default; }
+
   /* Needs you: one line per thing that waits for the person, each with its buttons. It has the room first, and all of
      the chat's while the chat is empty. A line cut at the scroll edge fades out, so it reads as more below. */
   .asks { flex:0 1 auto; min-height:0; display:flex; flex-direction:column; }
@@ -96,6 +105,8 @@
   .k-failed .name { color:#ffa9a0; }
   .text { display:block; color:#b4c9bc; font-size:12px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; }
   .detail { margin:4px 0 0; color:#dfe8e2; font-size:12px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+  /* computer use's Approve: the whole message, word for word as the phone shows it, in a box of its own that scrolls */
+  .detail.whole { max-height:168px; overflow-y:auto; padding:8px 10px; border-radius:8px; background:rgba(255,255,255,.04); box-shadow:inset 0 0 0 1px #24322c; }
   .opts { margin:4px 0 0; padding-left:1.3em; color:#d5e0d9; font-size:12px; }
   .btns { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; max-width:172px; }
   .btn { padding:3px 9px 4px; border-radius:11px; border:1px solid #3b5346; font-size:12px; line-height:1.25; white-space:nowrap; }
@@ -148,6 +159,8 @@
           <svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true"><path d="M0 1h10" stroke="currentColor" stroke-width="1.6"/></svg>
         </button>
       </header>
+      <div class="live" id="live" role="status" hidden><i class="ldot" aria-hidden="true"></i><span class="lsay">The main orb is driving the screen.</span>
+        <button class="stop" id="stop" type="button" title="Stop what the main orb does on the screen, and its turn">Stop</button></div>
       <section class="asks" aria-labelledby="asksHead">
         <h2 id="asksHead">Needs you <span class="count zero" id="count">0</span></h2>
         <ul class="lines" id="needs"></ul>
@@ -256,7 +269,21 @@ async function refresh() {
   if (again) { again = false; refresh(); }
 }
 function put(el, html) { if (drawn[el.id] === html) return false; drawn[el.id] = html; el.innerHTML = html; return true; }
-function render() { renderHead(); renderNeeds(); renderTalk(); edges(); }
+function render() { renderHead(); renderLive(); renderNeeds(); renderTalk(); edges(); }
+// While the main orb drives the screen, the bar with Stop shows under the head.
+function renderLive() { $('#live').hidden = !H.driving; }
+// Computer use's Approve wakes a moment after its line first shows, and again each time this window comes to the front,
+// so a click meant for something else never lands on it (as the guard's window and the phone do).
+const WAKE_MS = 700;
+let approveSeen = new Map(), wokeAt = 0, wakeTimer = 0;
+function approveAsleep(line, now, seen, woke) {
+  return line.kind === 'approval' && now - Math.max(seen.get(line.id) || 0, woke) < WAKE_MS;
+}
+function noteApproves(lines, now) {
+  approveSeen = new Map(lines.filter(l => l.kind === 'approval').map(l => [l.id, approveSeen.get(l.id) || now]));
+  if (lines.some(l => approveAsleep(l, now, approveSeen, wokeAt))) { clearTimeout(wakeTimer); wakeTimer = setTimeout(renderNeeds, WAKE_MS + 20); }
+}
+window.addEventListener('focus', () => { wokeAt = Date.now(); if (H) renderNeeds(); });
 // The list fades at an edge where it holds more than it shows.
 function edges() {
   const el = $('#needs'), below = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
@@ -275,9 +302,10 @@ function boxHint() { $('#box').placeholder = $('.reply input') ? 'Type here, and
 // A line: its name, the words it says, its detail in full where it has more, a picker's choices, and its buttons. Its
 // full sentence is its title and the start of what a screen reader says.
 function lineHtml(l) {
-  const more = l.more ? `<p class="detail">${esc(l.more)}</p>` : '';
+  const more = l.more ? `<p class="detail${l.whole ? ' whole' : ''}"${l.whole ? ' tabindex="0" aria-label="The whole message"' : ''}>${esc(l.more)}</p>` : '';
   const opts = l.options.length ? `<ul class="opts" aria-label="Its choices, which you pick in the orb">${l.options.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : '';
-  const btns = l.buttons.map(b => `<button type="button" class="btn${GO.has(b.id) ? ' go' : ''}" data-b="${esc(b.id)}" data-words="${b.words ? 1 : ''}">${esc(b.label)}${b.id === 'open-mock' ? LINK_ICON : ''}</button>`).join('');
+  const asleep = approveAsleep(l, Date.now(), approveSeen, wokeAt);
+  const btns = l.buttons.map(b => `<button type="button" class="btn${GO.has(b.id) ? ' go' : ''}" data-b="${esc(b.id)}" data-words="${b.words ? 1 : ''}"${asleep && b.id === 'approve' ? ' disabled' : ''}>${esc(b.label)}${b.id === 'open-mock' ? LINK_ICON : ''}</button>`).join('');
   const style = l.color ? ` style="background:${esc(l.color)}"` : '';
   const nameStyle = l.from && l.color ? ` style="color:${esc(l.color)}"` : '';
   return `<li class="line k-${esc(l.kind)}" data-id="${esc(l.id)}" title="${esc(l.text)}"><i class="dot"${style}></i><div class="words"><b class="name"${nameStyle}>${esc(l.name)}</b>` +
@@ -286,6 +314,7 @@ function lineHtml(l) {
 // A box open in a line keeps its words, and its focus, when the list is drawn again.
 function renderNeeds() {
   const keep = replyOpen ? { ...replyOpen, value: ($('.reply input') || {}).value || '', focused: document.activeElement === $('.reply input') } : null;
+  noteApproves(H.needs, Date.now());
   const html = H.needs.length ? H.needs.map(lineHtml).join('') : '<li class="calm">Nothing needs you right now.</li>';
   $('#count').textContent = String(H.needsCount); $('#count').classList.toggle('zero', !H.needsCount);
   if (!put($('#needs'), html)) return;                  // the list as it was: an open box stays as it is
@@ -355,6 +384,10 @@ $('#views').addEventListener('click', async e => {
   const r = await call('hub.space', { view: b.dataset.view }); if (r && r.error) tell(r.error, true); refresh();
 });
 $('#hide').addEventListener('click', () => call('hub.hide'));
+$('#stop').addEventListener('click', async () => {
+  const r = await call('hub.stop');
+  tell((r && (r.said || r.why || r.error)) || 'That did not work.', !(r && r.ok)); refresh();
+});
 $('#home').addEventListener('click', () => call('home.show'));
 $('#box').addEventListener('keydown', async e => {
   if (e.key !== 'Enter' || e.isComposing) return;
