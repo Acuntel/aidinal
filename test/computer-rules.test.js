@@ -296,7 +296,7 @@ test('Enter in Start search, File Explorer\'s address bar and Task Manager\'s Cr
 test('a step that names Covort\'s own files asks on the computer only, wherever it is typed or saved', () => {
   const ps = place({ process: 'powershell', cls: 'ConsoleWindowClass', title: 'Windows PowerShell' });
   assert.equal(rules.askFor(cmd('type', { text: "Set-Content C:\\app\\guard-rules.json '{}'\n" }), ps).why, 'protected');
-  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), ps, 'notepad C:\\Users\\pat\\AppData\\Roaming\\aidinal\\config.json').why, 'protected',
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), ps, 'notepad D:\\data\\AppData\\Roaming\\aidinal\\config.json').why, 'protected',
     'what the orb typed before Enter counts');
   assert.equal(rules.askFor(cmd('key', { keys: 'ctrl+s' }), place({ title: '*guard-rules.json - Notepad' })).why, 'protected', 'saving Covort\'s guard in an editor');
   assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'notepad', cls: '#32770', title: 'Open' }), 'C:\\app\\hook.js').why, 'protected',
