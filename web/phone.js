@@ -44,7 +44,7 @@
     error: 'Something went wrong in Covort. Try again.', pairTitle: 'Pair this phone',
     pairSay: 'On the computer, open Covort settings, then Devices, and under Pair your phone choose Make a code. Type its six digits here.',
     pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb', teammate: 'A teammate',
-    deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', leaves: 'Nothing leaves this computer until you approve.',
+    deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', exactScreen: 'Exactly what it will do on the screen', leaves: 'Nothing leaves this computer until you approve.',
     tell: name => `Message ${name}`, told: 'Sent. It reaches the orb as its next prompt.', toldLater: 'Sent. It goes in as soon as the orb is ready.',
     keysWait: 'This orb is waiting for a key on the computer, so press it there.', pickWait: 'This orb is waiting for a choice in a menu, so pick it on the computer.',
   });
@@ -193,7 +193,8 @@
     const busy = (isObj(u.busy) && u.busy[a.id] === true) || !live;
     const waking = isObj(u.waking) && u.waking[a.id] === true;
     const to = str(a.to) ? `<p class="ask-to"><span class="ask-key">${WORDS.to}</span><span>${esc(a.to)}</span></p>` : '';
-    const box = str(a.text) ? `<div class="ask-box"><p class="ask-label"><span>${WORDS.exact}</span><span class="num">${esc(a.lines)}</span></p>`
+    const label = a.screen === true ? WORDS.exactScreen : WORDS.exact;     // computer use presses and types; the guard's commands run
+    const box = str(a.text) ? `<div class="ask-box"><p class="ask-label"><span>${label}</span><span class="num">${esc(a.lines)}</span></p>`
       + `<pre class="exact" tabindex="0">${esc(a.text)}</pre></div>` : '';
     const said = `${str(a.said).replace(/[.\s]+$/, '')}.`;
     return `<li class="line ask" data-ask="${esc(a.id)}"><p class="line-head needs" style="--c:${colorOf(a.color)}"><i class="dot" aria-hidden="true"></i>`

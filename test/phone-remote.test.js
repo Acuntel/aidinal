@@ -221,6 +221,17 @@ test('the page leads Needs you with the ask: who wants what, To, exactly what wi
   assert.match(offline, /data-answer="deny" disabled>/);
 });
 
+test('a computer-use ask labels its box as what it will do on the screen, never as what will run', () => {
+  const screenAsk = asks.phoneView(asks.validAsk({ ...askFields({ tool: 'mcp__computer__click', box: 'It wants to press "Send" in Outlook.\nTo: pat@example.com' }), v: 1, id: '0000000000000002', pid: 1, at: 1 }));
+  assert.equal(screenAsk.screen, true);
+  const html = page.render({ mode: 'online', state: pageState({ asks: [screenAsk] }) }).needs;
+  assert.match(html, /<p class="ask-label"><span>Exactly what it will do on the screen<\/span>/);
+  assert.doesNotMatch(html, /Exactly what will run/);
+  const guardHtml = page.render({ mode: 'online', state: pageState() }).needs;
+  assert.match(guardHtml, /<p class="ask-label"><span>Exactly what will run<\/span>/, 'the guard\'s commands keep their label');
+  assert.equal(asks.phoneView(asks.validAsk({ ...askFields(), v: 1, id: '0000000000000003', pid: 1, at: 1 })).screen, false);
+});
+
 test('an ask the phone may not approve says why and offers Deny only; markup in it is never drawn', () => {
   const guarded = asks.phoneView(asks.validAsk({ ...askFields({ why: 'protected', phone: false, box: '<img src=x onerror=alert(1)>' }), v: 1, id: '0000000000000001', pid: 1, at: 1 }));
   const html = page.render({ mode: 'online', state: pageState({ asks: [guarded] }) }).needs;

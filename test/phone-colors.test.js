@@ -39,6 +39,14 @@ test('an ask on the phone is drawn in its orb\'s own colour, and computer use\'s
   assert.match(drawn, /<li class="line ask" data-ask="0123456789abcdef"><p class="line-head needs" style="--c:#ed4a78">/);
 });
 
+test('an Approve line whose ask was just answered is not shown again while its asker takes the answer', () => {
+  const approval = { id: 'l9', kind: 'approval', orb: 'o2', orbName: 'Fable 2', text: 'It wants to press "Send" in Outlook, which may send something to a person.',
+    detail: 'To: pat@example.com', options: [], buttons: ['approve', 'deny'], data: { computer: { ask: '0123456789abcdef' } } };
+  const s = madeUpState({ asks: [], lines: [approval], held: new Set(['0123456789abcdef']) });
+  assert.deepEqual(s.needs.map(l => l.id), [], 'its ask or answer is still in the asks folder, so the line is that ask');
+  assert.deepEqual(madeUpState({ asks: [], lines: [approval], held: new Set() }).needs.map(l => l.id), ['l9'], 'with nothing left there it still shows');
+});
+
 test('a teammate\'s orb on the phone carries its owner\'s name in their colour, your own carry none, and each drop is the orb\'s own glass', () => {
   const out = page.render(deepFreeze(onlineUi(madeUpState()))).orbs;
   assert.match(out, /<li class="orb is-working theirs">[^]*?<\/button><span class="name">Owner report<\/span><span class="owner" style="--who:#e3a6ff" aria-hidden="true">Brady<\/span>/,

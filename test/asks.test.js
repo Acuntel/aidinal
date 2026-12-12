@@ -185,6 +185,16 @@ test('createAsks needs the full path of its folder, and lists what is waiting th
   assert.deepEqual(fs.readdirSync(dir), ['a1b2c3d4e5f60718.json']);
 });
 
+test('heldIds names every ask with a file still in the folder: waiting, or answered and not yet taken', t => {
+  const dir = tempDir(t);
+  writeAsk(dir, sendAsk({ pid: process.pid, at: Date.now() }));
+  fs.writeFileSync(path.join(dir, 'fedcba9876543210.answer.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  assert.deepEqual([...asks.heldIds(dir)].sort(), ['a1b2c3d4e5f60718', 'fedcba9876543210']);
+  assert.deepEqual([...asks.heldIds(path.join(dir, 'none'))], [], 'a folder that is not there holds none');
+  assert.deepEqual([...asks.createAsks({ dir }).held()].sort(), ['a1b2c3d4e5f60718', 'fedcba9876543210']);
+});
+
 test('createAsks: raise waits for an answer from the phone or the computer, and gives up after the time an Approve window lasts', async t => {
   const dir = tempDir(t);
   let now = NOW;
