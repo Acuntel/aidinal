@@ -19,7 +19,7 @@ const SMALL = Object.freeze({ width: 230, height: 204, gap: 20 });
 const SHEET = Object.freeze([['sonnet', 'idle', 2, 1], ['fable', 'working', 0, 1], ['opus', 'done', 4, 1], ['coder', 'waiting', 6, 1], ['fable', 'listening', 1, 2]]);
 const { OWN_SCRIPT, ownOf } = require('./orb-states.js');
 const { PALETTE } = require('../../../lib/orb-identity.js');
-const OPEN_OWN = Object.freeze({ slot: 7, number: 2 });   // the open orb: Fable 2
+const OPEN_OWN = Object.freeze({ slot: 1, number: 2 });   // the open orb: Fable 2, in the same colour as it is small
 // The lengths of "put overhead and profit above tax in the summary then show me the estimate for the kitchen".
 const LENS = Object.freeze([3, 8, 3, 6, 5, 3, 2, 3, 7, 4, 4, 2, 3, 8, 3, 3, 7]);
 const STEP_DOWN = /^Covort drew the water lighter/;
