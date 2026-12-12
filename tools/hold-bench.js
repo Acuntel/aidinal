@@ -188,7 +188,7 @@ async function main() {
   let o;
   try { o = parseArgs(process.argv); } catch (e) { say(e.message); app.exit(CANNOT_RUN); return; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covort-hold-bench-'));
-  removeLater(dir);
+  const exit = code => { removeLater(dir); app.exit(code); };   // the helper waits a minute at most, so it starts at the end
   app.setPath('userData', path.join(dir, 'profile'));
   app.commandLine.appendSwitch('mute-audio');
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -201,10 +201,10 @@ async function main() {
     fs.writeSync(1, line + '\n');
     if (o.out) fs.writeFileSync(o.out, line + '\n');
     const ok = result.warm.withWords === result.warm.runs && result.warm.medianMs < TARGET_MS;
-    app.exit(ok ? 0 : TOO_SLOW);
+    exit(ok ? 0 : TOO_SLOW);
   } catch (e) {
     say(`The hold bench could not run (${String(e && e.message || e).split(/\r?\n/)[0]}).`);
-    app.exit(CANNOT_RUN);
+    exit(CANNOT_RUN);
   }
 }
 
