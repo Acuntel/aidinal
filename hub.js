@@ -283,8 +283,9 @@ module.exports = function startHub(S) {
     const ran = runAccount();
     const generated = isObj(S.generated) ? S.generated : {};
     const extraEnv = { ...ran.env, AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT || '', AIDINAL_TOKEN: process.env.AIDINAL_TOKEN || '' };
+    const mcp = typeof S.mcpConfigs === 'function' ? callSafe(() => S.mcpConfigs({ hub: true }), []) : [];   // computer use, as every orb has it
     const spec = launch.mainOrbSpec({ model: modelFull, config: config(), tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: fresh ? '' : chat.meta().session,
-      files: { settings: generated.settings, rules: generated.hubRules, data: S.dataDir }, extraEnv });
+      files: { settings: generated.settings, rules: generated.hubRules, data: S.dataDir, mcp }, extraEnv });
     return spec.error ? spec : { spec, account: ran.account };
   }
   // One message to Claude Code, on the account it is recorded to run on. A refused start is the answer, and the next

@@ -288,12 +288,12 @@ test('validateLine refuses unknown kinds and buttons, oversize text and text tha
   assert.equal(N.validateLine({ ...ok, text: '3 tests failed in the price book.' }).ok, true);
   assert.equal(N.validateLine({ ...ok, text: 'Is this the list price?' }).ok, true);
   assert.deepEqual(N.validateLine({ ...ok, options: ['x'.repeat(80)] }).line.options, ['x'.repeat(60)]);
-  assert.ok(N.KINDS.includes('overlap') && N.KINDS.length === 9);
-  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.length === 12);
+  assert.ok(N.KINDS.includes('overlap') && N.KINDS.includes('approval') && N.KINDS.length === 10);
+  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.includes('approve') && N.BUTTONS.includes('deny') && N.BUTTONS.length === 14);
 });
 
 test('every kind gets its default buttons', () => {
-  const want = { finished: ['open-orb'], keys: ['open-orb'], failed: ['open-orb'], suggestion: ['yes', 'no', 'reword'], overlap: ['see-orb', 'suggest', 'go-ahead'], model: ['yes', 'no'], account: ['switch-account', 'wait'], notice: ['dismiss'] };
+  const want = { finished: ['open-orb'], keys: ['open-orb'], failed: ['open-orb'], suggestion: ['yes', 'no', 'reword'], overlap: ['see-orb', 'suggest', 'go-ahead'], model: ['yes', 'no'], account: ['switch-account', 'wait'], notice: ['dismiss'], approval: ['approve', 'deny'] };
   for (const [kind, buttons] of Object.entries(want)) assert.deepEqual(N.validateLine({ kind, orb: 'o1', text: 'A line for this kind.' }).line.buttons, buttons, kind);
   assert.deepEqual(N.validateLine({ kind: 'finished', orb: 'o1', text: 'Finished.', data: { mock: 'a.html' } }).line.buttons, ['open-mock']);
 });

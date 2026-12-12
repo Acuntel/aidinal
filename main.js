@@ -93,7 +93,7 @@ const modelOf = id => cfg.models.find(x => x.id === id) || { id, name: id };
 
 // The shell context parts reach the app through. Its tables (doors, pages, routes, menus, layouts, rules values,
 // context sources) start empty and parts fill them; board, notice and the state seams start with today's behaviour.
-const seams = { extendState: [], orbEnv: [], rulesFileFor: [], shownState: null };
+const seams = { extendState: [], orbEnv: [], rulesFileFor: [], mcpConfigFor: [], shownState: null };
 const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
 const problem = line => { if (line && !ctx.problems.includes(line)) ctx.problems.push(line); };
 const contextSources = parts.createList('context source');
@@ -120,6 +120,9 @@ const ctx = {
   }, {}),
   orbEnv: fn => { seams.orbEnv.push(fn); },
   rulesFileFor: fn => { seams.rulesFileFor.push(fn); },
+  // fn(rec, or {hub: true} for the main orb) gives an MCP config file its Claude Code starts with, or ''.
+  mcpConfigFor: fn => { seams.mcpConfigFor.push(fn); },
+  mcpConfigs: who => mcpFor(who),
   rulesVars: rulesFile.createVars(),
   board: { file: BOARD, read: readBoard, write: writeBoard },
   context: { addSource: contextSources.add, sources: contextSources.all },
@@ -269,6 +272,13 @@ function rulesFor(rec) {
     try { const f = fn(rec); if (typeof f === 'string' && f) return f; } catch (e) { problem(`A part could not give the rules for an orb (${why(e)}).`); }
   }
   return generated.rules;
+}
+
+// The MCP config files an orb's (or the main orb's) Claude Code starts with: each one a part gives for it.
+function mcpFor(who) {
+  return seams.mcpConfigFor.flatMap(fn => {
+    try { const f = fn(who); return typeof f === 'string' && f ? [f] : []; } catch (e) { problem(`A part could not give an orb its MCP servers (${why(e)}).`); return []; }
+  });
 }
 
 // The Covort home: one window, shown again wherever it was left. It opens at the start, from the tray icon, from the main
@@ -527,7 +537,7 @@ function startTerm(rec, cols, rows) {
   if (rec.term) { try { rec.term.resize(grid.cols, grid.rows); } catch { } rec.grid = grid; return ''; }
   if (!doctor.canStartOrbs(startGate.run())) return refuseTerm(rec, startGate.refusal());
   const spec = launch.spawnSpec({ model: rec.id, cfg, config, tools, rec, workdir: work.dir, smoke: SMOKE,
-    files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
+    files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA, mcp: mcpFor(rec) }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
   if (spec.error) return refuseTerm(rec, spec.error);
   rec.triedResume = true;                                    // the saved conversation is tried once
   const m = modelOf(rec.id);

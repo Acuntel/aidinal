@@ -246,7 +246,7 @@ window.addEventListener('resize', sizeWater);
 
 /* ---------- what the main orb holds: the header, Needs you and the chat, from the hub.state door ---------- */
 const LINK_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
-const GO = new Set(['answer', 'yes', 'switch-account']);
+const GO = new Set(['answer', 'yes', 'switch-account', 'approve']);
 let replyOpen = null;                 // the line whose box is open: {id, button}
 let refreshing = null, again = false;
 async function refresh() {
