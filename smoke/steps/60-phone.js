@@ -2,7 +2,9 @@
 // The phone in the running app, hidden. The phone part (parts/60-phone.js) listens only when asked in the self-check,
 // so the step asks it to listen on 127.0.0.1 at port 0, pairs a phone with a code made the way settings makes one, and
 // then uses the phone's own routes as the installed app does: the state, Needs you (an answer and a dismiss work; a
-// picker question, approving and buttons the phone does not have are refused), and a finished line's mock, served
+// picker question, approving a line and buttons the phone does not have are refused), an ask waiting for Approve
+// (raised through ctx.asks, shown whole on the phone, and approved there), a message to an orb that is not open
+// (refused, so nothing is typed), and a finished line's mock, served
 // sandboxed with the files beside it. The chat: without the main orb's chat (formats.md 'Main orb chat') the phone
 // says the main orb is not running and say answers 503 with that sentence; with it, and with the fake Claude Code and a
 // prompt allowed, a message posted while the main orb's turn runs waits and arrives after that turn. Nothing is typed
@@ -116,6 +118,29 @@ async function needsWork(h, ask, cookie) {
   }
 }
 
+const ASK_BOX = 'sendmail -t pat@example.com < note.txt';
+
+// An ask as the guard's window writes one, raised in the app's own data folder: the phone shows it whole and its
+// Approve answers it, which the one waiting reads. A message to an orb that is not open is refused and types nothing.
+async function asksWork(h, ask, cookie) {
+  const store = h.ctx.asks;
+  h.assert(store && typeof store.raise === 'function', 'The phone part did not start the asks: there is no ctx.asks.');
+  const raised = store.raise({ why: 'send', tool: 'Bash', orb: '', header: 'Phone check', title: 'The phone check wants to send a message',
+    reason: 'This looks like sending a message to a person.', approve: 'Approve and send', box: ASK_BOX, lines: '1 line', cut: false, phone: true });
+  h.assert(raised.id, `The step could not raise an ask: ${raised.why}`);
+  try {
+    const s = await ask({ at: '/api/phone/state', cookie });
+    const shown = (s.json && Array.isArray(s.json.asks) ? s.json.asks : []).find(a => a.id === raised.id);
+    h.assert(shown && shown.can === true && shown.text === ASK_BOX && shown.to === 'pat@example.com', `The phone shows the ask as ${JSON.stringify(shown)}.`);
+    const r = await ask({ method: 'POST', at: `/api/phone/asks/${raised.id}`, body: { answer: 'approve' }, cookie });
+    h.assert(r.status === 200, `Approve on the phone answered ${r.status}: ${r.text}`);
+    h.assert(await raised.decided === 'approve', 'The one waiting did not read the phone\'s Approve.');
+    const told = await ask({ method: 'POST', at: '/api/phone/say', body: { text: 'The phone check says hello.', to: 'smoke_no_such_orb' }, cookie });
+    h.assert(told.status === 404, `A message to an orb that is not open answered ${told.status}.`);
+    h.note('An ask waiting for Approve showed on the phone whole, with who it goes to, and Approve on the phone answered it; a message to an orb that is not open was refused.');
+  } finally { store.withdraw(raised.id); }
+}
+
 // A finished line whose page is in the work folder: the page and a file beside it, from the sandbox the page runs in.
 async function mockServed(h, ask, cookie) {
   h.assert(path.isAbsolute(String(h.ctx.workdir || '')) && fs.existsSync(h.ctx.workdir), `The self-check has no work folder for the mock: ${JSON.stringify(h.ctx.workdir)}.`);
@@ -186,6 +211,7 @@ async function phoneChecks(h, ask) {
   const { cookie, device } = await pair(h, ask);
   const s = await stateIsClean(h, ask, cookie);
   await needsWork(h, ask, cookie);
+  await asksWork(h, ask, cookie);
   await mockServed(h, ask, cookie);
   await chat(h, ask, cookie, s);
   ctx.phone.revoke(device);

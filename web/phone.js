@@ -1,10 +1,12 @@
 // The phone page (phone.html): your orbs with their counts, the space switch, Needs you, and the main orb's chat.
 // render(ui) is pure: it turns the state from /api/phone/state and what the person has open into HTML strings, one per
-// part of the page, with every word escaped and the words a model wrote put through the copy rules. Nothing here
-// approves anything; a line the phone cannot answer says to answer it on the computer. boot() runs only in a page: it
-// registers the service worker, keeps the state fresh through the event stream, answers taps, draws the water drops
-// and says Offline, with when Covort was last seen, whenever the computer cannot be reached. In a page this is
-// window.AidinalPhone; Node loads it with require, for tests.
+// part of the page, with every word escaped and the words a model wrote put through the copy rules. An ask waiting for
+// Approve leads Needs you with exactly what will run, never changed, and Approve only where the phone may approve it;
+// its Approve wakes a moment after it first shows, so a tap meant for the line above never lands on it. An orb of your
+// own takes a message from its sheet as its next prompt. A line the phone cannot answer says to answer it on the
+// computer. boot() runs only in a page: it registers the service worker, keeps the state fresh through the event
+// stream, answers taps, draws the water drops and says Offline, with when Covort was last seen, whenever the computer
+// cannot be reached. In a page this is window.AidinalPhone; Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -42,6 +44,9 @@
     error: 'Something went wrong in Covort. Try again.', pairTitle: 'Pair this phone',
     pairSay: 'On the computer, open Covort settings, then Phone, and choose Make a code. Type its six digits here.',
     pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb',
+    deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', leaves: 'Nothing leaves this computer until you approve.',
+    tell: name => `Message ${name}`, told: 'Sent. It reaches the orb as its next prompt.', toldLater: 'Sent. It goes in as soon as the orb is ready.',
+    keysWait: 'This orb is waiting for a key on the computer, so press it there.', pickWait: 'This orb is waiting for a choice in a menu, so pick it on the computer.',
   });
   const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key on the computer.',
     failed: 'It stopped.', done: 'Done.', idle: 'Ready.' });
@@ -174,10 +179,32 @@
       + (open ? replyHtml(line, u) : buttonsHtml(line, !live || busy)) + '</li>';
   }
 
+  const askButton = (a, answer, words, primary, off) => `<button type="button" class="${primary ? 'btn primary' : 'btn'}" data-act="ask" `
+    + `data-id="${esc(a.id)}" data-answer="${answer}"${disabled(off)}>${primary ? ICON.check : ''}${esc(words)}</button>`;
+
+  // An ask as the Approve window shows it: who wants what, who it goes to, and the exact text, escaped and never changed.
+  function askHtml(a, u, live) {
+    const errors = isObj(u.errors) ? u.errors : {};
+    const busy = (isObj(u.busy) && u.busy[a.id] === true) || !live;
+    const waking = isObj(u.waking) && u.waking[a.id] === true;
+    const to = str(a.to) ? `<p class="ask-to"><span class="ask-key">${WORDS.to}</span><span>${esc(a.to)}</span></p>` : '';
+    const box = str(a.text) ? `<div class="ask-box"><p class="ask-label"><span>${WORDS.exact}</span><span class="num">${esc(a.lines)}</span></p>`
+      + `<pre class="exact" tabindex="0">${esc(a.text)}</pre></div>` : '';
+    const said = `${str(a.said).replace(/[.\s]+$/, '')}.`;
+    return `<li class="line ask" data-ask="${esc(a.id)}"><p class="line-head needs" style="--c:${colorOf(a.color)}"><i class="dot" aria-hidden="true"></i>`
+      + `<b>${esc(plain(a.title))}</b></p><p class="ask-said">${esc(said)}</p><p class="line-detail">${esc(a.reason)}</p>${to}${box}`
+      + `<p class="line-note">${esc(a.can === true ? WORDS.leaves : a.note)}</p>`
+      + (str(errors[a.id]) ? `<p class="bad" role="alert">${esc(errors[a.id])}</p>` : '')
+      + `<div class="acts">${askButton(a, 'deny', WORDS.deny, false, busy)}${a.can === true ? askButton(a, 'approve', str(a.approve) || WORDS.approve, true, busy || waking) : ''}</div></li>`;
+  }
+
   function needsHtml(s, u, live) {
     const lines = list(s.needs).filter(l => isObj(l) && str(l.id));
-    const count = lines.length ? ` <span class="badge num">${lines.length}</span>` : '';
-    const body = lines.length ? `<ul class="lines">${lines.map(l => lineHtml(l, u, live)).join('')}</ul>` : `<p class="empty">${WORDS.none}</p>`;
+    const asks = list(s.asks).filter(a => isObj(a) && str(a.id));
+    const total = lines.length + asks.length;
+    const count = total ? ` <span class="badge num">${total}</span>` : '';
+    const items = [...asks.map(a => askHtml(a, u, live)), ...lines.map(l => lineHtml(l, u, live))];
+    const body = total ? `<ul class="lines">${items.join('')}</ul>` : `<p class="empty">${WORDS.none}</p>`;
     return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${count}</h2>${body}</section>`;
   }
 
@@ -208,20 +235,36 @@
       + (str(say.error) ? `<p class="say-error bad" role="alert">${esc(say.error)}</p>` : '');
   }
 
-  function orbSheet(s, sh) {
+  // A message box for one of your own orbs: what is typed goes in as its next prompt. An orb waiting for a key or a
+  // choice in a menu says so instead, and a teammate's orb has none.
+  function tellHtml(orb, u, live) {
+    if (orb.own !== true) return '';
+    const asking = orb.state === 'question' || orb.waiting === 'question';
+    const waits = orb.state === 'keys' || orb.waiting === 'keys' ? WORDS.keysWait : asking && list(orb.options).length ? WORDS.pickWait : '';
+    if (waits) return `<div class="tell-bar"><p class="line-note">${waits}</p></div>`;
+    const t = isObj(u.tell) && u.tell.orb === orb.id ? u.tell : {};
+    const off = !live || t.busy === true;
+    const hint = esc(WORDS.tell(shortName(orb.name)));
+    const said = str(t.error) ? `<p class="say-error bad" role="alert">${esc(t.error)}</p>` : str(t.said) ? `<p class="say-error muted" role="status">${esc(t.said)}</p>` : '';
+    return `<div class="tell-bar"><form class="composer" data-act="tell" data-orb="${esc(orb.id)}"><label class="vh" for="tell-text">${hint}</label>`
+      + `<input id="tell-text" name="text" type="text" placeholder="${hint}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" maxlength="2000"${disabled(off)}>`
+      + `<button type="submit" class="send" aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>${said}</div>`;
+  }
+
+  function orbSheet(s, sh, u, live) {
     const orb = s ? list(s.orbs).find(o => isObj(o) && o.id === sh.id && o.owner === sh.owner) : null;
     if (!orb) return `<p class="muted">${WORDS.orbGone}</p>`;
     const who = orb.own ? '' : `${plain(orb.ownerName)}, `;
     const face = plainModel && plainPage ? plainPage.render({ view: plainModel.view(orb), ended: false, doneShown: DONE_SHOWN }) : '';
-    return `<p class="sheet-meta">${esc(who)}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>`;
+    return `<p class="sheet-meta">${esc(who)}${esc(plain(isObj(orb.model) ? orb.model.name : ''))}</p><div class="plain">${face}</div>${tellHtml(orb, u, live)}`;
   }
 
-  function sheetHtml(s, u) {
+  function sheetHtml(s, u, live) {
     const sh = isObj(u.sheet) ? u.sheet : null;
     if (!sh) return '';
     const mock = sh.kind === 'mock';
     const title = esc(plain(sh.title)) || WORDS.mockTitle;
-    const body = mock ? `<iframe class="mock" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${title}" src="/api/phone/mock/${encodeURIComponent(str(sh.id))}"></iframe>` : orbSheet(s, sh);
+    const body = mock ? `<iframe class="mock" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${title}" src="/api/phone/mock/${encodeURIComponent(str(sh.id))}"></iframe>` : orbSheet(s, sh, u, live);
     return `<div class="sheet${mock ? ' is-mock' : ''}" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">${title}</h2>`
       + `<button type="button" class="btn" data-act="close">${WORDS.close}</button></div>${body}</div>`;
   }
@@ -230,7 +273,9 @@
    * The page as HTML strings, one per part, from the state and what is open. Pure: the same ui gives the same strings.
    * @param {{mode: string, state: object|null, lastSeen?: string, open?: {id: string, button: string}|null,
    *   drafts?: object, busy?: object, errors?: object, pair?: {error: string, busy: boolean},
-   *   say?: {error: string, busy: boolean}, sheet?: object|null}} ui
+   *   say?: {error: string, busy: boolean}, sheet?: object|null, waking?: object,
+   *   tell?: {orb: string, busy: boolean, error: string, said: string}|null}} ui waking: the asks whose Approve is
+   *   still asleep, by id; tell: the message last sent from an orb's sheet
    * @returns {{head: string, net: string, pair: string, orbs: string, needs: string, chat: string, composer: string, sheet: string}}
    */
   function render(ui) {
@@ -241,7 +286,7 @@
     return {
       head: headHtml(s), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
       orbs: s ? orbsHtml(s) : '', needs: s ? needsHtml(s, u, live) : '', chat: s ? chatHtml(s) : '',
-      composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetHtml(s, u) : '',
+      composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetHtml(s, u, live) : '',
     };
   }
 
@@ -263,6 +308,7 @@
   const DIAMETER = 64;            // drawn at 64 for a drop 56 px across on screen, a little sharper than the screen
   const EXTENT = 2;               // the canvas reaches a whole drop's width past the skin, so the glow fades out inside it
   const HALO = Object.freeze({ gap: 5, blur: 18 });   // the state's ring and light, close to the drop as on the board
+  const ASK_WAKE_MS = 700;        // a new ask's Approve wakes this long after it first shows, as the computer's window does
 
   function seenStore(win, mode, fn) {
     return new Promise(resolve => {
@@ -301,8 +347,9 @@
     const reduced = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
     const p = {
       win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, looks: 0, shownLook: 0, events: null, streamFails: 0, broke: 0,
-      timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '',
-      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false }, sheet: null },
+      timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '', seenAsks: new Set(),
+      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false },
+        sheet: null, waking: {}, tell: null },
       space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
     };
     wire(p);
@@ -331,10 +378,11 @@
     for (const k of PARTS) {
       if (!p.el[k] || out[k] === p.shown[k]) continue;
       if (typingIn && p.el[k].contains(typingIn)) { p.deferred = true; continue; }
-      const said = k === 'composer' ? sayDraft(p) : null;
+      const box = BOXES[k];
+      const said = box ? draftIn(p, box) : null;
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
-      if (said !== null) restoreSay(p, said);
+      if (said !== null) restoreDraft(p, box, said);
       if (k === 'orbs' || k === 'net') drawAll(p);
     }
     p.app.dataset.mode = p.ui.mode;
@@ -342,11 +390,14 @@
     loop(p);
   }
 
-  // The message box is written again with its part, so it is always found afresh: the one on the page now.
-  const sayBox = p => p.el.composer.querySelector('#say-text');
-  const sayDraft = p => { const input = sayBox(p); return input ? input.value : ''; };
-  function restoreSay(p, text) {
-    const input = sayBox(p);
+  // A message box is written again with its part, so it is always found afresh: the one on the page now. The main
+  // orb's is in the composer part, an orb's in its sheet.
+  const BOXES = Object.freeze({ composer: ['composer', '#say-text'], sheet: ['sheet', '#tell-text'] });
+  const boxOf = (p, [part, sel]) => p.el[part].querySelector(sel);
+  const sayBox = p => boxOf(p, BOXES.composer);
+  const draftIn = (p, box) => { const input = boxOf(p, box); return input ? input.value : ''; };
+  function restoreDraft(p, box, text) {
+    const input = boxOf(p, box);
     if (input && text) input.value = text;
   }
 
@@ -373,8 +424,17 @@
   // p.space is only ever the space the person picked here, so until then the phone follows the main orb's.
   function settle(p, d, state) {
     const keep = d.state === 'pair' ? null : state || p.ui.state;
-    setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
+    setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...wake(p, state), ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
     follow(p, d);
+  }
+
+  // An ask seen here for the first time keeps its Approve asleep for a moment, then wakes it.
+  function wake(p, state) {
+    const fresh = list(state && state.asks).map(a => (isObj(a) ? a.id : '')).filter(id => typeof id === 'string' && id && !p.seenAsks.has(id));
+    if (!fresh.length) return {};
+    p.seenAsks = new Set([...p.seenAsks, ...fresh]);
+    p.win.setTimeout(() => setUi(p, { waking: Object.fromEntries(Object.entries(p.ui.waking).filter(([id]) => !fresh.includes(id))) }), ASK_WAKE_MS);
+    return { waking: { ...p.ui.waking, ...Object.fromEntries(fresh.map(id => [id, true])) } };
   }
 
   // Online: the event stream says when to look again, with a slow look besides. Offline: look again later, a little
@@ -447,6 +507,31 @@
     if (ok) load(p);
   }
 
+  // Approve or Deny on an ask. Answered, its buttons stay off until the computer takes it away; refused, it says why.
+  async function answerAsk(p, id, answer) {
+    setUi(p, withLine(p, id, { busy: true }));
+    const got = await post(p.win, `/api/phone/asks/${encodeURIComponent(id)}`, { answer });
+    if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
+    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
+    setUi(p, withLine(p, id, ok ? { busy: true } : { error: errorOf(got, WORDS.unreachable) }));
+    load(p);
+  }
+
+  // A message from an orb's sheet, typed into that orb as its next prompt.
+  async function tell(p, orb, input) {
+    const text = input.value.trim();
+    if (!text) return;
+    setUi(p, { tell: { orb, busy: true, error: '', said: '' } });
+    const got = await post(p.win, '/api/phone/say', { text, to: orb });
+    if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
+    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
+    const box = ok ? boxOf(p, BOXES.sheet) : null;
+    if (box) box.value = '';
+    const said = ok ? (got.json.queued === true ? WORDS.toldLater : WORDS.told) : '';
+    setUi(p, { tell: { orb, busy: false, error: ok ? '' : errorOf(got, WORDS.notSent), said } });
+    if (ok) load(p);
+  }
+
   const errorOf = (got, fallback) => (isObj(got.json) && str(got.json.error) ? got.json.error : got.status ? WORDS.error : fallback);
 
   async function pairWith(p, input) {
@@ -466,7 +551,7 @@
   // A sheet takes the focus to its Close button, and gives it back to what opened it when it closes.
   function openSheet(p, sheet, opener) {
     p.opener = opener;
-    setUi(p, { sheet });
+    setUi(p, { sheet, tell: null });
     const close = p.el.sheet.querySelector('[data-act="close"]');
     if (close) close.focus();
   }
@@ -486,6 +571,7 @@
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
     if (what === 'send') { act(p, id, button); return; }
+    if (what === 'ask') { answerAsk(p, id, t.dataset.answer === 'approve' ? 'approve' : 'deny'); return; }
     if (what === 'close') { closeSheet(p); return; }
     if (what === 'mock') {
       const line = list(p.ui.state && p.ui.state.needs).find(l => l.id === id);
@@ -514,6 +600,7 @@
     if (input) input.blur();
     if (form.dataset.act === 'reply') act(p, form.dataset.id, form.dataset.button, input ? input.value : '');
     else if (form.dataset.act === 'say' && input) say(p, input);
+    else if (form.dataset.act === 'tell' && input) tell(p, form.dataset.orb, input);
     else if (form.dataset.act === 'pair' && input) pairWith(p, input);
   }
 
