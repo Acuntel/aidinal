@@ -21,11 +21,13 @@ function askFields(over = {}) {
   };
 }
 
-// A ctx with the asks of a temp data folder, Sam's orbs, a recorder for what is typed into them, and the main orb.
+// A ctx with the asks of a temp data folder, Sam's orbs, a recorder for what is typed into them, and the main orb. The
+// one waiting never looks for its answer here (no interval), so an answer stays in its file for the test to read: on a
+// busy computer a 400 ms look could otherwise take it away between the phone's tap and the check.
 function remoteCtx(t, { typed = 'typed' } = {}) {
   const calls = [];
   const ctx = phoneCtx(t, { typeWhenReady: (rec, words, opts) => { calls.push({ orb: rec.orbId, words, enter: opts && opts.enter === true }); return typed; } });
-  ctx.asks = asks.createAsks({ dir: path.join(ctx.dataDir, asks.ASK_DIR), alive: () => true });
+  ctx.asks = asks.createAsks({ dir: path.join(ctx.dataDir, asks.ASK_DIR), alive: () => true, setInterval: () => 0, clearInterval: () => {} });
   ctx.hub = standInHub(ctx.bus);
   addOrb(ctx, { orbId: 'pc1_orb_estimates', status: { name: 'Estimates: room quantities', workspace: 'restomo', state: 'working', sats: sats(0, 0, 0, 0) } });
   addOrb(ctx, { orbId: 'pc1_orb_keys', status: { name: 'Sign in', workspace: 'restomo', state: 'keys', waiting: 'keys' } });
