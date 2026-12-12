@@ -81,7 +81,8 @@ function looked() {
 
 async function shoot(kit, spec) {
   const page = await kit.open({ path: '/hub?test', width: SIDE, height: SIDE, transparent: true, inject: [shellScript(spec.state)] });
-  await page.until(`document.querySelectorAll('#needs .line').length === ${spec.state.needs.length} && document.querySelector('#water').width > 0`);
+  // The main orb is drawn once its lines are in and its glow has its first strength (hub.html openGlow).
+  await page.until(`document.querySelectorAll('#needs .line').length === ${spec.state.needs.length} && document.querySelector('#halo').style.opacity !== ''`);
   await page.wait(SETTLE_MS);
   // Approve wakes a moment after its line shows (hub.html WAKE_MS); the picture is of it awake, as the person meets it.
   await page.until("[...document.querySelectorAll('#needs button[data-b=\"approve\"]')].every(b => !b.disabled)");

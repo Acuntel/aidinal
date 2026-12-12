@@ -2,8 +2,9 @@
 // The listening look while someone talks, rendered hidden (see tools/render/harness.js): a small round orb, an open
 // square, an open rectangle (a corner dragged) and the main orb, each at silence, at a normal voice and at a loud voice,
 // plus each under reduced motion with a loud voice.
-//   voice-<surface>-<silence|normal|loud>.png   the water as the voice moves it; on an open orb, its glow in its own colour
-//   voice.json                                  how much the skin (open: the glow) moved at each level, and the swell
+//   voice-<surface>-<silence|normal|loud>.png   the water as the voice moves it; on an open orb, its glow in its own colour,
+//                                               and on the main orb its orange glow
+//   voice.json                                  how much the skin (open and main: the glow) moved at each level, and the swell
 //                                               under reduced motion
 //   holds.json                                  holding still anywhere talks on the main orb, a small orb, an open orb in
 //                                               Terminal and in Plain, an open rectangle and a Suggest card, but not on a
@@ -81,21 +82,24 @@ const SURFACES = Object.freeze([
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
   { name: 'rect', open: true, path: '/orb?id=sonnet&open&test' + ownOf(6, 1), width: RECT.width, height: RECT.height, glass: RECT.glass,
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
-  { name: 'hub', path: '/hub?test', width: HUB, height: HUB, hub: true, ready: "!!window.__render && document.querySelectorAll('#talk .msg').length === 2" },
+  // The main orb wears an open orb's dark glass with an orange glow (PF2): a voice moves its glow, as on an open orb.
+  { name: 'hub', path: '/hub?test', width: HUB, height: HUB, hub: true, glow: true,
+    ready: "!!window.__render && document.querySelectorAll('#talk .msg').length === 2 && document.querySelector('#halo').style.opacity !== ''" },
 ]);
 
-// Runs in the page: how far the skin strays from round each frame, the water's swell, and on an open orb how many px its
-// glow spread past its rest (lib/open-glass.js: the wider glow's strength, --far, times the most it spreads), over a
-// number of frames.
+// Runs in the page: how far the skin strays from round each frame, the water's swell, and on an open glass how many px
+// its glow spread past its rest (lib/open-glass.js: the wider glow's strength, --far, times the most it spreads), over a
+// number of frames. The main orb has no water (PF2): it is an open glass, read by its glow alone.
 function sampleSkin(frames, growTop) {
   return new Promise(resolve => {
-    const W = window.AidinalWater, out = [], scales = [], grows = [], times = [], halo = document.querySelector('#halo');
-    const open = typeof pane === 'object' && Boolean(pane);   // pane: an orb page's open glass
-    const growOf = () => (open && halo ? (parseFloat(halo.style.getPropertyValue('--far')) || 0) * growTop : 0);
+    const W = window.AidinalWater, out = [], scales = [], grows = [], times = [], halo = document.querySelector('#halo'), water = document.querySelector('#water');
+    const body = typeof drop === 'object' && drop ? drop : null;   // drop: an orb page's own water body
+    const open = Boolean(halo) && ((typeof pane === 'object' && Boolean(pane)) || !body);   // pane: an orb page's open glass
+    const growOf = () => (open ? (parseFloat(halo.style.getPropertyValue('--far')) || 0) * growTop : 0);
+    const strayOf = () => (body ? Math.max(...W.skinPoints(body, W.ANGLES, { paused: true }).map(([x, y]) => Math.abs(Math.hypot(x, y) - 1))) : 0);
     const step = () => {
-      const points = W.skinPoints(drop, W.ANGLES, { paused: true });   // drop: the page's own water body
-      out.push(Math.max(...points.map(([x, y]) => Math.abs(Math.hypot(x, y) - 1))));
-      scales.push(parseFloat(document.querySelector('#water').style.scale) || 1);
+      out.push(strayOf());
+      scales.push(water ? parseFloat(water.style.scale) || 1 : 1);
       grows.push(growOf()); times.push(performance.now());
       if (out.length < frames) requestAnimationFrame(step); else resolve({ out, scales, grows, times, active: voice.active(), listening: typeof listening === 'boolean' ? listening : null });
     };
@@ -116,7 +120,7 @@ async function listenOn(kit, surface, level, reduced) {
   const shot = reduced ? null : await page.shot('voice-' + surface.name + '-' + level + (reduced ? '-still' : '') + '.png');
   await page.js("window.__render.emit('listening', { on: false }); true");
   await page.wait(200);
-  const closed = await page.js("voice.active() === '' && (document.querySelector('#water').style.scale || '') === ''");
+  const closed = await page.js("voice.active() === '' && (w => !w || (w.style.scale || '') === '')(document.querySelector('#water'))");
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
   // A step is counted per 60 fps frame of time passed, so a busy machine that paints fewer frames does not make a smooth
@@ -237,7 +241,7 @@ module.exports = Object.assign(async function voice(kit) {
     const r = {};
     for (const level of Object.keys(LEVELS)) r[level] = await listenOn(kit, surface, level, false);
     r.still = await listenOn(kit, surface, 'loud', true);
-    judge(kit, surface.name, r, surface.open === true);
+    judge(kit, surface.name, r, surface.open === true || surface.glow === true);
     result[surface.name] = r;
   }
   kit.write('voice.json', result);

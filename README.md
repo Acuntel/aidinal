@@ -82,7 +82,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
 | `computer-mcp.js` | Computer use's MCP server, as an orb's Claude Code starts it over stdio; lib/computer-mcp.js does the work. |
 | `orb.html` | One orb in its own colour: a small round orb of water at rest, and opened, a square of dark glass with a thin edge and a soft glow in that colour around Plain (a feed of what you asked and what it did) and the real terminal, its state as a chip, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
-| `hub.html` | The main orb's page: Needs you and the chat inside its square of water, a rectangle when a corner is dragged, its size remembered. |
+| `hub.html` | The main orb's page: Needs you and the chat on dark glass with a thick orange edge and glow, a square that becomes a rectangle when a corner is dragged, its size remembered. |
 | `app.html` | The Covort home: the main orb first, the running orbs as sub orbs, Settings and its sections, and Start a new orb with every model as a water drop. |
 | `viewer.html` | The read-only viewer: a helper's Plain and Terminal in a square of glass edged and lit in its orb's colour that a corner drag makes a rectangle, a teammate's small round orb with its owner's name and its card, and Suggest. |
 | `settings.html` | The settings page and the Commands list. |
