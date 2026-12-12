@@ -118,7 +118,7 @@ async function needsWork(h, ask, cookie) {
   }
 }
 
-const ASK_BOX = 'sendmail -t pat@example.com < note.txt';
+const ASK_BOX = "Send-MailMessage -To pat@example.com -Subject 'Phone check' -Body 'The phone check says hello.'";
 
 // An ask as the guard's window writes one, raised in the app's own data folder: the phone shows it whole and its
 // Approve answers it, which the one waiting reads. A message to an orb that is not open is refused and types nothing.
