@@ -85,6 +85,19 @@
 
   // A path that wraps after a folder's separator, not in the middle of a name.
   const pathHtml = p => esc(p).replace(/[\\/]/g, sep => `${sep}<wbr>`);
+  const HEX = /^#[0-9a-f]{6}$/i;
+
+  // The orbs a file reaches, each named in its own glass colour as every surface draws it (a colour that is not one is
+  // never put in a style).
+  function orbsHtml(orbs) {
+    const shown = list(orbs).filter(o => isPlain(o) && str(o.name));
+    if (!shown.length) return '';
+    const chip = o => `<span class="orb-chip"${HEX.test(str(o.color)) ? ` style="--orb:${o.color}"` : ''}><i aria-hidden="true"></i>${esc(o.name)}</span>`;
+    return `<span class="doc-orbs">${shown.map(chip).join('')}</span>`;
+  }
+
+  // A person's notes start with a small dot in their colour.
+  const whoDot = p => (isPlain(p) && HEX.test(str(p.color)) ? `<i class="who-dot" style="--who:${p.color}" aria-hidden="true"></i>` : '');
 
   function itemHtml(item, state) {
     if (item.kind === 'missing' || !ID.test(str(item.id))) {
@@ -94,8 +107,8 @@
     const open = state.open === item.id;
     const tag = item.tag ? `<span class="tag">${esc(item.tag)}</span>` : '';
     const where = str(item.where) || str(item.file);
-    const main = `<span class="doc-main"><span class="doc-label">${esc(item.label)}${tag}</span>${item.say ? `<span class="doc-say">${esc(item.say)}</span>` : ''}`
-      + `${where ? `<span class="doc-where" title="${esc(item.file)}">${pathHtml(where)}</span>` : ''}</span>`;
+    const main = `<span class="doc-main"><span class="doc-label">${whoDot(item.person)}${esc(item.label)}${tag}</span>${item.say ? `<span class="doc-say">${esc(item.say)}</span>` : ''}`
+      + `${orbsHtml(item.orbs)}${where ? `<span class="doc-where" title="${esc(item.file)}">${pathHtml(where)}</span>` : ''}</span>`;
     const meta = `<span class="doc-meta"><span class="doc-when">${esc(item.changed)}</span><span class="num">${esc(item.size)}</span></span>`;
     const controls = open ? ` aria-controls="cr-${esc(item.id)}"` : '';
     return `<li class="ctx-item${open ? ' open' : ''}"><button type="button" class="doc" data-ctx="read" data-id="${esc(item.id)}" aria-expanded="${open}"${controls}>`

@@ -44,6 +44,18 @@ test('the pane draws each group with its title and sentence, a row for each file
   assert.match(short, /<span class="doc-where" title="D:\\pat\\.claude\\CLAUDE.md">~\\<wbr>.claude\\<wbr>CLAUDE.md<\/span>/, 'the short place is shown, the whole path on hover');
 });
 
+test('each orb a file reaches is named in its own colour, and a person\'s notes carry their colour', () => {
+  const orbs = [{ name: 'Estimates <b>', color: '#ed4a78' }, { name: 'Fable 2', color: 'url(x)' }];
+  const projects = { ...LIST.groups[1], items: [{ ...LIST.groups[1].items[0], orbs }] };
+  const notes = { ...LIST.groups[2], items: [{ id: 'd00000000001', kind: 'file', label: 'Brady\'s notes', say: 'His notes.', file: 'D:\\n.md', changed: '', size: '', person: { name: 'Brady', color: '#e3a6ff' } }] };
+  const html = C.paneHtml({ list: { groups: [projects, notes] } });
+  assert.match(html, /<span class="doc-orbs"><span class="orb-chip" style="--orb:#ed4a78"><i aria-hidden="true"><\/i>Estimates &lt;b&gt;<\/span><span class="orb-chip"><i aria-hidden="true"><\/i>Fable 2<\/span><\/span>/,
+    'each orb in its own colour; a colour that is not one is never put in a style');
+  assert.match(html, /<span class="doc-label"><i class="who-dot" style="--who:#e3a6ff" aria-hidden="true"><\/i>Brady&#39;s notes/);
+  const none = C.paneHtml({ list: { groups: [{ ...LIST.groups[1], items: [{ ...LIST.groups[1].items[0], orbs: [] }] }] } });
+  assert.doesNotMatch(none, /doc-orbs/, 'no orbs, no row');
+});
+
 test('an open file shows its part with Open in editor, Show in folder, the keys it hides and the parts around it', () => {
   const html = C.paneHtml({ list: LIST, open: READING.id, reading: READING });
   assert.match(html, /data-id="a00000000001" aria-expanded="true" aria-controls="cr-a00000000001">/);

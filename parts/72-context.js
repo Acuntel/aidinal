@@ -11,6 +11,7 @@
 // self-check reads only the folder it names, walks no folder above its temp folder, and never opens anything.
 const os = require('os');
 const path = require('path');
+const atomic = require('../lib/atomic');
 const files = require('../lib/context-files');
 const contextText = require('../lib/context-text');
 const settingsModel = require('../lib/settings-model');
@@ -49,9 +50,14 @@ function claudeDirOf(ctx, d) {
   return ctx.SMOKE ? '' : path.join(str(d.home), '.claude');
 }
 
+// Each running orb's folder, the name it shows (its status.json, as the home and the phone show it) and its own glass
+// colour (lib/orb-identity.js), so Context names it as every other surface does.
 function orbsOf(ctx) {
   const recs = ctx.orbs instanceof Map ? [...ctx.orbs.values()] : [];
-  return recs.filter(r => isObj(r) && isAbs(r.dir)).map(r => ({ dir: r.dir, name: str(r.name) || str(r.boardName) }));
+  return recs.filter(r => isObj(r) && isAbs(r.dir)).map(r => {
+    const st = atomic.readJson(path.join(r.dir, 'status.json'), null);
+    return { dir: r.dir, name: (isObj(st) && str(st.name)) || str(r.name) || str(r.boardName), color: str(r.color) };
+  });
 }
 
 function generatedOf(ctx) {

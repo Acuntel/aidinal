@@ -136,6 +136,21 @@ test('From Covort: the rules every orb, the main orb and a workspace orb start w
   assert.match(g.items[3].say, /^The orb "Estimates" was given this with its last message\. Each orb gets its own, at most 1,500 characters\.$/);
 });
 
+test('each orb Context names carries its own colour: the folders it works in and the context block it was given, and each person\'s notes their colour', t => {
+  const { facts } = tree(t);
+  const list = F.gather({ ...facts, orbs: [{ ...facts.orbs[0], color: '#ED4A78' }, { ...facts.orbs[1], color: 'url(x)' }] });
+  const by = Object.fromEntries(groupOf(list, 'projects').items.map(i => [i.label, i.orbs]));
+  assert.deepEqual(by['CLAUDE.md in elsewhere'], [{ name: 'Estimates', color: '#ed4a78' }]);
+  assert.deepEqual(by['CLAUDE.md in your home folder'], [{ name: 'Estimates', color: '#ed4a78' }], 'a folder above where it works reaches it too');
+  assert.deepEqual(by['AGENTS.md in work'], [], 'no orb works there now');
+  assert.deepEqual(groupOf(list, 'covort').items[3].orbs, [{ name: 'Estimates', color: '#ed4a78' }]);
+  const people = Object.fromEntries(groupOf(list, 'workspace-restomo').items.map(i => [i.label, i.person]));
+  assert.deepEqual(people['Brady\'s notes'], { name: 'Brady', color: '#e3a6ff' });
+  assert.equal(people['Shared rules'], undefined);
+  const plain = F.gather({ ...facts, orbs: [{ dir: facts.orbs[0].dir, name: 'Estimates', color: 'url(x)' }] });
+  assert.deepEqual(groupOf(plain, 'covort').items[3].orbs, [{ name: 'Estimates', color: '' }], 'a colour that is not one is left out');
+});
+
 test('where a file lives is short under the home folder, starting with ~, and whole elsewhere', t => {
   const { facts, home, data } = tree(t);
   const items = F.gather(facts).groups.flatMap(g => g.items);

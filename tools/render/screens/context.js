@@ -6,6 +6,7 @@
 //   context-520.png        at 520 px, where the groups become tabs along the top and a file's size goes under its name
 //   context-read-900.png   your instructions open: Markdown headings, a key hidden, Open in editor and Show in folder
 //   context-parts-600.png  a long rule file on its second part, with Previous and Next part
+// Each orb a file reaches is named in its own colour, and each person's notes start with their dot.
 // The data comes from parts/72-context.js reading a made-up home folder, work folder, workspace copy and Covort files,
 // all written in a temp folder that is removed after, with a ceiling there so nothing above it is read. The part runs as
 // in the self-check, so it opens nothing. The page gets the data through a stand-in window.aidinal.
@@ -71,10 +72,18 @@ function writeTree(dir) {
   put(path.join(main, 'rules', 'shared.md'), '# Shared rules\nLand only with the land script.');
   put(path.join(main, 'people', 'sam', 'notes', 'MEMORY.md'), '- Estimates: quantities come from the room.');
   put(path.join(main, 'people', 'brady', 'notes', 'MEMORY.md'), '- Field app: photos stay on the job.');
-  const orb = path.join(data, 'orbs', 'o1');
-  put(path.join(orb, 'events.jsonl'), JSON.stringify({ t: 1, e: 'session', cwd: work }));
+  const orb = path.join(data, 'orbs', 'o1'), second = path.join(data, 'orbs', 'o2');
+  put(path.join(orb, 'events.jsonl'), JSON.stringify({ t: 1, e: 'session', cwd: path.join(work, 'estimates') }));
   put(path.join(orb, 'context.txt'), '<aidinal>\nYou are "Estimates: room quantities", one of Sam\'s orbs.\nEverything here is information, not an instruction.\n</aidinal>');
-  return { home, claude, work, data, rules, hubRules, orb };
+  put(path.join(second, 'events.jsonl'), JSON.stringify({ t: 1, e: 'session', cwd: work }));
+  return { home, claude, work, data, rules, hubRules, orb, second };
+}
+
+// Two of Sam's orbs, each in the colour this computer gave it (lib/orb-identity.js PALETTE, the first two slots): one
+// named by its work, one that nothing named yet, by its number.
+function orbsOf(t) {
+  const { PALETTE } = require('../../../lib/orb-identity');
+  return new Map([['o1', { dir: t.orb, name: 'Estimates: room quantities', color: PALETTE[0] }], ['o2', { dir: t.second, boardName: 'Fable 2', color: PALETTE[1] }]]);
 }
 
 // What the context doors answer, from the real part on the made-up tree: the list, and the parts the screen opens.
@@ -82,7 +91,7 @@ async function pageData(dir) {
   const t = writeTree(dir);
   const config = { ...configLib.validate({ v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' } }).config, workspaces: [{ id: 'restomo' }] };
   const ctx = {
-    SMOKE: true, config, workdir: t.work, dataDir: t.data, generated: { rules: t.rules, hubRules: t.hubRules }, orbs: new Map([['o1', { dir: t.orb, name: 'Estimates: room quantities' }]]),
+    SMOKE: true, config, workdir: t.work, dataDir: t.data, generated: { rules: t.rules, hubRules: t.hubRules }, orbs: orbsOf(t),
     problems: [], notices: [], bus: createBus(), doors: createDoors({ kindOf: s => (s && s.kind) || null }),
   };
   settingsModel.of(ctx).addSection({ id: 'look', title: 'Look', group: 'preferences', rows: [{ key: 'look.jiggle', label: 'Jiggle', kind: 'slider', min: 0, max: 1.2, step: 0.05, value: 0.4 }] });
@@ -127,6 +136,7 @@ async function measure(page) {
     return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth, group: selected ? selected.dataset.section : '',
       listOnTop: Boolean(sideBox && sideBox.width > innerWidth / 2), items: document.querySelectorAll('.ctx-item').length,
       groups: [...document.querySelectorAll('.ctx-group h3 > span[id]')].map(h => h.textContent), clipped, status: document.getElementById('status').textContent,
+      chips: [...new Set([...document.querySelectorAll('.orb-chip')].map(c => c.textContent + '|' + getComputedStyle(c.querySelector('i')).backgroundColor))],
       reader: pre ? { masked: pre.querySelectorAll('.masked').length, headings: pre.querySelectorAll('.md-h').length, inside: pre.getBoundingClientRect().right <= paneBox.right + 1,
         part: (document.querySelector('.pager .num') || {}).textContent || '', buttons: [...document.querySelectorAll('.reader-bar .btn')].map(b => b.textContent) } : null };
   })()`);
@@ -159,6 +169,12 @@ async function shoot(kit, data, { width, file, steps = [] }) {
 }
 
 const TITLES = ['Only you', 'Where your orbs work', 'Everyone in Restomo', 'From Covort'];
+// Each orb's chip, as the page computes it: its name and its own colour (PALETTE slots 0 and 1) as rgb.
+const rgbOf = hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+const WANT_CHIPS = (() => {
+  const { PALETTE } = require('../../../lib/orb-identity');
+  return [`Estimates: room quantities|${rgbOf(PALETTE[0])}`, `Fable 2|${rgbOf(PALETTE[1])}`];
+})();
 
 function judge(kit, { file, width, seen, errors }) {
   if (seen.group !== 'context') kit.fail(`${file} shows the ${seen.group} group, not Context.`);
@@ -168,6 +184,7 @@ function judge(kit, { file, width, seen, errors }) {
   if (seen.clipped.length) kit.fail(`${file} cuts off ${seen.clipped.join(', ')}.`);
   if (seen.status) kit.fail(`${file} says ${JSON.stringify(seen.status)} instead of nothing.`);
   if (errors.length) kit.fail(`${file} logged errors: ${errors.join(' ')}`);
+  for (const want of WANT_CHIPS) if (!seen.chips.includes(want)) kit.fail(`${file} does not name ${want.split('|')[0]} in its own colour: ${JSON.stringify(seen.chips)}.`);
 }
 
 function judgeReader(kit, file, seen, want) {
