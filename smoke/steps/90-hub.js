@@ -5,7 +5,7 @@
 // through the main orb's own hub.act door, typed into the orb, and its line leaves; and a message posted to the main
 // orb while its turn runs waits, then goes after that turn. With the real Claude Code, or with --no-prompt, nothing is
 // started or typed: the door is pressed on a line for an orb that is not open. Either way the page is drawn to hub.png
-// with Brady's water and without the old list of orbs. As its last step it notes what the shell found while it ran:
+// with its orange glass and without the old list of orbs. As its last step it notes what the shell found while it ran:
 // the start gate, every problem and every notice. A part that could not load or start fails it.
 const fs = require('fs');
 const path = require('path');
@@ -98,12 +98,14 @@ async function answersNothingOpen(h, hw) {
   h.note('No prompt: the hub.act door answered a line for an orb that is not open, the line left, and nothing was typed.');
 }
 
-// The main orb's page: from the factory, its door, Brady's water, no list of orbs and no lines to them.
+// The main orb's page: from the factory, its door, its dark glass with its orange glow, no list of orbs and no lines to
+// them. The glow has a strength once the page has laid out its glass (hub.html openGlow).
+const GLASS_DRAWN = "!!(window.aidinal && document.querySelector('#halo') && document.querySelector('#halo').style.opacity !== '')";
 async function pageDrawn(h, rec) {
   const { ctx } = h;
   const hw = ctx.hub.show();
   h.assert(ctx.kindOf(hw) === 'hub', 'The main orb\'s window was not made by the window factory.');
-  await h.until(() => h.js(hw, "!!(window.aidinal && document.querySelector('#water') && document.querySelector('#water').width > 0)").catch(() => false), { what: 'the main orb\'s page to draw its water' });
+  await h.until(() => h.js(hw, GLASS_DRAWN).catch(() => false), { what: 'the main orb\'s page to draw its glass and glow' });
   const state = await h.js(hw, "window.aidinal.call('hub.state')");
   h.assert(state && state.v === 1 && Array.isArray(state.orbs) && state.orbs.some(o => o.key === rec.key), `The hub.state door did not list the orb: ${JSON.stringify(state).slice(0, 200)}.`);
   const old = await h.js(hw, "!!(document.querySelector('#list') || document.querySelector('#lines'))");
