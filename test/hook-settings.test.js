@@ -29,10 +29,12 @@ test('every hook is exec form: an absolute program, an args list, a timeout and 
   }
 });
 
-test('the guard comes first: Bash|PowerShell|Monitor|mcp__.*, timeout 900, onFailure block on the hook object', () => {
+const GUARD_MATCHER = `Bash|PowerShell|Monitor|${configLib.DEFAULTS.guard.mcpMatcher}`;
+
+test('the guard comes first: Bash, PowerShell, Monitor and the MCP tools, timeout 900, onFailure block on the hook object', () => {
   const settings = built();
   const first = settings.hooks.PreToolUse[0];
-  assert.equal(first.matcher, 'Bash|PowerShell|Monitor|mcp__.*');
+  assert.equal(first.matcher, GUARD_MATCHER);
   assert.equal(first.onFailure, undefined);
   const guard = first.hooks[0];
   assert.equal(guard.command, TOOLS.powershell);
@@ -72,7 +74,7 @@ test('prewrite is sync, gets the guard\'s PowerShell, timeout 900 and onFailure 
   assert.ok(group);
   assert.equal(group.onFailure, undefined);
   assert.deepEqual(group.hooks, [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'prewrite', TOOLS.powershell], timeout: 900, onFailure: 'block' }]);
-  assert.deepEqual(pre.map(g => g.matcher), ['Bash|PowerShell|Monitor|mcp__.*', '*', 'Write|Edit|MultiEdit|NotebookEdit', 'Bash|PowerShell']);
+  assert.deepEqual(pre.map(g => g.matcher), [GUARD_MATCHER, '*', 'Write|Edit|MultiEdit|NotebookEdit', 'Bash|PowerShell']);
 });
 
 test("the precheck takes a check's snapshot before it runs: sync, timeout 60, and it never blocks (no onFailure)", () => {
@@ -120,6 +122,32 @@ test('the top level skips the bypass warning', () => {
 test('the guard matcher follows config.guard.mcpMatcher', () => {
   const narrow = configLib.set(config, 'guard.mcpMatcher', 'mcp__(gmail|slack)__.*');
   assert.equal(built(ROOT_A, narrow).hooks.PreToolUse[0].matcher, 'Bash|PowerShell|Monitor|mcp__(gmail|slack)__.*');
+});
+
+// Claude Code's matcher rules, as tools/fake-claude.js plays them: a matcher with more than names is a regex, unanchored.
+const matches = (matcher, name) => new RegExp(matcher).test(name);
+const computerTools = require('../lib/computer-tools').TOOLS.map(t => `mcp__computer__${t.name}`);
+
+test('by default Covort\'s own computer tools skip the guard\'s PowerShell start, and every other MCP tool still reaches the guard', () => {
+  const guardMatcher = built().hooks.PreToolUse[0].matcher;
+  assert.equal(computerTools.length, 12);
+  for (const name of computerTools) {
+    assert.equal(matches(guardMatcher, name), false, name);
+    assert.equal(matches(`^(?:${guardMatcher})$`, name), false, `${name}, anchored`);
+  }
+  for (const name of ['mcp__computer__send_email', 'mcp__computer__click_send', 'mcp__computer-use__left_click', 'mcp__claude-in-chrome__computer', 'mcp__gmail__send_message',
+    'Bash', 'PowerShell', 'Monitor']) {
+    assert.equal(matches(guardMatcher, name), true, name);
+    assert.equal(matches(`^(?:${guardMatcher})$`, name), true, `${name}, anchored`);
+  }
+});
+
+test('a saved config holding the old default, mcp__.*, gets today\'s default; any other matcher is kept as written', () => {
+  const old = configLib.set(config, 'guard.mcpMatcher', 'mcp__.*');
+  assert.equal(built(ROOT_A, old).hooks.PreToolUse[0].matcher, `Bash|PowerShell|Monitor|${configLib.DEFAULTS.guard.mcpMatcher}`);
+  const every = configLib.set(config, 'guard.mcpMatcher', 'mcp__.+');
+  assert.equal(built(ROOT_A, every).hooks.PreToolUse[0].matcher, 'Bash|PowerShell|Monitor|mcp__.+', 'every MCP tool to the guard, if a person asks for it');
+  assert.ok(matches(built(ROOT_A, every).hooks.PreToolUse[0].matcher, 'mcp__computer__click'));
 });
 
 test('built for another root, the settings never hold the first root', () => {

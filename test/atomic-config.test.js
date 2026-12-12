@@ -134,7 +134,8 @@ test('DEFAULTS holds every key of the build, jiggle exactly 0.4 and todoTools of
   assert.equal(configLib.DEFAULTS.orb.todoTools, false);
   assert.equal(configLib.DEFAULTS.orb.userSettings, true);
   assert.equal(configLib.DEFAULTS.orb.keepAnthropicEnv, false);
-  assert.equal(configLib.DEFAULTS.guard.mcpMatcher, 'mcp__.*');
+  // Every MCP tool but Covort's own twelve computer tools (lib/computer-tools.js), which the guard only ever allows.
+  assert.equal(configLib.DEFAULTS.guard.mcpMatcher, 'mcp__(?!computer__(?:screenshot|click|move|drag|scroll|type|key|open_app|list_windows|focus_window|element_at|wait)$).*');
   assert.equal(configLib.DEFAULTS.guard.driveLease, 'turn');
   assert.equal(configLib.DEFAULTS.accounts.switchAutomatically, false);
   assert.equal(configLib.DEFAULTS.phone.port, 47318);
@@ -333,8 +334,8 @@ test('orb.env takes plain variables and refuses the ones Covort sets itself', ()
 
 test('the guard matcher and Live patterns must be regular expressions', () => {
   assert.equal(configLib.validate({ guard: { mcpMatcher: 'mcp__(gmail|slack)__.*' } }).config.guard.mcpMatcher, 'mcp__(gmail|slack)__.*');
-  assert.equal(configLib.validate({ guard: { mcpMatcher: '(' } }).config.guard.mcpMatcher, 'mcp__.*');
-  assert.equal(configLib.validate({ guard: { mcpMatcher: '' } }).config.guard.mcpMatcher, 'mcp__.*');
+  assert.equal(configLib.validate({ guard: { mcpMatcher: '(' } }).config.guard.mcpMatcher, configLib.DEFAULTS.guard.mcpMatcher);
+  assert.equal(configLib.validate({ guard: { mcpMatcher: '' } }).config.guard.mcpMatcher, configLib.DEFAULTS.guard.mcpMatcher);
   assert.deepEqual(configLib.validate({ live: { tools: ['[x'] } }).config.live.tools, configLib.DEFAULTS.live.tools);
 });
 
