@@ -171,6 +171,52 @@ test('what an orb typed into a chat is the message its Enter would send', async 
   assert.match(textOf(await pending), /^Pressed enter\.$/);
 });
 
+// A shared store (lib/asks.js) in a temp folder, polled fast.
+function sharedStore(t) {
+  const sharedLib = require('../lib/asks');
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-run-shared-')), sharedLib.ASK_DIR);
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
+  return sharedLib.createAsks({ dir, pollMs: 5, setInterval: (fn, ms) => ({ t: setInterval(fn, ms) }), clearInterval: h => clearInterval(h.t) });
+}
+async function firstAsk(shared) {
+  for (let i = 0; i < 100 && !shared.list().length; i += 1) await new Promise(res => setTimeout(res, 5));
+  return shared.list()[0];
+}
+
+test('Enter in a terminal shows the command typed before it, and after a click or another key it is approved on the computer only', async t => {
+  const sharedLib = require('../lib/asks');
+  const ps = { ...NOTEPAD, process: 'powershell', cls: 'ConsoleWindowClass', title: 'Windows PowerShell', element: { name: '', type: '', label: '', value: '' } };
+  for (const [between, phone, words] of [[null, true, /\nCommand: npm run build\n/], [['click', { x: 5, y: 5 }], false, /\nCovort could not read the command\.\n/],
+    [['key', { keys: 'up' }], false, /\nCovort could not read the command\.\n/], [['key', { keys: 'ctrl+v' }], false, /\nCovort could not read the command\.\n/]]) {
+    const shared = sharedStore(t);
+    const r = rig(t, { focus: ps, at: ps, store: shared });
+    await r.runner.call(FABLE, 'type', { text: 'npm run build' });
+    if (between) await r.runner.call(FABLE, ...between);
+    const pending = r.runner.call(FABLE, 'key', { keys: 'enter' });
+    const ask = await firstAsk(shared);
+    assert.ok(ask, `an ask after ${between ? between[1].keys || 'a click' : 'typing'}`);
+    assert.equal(ask.phone, phone, `after ${between ? between[1].keys || 'a click' : 'typing'}`);
+    assert.match(ask.box, words);
+    assert.equal(sharedLib.phoneView(ask).can, phone);
+    assert.equal(r.sent.some(([op]) => op === 'context'), false, 'a terminal has no mail fields to read');
+    shared.answer(ask.id, 'deny', 'computer');
+    await pending;
+  }
+});
+
+test('a command that names Covort\'s own files waits for the computer, never the phone', async t => {
+  const sharedLib = require('../lib/asks');
+  const ps = { ...NOTEPAD, process: 'powershell', cls: 'ConsoleWindowClass', title: 'Windows PowerShell', element: { name: '', type: '', label: '', value: '' } };
+  const shared = sharedStore(t);
+  const r = rig(t, { focus: ps, store: shared });
+  await r.runner.call(FABLE, 'type', { text: "Set-Content C:\\app\\guard-rules.json '{}'" });
+  const pending = r.runner.call(FABLE, 'key', { keys: 'enter' });
+  const ask = await firstAsk(shared);
+  assert.deepEqual([ask.why, ask.phone, sharedLib.phoneView(ask).can], ['protected', false, false]);
+  assert.equal(shared.answer(ask.id, 'approve', 'computer').ok, true);
+  assert.match(textOf(await pending), /^Pressed enter\.$/);
+});
+
 test('while an Approve waits anywhere, or the guard has its window open, nothing acts, but looking still works', async t => {
   let guard = true;
   const r = rig(t, { guardOpen: () => guard });

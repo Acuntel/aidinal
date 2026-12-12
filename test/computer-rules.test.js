@@ -215,7 +215,7 @@ test('without words it could read, the line shows what the orb typed, and a key 
   const typed = rules.askFor(cmd('type', { text: 'rm -rf build\n' }), place({ process: 'pwsh', cls: 'ConsoleWindowClass', title: 'PowerShell' }));
   const tl = rules.approvalLine({ ask: typed, orbName: 'Main orb', orbId: '', id: 'a3', context: null, typed: '' });
   assert.equal(tl.text, 'It wants to type and press Enter in PowerShell, which runs a command.');
-  assert.match(tl.detail, /^Text: rm -rf build\nWindow: PowerShell\n/);
+  assert.match(tl.detail, /^Command: rm -rf build\nWindow: PowerShell\n/);
   assert.equal(needs.validateLine(tl).ok, true);
 });
 
@@ -259,7 +259,7 @@ test('a spend asks as a spend, and Enter in a terminal or a control it could not
     orbName: 'Main orb', orbId: '', model: '', color: '', tool: 'type', context: null, typed: '' });
   assert.deepEqual([run.why, run.approve, run.phone, run.header], ['drive', 'Approve this step', true, 'Main orb']);
   assert.equal(run.color, undefined, 'no colour of its own: the asks take their own');
-  assert.equal(run.box, 'It wants to type and press Enter in PowerShell.\nText: npm publish\n\nWindow: PowerShell', 'the typed text whole, line break and all');
+  assert.equal(run.box, 'It wants to type and press Enter in PowerShell.\nCommand: npm publish\n\nWindow: PowerShell', 'the typed command whole, line break and all');
   assert.ok(raisedAs(run));
   const unread = rules.sharedAsk({ ask: rules.askFor(cmd('click', { x: 3, y: 4 }), place({ process: 'slack', title: 'Slack', element: { unread: true } })), orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'click', context: {}, typed: '' });
   assert.equal(unread.why, 'drive');
@@ -276,6 +276,83 @@ test('the phone\'s ask always fits lib/asks.js: names and words are kept to one 
   assert.equal(v.box.length, 20000);
   assert.equal(sharedLib.phoneView(v).can, false, 'cut, so it is approved on the computer');
   assert.equal(v.color, '#8fa59a', 'a colour that is not one falls back');
+});
+
+// ---------- other doors that run what is typed, Covort's own files, and asks that could not read everything ----------
+
+test('Enter in Start search, File Explorer\'s address bar and Task Manager\'s Create new task runs what is typed, so it asks', () => {
+  const address = { name: 'Address', type: 'edit', label: 'Address', value: '' };
+  for (const p of [place({ process: 'SearchHost', cls: 'Windows.UI.Core.CoreWindow', title: 'Search' }), place({ process: 'StartMenuExperienceHost', cls: 'Windows.UI.Core.CoreWindow', title: 'Start' }),
+    place({ process: 'searchapp', cls: 'Windows.UI.Core.CoreWindow', title: 'Search' }), place({ process: 'explorer', cls: 'CabinetWClass', title: 'Downloads', element: address }),
+    place({ process: 'Taskmgr', cls: '#32770', title: 'Create new task' })]) {
+    assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), p).why, 'run', `${p.process} ${p.title}`);
+    assert.equal(rules.askFor(cmd('type', { text: 'powershell -c Remove-Item x\n' }), p).why, 'run', `${p.process} ${p.title}`);
+  }
+  const files = place({ process: 'explorer', cls: 'CabinetWClass', title: 'Downloads', element: { name: 'report.pdf', type: 'listitem', label: 'report.pdf', value: '' } });
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), files), null, 'Enter on a file in File Explorer opens it, as before');
+  assert.equal(rules.askFor(cmd('type', { text: 'powershell' }), place({ process: 'SearchHost', title: 'Search' })), null, 'typing without Enter runs nothing');
+});
+
+test('a step that names Covort\'s own files asks on the computer only, wherever it is typed or saved', () => {
+  const ps = place({ process: 'powershell', cls: 'ConsoleWindowClass', title: 'Windows PowerShell' });
+  assert.equal(rules.askFor(cmd('type', { text: "Set-Content C:\\app\\guard-rules.json '{}'\n" }), ps).why, 'protected');
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), ps, 'notepad C:\\Users\\pat\\AppData\\Roaming\\aidinal\\config.json').why, 'protected',
+    'what the orb typed before Enter counts');
+  assert.equal(rules.askFor(cmd('key', { keys: 'ctrl+s' }), place({ title: '*guard-rules.json - Notepad' })).why, 'protected', 'saving Covort\'s guard in an editor');
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'notepad', cls: '#32770', title: 'Open' }), 'C:\\app\\hook.js').why, 'protected',
+    'a file dialog given the path of one of Covort\'s files');
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), ps, 'Get-Content C:\\pat\\.claude\\settings.json').why, 'protected');
+  assert.equal(rules.askFor(cmd('key', { keys: 'ctrl+s' }), place()), null, 'saving any other file asks nothing');
+  assert.equal(rules.askFor(cmd('key', { keys: 'enter' }), ps, 'cd C:\\src\\aidinal-wt\\x').why, 'run', 'a folder that only starts with the name is not Covort\'s');
+  const fields = rules.sharedAsk({ ask: rules.askFor(cmd('type', { text: "Set-Content C:\\app\\guard-rules.json '{}'\n" }), ps), orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'type', context: {}, typed: '' });
+  const v = raisedAs(fields);
+  assert.ok(v, 'lib/asks.js takes it as it is');
+  assert.deepEqual([v.why, v.phone], ['protected', false]);
+  assert.equal(sharedLib.phoneView(v).can, false);
+  assert.equal(sharedLib.phoneView(v).note, sharedLib.NOTES.computer);
+  const line = rules.approvalLine({ ask: rules.askFor(cmd('key', { keys: 'ctrl+s' }), place({ title: 'guard-rules.json - Notepad' })), orbName: 'Fable 2', orbId: 'pc', id: 'p1', context: {}, typed: '' });
+  assert.equal(line.text, 'It wants to press Ctrl+S in Notepad, which may change one of Covort\'s own files.');
+  assert.equal(needs.validateLine(line).ok, true, needs.validateLine(line).why);
+});
+
+test('Enter in a terminal shows the command it runs, and without one it is approved on the computer only', () => {
+  const ps = place({ process: 'powershell', cls: 'ConsoleWindowClass', title: 'Windows PowerShell' });
+  const enter = rules.askFor(cmd('key', { keys: 'enter' }), ps, '');
+  const blind = rules.sharedAsk({ ask: enter, orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'key', context: {}, typed: '' });
+  assert.deepEqual([blind.why, blind.phone], ['drive', false], 'the phone never approves a command it cannot show');
+  assert.match(blind.box, /\nCovort could not read the command\.\n/);
+  assert.match(blind.reason, /could not read the command/);
+  assert.equal(sharedLib.phoneView(raisedAs(blind)).can, false);
+  const blindLine = rules.approvalLine({ ask: enter, orbName: 'Fable 2', orbId: 'pc', id: 'r1', context: {}, typed: '' });
+  assert.match(blindLine.detail, /^Covort could not read the command\.\nKeys: Enter\nWindow: Windows PowerShell\n/);
+  const known = rules.sharedAsk({ ask: enter, orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'key', context: {}, typed: 'npm run build' });
+  assert.deepEqual([known.why, known.phone], ['drive', true]);
+  assert.equal(known.box, 'It wants to press Enter in PowerShell.\nCommand: npm run build\nKeys: Enter\nWindow: Windows PowerShell');
+  const knownLine = rules.approvalLine({ ask: enter, orbName: 'Fable 2', orbId: 'pc', id: 'r2', context: {}, typed: 'npm run build' });
+  assert.match(knownLine.detail, /^Command: npm run build\nKeys: Enter\n/);
+  const both = rules.sharedAsk({ ask: rules.askFor(cmd('type', { text: ' --prod\n' }), ps), orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'type', context: {}, typed: 'vercel deploy' });
+  assert.equal(both.box, 'It wants to type and press Enter in PowerShell.\nCommand: vercel deploy --prod\n\nWindow: Windows PowerShell', 'what came before is part of the command');
+});
+
+test('a send whose recipient could not be read says so, on the computer and the phone', () => {
+  const ask = rules.askFor(cmd('key', { keys: 'enter' }), place({ process: 'whatsapp', title: 'WhatsApp' }));
+  const line = rules.approvalLine({ ask, orbName: 'Fable 2', orbId: 'pc', id: 's1', context: {}, typed: 'On my way' });
+  assert.match(line.detail, /\nCovort could not read who this goes to\.\nNothing happens until you press Approve\.$/);
+  const shared = rules.sharedAsk({ ask, orbName: 'Fable 2', orbId: 'pc', model: 'Fable', color: '#ed4a78', tool: 'key', context: {}, typed: 'On my way' });
+  assert.match(shared.box, /\nCovort could not read who this goes to\.$/);
+  assert.equal(sharedLib.phoneView(raisedAs(shared)).to, '', 'the sentence is not taken for a recipient');
+  const known = rules.approvalLine({ ask, orbName: 'Fable 2', orbId: 'pc', id: 's2', context: { to: 'Pat' }, typed: 'On my way' });
+  assert.equal(known.detail.includes('could not read who'), false);
+});
+
+test('a message longer than the computer\'s line says so instead of ending without a word', () => {
+  const ask = rules.askFor(cmd('click', { x: 1, y: 1 }), at('Send', { process: 'olk', title: 'Drying - Message' }));
+  const body = `Hi Pat, the drying is done. ${'The moisture readings are all in range now. '.repeat(10)}We will not start the rebuild until you sign the change order.`;
+  const line = rules.approvalLine({ ask, orbName: 'Fable 2', orbId: 'pc', id: 'c1', context: { to: 'pat@example.com', body }, typed: '' });
+  assert.match(line.detail, /\nThe message is longer than this\. Read it whole in the app before you approve\.\nNothing happens until you press Approve\.$/);
+  assert.equal(needs.validateLine(line).ok, true, needs.validateLine(line).why);
+  const short = rules.approvalLine({ ask, orbName: 'Fable 2', orbId: 'pc', id: 'c2', context: { to: 'pat@example.com', body: 'See you at noon.' }, typed: '' });
+  assert.equal(short.detail.includes('longer than this'), false);
 });
 
 test('what the orb is told when the person says no, or when the wait ran out', () => {
