@@ -110,12 +110,19 @@ test('without the asks part the phone shows none and an answer waits for it', as
 test('the event stream says change when an ask comes, and again when the computer answers it', { timeout: 20000 }, async t => {
   const { ctx } = remoteCtx(t);
   const { port, cookie } = await paired(t, ctx, { watchMs: 50 });
+  // Each change happens once the stream is open (its retry line is there), never on a timer, so a busy computer that
+  // opens the stream late cannot see the ask already in its first state and wait for a change that never comes.
   let raised = null;
-  const first = listenEvents(port, cookie, text => /event: change/.test(text));
-  setTimeout(() => { raised = ctx.asks.raise(askFields()); }, 150);
+  const first = listenEvents(port, cookie, text => {
+    if (!raised && /retry:/.test(text)) raised = ctx.asks.raise(askFields());
+    return /event: change/.test(text);
+  });
   assert.match((await first).text, /event: change/);
-  const second = listenEvents(port, cookie, text => /event: change/.test(text));
-  setTimeout(() => ctx.asks.withdraw(raised.id), 150);
+  let withdrawn = false;
+  const second = listenEvents(port, cookie, text => {
+    if (!withdrawn && /retry:/.test(text)) { withdrawn = true; ctx.asks.withdraw(raised.id); }
+    return /event: change/.test(text);
+  });
   assert.match((await second).text, /event: change/);
 });
 
