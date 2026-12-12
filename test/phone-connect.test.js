@@ -57,10 +57,10 @@ test('each fact that is missing makes its step the one shown, in order', () => {
 
 test('the card says which step of five it is on and what is done, then only the next step', () => {
   const certs = connect.connectRows(facts({ tailnet: { ...UP, certsOn: false } }));
-  assert.deepEqual(keys(certs), ['phone.connect', 'phone.connect.step', 'phone.connect.check']);
+  assert.deepEqual(keys(certs), ['phone.connect', 'phone.connect.dns', 'phone.connect.check']);
   assert.deepEqual([rowOf(certs, 'phone.connect').label, rowOf(certs, 'phone.connect').value], ['Connect your phone', 'Step 3 of 5']);
   assert.match(rowOf(certs, 'phone.connect').say, /Tailscale runs on this computer\. Your phone is in your tailnet\./);
-  const step = rowOf(certs, 'phone.connect.step');
+  const step = rowOf(certs, 'phone.connect.dns');
   assert.deepEqual([step.label, step.kind, step.value, step.act], ['Turn on HTTPS certificates', 'button', 'Open the DNS page', 'open-dns']);
   assert.match(step.say, /only you can do/);
   assert.match(step.say, /HTTPS Certificates/);
@@ -82,19 +82,33 @@ test('every step has its own words, all plain full sentences, and a way on', () 
       if (r.say) assert.match(r.say, SENTENCE, `${name}: ${r.key}`);
     }
   }
-  assert.equal(rowOf(seen.install, 'phone.connect.step').label, 'Install Tailscale on this computer');
-  assert.equal(rowOf(seen.computer, 'phone.connect.step').label, 'Start Tailscale on this computer');
-  assert.match(rowOf(seen.phone, 'phone.connect.step').say, /App Store/);
-  assert.deepEqual([rowOf(seen.access, 'phone.connect.step').value, rowOf(seen.access, 'phone.connect.step').act], ['Turn on', 'turn-on']);
-  assert.match(rowOf(seen.access, 'phone.connect.step').say, /never on the open internet/);
-  assert.equal(rowOf(seen.admin, 'phone.connect.step').say, 'Open a terminal as administrator once.');
-  assert.match(rowOf(seen.publishing, 'phone.connect.step').say, /publish/);
+  assert.equal(rowOf(seen.install, 'phone.connect.check').label, 'Install Tailscale on this computer');
+  assert.equal(rowOf(seen.computer, 'phone.connect.check').label, 'Start Tailscale on this computer');
+  assert.match(rowOf(seen.phone, 'phone.connect.check').say, /App Store/);
+  assert.deepEqual([rowOf(seen.access, 'phone.connect.on').value, rowOf(seen.access, 'phone.connect.on').act], ['Turn on', 'turn-on']);
+  assert.match(rowOf(seen.access, 'phone.connect.on').say, /never on the open internet/);
+  assert.equal(rowOf(seen.admin, 'phone.connect.check').say, 'Open a terminal as administrator once.');
+  assert.match(rowOf(seen.publishing, 'phone.connect.check').say, /publish/);
   const code = rowOf(seen.pair, 'phone.connect.qr');
   assert.deepEqual([code.kind, code.value, rowOf(seen.pair, 'phone.connect').value], ['qr', URL, 'Step 5 of 5']);
   assert.deepEqual(keys(seen.pair), ['phone.connect', 'phone.connect.qr', 'phone.pair']);
   assert.deepEqual([rowOf(seen.done, 'phone.connect').value, rowOf(seen.done, 'phone.pair').label], ['Connected', 'Pair another phone']);
   assert.deepEqual(keys(seen.smoke), ['phone.connect', 'phone.pair'], 'the self-check publishes nothing and still pairs');
   assert.equal(rowOf(seen.looking, 'phone.connect').value, 'Looking');
+});
+
+test('each button key always does the same thing, whatever step the card is on', () => {
+  const cases = [
+    facts({ installed: false }), facts({ tailnet: { ...UP, running: false } }), facts({ tailnet: { ...UP, phones: 0 } }), facts({ tailnet: { ...UP, certsOn: false } }),
+    facts({ enabled: false }), facts({ setup: null }), facts({ setup: { state: 'needs-admin', steps: 'Open a terminal as administrator once.' } }),
+    facts(), facts({ paired: 1 }), facts({ smoke: true }),
+  ];
+  const acts = new Map();
+  cases.flatMap(f => connect.connectRows(f)).filter(r => r.act).forEach(r => acts.set(r.key, new Set([...(acts.get(r.key) || []), r.act])));
+  const mixed = [...acts].filter(([, set]) => set.size > 1).map(([key, set]) => `${key}: ${[...set].join(', ')}`);
+  assert.deepEqual(mixed, [], 'a press is found again by its key when it lands, so a key that meant Check again must never mean Turn on');
+  assert.deepEqual([...acts].map(([key, set]) => [key, [...set][0]]).sort(),
+    [['phone.connect.check', 'check'], ['phone.connect.dns', 'open-dns'], ['phone.connect.on', 'turn-on'], ['phone.pair', 'make-code']]);
 });
 
 test('pairing shows the code while it works, and says when eight phones are paired already', () => {
@@ -156,7 +170,7 @@ test('with the phone page off the part reads Tailscale\'s status only, and shows
   const tail = standIn(TAILNET);
   phonePart.start(ctx, { runner: tail.exec });
   t.after(() => ctx.bus.emit('quit'));
-  assert.ok(await until(() => rowOf(cardOf(ctx), 'phone.connect.step') && rowOf(cardOf(ctx), 'phone.connect.step').label === 'Turn on HTTPS certificates'));
+  assert.ok(await until(() => rowOf(cardOf(ctx), 'phone.connect.dns') && rowOf(cardOf(ctx), 'phone.connect.dns').label === 'Turn on HTTPS certificates'));
   assert.deepEqual(tail.ran, ['status --json'], 'only a status read, never serve');
   assert.ok(sent.some(([kind, name]) => kind === 'settings' && name === 'settings.changed'), 'an open settings page is told');
   assert.equal(cardOf(ctx).some(r => r.key === 'phone.enabled'), false, 'no switch until it is on: the card turns it on');
@@ -171,7 +185,7 @@ test('Check again looks again, Open the DNS page opens Tailscale\'s page, and Tu
   phonePart.start(ctx, { runner: tail.exec, openUrl: url => { opened.push(url); }, port: 0 });
   t.after(async () => { ctx.bus.emit('quit'); await ctx.phone.close(); });
   await until(() => tail.ran.length === 1);
-  await settingsModel.of(ctx).set('phone.connect.step', true);
+  await settingsModel.of(ctx).set('phone.connect.dns', true);
   assert.deepEqual(opened, ['https://login.tailscale.com/admin/dns']);
   await settingsModel.of(ctx).set('phone.connect.check', true);
   assert.ok(await until(() => tail.ran.length === 2), `ran ${tail.ran.join(', ')}`);
@@ -181,13 +195,45 @@ test('Check again looks again, Open the DNS page opens Tailscale\'s page, and Tu
   ctx2.setConfig = next => { saved.push(next); ctx2.config = next; ctx2.bus.emit('config', next); };
   phonePart.start(ctx2, { runner: on.exec, port: 0 });
   t.after(async () => { ctx2.bus.emit('quit'); await ctx2.phone.close(); });
-  assert.ok(await until(() => rowOf(cardOf(ctx2), 'phone.connect.step') && rowOf(cardOf(ctx2), 'phone.connect.step').value === 'Turn on'));
-  await settingsModel.of(ctx2).set('phone.connect.step', true);
+  assert.ok(await until(() => rowOf(cardOf(ctx2), 'phone.connect.on') && rowOf(cardOf(ctx2), 'phone.connect.on').value === 'Turn on'));
+  await settingsModel.of(ctx2).set('phone.connect.on', true);
   assert.equal(saved[saved.length - 1].phone.enabled, true);
   assert.ok(await until(() => on.ran.some(a => a.startsWith('serve --bg'))), `ran ${on.ran.join(', ')}`);
   assert.ok(await until(() => rowOf(cardOf(ctx2), 'phone.connect.qr')), 'published, the card shows the QR code');
   assert.equal(rowOf(cardOf(ctx2), 'phone.connect.qr').value, `https://${DNS}:8443/phone`);
   assert.ok(cardOf(ctx2).some(r => r.key === 'phone.enabled' && r.kind === 'toggle'), 'once on, it can be turned off');
+});
+
+// A stand-in whose status can change between looks, as Tailscale's does when the person turns HTTPS on in a browser.
+function changing(status) {
+  const ran = [];
+  let now = status;
+  const exec = async args => {
+    ran.push(args.join(' '));
+    if (args.join(' ') === 'status --json') return { code: 0, stdout: JSON.stringify(now), stderr: '' };
+    return { code: 0, stdout: args.join(' ') === 'serve status --json' ? '{}' : '', stderr: '' };
+  };
+  return { exec, ran, become: next => { now = next; } };
+}
+
+test('a press that lands after the card moved on never turns phone access on: only Turn on does', async t => {
+  const saved = [];
+  const ctx = phoneCtx(t);
+  ctx.setConfig = next => { saved.push(next); ctx.config = next; ctx.bus.emit('config', next); };
+  const tail = changing(TAILNET);
+  phonePart.start(ctx, { runner: tail.exec, openUrl: () => {}, port: 0 });
+  t.after(async () => { ctx.bus.emit('quit'); await ctx.phone.close(); });
+  assert.ok(await until(() => cardOf(ctx).some(r => r.value === 'Open the DNS page')));
+  const pressed = cardOf(ctx).find(r => r.value === 'Open the DNS page').key;
+  const again = cardOf(ctx).find(r => r.value === 'Check again').key;
+  tail.become({ ...TAILNET, CertDomains: [DNS] });
+  await settingsModel.of(ctx).set(again, true);
+  assert.ok(await until(() => cardOf(ctx).some(r => r.value === 'Turn on')), 'the card moved on to phone access');
+  // The person's second press on Open the DNS page arrives now, after the card was drawn again.
+  await settingsModel.of(ctx).set(pressed, true).catch(() => {});
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(saved, [], 'phone access stays off until its own button is pressed');
+  assert.ok(tail.ran.every(a => a === 'status --json'), `ran ${tail.ran.join(', ')}`);
 });
 
 test('in the self-check the card says so and Tailscale is never asked', async t => {
