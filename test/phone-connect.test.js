@@ -111,6 +111,11 @@ test('each button key always does the same thing, whatever step the card is on',
     [['phone.connect.check', 'check'], ['phone.connect.dns', 'open-dns'], ['phone.connect.on', 'turn-on'], ['phone.pair', 'make-code']]);
 });
 
+test('the phone\'s pairing screen sends the person to the card\'s own button, by the names settings shows', () => {
+  const pair = require('../web/phone.js').render({ mode: 'pair', state: null }).pair;
+  for (const words of ['Devices', connect.SAY.pairLabel, connect.SAY.makeCode]) assert.ok(pair.includes(words), `the pairing screen names ${words}: ${pair}`);
+});
+
 test('pairing shows the code while it works, and says when eight phones are paired already', () => {
   const live = connect.connectRows(facts({ code: { code: '123456' } }));
   assert.deepEqual([rowOf(live, 'phone.code').value, rowOf(live, 'phone.code').kind], ['123 456', 'shown']);

@@ -42,7 +42,7 @@
     sixDigits: 'Type the six digits of the code.',
     loading: 'Looking for Covort.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.',
     error: 'Something went wrong in Covort. Try again.', pairTitle: 'Pair this phone',
-    pairSay: 'On the computer, open Covort settings, then Phone, and choose Make a code. Type its six digits here.',
+    pairSay: 'On the computer, open Covort settings, then Devices, and under Pair your phone choose Make a code. Type its six digits here.',
     pairCode: 'Pairing code', pair: 'Pair', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', theirs: 'orb',
     deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', leaves: 'Nothing leaves this computer until you approve.',
     tell: name => `Message ${name}`, told: 'Sent. It reaches the orb as its next prompt.', toldLater: 'Sent. It goes in as soon as the orb is ready.',
