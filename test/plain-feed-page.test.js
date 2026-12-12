@@ -27,6 +27,11 @@ test('render draws each line: your words, dots for steps, blocks for a plan and 
     'thirty agents are drawn on twelve blocks');
   assert.match(html, /<div class="fd-ask open"><p class="fd-q">Should overhead sit above tax\?<\/p><ol class="fd-opts"><li>Above<\/li><li>Below<\/li><\/ol><p class="fd-hint">Choose an answer in the terminal\.<\/p><\/div>/);
   assert.match(html, /<p class="fd-st run">Run the tests<\/p>/);
+  const ended = FEED.render({ items: [{ id: 'a', k: 'bg', kind: 'agent', label: 'Review the diff', state: 'done', n: 0, of: 0 },
+    { id: 'w', k: 'bg', kind: 'workflow', label: '', state: 'failed', n: 7, of: 9 }] });
+  assert.equal(ended, '<div class="fd-bg ok"><span class="fd-kind">Agent done:</span><span class="fd-label">Review the diff</span></div>'
+    + '<div class="fd-bg bad"><span class="fd-kind">Workflow failed</span><span class="fd-blocks" aria-hidden="true">' + '<i class="on"></i>'.repeat(7)
+    + '<i></i>'.repeat(2) + '</span><span class="fd-num">7 of 9</span></div>', 'work that ended says so in its own line');
   assert.match(html, /<div class="fd-end ok"><p class="fd-sum">I moved tax\.<\/p><p class="fd-meta">4 min · 18\.4k tokens<\/p><\/div>$/);
   assert.doesNotMatch(html, /It is working|It is done|It is ready/);
 });
