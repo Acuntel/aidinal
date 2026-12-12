@@ -55,8 +55,31 @@ test('an orb brought back after a restart has the same history, its summaries in
   assert.deepEqual(before.map(i => i.text), ['Add the rooms', 'Edited the rooms list', 'Added the rooms list.']);
   const again = { rec: { key: 'k', dir: rec.dir }, status: null };
   const fresh = keeper.createFeeds({ send: () => 1 }, { write: () => {}, reply: () => '', tracker: () => again });
-  fresh.open(again);
+  await fresh.open(again);
   assert.deepEqual(feedLib.wire(again.feed), before);
+});
+
+test('a long log is rebuilt in parts, and the lines that come meanwhile are held and folded after it, in order', async () => {
+  const dir = H.tempDir('feed-long');
+  const t0 = Date.UTC(2026, 11, 12, 9, 0, 0);
+  const lines = Array.from({ length: keeper.CHUNK * 2 + 7 }, (_, i) => JSON.stringify({ t: t0 + i, e: 'prompt', task: `Message ${i}` }));
+  fs.writeFileSync(path.join(dir, 'events.jsonl'), lines.join('\n') + '\n');
+  const turns = [], sent = [];
+  const t = { rec: { key: 'long', dir }, status: null };
+  const k = keeper.createFeeds({ send: (rec, name, p) => { sent.push(p); return 1; } }, { write: () => {}, reply: () => '', tracker: () => t, later: fn => turns.push(fn) });
+  const done = k.open(t);
+  assert.equal(turns.length, 1, 'the first part is read at once, the next on a later turn');
+  k.fold(t, { t: t0 + 9999, e: 'prompt', task: 'A live message' });
+  k.publish(t);
+  assert.deepEqual(sent, [], 'nothing is sent while the feed is rebuilt');
+  while (turns.length) turns.shift()();
+  await done;
+  const texts = feedLib.wire(t.feed).map(i => i.text);
+  assert.equal(texts.length, feedLib.MAX_ITEMS);
+  assert.deepEqual(texts.slice(-2), [`Message ${lines.length - 1}`, 'A live message'], 'the held line comes after the rebuilt ones');
+  k.publish(t);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].items.length, feedLib.MAX_ITEMS, 'a feed that fits a page event is sent whole');
 });
 
 test('the keeper refuses to start without what it needs, and does nothing for a tracker with no feed or no folder', () => {
