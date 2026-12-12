@@ -9,13 +9,14 @@
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
-//   phone-orb.png      an orb tapped: its Plain face in a sheet with a box to message it, which takes the focus and
-//                      gives it back on Escape
+//   phone-orb.png      an orb tapped: the newest part of its Plain feed in a sheet (PF1: a long history, its plan at 4
+//                      of 7, a workflow running, an agent done, the step it is on), scrolled to its newest line, with a
+//                      box to message it, which takes the focus and gives it back on Escape
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
 //   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
 //                      his name in his colour under it
-//   phone-theirs.png   Brady's orb tapped: its sheet names him in his colour too
+//   phone-theirs.png   Brady's orb tapped: its sheet names him in his colour too, its feed made from its public view
 // Every orb's drop is its own glass colour (lib/orb-identity.js); a teammate's orb carries its owner's name.
 // The state is lib/phone-server.js phoneState from made-up orbs, lines and chat. The page gets it from the harness's
 // own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
@@ -27,6 +28,7 @@ const { phoneState } = require('../../../lib/phone-server');
 const asks = require('../../../lib/asks');
 const computerRules = require('../../../lib/computer-rules');
 const computerTools = require('../../../lib/computer-tools');
+const FEED = require('../feed-sample');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
@@ -54,7 +56,8 @@ const { PALETTE } = require('../../../lib/orb-identity.js');
 // Brady's orb, in the colour his own computer gave it (his fifth open orb there). Sam's own orbs take the first slots, in
 // the order this computer hands them out.
 const brady = now => ({ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' },
-  color: PALETTE[4], number: 1, step: { n: 2, of: 6 }, sats: sats(2, 1, 0, 0), at: now - MINUTE });
+  color: PALETTE[4], number: 1, step: { n: 2, of: 6 }, sats: sats(2, 1, 0, 0), at: now - MINUTE,
+  doing: 'Writing the owner report', done: ['Pulled last week\'s jobs and payments.', 'Matched each payment to its job.'] });
 
 // Three of Sam's Fable orbs, each its own colour, two that nothing named yet called by their number, beside Brady's.
 function sameState(now) {
@@ -95,7 +98,7 @@ function boardState(now, waiting = false) {
     space: 'restomo', view: 'everyone', models,
     own: [
       { id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, color: PALETTE[0], number: 1, workspace: 'restomo', state: 'working', step: { n: 3, of: 7 },
-        doing: 'Reading the room sizes', done: ['Added the rooms'], sats: sats(1, 0, 1, 1), tokens: 48210, minutes: 6, at: now - MINUTE },
+        doing: 'Reading the room sizes', done: ['Added the rooms'], sats: sats(1, 0, 1, 1), tokens: 48210, minutes: 6, at: now - MINUTE, feed: FEED.HISTORY },
       { id: 'o2', name: 'Calendar: sync button', model: { id: 'opus', name: 'Opus' }, color: PALETTE[1], number: 1, workspace: 'restomo', state: 'done', done: ['Built the sync button'], at: now - 3 * MINUTE },
       { id: 'o3', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen Coder' }, color: PALETTE[2], number: 1, workspace: 'restomo', state: 'question', waiting: 'question',
         question: 'Which price column is the list price?', at: now - 2 * MINUTE },
@@ -141,7 +144,7 @@ const seedSeen = at => `new Promise(resolve => { const o = indexedDB.open('aidin
 
 // Words that must show whole: everything but an orb's name and count, a line's title and a sheet's title, which may end
 // in an ellipsis when they are long.
-const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .count, .plain .head, .plain .said, .plain li, .btn, '
+const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .fd-st, .plain .fd-sum, .plain .fd-q, .plain li, .btn, '
   + '.ask-said, .ask-to span, .ask-label span';
 
 // Runs in the page: overflow, words cut off, what the page says, the fonts in use, and whether every drop drew.
@@ -211,7 +214,8 @@ async function online(kit, how) {
   const answer = await shoot(kit, page, 'phone-answer.png');
   judge(kit, answer, ['Send', 'Cancel', 'Which price column is the list price?']);
   await page.js(`document.querySelector('[data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
-  const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Reading the room sizes', '1 agent and 1 shell running, 1 done', 'Close']);
+  const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Wire quantities to the room size', '4 of 7',
+    'Agent done:', '12 of 30', 'Run the tests', 'Close'], true);
   const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
   const approve = await asked(kit, page, how);
   // The computer goes away: the event stream breaks or the next look fails, and what the page last saw stays, dimmed.
@@ -248,12 +252,15 @@ async function asked(kit, page, how) {
   return [shot, screenAsk];
 }
 
-// A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from.
-async function sheet(kit, page, opener, file, words) {
+// A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from. With
+// a feed, the feed scrolls on its own and shows its newest line, and says no status word.
+async function sheet(kit, page, opener, file, words, feed = false) {
   await page.js(`document.querySelector('${opener}').click(); true`);
   await page.until(`document.activeElement !== null && document.activeElement.matches('.sheet [data-act="close"]')`);
   const r = await shoot(kit, page, file);
   judge(kit, r, words);
+  const f = feed ? await page.js("(() => { const p = document.querySelector('.sheet .plain'); return p ? { scrolls: p.scrollHeight > p.clientHeight + 1, end: p.scrollTop + p.clientHeight >= p.scrollHeight - 1, words: /It is working|It is done|Working\\.|Ready\\./.test(p.textContent) } : null; })()") : null;
+  if (feed && (!f || !f.scrolls || !f.end || f.words)) kit.fail(`${file}: the feed should scroll on its own, show its newest line and say no status word: ${JSON.stringify(f)}.`);
   await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
   await page.until(`!document.querySelector('.sheet') && document.activeElement !== null && document.activeElement.matches('${opener}')`);
   return r;
@@ -280,7 +287,7 @@ async function same(kit, how) {
   const labels = await page.js("[...document.querySelectorAll('.orb')].map(o => (o.querySelector('.owner') || {}).textContent || '')");
   if (JSON.stringify(labels) !== JSON.stringify(['', '', '', 'Brady'])) kit.fail('phone-same.png: only the teammate\'s orb should carry its owner\'s name: ' + JSON.stringify(labels));
   // Brady's orb opened: its sheet names him in his colour too.
-  const theirs = await sheet(kit, page, '[data-act="orb"][data-orb="3"]', 'phone-theirs.png', ['Owner report', 'Brady', 'Close']);
+  const theirs = await sheet(kit, page, '[data-act="orb"][data-orb="3"]', 'phone-theirs.png', ['Owner report', 'Brady', '2 of 6', 'Close']);
   await page.js(`document.querySelector('[data-act="orb"][data-orb="3"]').click(); true`);
   await page.until(`!!document.querySelector('.sheet .sheet-meta')`);
   const chip = await page.js("(() => { const o = document.querySelector('.sheet .sheet-meta .owner'); return o ? [o.textContent, getComputedStyle(o).color] : null; })()");

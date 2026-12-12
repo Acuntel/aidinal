@@ -15,6 +15,7 @@
 const SMALL = Object.freeze({ width: 230, height: 204 });
 // Each orb page its own colour and number (orb-states.js): the open square is Fable 2, the rectangle Sonnet 1.
 const { OWN_SCRIPT, ownOf } = require('./orb-states.js');
+const FEED = require('../feed-sample.js');
 // main.js: an open orb's window is its glass plus 70 wide and plus 100 high; the 540 square's glass is 518.
 const OPEN = Object.freeze({ width: 588, height: 618, glass: 518 });
 const RECT = Object.freeze({ width: 830, height: 530, glass: 760 });
@@ -106,6 +107,8 @@ async function listenOn(kit, surface, level, reduced) {
   const inject = [surface.hub ? hubShell() : kit.shell({ glass: surface.glass || 518 }), OWN_SCRIPT, micScript(trackOf(LEVELS[level])), ...(reduced ? [REDUCED_MOTION] : [])];
   const page = await kit.open({ path: surface.path, width: surface.width, height: surface.height, transparent: true, inject });
   await page.until(surface.ready);
+  // An open orb shows Plain, its feed's long history: a status after its start lets Plain show instead of the terminal.
+  if (surface.open) await page.js("window.__render.emit('status', { v: 2, state: 'idle', satellites: [], at: Date.now() + 600000 }); true");
   await page.wait(300);
   await page.js("window.__render.emit('listening', { on: true }); true");
   await page.wait(LISTEN_MS);
@@ -224,6 +227,7 @@ async function holdsOn(kit, spec) {
 
 // Other screens feed a page the same made-up microphone (plain.js drags the orb while a voice talks into it).
 module.exports = Object.assign(async function voice(kit) {
+  kit.route('GET /api/state', () => kit.state({ feed: FEED.HISTORY }));   // each orb's Plain feed, its long history (PF1)
   const holds = {};
   for (const spec of HOLDS) holds[spec.name] = await holdsOn(kit, spec);
   kit.write('holds.json', holds);

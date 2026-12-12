@@ -42,6 +42,17 @@ const QUESTION = Object.freeze([...DONE_TURNS, ...RUNNING_TURN.slice(0, -1), ste
 const FAILED = Object.freeze([...DONE_TURNS, ...RUNNING_TURN.slice(0, -1), step('bad', 'Ran the tests'),
   end('bad', 'Claude Code stopped unexpectedly with exit code 3.', '')]);
 
+/** The same turns, the last one finished with its summary. */
+const DONE = Object.freeze([...DONE_TURNS, ...RUNNING_TURN.slice(0, -1).map(i => (i.k === 'bg' ? Object.freeze({ ...i, state: 'done', n: i.of }) : i)),
+  step('ok', 'Ran the tests'), end('ok', 'The room quantities now come from the scan, and tax and the summary follow them.', '12 min · 64.9k tokens')]);
+
+/**
+ * The feed an orb in a given state shows: working, done, a question, failed, or for any other state the finished turns.
+ * @param {string} state
+ * @returns {object[]}
+ */
+const feedFor = state => ({ working: HISTORY, done: DONE, question: QUESTION, failed: FAILED }[state] || DONE_TURNS);
+
 /**
  * The event 'feed' carrying these items, as the status part sends it.
  * @param {object[]} items
@@ -56,4 +67,4 @@ const part = items => ({ v: 1, from: items.length ? items[0].id : '', items: [..
  */
 const emitFeed = items => `window.__render.emit('feed', ${JSON.stringify(part(items))}); true`;
 
-module.exports = { HISTORY, QUESTION, FAILED, part, emitFeed };
+module.exports = { HISTORY, QUESTION, FAILED, DONE, feedFor, part, emitFeed };

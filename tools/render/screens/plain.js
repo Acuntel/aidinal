@@ -1,8 +1,12 @@
 'use strict';
 // The orb's Plain face and its satellite drops, rendered hidden (see tools/render/harness.js). An open orb is a square
-// by default and a rectangle once a corner is dragged (SQ, 2026-12-11); the small orb stays a round drop.
+// by default and a rectangle once a corner is dragged (SQ, 2026-12-11); the small orb stays a round drop. Plain is the
+// feed (PF1, 2026-12-12): a history you can scroll, two finished turns with their summaries and a seven step update
+// running, its plan at 4 of 7, an agent done and a workflow at 12 of 30 (tools/render/feed-sample.js), the drop of the
+// orb's own water jiggling at its foot beside the step it is on, and no status words.
 //   plain-460.png, plain-540.png, plain-640.png  the open square in Plain while it works through a plan, at each size
 //   plain-rect.png, plain-least.png              the same in a wide rectangle (760 by 430) and the smallest glass (340 by 260)
+//   plain-scrolled.png                           scrolled back up the history, with Latest to bring it back
 //   plain-question.png, plain-failed.png        a question asked in words, and Claude Code ended, with Restart
 //   terminal-keys.png                            the real terminal, which opens by itself when Claude Code needs keys
 //   sats-open.png, sats-rect.png, sats-small.png 3 running, 2 done and 30 workflow drops round the open square, the
@@ -15,6 +19,7 @@
 // says for a moment (tell) fits whole in its line, open at 460 and under the small orb.
 const W = require('../../../lib/water');
 const VOICE = require('./voice');
+const FEED = require('../feed-sample');
 // The orb's own colour and number (lib/orb-identity.js): Fable 1, in the palette's first colour, its drops in it too.
 const { OWN_SCRIPT, ownOf } = require('./orb-states.js');
 const OWN = ownOf(0, 1);
@@ -52,33 +57,38 @@ function satellites() {
   ];
 }
 const withSats = status => ({ ...status, sats: { agents: { running: 23, done: 11 }, shells: COUNTS.shells }, satellites: satellites() });
-const STATE_EXTRAS = Object.freeze({ meter: METER, status: null, view: 'plain' });
+const STATE_EXTRAS = Object.freeze({ meter: METER, status: null, view: 'plain', feed: FEED.HISTORY });
+const STATUS_WORDS = /It is working|It is done|It is ready for you|It has a question for you|It stopped/;
 
 // Runs in the page: the status part's event, timed after this page started Claude Code, so Plain can show it.
 const emitStatus = status => `window.__render.emit('status', Object.assign(${JSON.stringify(status)}, { at: Date.now() + 600000 })); true`;
 
 // Runs in the page: every line of words on the face, as the rectangles it is drawn in, that leaves the face (the open
-// glass, its corners rounded), every line Plain cuts off at its bottom, and lines that overlap.
+// glass, its corners rounded), every line Plain cuts off at its bottom while it follows the newest line, and lines that
+// overlap. Plain scrolls, so a line of it counts only by what shows of it inside Plain.
 function wordsOutside() {
   const face = document.querySelector('#face').getBoundingClientRect(), round = parseFloat(getComputedStyle(document.querySelector('#face')).borderTopLeftRadius) || 0;
   const inFace = (x, y) => { const qx = Math.max(face.left + round - x, x - face.right + round, 0), qy = Math.max(face.top + round - y, y - face.bottom + round, 0);
     return x >= face.left - 0.5 && x <= face.right + 0.5 && y >= face.top - 0.5 && y <= face.bottom + 0.5 && Math.hypot(qx, qy) <= round + 0.5; };
-  const plain = document.querySelector('#plain').getBoundingClientRect(), out = [], cut = [], boxes = [];
+  const scroller = document.querySelector('#plain'), plain = scroller.getBoundingClientRect(), out = [], cut = [], boxes = [];
+  const following = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+  const within = (r, c) => ({ left: Math.max(r.left, c.left), right: Math.min(r.right, c.right), top: Math.max(r.top, c.top), bottom: Math.min(r.bottom, c.bottom) });
   let lines = 0;
   for (const root of document.querySelectorAll('#face .cap, #face .plainwrap, #face .foot, #face .say')) {
     if (!root.getClientRects().length || getComputedStyle(root).visibility === 'hidden') continue;
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      if (!n.textContent.trim() || getComputedStyle(n.parentElement).visibility === 'hidden') continue;
+      if (!n.textContent.trim() || getComputedStyle(n.parentElement).visibility === 'hidden' || n.parentElement.closest('[hidden]')) continue;
       const range = document.createRange(), host = n.parentElement, clip = getComputedStyle(host).overflow === 'hidden' ? host.getBoundingClientRect() : null;
+      const inPlain = Boolean(host.closest('#plain'));
       range.selectNodeContents(n);
       for (const r of range.getClientRects()) {
-        // A line cut with an ellipsis is drawn only inside its own box.
-        const b = clip ? { left: Math.max(r.left, clip.left), right: Math.min(r.right, clip.right), top: Math.max(r.top, clip.top), bottom: Math.min(r.bottom, clip.bottom) } : r;
+        // A line cut with an ellipsis is drawn only inside its own box, and a line of Plain only inside Plain.
+        const own = clip ? within(r, clip) : r, b = inPlain ? within(own, plain) : own;
         if (b.right <= b.left || b.bottom <= b.top) continue;
         lines++;
         if ([[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].some(([x, y]) => !inFace(x, y))) out.push(n.textContent.trim().slice(0, 40));
-        if (root.matches('.plainwrap') && host.closest('#plain') && b.bottom > plain.bottom + 0.5) cut.push(n.textContent.trim().slice(0, 40));
+        if (inPlain && following && own.bottom > plain.bottom + 0.5) cut.push(n.textContent.trim().slice(0, 40));
         if (!root.matches('.plainwrap')) boxes.push({ node: n, text: n.textContent.trim().slice(0, 24), b });
       }
     }
@@ -100,14 +110,48 @@ async function openWin(kit, w, extra = 0, inject = []) {
 }
 const openAt = (kit, size, extra, inject) => openWin(kit, openWindow(size), extra, inject);
 
+// Runs in the page: the feed as it shows. Its drop is read twice, 400 ms apart, to see it move.
+async function feedFacts() {
+  const el = document.querySelector('#plain'), now = el.querySelector('.fd-now'), drop = el.querySelector('.fd-drop'), pill = el.querySelector('.fd-latest');
+  const first = drop.width ? drop.toDataURL() : '';
+  await new Promise(done => setTimeout(done, 400));
+  return { text: el.textContent, lines: el.querySelectorAll('.fd > *').length, now: !now.hidden, doing: now.textContent, drop: drop.width,
+    moved: Boolean(first) && drop.toDataURL() !== first, pill: !pill.hidden, atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
+    scrolls: el.scrollHeight > el.clientHeight + 1, plans: el.querySelectorAll('.fd-plan').length, blocks: el.querySelectorAll('.fd-plan .fd-blocks i.on').length };
+}
+const FEED_FACTS = '(' + feedFacts.toString() + ')()';
+
+// What the feed must show: no status words; while it works, the drop at its foot moving beside the step it is on and
+// the newest line in view; when it has more than fits, a scroll and no Latest while it follows.
+function feedProblems(f, working) {
+  return [STATUS_WORDS.test(f.text) && 'a status word shows', f.lines < 10 && `only ${f.lines} lines in the feed`, !f.atEnd && 'it does not follow the newest line',
+    f.pill && 'Latest shows while it follows the newest line', working && !f.now && 'no drop while it works', working && !(f.drop > 0) && 'the drop is not drawn',
+    working && !f.moved && 'the drop does not move', working && f.doing !== 'Run the tests' && `the drop says ${JSON.stringify(f.doing)}`,
+    !working && f.now && 'the drop shows while it does not work'].filter(Boolean);
+}
+
 // One view of the open orb: its picture and whether every line sits inside the face, apart from every other.
-async function look(kit, page, name, want) {
+async function look(kit, page, name, want, working = false) {
   await page.wait(250);
-  const got = await page.js(CHECK), shot = await page.shot(name);
+  const got = await page.js(CHECK), shot = await page.shot(name), feed = want === 'plain' ? await page.js(FEED_FACTS) : null;
   const problems = [...got.out.map(t => 'outside the face: ' + t), ...got.cut.map(t => 'cut off: ' + t), ...got.overlap.map(t => 'overlapping: ' + t),
-    ...(got.boxOut ? ['the box leaves the face'] : []), ...(got.view === want ? [] : ['it shows ' + got.view + ', not ' + want]), ...(got.lines > 4 ? [] : ['only ' + got.lines + ' lines of words'])];
+    ...(got.boxOut ? ['the box leaves the face'] : []), ...(got.view === want ? [] : ['it shows ' + got.view + ', not ' + want]), ...(got.lines > 4 ? [] : ['only ' + got.lines + ' lines of words']),
+    ...(feed ? feedProblems(feed, working) : [])];
   if (problems.length) kit.fail(name + ': ' + problems.join('; ') + '.');
-  return { shot: shot.file, view: got.view, lines: got.lines, problems };
+  return { shot: shot.file, view: got.view, lines: got.lines, feed: feed ? { ...feed, text: feed.text.length } : null, problems };
+}
+
+// Scrolled back up the history: Latest shows, and pressing it brings the newest line back.
+async function scrolled(kit, page) {
+  await page.js("document.querySelector('#plain').scrollTop = 0; true");
+  await page.wait(300);
+  const shot = await page.shot('plain-scrolled.png');
+  const before = await page.js(FEED_FACTS);
+  await page.js("document.querySelector('.fd-latest').click(); true");
+  await page.wait(900);
+  const after = await page.js(FEED_FACTS);
+  if (!before.pill || before.atEnd || !after.atEnd || after.pill) kit.fail('Scrolled up, Latest did not show or did not bring the newest line back: ' + JSON.stringify({ before: [before.pill, before.atEnd], after: [after.pill, after.atEnd] }) + '.');
+  return { shot: shot.file, pill: before.pill, back: after.atEnd };
 }
 
 async function sizes(kit) {
@@ -115,14 +159,14 @@ async function sizes(kit) {
   for (const size of SIZES) {
     const page = await openAt(kit, size);
     await page.js(emitStatus(WORKING));
-    out.push({ size, ...(await look(kit, page, 'plain-' + size + '.png', 'plain')) });
-    if (size === 540) out.push(...(await states(kit, page)));
+    out.push({ size, ...(await look(kit, page, 'plain-' + size + '.png', 'plain', true)) });
+    if (size === 540) out.push({ scrolled: await scrolled(kit, page) }, ...(await states(kit, page)));
     page.close();
   }
   for (const [name, w] of [['rect', RECT], ['least', LEAST]]) {
     const page = await openWin(kit, w);
     await page.js(emitStatus(WORKING));
-    out.push({ size: w.box.w + ' by ' + w.box.h, ...(await look(kit, page, 'plain-' + name + '.png', 'plain')) });
+    out.push({ size: w.box.w + ' by ' + w.box.h, ...(await look(kit, page, 'plain-' + name + '.png', 'plain', true)) });
     page.close();
   }
   return out;
@@ -131,12 +175,14 @@ async function sizes(kit) {
 async function states(kit, page) {
   const shots = [];
   await page.js(emitStatus(QUESTION));
+  await page.js(FEED.emitFeed(FEED.QUESTION));
   shots.push({ state: 'question', ...(await look(kit, page, 'plain-question.png', 'plain')) });
   await page.js(emitStatus(KEYS));
   await page.js('term.write(' + JSON.stringify(KEYS_SCREEN) + '); true');
   shots.push({ state: 'keys', ...(await look(kit, page, 'terminal-keys.png', 'terminal')) });
   // Claude Code ends: the terminal shows where it ended; back in Plain the failure is a sentence with Restart.
   await page.js(emitStatus(FAILED));
+  await page.js(FEED.emitFeed(FEED.FAILED));
   await page.js("window.__render.emit('termExit'); true");
   const ended = await page.js("document.body.classList.contains('plain') ? 'plain' : 'terminal'");
   if (ended !== 'terminal') kit.fail('After Claude Code ended, the orb showed ' + ended + ', not its terminal.');

@@ -164,7 +164,7 @@ async function planTurn(h, rec) {
   const { step, done } = t.status;
   h.assert(step && step.n === 1 && step.of === 3, `The step is ${JSON.stringify(step)}, not 1 of 3.`);
   h.assert(done.includes('Step 1.'), `The done list is ${JSON.stringify(done)}, without Step 1.`);
-  await plainShows(h, rec, ['Step 1 of 3', ...done.slice(-2)], 'Plain to show the step and the done list');
+  await plainShows(h, rec, ['Smoke plain run', '1 of 3'], 'Plain\'s feed to show what was asked and the plan at 1 of 3');
   h.note(`The box sent its words with Enter. Plain showed ${[...heads].filter(Boolean).map(x => JSON.stringify(x)).join(', ')} and then Step 1 of 3 with: ${done.join(' ')}`);
 }
 
@@ -418,7 +418,7 @@ async function byHandViews(h, rec, write) {
     ...['1', '2', '3'].map(id => ({ e: 'task', plan: { op: 'create', taskId: id, subject: `Step ${id}` } })), { e: 'task', plan: { op: 'complete', taskId: '1', subject: 'Step 1' } },
     { e: 'pre', id: 'toolu_p14a', tool: 'Bash', say: 'Run the tests' }, { e: 'post', id: 'toolu_p14a', tool: 'Bash', ok: true }, { e: 'stop', session: SESSION, did: ['Ran the tests.'] }]);
   await viewIs(h, rec, 'plain', 'Plain once the first hook line came');
-  await plainShows(h, rec, ['Step 1 of 3', 'Step 1.'], 'Plain to show the step and the done list');
+  await plainShows(h, rec, ['Smoke plain run', 'Step 2', '1 of 3', 'Ran the tests'], 'Plain\'s feed to show what was asked, the plan on Step 2 at 1 of 3 and the step');
   const waits = [
     { why: 'keys', lines: [{ e: 'notify', kind: 'permission_prompt' }], after: [{ e: 'pre', id: 'toolu_p14k', tool: 'Bash', say: 'Deploy the site' }, { e: 'post', id: 'toolu_p14k', tool: 'Bash', ok: true }] },
     { why: 'a picker', lines: [{ e: 'pre', id: 'toolu_p14q', tool: 'AskUserQuestion', ask: 'Which way should the summary go?', options: ['Up', 'Down'] }], after: [{ e: 'post', id: 'toolu_p14q', tool: 'AskUserQuestion', ok: true }] },
@@ -430,7 +430,7 @@ async function byHandViews(h, rec, write) {
     write([...w.after, { e: 'stop', session: SESSION }]);
     await viewIs(h, rec, 'plain', `Plain once ${w.why} was dealt with`);
   }
-  h.note('Hook lines by hand: Plain showed Step 1 of 3 and its done list; keys, a picker and a sign-in each turned the face to the terminal, and Plain came back.');
+  h.note('Hook lines by hand: Plain\'s feed showed what was asked, the plan at 1 of 3 and its step; keys, a picker and a sign-in each turned the face to the terminal, and Plain came back.');
 }
 
 // A start the shell made by itself, by hand: views.started names a start this page did not make, as the views part does
