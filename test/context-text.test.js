@@ -33,6 +33,42 @@ test('a name such as password or api_key hides the value after it, unless the va
   }
 });
 
+test('a password in a link, a bearer token, and a value alone on its line after a secret\'s name are hidden', () => {
+  const PW = `Sup3r${'S3cret'}Pw`;
+  const BEARER = `abc123${'def456'}ghi789`;
+  const M = T.MASK;
+  const cases = [
+    [`DATABASE_URL=postgres://admin:${PW}@example.com:5432/app`, `DATABASE_URL=postgres://admin:${M}@example.com:5432/app`],
+    [`redis://:${PW}@example.com:6379`, `redis://:${M}@example.com:6379`],
+    [`git clone https://pat:${PW}@example.com/repo.git`, `git clone https://pat:${M}@example.com/repo.git`],
+    [`Authorization: Bearer ${BEARER}`, `Authorization: Bearer ${M}`],
+    [`curl -H "Authorization: Bearer ${BEARER}" https://example.com`, `curl -H "Authorization: Bearer ${M}" https://example.com`],
+    ['password: correcthorsebattery', `password: ${M}`],
+    ['  db_password: "correcthorse",', `  db_password: "${M}",`],
+    ['SECRET=abcdefghij', `SECRET=${M}`],
+    ['export API_TOKEN=\'lettersonly\'', `export API_TOKEN='${M}'`],
+    ['- client_secret: plainlettersonly', `- client_secret: ${M}`],
+  ];
+  for (const [line, want] of cases) assert.equal(T.maskLine(line).text, want, line);
+});
+
+test('links, tokens and names that only point at a secret stay as they are', () => {
+  for (const plain of ['Open https://example.com:8080/path for the docs.', `postgres://pat:${'$'}{DB_PASSWORD}@example.com/app`, 'Basic authentication is off.',
+    'Bearer tokens expire after an hour.', 'password: required', 'const password = readPassword();', 'apiKey: process.env.API_KEY',
+    'The password: never written here.']) {
+    assert.deepEqual(T.maskLine(plain), { text: plain, hidden: false }, plain);
+  }
+});
+
+test('a path whose folders are words and numbers stays, while a key with slashes in it is still hidden', () => {
+  for (const line of ['See ~/dev/restomo-wt/lane2/src/components/Estimate.tsx for it.', 'Built in C:/Work/x86_64-pc-windows-msvc/release/build2/out.',
+    'Memory is in ~/.claude/projects/C--Users-example-dev-some-long-project-name-2026/memory.']) {
+    assert.deepEqual(T.maskLine(line), { text: line, hidden: false }, line);
+  }
+  const slashed = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/');
+  assert.equal(T.maskLine(`secret key ${slashed}`).text, `secret key ${T.MASK}`);
+});
+
 test('plain words, emails, paths, dates and short ids stay as they are', () => {
   for (const line of ['# Who I am and what we are building', 'Mail noreply@anthropic.com or pat@example.com.', 'The file is in C:\\Work\\notes\\plan.md.',
     'Shipped on 2026-12-11 as a976964.', 'Use 20241201123456_add_estimates_table for the migration.', '']) {
