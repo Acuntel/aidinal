@@ -46,7 +46,7 @@ test('the listener binds 127.0.0.1 only, on the port it is given (0 picks a free
   assert.equal(server.port(), port);
 });
 
-test('every path off the list answers 404, and there is no approve route of any kind', async t => {
+test('every path off the list answers 404, and approving goes only through an ask\'s own route', async t => {
   const ctx = phoneCtx(t);
   const { server, port } = await startServer(t, ctx);
   const { cookie } = await pairPhone(ctx, port);
@@ -62,6 +62,7 @@ test('every path off the list answers 404, and there is no approve route of any 
   assert.ok(server.routes().length >= 15);
   assert.ok(server.routes().every(r => !/approve/i.test(r.path)), JSON.stringify(server.routes()));
   assert.deepEqual(ROUTES.map(r => `${r.method} ${r.path}`).filter(r => /approve/i.test(r)), []);
+  assert.deepEqual(ROUTES.map(r => `${r.method} ${r.path}`).filter(r => /asks/.test(r)), ['POST /api/phone/asks/<id>']);
 });
 
 test('each route on the list answers, the shell files without a cookie and every /api route but pairing only with one', async t => {
@@ -193,14 +194,15 @@ test('a body over 16 KB is refused with 413', async t => {
 
 // ---------- the state ----------
 
-test('the state has orbs with their counts, the spaces, Needs you and the chat, and nothing else', async t => {
+test('the state has orbs with their counts, the spaces, the asks, Needs you and the chat, and nothing else', async t => {
   const ctx = phoneCtx(t);
   restomoOrbs(ctx);
   addTeammates(ctx);
   const { port } = await startServer(t, ctx);
   const { cookie } = await pairPhone(ctx, port);
   const s = (await ask(port, { path: '/api/phone/state', cookie })).json;
-  assert.deepEqual(Object.keys(s).sort(), ['at', 'busy', 'chat', 'main', 'needs', 'orbs', 'person', 'queued', 'space', 'spaces', 'v'].sort());
+  assert.deepEqual(Object.keys(s).sort(), ['asks', 'at', 'busy', 'chat', 'main', 'needs', 'orbs', 'person', 'queued', 'space', 'spaces', 'v'].sort());
+  assert.deepEqual(s.asks, [], 'no ask waits while the part has none');
   assert.deepEqual(s.spaces, [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }]);
   assert.equal(s.space, 'restomo');
   assert.deepEqual(s.person, { id: 'sam', name: 'Sam', color: '#8ccbff' });
@@ -411,7 +413,7 @@ test('Needs you on the phone: what each line may do there, and a picker question
   assert.ok(s.needs.every(l => !l.buttons.some(b => /approve|go-ahead|open|switch|suggest|see/.test(b))));
 });
 
-test('Needs actions are limited to what the phone may do, and approving stays on the computer', async t => {
+test('Needs actions are limited to what the phone may do, and no Needs line approves anything', async t => {
   const ctx = phoneCtx(t);
   const ids = addLines(ctx);
   const { port } = await startServer(t, ctx);
@@ -737,7 +739,8 @@ test('the phone part adds ctx.phone and its settings; in the self-check it liste
   for (const fn of ['listen', 'close', 'url', 'newCode', 'devices', 'revoke']) assert.equal(typeof ctx.phone[fn], 'function', fn);
   const section = settingsModel.of(ctx).sections().find(s => s.id === 'phone');
   assert.ok(section, 'a Phone section in the settings');
-  assert.deepEqual(section.rows.slice(0, 3).map(r => [r.key, r.kind]), [['phone.enabled', 'toggle'], ['phone.address', 'shown'], ['phone.pair', 'button']]);
+  assert.deepEqual(section.rows.slice(0, 2).map(r => [r.key, r.kind]), [['phone.connect', 'shown'], ['phone.pair', 'button']]);
+  assert.equal(typeof ctx.asks.list, 'function', 'the asks waiting for Approve, for the phone');
   const { port } = await ctx.phone.listen({ port: 0 });
   t.after(() => ctx.phone.close());
   await settingsModel.of(ctx).set('phone.pair', true);

@@ -45,7 +45,7 @@ const neverFunnel = calls => calls.forEach(args => assert.ok(!args.some(a => /fu
 // ---------- reading Tailscale ----------
 
 test('status reads the recorded output: running, the MagicDNS name without its trailing dot, and whether certificates are on', async () => {
-  assert.deepEqual(await T.status(recorded({ 'status --json': ok(STATUS) }).exec), { running: true, dnsName: DNS, certsOn: true, problem: '' });
+  assert.deepEqual(await T.status(recorded({ 'status --json': ok(STATUS) }).exec), { running: true, dnsName: DNS, certsOn: true, phones: 0, problem: '' });
   const none = await T.status(recorded({ 'status --json': ok(NO_CERTS) }).exec);
   assert.deepEqual([none.running, none.dnsName, none.certsOn], [true, DNS, false], 'CertDomains null means no certificates');
   assert.equal((await T.status(recorded({ 'status --json': ok(STOPPED) }).exec)).running, false);

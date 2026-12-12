@@ -37,6 +37,8 @@
   const GROUP_IDS = GROUPS.map(g => g.id);
   const FALLBACK_GROUP = 'preferences';
   const STEPS = Object.freeze({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 });
+  const QR_PATH = /^(?:M\d{1,3} \d{1,3}h\d{1,3}v1h-\d{1,3}z){0,4000}$/;
+  const QR_BOX_MAX = 120;
 
   const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const has = (table, key) => isPlain(table) && Object.prototype.hasOwnProperty.call(table, key);
@@ -79,8 +81,19 @@
       + `aria-labelledby="${id}"${tie}${said ? ' aria-invalid="true"' : ''} data-key="${esc(row.key)}"${off(row)}>`;
   }
 
+  // An address as a QR code, drawn from the path the model made (lib/settings-model.js), with the address under it.
+  // A code that is not plainly a path and a box is left out; the address still shows.
+  function qrHtml(row) {
+    const c = isPlain(row.code) ? row.code : null;
+    const good = c && Number.isInteger(c.box) && c.box > 0 && c.box <= QR_BOX_MAX && typeof c.d === 'string' && QR_PATH.test(c.d);
+    const svg = good ? `<svg class="qr" viewBox="0 0 ${c.box} ${c.box}" role="img" aria-label="A QR code of ${esc(row.value)}" shape-rendering="crispEdges">`
+      + `<rect width="${c.box}" height="${c.box}" fill="#f2f6f3"/><path d="${c.d}" fill="#0b120f"/></svg>` : '';
+    return `<div class="qr-wrap">${svg}<span class="qr-address">${esc(row.value)}</span></div>`;
+  }
+
   function controlHtml(row, id, said) {
     const tie = said ? ` aria-describedby="${reasonId(row.key)}"` : '';
+    if (row.kind === 'qr') return qrHtml(row);
     if (row.kind === 'toggle') return toggleHtml(row, id, tie);
     if (row.kind === 'slider') return sliderHtml(row, id, tie);
     if (row.kind === 'choice') return choiceHtml(row, id, tie);
