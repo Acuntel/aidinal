@@ -83,6 +83,9 @@ async function shoot(kit, spec) {
   const page = await kit.open({ path: '/hub?test', width: SIDE, height: SIDE, transparent: true, inject: [shellScript(spec.state)] });
   await page.until(`document.querySelectorAll('#needs .line').length === ${spec.state.needs.length} && document.querySelector('#water').width > 0`);
   await page.wait(SETTLE_MS);
+  // Approve wakes a moment after its line shows (hub.html WAKE_MS); the picture is of it awake, as the person meets it.
+  await page.until("[...document.querySelectorAll('#needs button[data-b=\"approve\"]')].every(b => !b.disabled)");
+  await page.wait(SETTLE_MS);
   const seen = await page.js('(' + looked.toString() + ')()');
   const shot = await page.shot(spec.file);
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
