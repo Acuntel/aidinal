@@ -120,6 +120,23 @@ test('an empty brief.txt prints nothing and says nothing; a block at the cap is 
   assert.equal((await prompt(dirs)).out, wide, 'the cap counts characters, not bytes');
 });
 
+test('the main orb\'s own steps keep the feed\'s words: a hubctl.js call by what it did, a workflow by its name', async () => {
+  const dirs = mainSetup();
+  fs.writeFileSync(briefFile(dirs), BRIEF);
+  assert.equal((await prompt(dirs, 'Tell Fable 2 to fix the totals')).out, BRIEF);
+  const told = { command: 'node "D:/apps/aidinal/hubctl.js" tell "Fable 2" "Fix the totals."', description: 'Tell Fable 2 to fix the totals' };
+  for (const [word, event] of [['pre', 'PreToolUse'], ['post', 'PostToolUse']]) {
+    const r = await run(word, base(event, dirs, { tool_name: 'Bash', tool_use_id: 'toolu_h1', tool_input: told, tool_response: { stdout: 'Told Fable 2.', stderr: '' } }), dirs.env);
+    assert.deepEqual([r.code, r.out, r.err], [0, '', ''], word);
+  }
+  const wf = { tool_name: 'Workflow', tool_use_id: 'toolu_w1', tool_input: { script: '// x\n' }, tool_response: { runId: 'wf_1', taskId: 'w1', status: 'async_launched', workflowName: 'restomo-update' } };
+  assert.equal((await run('post', base('PostToolUse', dirs, wf), dirs.env)).code, 0);
+  const said = lines(dirs).filter(l => l.e === 'pre' || l.e === 'post').map(l => [l.e, l.tool, l.say]);
+  assert.deepEqual(said, [['pre', 'Bash', 'Told Fable 2'], ['post', 'Bash', 'Told Fable 2'], ['post', 'Workflow', 'Running a workflow: Restomo update']]);
+  assert.ok(!JSON.stringify(lines(dirs)).includes('Fix the totals.'), 'the message itself is never written');
+  assert.equal((await prompt(dirs, 'And now?')).out, '', 'the brief is not printed again for the steps between');
+});
+
 test('hook.js run as its own process prints the main orb\'s brief at the prompt', LONG, async () => {
   const dirs = mainSetup();
   fs.writeFileSync(briefFile(dirs), BRIEF);
