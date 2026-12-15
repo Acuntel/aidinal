@@ -37,7 +37,7 @@
   const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   const esc = v => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, c => ESC[c]);
   const isItem = i => isObj(i) && typeof i.id === 'string' && i.id !== '' && typeof i.k === 'string';
-  const dotOf = d => (['ok', 'bad', 'run'].includes(d) ? d : 'ok');
+  const dotOf = d => (['ok', 'bad', 'run', 'stop'].includes(d) ? d : 'ok');
   const stateDot = st => (st === RUNNING ? 'run' : st === 'done' ? 'ok' : 'bad');
 
   // ---------- one item ----------
@@ -118,14 +118,36 @@
   }
 
   /**
-   * The step the feed is on now: its newest running step and its words, or null.
+   * The step the feed is on now: its newest step running in the foreground and its words, or null. A command left
+   * running in the background (bg) stays in its own place and never speaks for the drop.
    * @param {object[]} items
    * @returns {{id: string, words: string}|null}
    */
   function nowOf(items) {
     const all = list(items);
-    for (let i = all.length - 1; i >= 0; i -= 1) if (isItem(all[i]) && all[i].k === 'step' && all[i].dot === 'run') return { id: all[i].id, words: str(all[i].text) };
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      const x = all[i];
+      if (!isItem(x)) continue;
+      if (x.k === 'end') return null;
+      if (x.k === 'step' && x.dot === 'run' && x.bg !== true) return { id: x.id, words: str(x.text) };
+    }
     return null;
+  }
+
+  /**
+   * Whether the newest turn is still open: its you line came after the last end line (every turn starts on one, with no
+   * words when Covort typed it). With no turn known it counts as open.
+   * @param {object[]} items
+   * @returns {boolean}
+   */
+  function turnOpen(items) {
+    const all = list(items);
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      if (!isItem(all[i])) continue;
+      if (all[i].k === 'end') return false;
+      if (all[i].k === 'you') return true;
+    }
+    return true;
   }
 
   // Words of a public status that read as plain words: no path, no file, no code mark.
@@ -157,7 +179,10 @@
     const asked = str(s.question) && (s.waiting === 'question' || s.state === 'question')
       ? [{ id: 'q', t: 0, k: 'ask', text: s.question, options: list(s.options).filter(o => typeof o === 'string'), open: true }] : [];
     const failed = str(s.mainFailed) || (s.state === 'failed' ? str(s.failed) : '');
-    return [...done, ...step, ...workItems(s.satellites), ...doing, ...asked, ...(failed ? [{ id: 'f', t: 0, k: 'end', dot: 'bad', text: failed, meta: '' }] : [])];
+    // The turn's summary (lib/status.js publicView keeps it plain); one that still holds a path or code mark stays out.
+    const summary = str(s.summary).replace(/\s+/g, ' ').trim(), said = summary && !/[\\/`{}<>]/.test(summary) ? summary : '';
+    return [...done, ...step, ...workItems(s.satellites), ...doing, ...asked, ...(said ? [{ id: 'sum', t: 0, k: 'end', dot: 'ok', text: said, meta: '' }] : []),
+      ...(failed ? [{ id: 'f', t: 0, k: 'end', dot: 'bad', text: failed, meta: '' }] : [])];
   }
 
   /**
@@ -210,7 +235,7 @@
 
   const STYLE_ID = 'fd-style';
   const STYLE = [
-    '.fd{display:flex;flex-direction:column;max-width:74ch}',
+    '.fd{display:flex;flex-direction:column;max-width:74ch;container:fd / inline-size}',
     '.fd p{margin:0}',
     '.fd-faded{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px);mask-image:linear-gradient(to bottom,transparent 0,#000 18px)}',
     '.fd-empty{margin:6px 0 0;color:#8fa59a}',
@@ -221,6 +246,7 @@
     '.fd-st.ok::before,.fd-bg.ok::before{background:#c2efd0}',
     '.fd-st.bad::before,.fd-bg.bad::before{background:#ff8a1f}',
     '.fd-st.run::before,.fd-bg.run::before{border:1.5px solid #c2efd0}',
+    '.fd-st.stop::before{background:#6f8f80}',
     '.fd-st.bad{color:#ffc79a}',
     '.fd-plan,.fd-bg{display:flex;align-items:center;gap:5px;min-width:0}',
     '.fd-plan{margin:5px 0 4px;color:#d5e0d9;font-size:calc(12px * var(--k, 1))}',
@@ -228,8 +254,10 @@
     '.fd-kind{flex:none;color:#9fb4ac}',
     '.fd-bg .fd-label{color:#d5e0d9}',
     '.fd-blocks{flex:none;display:flex;gap:2px;margin-left:auto;padding-left:8px}',
-    '.fd-blocks i{width:8px;height:6px;border-radius:1.5px;background:#26332e;box-shadow:inset 0 0 0 1px #34463e}',
+    '.fd-blocks i{width:8px;height:6px;border-radius:1.5px;background:#26332e;box-shadow:inset 0 0 0 1px #4a5f55}',
     '.fd-blocks i.on{background:#c2efd0;box-shadow:none}',
+    // A narrow feed (the smallest glass, a phone) draws its blocks smaller, so a plan's or a workflow's name keeps its room.
+    '@container fd (max-width: 420px){.fd-blocks i{width:4px;border-radius:1px}.fd-blocks{gap:1.5px;padding-left:6px}}',
     '.fd-num,.fd-meta{flex:none;font-family:Consolas,monospace;font-size:calc(10.5px * var(--k, 1));color:#9fb4ac;font-variant-numeric:tabular-nums}',
     '.fd-ask{margin:6px 0 4px;color:#d5e0d9}',
     '.fd-ask.open .fd-q{color:#ff8a1f}',
@@ -242,6 +270,7 @@
     '.fd-again{margin:8px 0 4px !important}',
     '.fd-restart{padding:3px 12px 4px;border-radius:11px;border:1px solid #3b5346;background:#1e3028;color:#eef2ed;font:inherit;cursor:pointer}',
     '.fd-restart:hover{border-color:#fff}',
+    '.fd-restart:focus-visible,.fd-latest:focus-visible{outline:2px solid #c2efd0;outline-offset:2px}',
     '.fd-now{display:flex;align-items:center;gap:6px;margin:3px 0 1px;min-height:22px;color:#b8c8bf;font-size:calc(12px * var(--k, 1))}',
     '.fd-now[hidden]{display:none}',
     '.fd-drop{flex:none;width:22px;height:22px;margin-left:-3px}',
@@ -286,14 +315,15 @@
     const edge = () => { if (el.classList) el.classList.toggle('fd-faded', el.scrollTop > 2); };
     el.addEventListener('scroll', () => { follow = atEnd(el); pill.hidden = follow; edge(); });
     pill.addEventListener('click', () => { follow = true; el.scrollTo({ top: el.scrollHeight, behavior: o.still() ? 'auto' : 'smooth' }); });
+    // The drop shows while the orb works on an open turn: a background command alone keeps the orb working, not the drop.
     function draw(state) {
       const s = isObj(state) ? state : {};
-      const now = s.working === true ? nowOf(items) : null;
+      const working = s.working === true && turnOpen(items), now = working ? nowOf(items) : null;
       const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty });
       const keep = follow;
       if (html !== shown) { box.innerHTML = html; shown = html; }
-      nowEl.hidden = s.working !== true; doing.textContent = now ? now.words : '';
-      loader.set(s.working === true && s.visible === true);
+      nowEl.hidden = !working; doing.textContent = now ? now.words : '';
+      loader.set(working && s.visible === true);
       if (keep) el.scrollTop = el.scrollHeight;
       pill.hidden = keep || atEnd(el);
       edge();
@@ -301,5 +331,5 @@
     return { take: part => { items = merge(items, part); }, set: all => { items = merge([], list(all)); }, draw, items: () => items };
   }
 
-  return Object.freeze({ render, merge, nowOf, fromStatus, atEnd, createLoader, createView, style, esc, STYLE, WORDS, BLOCKS_MOST });
+  return Object.freeze({ render, merge, nowOf, turnOpen, fromStatus, atEnd, createLoader, createView, style, esc, STYLE, WORDS, BLOCKS_MOST });
 }));

@@ -67,9 +67,34 @@ test('merge puts a newer part in from where it starts, keeps running work in pla
 });
 
 test('nowOf gives the newest running step and its words', () => {
-  assert.deepEqual(FEED.nowOf(ITEMS), { id: 's3', words: 'Run the tests' });
+  assert.deepEqual(FEED.nowOf(ITEMS.slice(0, 7)), { id: 's3', words: 'Run the tests' });
+  assert.equal(FEED.nowOf(ITEMS), null, 'nothing after the turn ended');
   assert.equal(FEED.nowOf(ITEMS.slice(0, 2)), null);
   assert.equal(FEED.nowOf(null), null);
+});
+
+test('a command left running in the background never speaks for the drop, and the drop shows only in an open turn', () => {
+  const bg = { id: 'sb', t: 2, k: 'step', dot: 'run', text: 'Starting the dev server', bg: true };
+  const ended = [{ id: 'y1', t: 1, k: 'you', text: 'Start it' }, bg, { id: 'e1', t: 3, k: 'end', dot: 'ok', text: 'Started it.', meta: '' }];
+  assert.equal(FEED.nowOf(ended), null);
+  assert.equal(FEED.turnOpen(ended), false, 'after the summary the drop stays away, though the server keeps the orb working');
+  const next = [...ended, { id: 'y2', t: 4, k: 'you', text: '' }];
+  assert.equal(FEED.turnOpen(next), true, 'a turn Covort started, with no words, is open');
+  assert.equal(FEED.nowOf(next), null, 'thinking between tools, the drop says nothing old');
+  assert.match(FEED.render({ items: next, mine: true }), /<p class="fd-st run">Starting the dev server<\/p>/, 'the background step stays in its place');
+  assert.equal(FEED.turnOpen([]), true, 'with nothing known, a working orb shows its drop');
+});
+
+test('a step the person stopped has a quiet dot of its own', () => {
+  assert.equal(FEED.render({ items: [{ id: 's', k: 'step', dot: 'stop', text: 'Stopped reading a file' }] }), '<p class="fd-st stop">Stopped reading a file</p>');
+  assert.match(FEED.STYLE, /\.fd-st\.stop::before\{background:#[0-9a-f]{6}\}/);
+});
+
+test('the feed\'s own buttons show a ring when the keyboard reaches them, and an empty block still reads against the glass', () => {
+  assert.match(FEED.STYLE, /\.fd-latest:focus-visible[^}]*outline:2px solid #c2efd0/);
+  assert.match(FEED.STYLE, /\.fd-restart:focus-visible[^}]*outline:2px solid #c2efd0/);
+  assert.match(FEED.STYLE, /\.fd-blocks i\{[^}]*inset 0 0 0 1px #4a5f55/);
+  assert.match(FEED.STYLE, /@container fd \(max-width: ?\d+px\)\{\.fd-blocks i\{width:\d+px/, 'a narrow feed draws smaller blocks, so a name keeps its room');
 });
 
 test('fromStatus makes a teammate\'s feed from the public status alone, with no path, no code and none of their words', () => {
@@ -91,6 +116,10 @@ test('fromStatus makes a teammate\'s feed from the public status alone, with no 
   const named = FEED.fromStatus({ state: 'working', satellites: [{ kind: 'workflow', state: 'running', say: 'Running a workflow: Restomo update' },
     { kind: 'workflow', state: 'done', say: 'Running a workflow: Monday report' }] });
   assert.deepEqual(named.map(i => [i.k, i.label || i.text]), [['step', 'Workflow done: Monday report'], ['bg', 'Restomo update']], 'a workflow is labelled by its name');
+  const summed = FEED.fromStatus({ state: 'done', done: ['Moved tax.'], summary: 'Tax now sits under overhead and profit on the summary row.' });
+  assert.deepEqual(summed.map(i => [i.k, i.dot, i.text]), [['step', 'ok', 'Moved tax.'], ['end', 'ok', 'Tax now sits under overhead and profit on the summary row.']],
+    'a teammate sees the turn\'s summary at its end');
+  assert.deepEqual(FEED.fromStatus({ state: 'done', summary: 'Edited C:/x/tax.js today.' }), [], 'a summary with a path does not show');
 });
 
 test('atEnd says whether a scrolled box shows its newest line', () => {

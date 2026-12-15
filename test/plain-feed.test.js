@@ -37,11 +37,11 @@ test('a turn: what you asked, a run of reads folded and counted, a command in th
   ];
   const mid = play(lines);
   assert.deepEqual(kinds(mid.feed), ['you', 'step', 'step', 'step']);
-  assert.deepEqual(steps(mid.feed), [['ok', 'Read 3 files'], ['ok', 'Edited the estimate table'], ['run', 'Run the tests']], 'the running step says what it does now');
-  assert.deepEqual(F.now(mid.feed), { id: mid.feed.items[3].id, words: 'Run the tests' });
+  assert.deepEqual(steps(mid.feed), [['ok', 'Read 3 files'], ['ok', 'Edited the estimate table'], ['run', 'Running the tests']], 'the running step says what it does now');
+  assert.deepEqual(F.now(mid.feed), { id: mid.feed.items[3].id, words: 'Running the tests' });
   const stop = { t: at(60000), e: 'stop', did: [] };
   const end = play([{ t: at(), e: 'post', id: 'b1', tool: 'Bash', ok: true }, stop], mid);
-  assert.deepEqual(steps(end.feed).slice(-1), [['ok', 'Ran the tests']]);
+  assert.deepEqual(steps(end.feed), [['ok', 'Read 3 files · Edited the estimate table · Ran the tests']], 'a finished turn folds its steps into one counted line');
   const last = wire(end.feed).slice(-1)[0];
   assert.equal(last.k, 'end');
   assert.equal(last.text, '', 'no summary until its line comes');
@@ -66,7 +66,97 @@ test('a step that failed is an orange dot of its own, and a run it was in keeps 
     { t: at(), e: 'pre', id: 'b1', tool: 'Bash', say: 'Run the tests' }, { t: at(), e: 'fail', id: 'b1', tool: 'Bash', ok: false },
   ];
   const { feed } = play(lines);
-  assert.deepEqual(steps(feed), [['ok', 'Read a file'], ['bad', 'Read a file'], ['bad', 'Ran the tests']]);
+  assert.deepEqual(steps(feed), [['ok', 'Read a file'], ['bad', 'Could not read a file'], ['bad', 'Could not run the tests']]);
+  const ended = play([{ t: at(), e: 'stop' }], { feed, status: play(lines).status });
+  assert.deepEqual(steps(ended.feed), [['ok', 'Read a file'], ['bad', 'Could not read a file'], ['bad', 'Could not run the tests']], 'failed lines stay their own');
+});
+
+test('a step that was not allowed says so, and one the person stopped has a quiet dot, never words saying it happened', () => {
+  clock = 0;
+  const { feed } = play([
+    { t: at(), e: 'prompt', task: 'Ship it' },
+    { t: at(), e: 'pre', id: 'd1', tool: 'Bash', say: 'Deploy to prod' }, { t: at(), e: 'denied', id: 'd1', tool: 'Bash' },
+    { t: at(), e: 'pre', id: 'r1', tool: 'Read' }, { t: at(), e: 'fail', id: 'r1', tool: 'Read', intr: true },
+    { t: at(), e: 'pre', id: 'b2', tool: 'Bash', say: 'Push the branch' }, { t: at(), e: 'post', id: 'b2', tool: 'Bash', ok: false },
+  ]);
+  assert.deepEqual(steps(feed), [['bad', 'Not allowed to deploy to prod'], ['stop', 'Stopped reading a file'], ['bad', 'Could not push the branch']]);
+});
+
+test('a long turn stays short: three finished lines while it works, then one counted line when it ends', () => {
+  clock = 0;
+  const call = (id, tool, say, files) => [{ t: at(), e: 'pre', id, tool, say, files }, { t: at(), e: 'post', id, tool, ok: true, files }];
+  const round = k => [
+    ...call(`r${k}a`, 'Read'), ...call(`r${k}b`, 'Read'), ...call(`r${k}c`, 'Read'), ...call(`g${k}`, 'Grep'),
+    ...call(`e${k}`, 'Edit', '', ['C:/w/tax-rounding.js']), ...call(`t${k}`, 'Bash', 'Run the tax tests'),
+    ...call(`f${k}`, 'Edit', '', ['C:/w/tax-rounding.js']), ...call(`u${k}`, 'Bash', 'Run the tax tests'),
+    ...call(`s${k}`, 'Bash', 'Show the git status'), ...call(`c${k}`, 'Bash', 'Commit the fix'),
+  ];
+  const lines = [{ t: at(), e: 'prompt', task: 'Fix the tax rounding' }, ...round(1), ...round(2), ...round(3)];
+  const mid = play(lines);
+  const working = steps(mid.feed);
+  assert.ok(working.length <= 4, `while it works: ${JSON.stringify(working)}`);
+  assert.match(working[0][1], /^Read 9 files · Searched the files 3 times · Edited the tax rounding · Ran \d+ commands$/);
+  const done = play([{ t: at(), e: 'stop' }], mid);
+  assert.deepEqual(steps(done.feed), [['ok', 'Read 9 files · Searched the files 3 times · Edited the tax rounding · Ran 12 commands']]);
+  assert.deepEqual(kinds(done.feed), ['you', 'step', 'end']);
+  assert.deepEqual(wire(F.rebuild([...lines, { t: done.feed.items[2].t, e: 'stop' }])), wire(done.feed), 'a rebuild folds the same way');
+  const one = play([{ t: at(), e: 'prompt', task: 'Again' }, ...call('x1', 'Bash', 'Run the tax tests'), ...call('x2', 'Bash', 'Run the tax tests'), { t: at(), e: 'stop' }], done);
+  assert.deepEqual(steps(one.feed).slice(-1), [['ok', 'Ran the tax tests 2 times']]);
+});
+
+test('a command left running in the background keeps a hollow dot in its own turn, and never speaks for the drop', () => {
+  clock = 0;
+  const started = play([
+    { t: at(), e: 'prompt', task: 'Start the server and fix the header' },
+    { t: at(), e: 'pre', id: 'sb1', tool: 'Bash', say: 'Start the dev server', bg: true },
+    { t: at(), e: 'post', id: 'sb1', tool: 'Bash', ok: true, bg: true, bgId: 'shellX' },
+    { t: at(), e: 'pre', id: 'e1', tool: 'Edit', files: ['C:/w/header.js'] }, { t: at(), e: 'post', id: 'e1', tool: 'Edit', ok: true, files: ['C:/w/header.js'] },
+    { t: at(), e: 'stop' },
+  ]);
+  const server = wire(started.feed).find(i => i.k === 'step' && /server/.test(i.text));
+  assert.deepEqual([server.dot, server.bg], ['run', true]);
+  assert.equal(F.now(started.feed), null, 'after the Stop the drop has no step to stand for');
+  const next = play([{ t: at(), e: 'prompt', task: 'Now the footer' }], started);
+  assert.equal(F.now(next.feed), null, 'nor at the next turn, before it runs anything');
+  const ended = play([{ t: at(), e: 'bgend', bgId: 'shellX', status: 'completed' }], next);
+  const after = wire(ended.feed).find(i => i.id === server.id);
+  assert.deepEqual([after.dot, after.bg], ['ok', undefined]);
+});
+
+test('a workflow its agents named first is one line, and work that vanished with a restart is stopped, never done', () => {
+  clock = 0;
+  const wf = { taskId: 'wt1', runId: 'run1' };
+  const merged = play([
+    { t: at(), e: 'prompt', task: 'Update Restomo' },
+    { t: at(), e: 'pre', id: 'w1', tool: 'Workflow', say: 'Running a workflow' },
+    { t: at(), e: 'substart', agent: 'a1', wf: { taskId: '', runId: 'run1' } },
+    { t: at(), e: 'post', id: 'w1', tool: 'Workflow', say: 'Running a workflow: Restomo update', ok: true, bg: true, bgId: 'wt1', wf },
+  ]);
+  const bg = wire(merged.feed).filter(i => i.k === 'bg');
+  assert.deepEqual(bg.map(i => [i.kind, i.label, i.state]), [['workflow', 'Restomo update', 'running']]);
+  assert.equal(wire(merged.feed).some(i => i.k === 'step' && /done/.test(i.text)), false, 'no false Workflow done');
+  const saved = [
+    { t: at(), e: 'prompt', task: 'Review it' },
+    { t: at(), e: 'pre', id: 'g1', tool: 'Agent', say: 'Asking a helper: Review the diff', bg: true },
+    { t: at(), e: 'post', id: 'g1', tool: 'Agent', ok: true, bg: true, bgId: 'agentQ' },
+    { t: at(), e: 'pre', id: 'r9', tool: 'Read' },
+  ];
+  const rebuilt = F.rebuild(saved);
+  const carried = statusLib.empty({ id: 'patpc_orb1', name: 'Estimates' });
+  const settled = F.settle(rebuilt, carried);
+  assert.deepEqual(wire(settled).filter(i => i.k === 'bg').map(i => i.state), ['stopped']);
+  assert.deepEqual(steps(settled), [['stop', 'Stopped reading a file']]);
+  const live = F.fold(rebuilt, { t: at(), e: 'session', source: 'resume' }, statusLib.reduce(carried, { t: clock + T0, e: 'session', source: 'resume' }, {}));
+  assert.deepEqual(wire(live).filter(i => i.k === 'bg').map(i => i.state), ['stopped'], 'the first live line says the same');
+  assert.equal(F.settle(settled, carried), settled, 'settling twice changes nothing');
+});
+
+test('a step left running when Claude Code ends is stopped, not finished', () => {
+  clock = 0;
+  const { feed } = play([{ t: at(), e: 'session', source: 'startup' }, { t: at(), e: 'prompt', task: 'Fix it' },
+    { t: at(), e: 'pre', id: 'e1', tool: 'Edit', files: ['C:/w/x1.js'] }, { t: at(), e: 'exit', code: 1 }]);
+  assert.deepEqual(steps(feed), [['stop', 'Stopped editing a file']]);
+  assert.equal(wire(feed).pop().dot, 'bad', 'the end line says it stopped unexpectedly');
 });
 
 test('a plan is one line per turn that updates in place: its title, n of m', () => {
@@ -171,8 +261,8 @@ test('what the feed leaves out: steps inside a helper (the helper is its own lin
     { t: T0, e: 'prompt', task: 'An old prompt read late' },
     { t: at(), e: 'prompt', task: 'Continue where you left off.' },
   ]);
-  assert.deepEqual(kinds(feed), ['you', 'bg']);
-  assert.deepEqual(wire(feed).map(i => i.text || i.kind), ['Plan the rooms', 'agent']);
+  assert.deepEqual(kinds(feed), ['you', 'bg', 'you']);
+  assert.deepEqual(wire(feed).map(i => i.text || i.kind || i.k), ['Plan the rooms', 'agent', 'you'], 'Covort\'s own line starts a turn with no words');
 });
 
 test('the feed keeps the newest 300 items', () => {

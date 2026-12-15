@@ -50,7 +50,7 @@ test('stepOf sorts a main-agent tool call into a kind, and leaves out what other
   assert.equal(W.stepOf({ tool: 'Glob' }).kind, 'search');
   assert.equal(W.stepOf({ tool: 'WebFetch' }).kind, 'web');
   assert.equal(W.stepOf({ tool: 'WebSearch' }).kind, 'websearch');
-  assert.deepEqual(W.stepOf({ tool: 'Bash', say: 'Run the tests' }), { kind: 'shell', key: 'shell:Ran the tests', base: 'Ran the tests', name: '', doing: 'Run the tests' });
+  assert.deepEqual(W.stepOf({ tool: 'Bash', say: 'Run the tests' }), { kind: 'shell', key: 'shell:Ran the tests', base: 'Ran the tests', name: '', doing: 'Running the tests', plain: 'Run the tests' });
   assert.equal(W.stepOf({ tool: 'Bash', say: 'npm test' }).base, 'Ran a command', 'a command is never shown');
   assert.equal(W.stepOf({ tool: 'PowerShell', say: 'Running a PowerShell command' }).base, 'Ran a PowerShell command');
   assert.equal(W.stepOf({ tool: 'Bash', say: 'Read ' + [...DRIVE_HOME, 'secret', 'file.txt'].join('/') }).base.includes('/'), false, 'no path');
@@ -122,6 +122,96 @@ test('summarize keeps one or two plain sentences of the last message, without co
   assert.equal(W.summarize('The key is ' + KEY + '. Then I stopped.'), 'Then I stopped.', 'a sentence with a key goes');
   assert.equal(W.summarize(''), '');
   assert.equal(W.summarize(null), '');
+});
+
+test('summarize keeps money, percentages, versions and web addresses whole', () => {
+  assert.equal(W.summarize('The estimate total is now $12,450.75 and tax is 10.25 percent.'), 'The estimate total is now $12,450.75 and tax is 10.25 percent.');
+  assert.equal(W.summarize('Coverage went from 78.5% to 91.3%.'), 'Coverage went from 78.5% to 91.3%.');
+  assert.equal(W.summarize('I upgraded Node to 22.12 and Electron to 33.2.1.'), 'I upgraded Node to 22.12 and Electron to 33.2.1.');
+  assert.equal(W.summarize('I tagged v1.4.2 for the release.'), 'I tagged v1.4.2 for the release.');
+  assert.equal(W.summarize('Live at withkarl.com'), 'Live at withkarl.com.');
+  assert.equal(W.summarize('The README.md and server.js are updated.'), 'The readme and server are updated.', 'a file is still its words');
+  assert.equal(W.plainWords('Wait 2.5 seconds for the server'), 'Wait 2.5 seconds for the server');
+});
+
+test('summarize reads the report shape: each line its own sentence, headings and lead-ins left out', () => {
+  const report = ['Live at app.restomo.com', '', 'Shipped', '- Questions-per-reply toggle in the interview header', '',
+    'Verified: 212 tests passed, 7 renders looked at', '', 'Worth knowing', '- Brady needs to approve the copy'].join('\n');
+  assert.equal(W.summarize(report), 'Live at app.restomo.com. Verified: 212 tests passed, 7 renders looked at.');
+  const blocked = 'Blocked: the AWS profile restomo has expired credentials\n\nI need you to run aws sso login --profile restomo.';
+  assert.equal(W.summarize(blocked), 'Blocked: the AWS profile restomo has expired credentials.', 'the line with a command goes alone');
+  assert.equal(W.summarize('Here is what I changed:\n\n1. One\n2. Two\n\nEverything passes.'), 'Everything passes.');
+  assert.equal(W.summarize('I can scroll the history e.g. the last 300 items.'), 'I can scroll the history, for example the last 300 items.');
+  assert.equal(W.summarize('I moved the tax\nrow above the summary.'), 'I moved the tax row above the summary.', 'a wrapped sentence stays one');
+  assert.equal(W.summarize('Summary\n\nThe build is live.'), 'The build is live.');
+});
+
+test('summarize takes out whole code blocks, however long, and keeps the prose after them', () => {
+  const yaml = 'Here is the new config.\n\n```yaml\nname: restomo\nregion: us east\nowner: pat\n```\n\nIt deploys on push.';
+  assert.equal(W.summarize(yaml), 'Here is the new config. It deploys on push.');
+  const env = 'Add this to your env file.\n\n```\nBUCKET=restomo-prod-photos\nREGION=us-east-2\n```\n\nThen restart.';
+  assert.equal(W.summarize(env), 'Add this to your env file. Then restart.');
+  const js = 'I updated the handler.\n\n```js\nfunction totals(rows) {\n  return rows.reduce(...)\n}\n```\n\nThe estimate now sums in cents.';
+  assert.equal(W.summarize(js), 'I updated the handler. The estimate now sums in cents.');
+  assert.equal(W.summarize('Output below.\n\n~~~\n212 passing\n0 failing\n~~~\n\nAll green.'), 'Output below. All green.');
+  assert.equal(W.summarize('Look at this.\n\n```\ncode that\nnever closes'), 'Look at this.');
+  assert.equal(W.summarize('Done with the estimate table.\n\n---\n\nEverything is green.'), 'Done with the estimate table. Everything is green.');
+  assert.equal(W.summarize('**Summary**\n\nThe build is live.\n\n***\n\n**Next**: wire the phone.'), 'The build is live. Next: wire the phone.');
+});
+
+test('summarize stays fast on long unbroken runs and never shows them', () => {
+  const runs = ['word-'.repeat(4000), '-'.repeat(20000), 'a.'.repeat(10000), 'snake_case_'.repeat(2000), '['.repeat(50000), '`'.repeat(20000)];
+  for (const run of runs) {
+    const started = process.hrtime.bigint();
+    const said = W.summarize(`Done. ${run} The end.`);
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(ms < 1500, `${run.slice(0, 12)} took ${ms} ms`);
+    assert.ok(!said.includes(run.slice(0, 40)), said.slice(0, 80));
+    assert.ok(said.startsWith('Done.'), said.slice(0, 80));
+  }
+  const long = 'This is one plain sentence about the estimate. '.repeat(3000);
+  const t0 = process.hrtime.bigint();
+  assert.equal(W.summarize(long), 'This is one plain sentence about the estimate. This is one plain sentence about the estimate.');
+  assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 1500);
+});
+
+test('web addresses become their host, and patterns or query strings never show', () => {
+  assert.equal(W.summarize('Deployed to www.restomo.com/app?key=supersecretvalue1234 and it works.'), 'Deployed to www.restomo.com and it works.');
+  assert.equal(W.summarize('See https://app.restomo.com/jobs/12 for the new page.'), 'See app.restomo.com for the new page.');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Fetch https://api.example.com/v1/rooms?key=abc123secretvalue' }).base, 'Fetched api.example.com');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Check status at www.example.com/admin?session=zzzzzzzzzzzz' }).base, 'Checked status at www.example.com');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Search for TODO|FIXME in src' }).base, 'Ran a command', 'a pattern is never shown');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'List *.log files in the logs folder' }).base, 'Ran a command', 'a glob is never shown');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Open the page at rooms?page=2' }).base, 'Ran a command', 'a query string is never shown');
+});
+
+test('a shell step reads in the past when done and in the present while it runs', () => {
+  const grep = W.stepOf({ tool: 'Bash', say: 'Grep for TODO in src' });
+  assert.deepEqual([grep.base, grep.doing], ['Grepped for TODO in src', 'Grepping for TODO in src']);
+  const run = W.stepOf({ tool: 'Bash', say: 'Run the test suite' });
+  assert.deepEqual([run.base, run.doing, run.plain], ['Ran the test suite', 'Running the test suite', 'Run the test suite']);
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Type-check the project' }).base, 'Type-checked the project');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Discard all local changes and match remote main' }).base, 'Discarded all local changes and match…');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Make a branch' }).doing, 'Making a branch');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Stop the server' }).doing, 'Stopping the server');
+  assert.equal(W.stepOf({ tool: 'Bash', say: 'Running the tests' }).doing, 'Running the tests');
+});
+
+test('failText says a step that failed, was not allowed or was stopped, never as if it worked', () => {
+  const deploy = W.stepOf({ tool: 'Bash', say: 'Deploy to prod' });
+  assert.equal(W.failText(deploy, 'fail', 1, []), 'Could not deploy to prod');
+  assert.equal(W.failText(deploy, 'denied', 1, []), 'Not allowed to deploy to prod');
+  assert.equal(W.failText(deploy, 'intr', 1, []), 'Stopped deploying to prod');
+  const read = W.stepOf({ tool: 'Read' });
+  assert.equal(W.failText(read, 'fail', 1, []), 'Could not read a file');
+  assert.equal(W.failText(read, 'intr', 3, []), 'Stopped reading files');
+  const edit = W.stepOf({ tool: 'Edit', files: ['C:/w/estimate-table.js'] });
+  assert.equal(W.failText(edit, 'denied', 1, ['estimate table']), 'Not allowed to edit the estimate table');
+  assert.equal(W.failText(W.stepOf({ tool: 'Bash', say: 'npm test' }), 'fail', 1, []), 'Could not run a command');
+  assert.equal(W.failText(W.stepOf({ tool: 'Bash', say: 'Discard the AWS changes' }), 'fail', 1, []), 'Could not discard the AWS changes');
+  assert.equal(W.failText(W.stepOf({ tool: 'Bash', say: 'AWS login check' }), 'intr', 1, []), 'Stopped: AWS login check');
+  assert.equal(W.failText(W.stepOf({ tool: 'mcp__claude-in-chrome__navigate' }), 'fail', 1, []), 'Could not use claude in chrome');
+  assert.equal(W.failText(null, 'fail', 1, []), '');
 });
 
 test('metaOf says the time and tokens a turn took, in measurement words', () => {

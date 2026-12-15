@@ -365,6 +365,20 @@ test('publicView keeps only public keys, caps satellites and drops code, secrets
   assert.deepEqual(v.sats, S.counts(s));
 });
 
+test('a turn\'s summary (the sum line after its Stop) is kept until the next prompt, and its public view carries it plain', () => {
+  let s = fold([ev('prompt', { task: 'Fix the tax' }), ev('stop')]);
+  s = S.reduce(s, ev('sum', { of: s.at, text: 'Tax now rounds half up on the summary row.', tok: 900 }));
+  assert.equal(s.summary, 'Tax now rounds half up on the summary row.');
+  assert.equal(S.publicView(s).summary, 'Tax now rounds half up on the summary row.');
+  assert.ok(S.PUBLIC_KEYS.includes('summary'));
+  const secret = S.reduce(s, ev('sum', { of: s.at, text: 'Saved the key ' + fakeKey(ANT + '-api03-', 40) + '.' }));
+  assert.equal(secret.summary, '', 'a summary with a key is not kept');
+  const path = S.reduce(s, ev('sum', { of: s.at, text: 'Wrote ' + winPath('work', 'notes.txt') + ' for later.' }));
+  assert.ok(!JSON.stringify(S.publicView(path)).includes('Users'), 'no user folder leaves the computer');
+  assert.equal(S.reduce(s, ev('prompt', { task: 'Next' })).summary, '', 'a new turn has none yet');
+  assert.equal(S.empty(ORB).summary, '');
+});
+
 test('publicView gives null for personal orbs and anything that is not a status', () => {
   assert.equal(S.publicView(S.empty({ ...ORB, workspace: 'personal' })), null);
   assert.equal(S.publicView(null), null);

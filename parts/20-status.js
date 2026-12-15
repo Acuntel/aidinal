@@ -781,7 +781,7 @@ function start(ctx) {
   state.board = boardStore(isObj(ctx.board) ? ctx.board : {}, line => report(state, line));
   ctx.board = state.board.api;
   ctx.needs = needsApi(state);
-  state.feeds = feedKeeper.createFeeds(ctx, { write: (t, line) => writeLine(state, t, line), reply: replyFor, tracker: key => state.trackers.get(key) });
+  state.feeds = feedKeeper.createFeeds(ctx, { write: (t, line) => { writeLine(state, t, line); t.status = statusLib.reduce(t.status, line, REDUCE_OPTS); }, reply: replyFor, tracker: key => state.trackers.get(key) });
   const notice = typeof ctx.notice === 'function' ? ctx.notice : null;
   ctx.notice = line => { if (notice) notice(line); noticeOnce(state, line); };
   ctx.bus.on('orb-open', rec => { openTracker(state, rec); });

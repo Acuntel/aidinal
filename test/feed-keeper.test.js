@@ -35,6 +35,8 @@ test('the status part sends each orb its feed, writes the turn\'s summary and to
   const last = feedsSent(t, rec).pop();
   const end = last.items[last.items.length - 1];
   assert.deepEqual([end.k, end.text, end.meta], ['end', 'I fixed the tax on the summary row. The tests pass.', '18.4k tokens']);
+  const status = t.ctx.called('send').filter(a => a[1] === 'status').pop()[2];
+  assert.equal(status.summary, 'I fixed the tax on the summary row. The tests pass.', 'the status carries the summary, for a teammate\'s view');
   const count = feedsSent(t, rec).length;
   await t.beat(rec);
   assert.equal(feedsSent(t, rec).length, count, 'an unchanged feed is not sent again');
@@ -57,6 +59,47 @@ test('an orb brought back after a restart has the same history, its summaries in
   const fresh = keeper.createFeeds({ send: () => 1 }, { write: () => {}, reply: () => '', tracker: () => again });
   await fresh.open(again);
   assert.deepEqual(feedLib.wire(again.feed), before);
+});
+
+test('a feed rebuilt at a restart is made true to the live status: work left running and a step in flight were stopped', async () => {
+  const dir = H.tempDir('feed-restart');
+  const t0 = Date.UTC(2026, 11, 12, 9, 0, 0);
+  const saved = [
+    { t: t0, e: 'prompt', task: 'Update Restomo' },
+    { t: t0 + 1, e: 'pre', id: 'w1', tool: 'Workflow', say: 'Running a workflow' },
+    { t: t0 + 2, e: 'post', id: 'w1', tool: 'Workflow', say: 'Running a workflow: Restomo update', ok: true, bg: true, bgId: 'wt1', wf: { taskId: 'wt1', runId: 'r1' } },
+    { t: t0 + 3, e: 'pre', id: 'r1', tool: 'Read' },
+  ];
+  fs.writeFileSync(path.join(dir, 'events.jsonl'), saved.map(l => JSON.stringify(l)).join('\n') + '\n');
+  const statusLib = require('../lib/status.js');
+  const t = { rec: { key: 'again', dir }, status: statusLib.empty({ id: 'patpc_orb1' }) };
+  const k = keeper.createFeeds({ send: () => 1 }, { write: () => {}, reply: () => '', tracker: () => t });
+  await k.open(t);
+  const items = feedLib.wire(t.feed);
+  assert.deepEqual(items.filter(i => i.k === 'bg').map(i => [i.label, i.state]), [['Restomo update', 'stopped']]);
+  assert.deepEqual(items.filter(i => i.k === 'step').map(i => [i.dot, i.text]), [['stop', 'Stopped reading a file']]);
+});
+
+test('a beat with nothing new does no work for the feed', async () => {
+  const t = { rec: { key: 'quiet', dir: H.tempDir('feed-quiet') }, status: null };
+  const sent = [];
+  const k = keeper.createFeeds({ send: (rec, name, p) => { sent.push(p); return 1; } }, { write: () => {}, reply: () => '', tracker: () => t });
+  await k.open(t);
+  k.fold(t, { t: 5, e: 'prompt', task: 'Hello there' });
+  const real = feedLib.part;
+  let parts = 0;
+  feedLib.part = (...a) => { parts += 1; return real(...a); };
+  try {
+    k.publish(t);
+    for (let i = 0; i < 20; i += 1) k.publish(t);
+    assert.equal(parts, 1, 'the feed is measured once, when it changed');
+    k.fold(t, { t: 6, e: 'prompt', task: 'And again' });
+    k.publish(t);
+    assert.equal(parts, 2);
+  } finally {
+    feedLib.part = real;
+  }
+  assert.equal(sent.length, 2);
 });
 
 test('a long log is rebuilt in parts, and the lines that come meanwhile are held and folded after it, in order', async () => {
