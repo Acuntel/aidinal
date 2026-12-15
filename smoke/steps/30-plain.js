@@ -1,7 +1,8 @@
 'use strict';
 // The orb's face in the running app: orb.html with lib/plain-model.js, web/plain.js and parts/35-views.js. Opened, an
-// orb starts the fake Claude Code once and shows its terminal until the first hook event, then Plain: the step of its
-// plan and what it has done, built only from its status. Words in the box reach Claude Code as a paste and then Enter;
+// orb starts the fake Claude Code once and shows its terminal until the first hook event, then Plain: a feed of what
+// was asked, its plan and its steps (web/plain-feed.js), with a working drop at its foot while the turn runs and never a
+// status word. Words in the box reach Claude Code as a paste and then Enter;
 // Shift with Enter sends nothing. Keys, a question with a picker and a crash each turn the face to the real terminal;
 // after the crash nothing starts Claude Code again, not even opening the orb once more, until Restart in Plain or
 // Enter in the terminal asks; words that wait for that start (the shell's line asking for Enter) never pass for one, and
@@ -48,6 +49,10 @@ const CLEARED_MS = 3000;
 
 const VIEW = "document.body.classList.contains('plain') ? 'plain' : 'terminal'";
 const PLAIN = "document.querySelector('#plain').textContent";
+// The foot of the feed with its working drop (web/plain-feed.js), shown only while the orb works.
+const DROP_SHOWN = "(n => !!n && !n.hidden)(document.querySelector('#plain .fd-now'))";
+// The status words Plain no longer says (PF1.3).
+const STATUS_WORDS = /\bIt is (?:working|done|ready for you)\b/i;
 const SAY = "document.querySelector('#say').textContent";
 const FACTS = 'JSON.stringify({ started, ended, startedAt })';
 const BOOTED = "typeof M !== 'undefined' && !!M && typeof openOrb === 'function'";
@@ -153,10 +158,12 @@ async function openWithFake(h, rec) {
 }
 
 async function planTurn(h, rec) {
-  const heads = new Set();
+  const seen = { drop: false, worded: '' };
   const from = await sendFromBox(h, rec, PLAN);
   const t = await h.until(async () => {
-    heads.add(await h.js(rec.win, "(document.querySelector('#plain .head') || {}).textContent || ''"));
+    const text = await h.js(rec.win, PLAIN);
+    seen.drop = seen.drop || (await h.js(rec.win, DROP_SHOWN)) === true;
+    if (!seen.worded && STATUS_WORDS.test(text)) seen.worded = text;
     const now = S.turnAfter(rec, from);
     return now.folded && now.status.state === 'done' && S.wordOf(rec) === 'done' ? now : null;
   }, { timeout: JOB_MS, what: 'the plan turn to be done' });
@@ -165,7 +172,10 @@ async function planTurn(h, rec) {
   h.assert(step && step.n === 1 && step.of === 3, `The step is ${JSON.stringify(step)}, not 1 of 3.`);
   h.assert(done.includes('Step 1.'), `The done list is ${JSON.stringify(done)}, without Step 1.`);
   await plainShows(h, rec, ['Smoke plain run', '1 of 3'], 'Plain\'s feed to show what was asked and the plan at 1 of 3');
-  h.note(`The box sent its words with Enter. Plain showed ${[...heads].filter(Boolean).map(x => JSON.stringify(x)).join(', ')} and then Step 1 of 3 with: ${done.join(' ')}`);
+  h.assert(!seen.worded, `Plain said a status word while the turn ran: ${JSON.stringify(seen.worded.slice(0, 200))}.`);
+  await h.until(async () => (await h.js(rec.win, DROP_SHOWN)) === false, { timeout: JOB_MS, what: 'the working drop to leave once the turn was done' });
+  h.note(`The box sent its words with Enter. Plain's feed showed what was asked and the plan at 1 of 3 with no status word, `
+    + `${seen.drop ? 'its working drop showed while the turn ran' : 'no look caught its working drop'} and left once it was done, and the turn did: ${done.join(' ')}`);
 }
 
 // A marker whose turn waits on the person: the face turns to the terminal, 1 answers Claude Code's own picker there
