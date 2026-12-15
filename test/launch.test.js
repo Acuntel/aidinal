@@ -169,6 +169,7 @@ test('the saved conversation is resumed once', () => {
   assert.equal(after(spec({ rec: { ...REC, session: 'abc-123' } }).args, '--resume'), 'abc-123');
   assert.equal(spec({ rec: { ...REC, session: 'abc-123', triedResume: true } }).args.includes('--resume'), false);
   assert.equal(spec({ rec: { ...REC, session: 'x; del' } }).args.includes('--resume'), false);
+  assert.equal(spec({ rec: { ...REC, session: '--print' } }).args.includes('--resume'), false, 'an id that would read as an option');
 });
 
 test('AIDINAL_OWNER_NAME is the person\'s name and AIDINAL_ORB_NAME the orb\'s name at its start, as plain text that neither a part nor config.orb.env can change', () => {
@@ -256,6 +257,139 @@ test('outside the self-check the main orb keeps the person\'s folder, and leaves
   assert.equal(normal.args.includes('--setting-sources'), false);
   const off = { ...CONFIG, orb: { ...CONFIG.orb, userSettings: false } };
   assert.equal(after(mainSpec({ config: off }).args, '--setting-sources'), 'project,local');
+});
+
+// ---------- the main orb as one interactive Claude Code in a terminal (mainOrbTermSpec, mainOrbDir) ----------
+
+const MAIN_DIR = path.join(DATA, 'main-orb');
+const TOKEN = 'a'.repeat(36);
+const MCP = [path.join(DATA, 'generated', 'computer-main.json')];
+const termSpec = (over = {}) => launch.mainOrbTermSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: WORK, orbDir: MAIN_DIR, files: HUB_FILES,
+  port: '4317', token: TOKEN, extraEnv: {}, smoke: false, baseEnv: INHERITED, ...over });
+const ONE_SENTENCE = /^[A-Z][^.?]*(?:\.[A-Za-z_][^.?]*)*\.$/;
+const keysLike = (env, name) => Object.keys(env).filter(k => k.toUpperCase() === name.toUpperCase());
+
+test('mainOrbDir is <userData>/main-orb, outside orbs/, and nothing for a folder that is not a full path', () => {
+  assert.equal(launch.mainOrbDir(DATA), MAIN_DIR);
+  assert.notEqual(path.basename(path.dirname(launch.mainOrbDir(DATA))), 'orbs');
+  for (const bad of ['', 'relative-folder', undefined, null, 42, {}]) assert.equal(launch.mainOrbDir(bad), '', String(bad));
+});
+
+test('the main orb\'s terminal runs the found Claude Code interactively: no -p, --print, --output-format or --verbose', () => {
+  const s = termSpec();
+  assert.deepEqual(Object.keys(s).sort(), ['args', 'cwd', 'env', 'file']);
+  assert.equal(s.file, TOOLS.claude);
+  assert.equal(s.cwd, WORK);
+  assert.deepEqual(s.args, ['--model', 'claude-fable-5-2', '--dangerously-skip-permissions', '--settings', FILES.settings, '--append-system-prompt-file', HUB_FILES.rules]);
+  for (const flag of ['-p', '--print', '--output-format', '--verbose', '--input-format', '--include-partial-messages']) {
+    assert.equal(termSpec({ resume: 'abc-123', files: { ...HUB_FILES, mcp: MCP }, smoke: true, baseEnv: SMOKE_ENV }).args.includes(flag), false, flag);
+  }
+});
+
+test('the main orb\'s terminal gets --mcp-config once per full-path .json file, each after its own flag', () => {
+  const other = path.join(DATA, 'generated', 'other.json');
+  const s = termSpec({ files: { ...HUB_FILES, mcp: [MCP[0], 'relative.json', path.join(DATA, 'x.txt'), 42, other] } });
+  assert.deepEqual(s.args.filter((a, i) => s.args[i - 1] === '--mcp-config'), [MCP[0], other]);
+  assert.equal(s.args.filter(a => a === '--mcp-config').length, 2);
+  assert.ok(s.args.indexOf('--mcp-config') > s.args.indexOf('--settings') && s.args.indexOf('--mcp-config') < s.args.indexOf('--append-system-prompt-file'));
+  assert.equal(termSpec({ files: { ...HUB_FILES, mcp: MCP[0] } }).args.filter(a => a === '--mcp-config').length, 1, 'one file given alone');
+});
+
+test('the main orb\'s terminal resumes a saved conversation only for a valid id it has not tried yet', () => {
+  assert.equal(after(termSpec({ resume: 'abc-123' }).args, '--resume'), 'abc-123');
+  assert.equal(termSpec({ resume: 'abc-123' }).args.at(-2), '--resume', 'the resume comes last');
+  for (const [resume, triedResume] of [['abc-123', true], ['x; del', false], ['', false], ['a'.repeat(81), false], [42, false], ['--print', false]]) {
+    assert.equal(termSpec({ resume, triedResume }).args.includes('--resume'), false, `${resume} ${triedResume}`);
+  }
+});
+
+test('the main orb\'s terminal gets the terminal variables, its own folder, the hub switch, the server\'s port and token, and the account\'s variables', () => {
+  const slot = path.join('D:', 'slots', 'work');
+  const e = termSpec({ extraEnv: { CLAUDE_CONFIG_DIR: slot, ACCOUNT_NOTE: 'x' } }).env;
+  assert.deepEqual([e.TERM, e.COLORTERM, e.FORCE_HYPERLINK], ['xterm-256color', 'truecolor', '1']);
+  assert.deepEqual([e.AIDINAL_HUB, e.AIDINAL_ORB_DIR, e.AIDINAL_ORB_NAME, e.AIDINAL_PORT, e.AIDINAL_TOKEN], ['1', MAIN_DIR, 'Main orb', '4317', TOKEN]);
+  assert.deepEqual([e.AIDINAL_OWNER, e.AIDINAL_OWNER_NAME, e.AIDINAL_DATA, e.AIDINAL_DRIVE_LEASE], ['sam', 'Sam', DATA, 'turn']);
+  assert.deepEqual([e.CLAUDE_CONFIG_DIR, e.ACCOUNT_NOTE], [slot, 'x'], 'the account\'s slot arrives as CLAUDE_CONFIG_DIR');
+  assert.equal(e.AIDINAL_ORB_ID, undefined, 'the main orb is no entry in the orbs');
+  for (const k of DROPPED) if (!['AIDINAL_PORT', 'AIDINAL_TOKEN', 'AIDINAL_HUB', 'CLAUDE_CONFIG_DIR'].includes(k)) assert.equal(e[k], undefined, k);
+  assert.equal(termSpec().env.CLAUDE_CONFIG_DIR, undefined, 'the inherited folder is never kept');
+  const each = { ...CONFIG, guard: { ...CONFIG.guard, driveLease: 'each' } };
+  assert.equal(termSpec({ config: each }).env.AIDINAL_DRIVE_LEASE, 'each', 'the person\'s Approve choice holds for the main orb too');
+});
+
+test('a port or token that is not one leaves it out, and the rest still starts', () => {
+  for (const [port, token] of [['abc', TOKEN], ['70000', TOKEN], ['0', TOKEN], ['4317', 'has space'], ['4317', ''], ['', ''], [4317, 7]]) {
+    const s = termSpec({ port, token });
+    assert.equal(s.error, undefined, `${port} ${token}`);
+    const ok = /^\d+$/.test(String(port)) && Number(port) >= 1 && Number(port) <= 65535 && typeof port === 'string';
+    assert.equal(s.env.AIDINAL_PORT, ok ? port : undefined, `port ${port}`);
+    assert.equal(s.env.AIDINAL_TOKEN, token === TOKEN ? TOKEN : undefined, `token ${token}`);
+  }
+});
+
+test('AIDINAL_ORB_NAME and the main orb\'s other own variables cannot be changed by a part or config.orb.env, in any case', () => {
+  const fake = { AIDINAL_ORB_NAME: 'Fake', aidinal_orb_name: 'Fake too', AIDINAL_ORB_DIR: path.join('E:', 'elsewhere'), AIDINAL_HUB: '0', Aidinal_Port: '1',
+    AIDINAL_TOKEN: 'b'.repeat(36), AIDINAL_OWNER_NAME: 'Mallory', AIDINAL_DATA: path.join('E:', 'data'), AIDINAL_DRIVE_LEASE: 'each', AIDINAL_SHIP_GATE: 'checks' };
+  const config = { ...CONFIG, orb: { ...CONFIG.orb, env: fake } };
+  const e = termSpec({ config, extraEnv: fake }).env;
+  for (const [name, want] of [['AIDINAL_ORB_NAME', 'Main orb'], ['AIDINAL_ORB_DIR', MAIN_DIR], ['AIDINAL_HUB', '1'], ['AIDINAL_PORT', '4317'], ['AIDINAL_TOKEN', TOKEN],
+    ['AIDINAL_OWNER_NAME', 'Sam'], ['AIDINAL_DATA', DATA], ['AIDINAL_DRIVE_LEASE', 'turn']]) {
+    assert.deepEqual(keysLike(e, name), [name], `${name} is set once, in one spelling`);
+    assert.equal(e[name], want, name);
+  }
+  assert.equal(e.AIDINAL_SHIP_GATE, 'checks', 'a part still adds its own switches');
+  const noPort = termSpec({ port: '', token: '', extraEnv: { AIDINAL_PORT: '1', AIDINAL_TOKEN: 'c'.repeat(36) } }).env;
+  assert.deepEqual([noPort.AIDINAL_PORT, noPort.AIDINAL_TOKEN], [undefined, undefined], 'only Covort gives the port and the token');
+});
+
+test('in the self-check the main orb\'s terminal runs on the temp Claude Code folder, headless and quiet, with project and local settings only', () => {
+  const s = termSpec({ smoke: true, baseEnv: SMOKE_ENV });
+  assert.equal(s.error, undefined);
+  assert.deepEqual([s.env.CLAUDE_CONFIG_DIR, s.env.AIDINAL_GUARD_HEADLESS, s.env.DISABLE_AUTOUPDATER, s.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC], [SMOKE_CONFIG, '1', '1', '1']);
+  assert.equal(s.env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(after(s.args, '--setting-sources'), 'project,local');
+  const tempSlot = path.join(os.tmpdir(), 'aidinal-mo1-slot');
+  assert.equal(termSpec({ smoke: true, baseEnv: { ...SMOKE_ENV, TEMP: os.tmpdir() }, extraEnv: { CLAUDE_CONFIG_DIR: tempSlot } }).env.CLAUDE_CONFIG_DIR, tempSlot, 'a made-up slot in the check\'s temp folder');
+  const realSlot = path.join(os.homedir(), '.claude-accounts', 'work');
+  assert.equal(termSpec({ smoke: true, baseEnv: SMOKE_ENV, extraEnv: { CLAUDE_CONFIG_DIR: realSlot } }).env.CLAUDE_CONFIG_DIR, SMOKE_CONFIG, 'never a real slot');
+  const fake = path.join(os.tmpdir(), 'fake-claude.js');
+  const stand = termSpec({ smoke: true, baseEnv: { ...SMOKE_ENV, AIDINAL_CLAUDE: fake } });
+  assert.deepEqual([stand.file, stand.args[0], stand.args[1]], [TOOLS.node, fake, '--model'], 'the stand-in runs through the found Node');
+  assert.equal(termSpec({ baseEnv: { ...INHERITED, AIDINAL_CLAUDE: fake } }).file, TOOLS.claude, 'never outside the self-check');
+  assert.equal(termSpec().args.includes('--setting-sources'), false);
+  assert.equal(after(termSpec({ config: { ...CONFIG, orb: { ...CONFIG.orb, userSettings: false } } }).args, '--setting-sources'), 'project,local');
+});
+
+test('the main orb\'s terminal is refused with one sentence, and never a fall back to another shell', () => {
+  const refusals = [
+    [{ tools: { ...TOOLS, claude: '' } }, /^Claude Code was not found on this computer/],
+    [{ model: '' }, /model/], [{ model: 'a model' }, /model/], [{ model: '--print' }, /model/], [{ model: 42 }, /model/],
+    [{ workdir: '' }, /work folder/],
+    [{ orbDir: '' }, /folder of its own/], [{ orbDir: 'relative-folder' }, /folder of its own/],
+    [{ files: { ...HUB_FILES, settings: '' } }, /hook settings or rules/], [{ files: { ...HUB_FILES, rules: 'hub.md' } }, /hook settings or rules/], [{ files: undefined }, /hook settings or rules/],
+    [{ smoke: true, baseEnv: { ...INHERITED, AIDINAL_SMOKE: '1' } }, /temp Claude Code folder/],
+    [{ smoke: true, baseEnv: { ...SMOKE_ENV, AIDINAL_SMOKE_CLAUDE_CONFIG: path.join(os.homedir(), '.claude') } }, /temp Claude Code folder/],
+  ];
+  for (const [over, want] of refusals) {
+    const s = termSpec(over);
+    assert.deepEqual(Object.keys(s), ['error'], JSON.stringify(over));
+    assert.match(s.error, want);
+    assert.match(s.error, ONE_SENTENCE, s.error);
+    assert.equal(/cmd\.exe|powershell/i.test(s.error), false);
+  }
+  for (const ok of ['claude-opus-5-5[1m]', 'gemma4:e4b-it-qat', 'claude-fable-5-2']) assert.equal(termSpec({ model: ok }).error, undefined, ok);
+});
+
+test('mainOrbTermSpec never changes its inputs', () => {
+  const config = JSON.parse(JSON.stringify(CONFIG));
+  const files = { ...HUB_FILES, mcp: [...MCP] };
+  const extraEnv = { CLAUDE_CONFIG_DIR: path.join('D:', 'slot'), AIDINAL_ORB_NAME: 'Fake' };
+  const baseEnv = { ...INHERITED };
+  termSpec({ config, files, extraEnv, baseEnv, resume: 'abc-123' });
+  assert.deepEqual(config, CONFIG);
+  assert.deepEqual(files, { ...HUB_FILES, mcp: MCP });
+  assert.deepEqual(extraEnv, { CLAUDE_CONFIG_DIR: path.join('D:', 'slot'), AIDINAL_ORB_NAME: 'Fake' });
+  assert.deepEqual(baseEnv, INHERITED);
 });
 
 // ---------- the self-check's own process: what the server starts uses no sign-in from this computer ----------
