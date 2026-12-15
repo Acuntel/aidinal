@@ -33,12 +33,14 @@ function Test-DriveCall([string]$kind, [string]$name, $toolInput, $rules, $ctx) 
   return @{ verdict = 'ask'; why = 'drive'; say = $say; lease = $canLease; kind = $kind }
 }
 
-# Any open Approve window ends every driving lease, so no driving step runs without its own Approve while it is up.
+# Any open Approve window ends every driving lease, so no driving step runs without its own Approve while it is up:
+# its own orb's, each sub orb's under <data>/orbs, and the main orb's in <data>/main-orb.
 function Clear-DriveLeases($ctx) {
   $files = New-Object System.Collections.ArrayList
   $orb = Get-EnvValue $ctx 'AIDINAL_ORB_DIR'
   if ($orb) { [void]$files.Add((Join-Path $orb 'drive-lease.json')) }
   $data = Get-EnvValue $ctx 'AIDINAL_DATA'
+  if ($data) { [void]$files.Add((Join-Path (Join-Path $data 'main-orb') 'drive-lease.json')) }
   $orbs = if ($data) { Join-Path $data 'orbs' } else { '' }
   if ($orbs -and (Test-Path -LiteralPath $orbs -PathType Container)) {
     foreach ($d in [IO.Directory]::GetDirectories($orbs)) { [void]$files.Add((Join-Path $d 'drive-lease.json')) }
