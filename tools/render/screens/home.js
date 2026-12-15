@@ -1,6 +1,6 @@
 'use strict';
 // The Covort home and the main orb's own window, rendered hidden (see tools/render/harness.js):
-//   home.png         the home at 1180 by 720: the main orb first with its orange ring and an orange glow for the two
+//   home.png         the home at 1180 by 720: the main orb first with its one orange ring and its count of the two
 //                    things in Needs you, three Fable sub orbs working, waiting and done, each a drop of its own colour
 //                    and the two nothing named called Fable 2 and Fable 3, the four entries into Settings, and
 //                    Start a new orb. Every door is pressed once, and focus must stay on an entry and on a sub row over
@@ -158,12 +158,11 @@ function judgeEdge(kit, file, edge) {
   if (!(Math.abs(parseFloat(edge.width) - EDGE_PX) < 1 / edge.scale)) kit.fail(`${file}: the main orb's edge is ${edge.width}, not ${EDGE_PX} px.`);
   if (edge.ring !== 'none') kit.fail(`${file}: the main orb still has a ring round its glass.`);
 }
-// The glow just outside the main drop is the state's: orange when something needs you, and nothing orange when quiet.
-function judgeGlow(kit, file, ring, needs) {
+// The glow just outside the main drop is its work only: its orange ring says it is the main orb and its count says it
+// needs you, so an orange glow there would draw a second orange ring round the first (PF2.4).
+function judgeGlow(kit, file, ring) {
   const [r, g, b, a] = ring;
-  const orange = a > 12 && r > g && g > b;
-  if (needs && !orange) kit.fail(`${file}: the main orb has things in Needs you and no orange glow (${ring.join(',')}).`);
-  if (!needs && orange) kit.fail(`${file}: the quiet main orb glows orange, as if it needed you (${ring.join(',')}).`);
+  if (a > 12 && r > g && g > b) kit.fail(`${file}: the main orb glows orange inside its orange ring, a doubled ring (${ring.join(',')}).`);
 }
 // The lead column holds the main orb and its sub orbs without spilling, and a cut row fades.
 function judgeCuts(kit, file, cut, width) {
@@ -180,7 +179,7 @@ function judge(kit, file, seen, { width, height, facts }) {
   const [, top, side] = seen.main;
   if (seen.name !== 'Main orb') kit.fail(`${file} names the main orb ${JSON.stringify(seen.name)}.`);
   if (seen.glass[3] < 200) kit.fail(`${file} drew no glass at the main orb's rim (alpha ${seen.glass[3]}).`);
-  judgeGlow(kit, file, seen.ring, facts.main.needsCount > 0);
+  judgeGlow(kit, file, seen.ring);
   judgeRim(kit, file, seen.rim, seen.subRim);
   judgeSubColors(kit, file, seen.subColors);
   if (seen.subColors.length !== (facts.orbs || []).length) kit.fail(`${file} reads ${seen.subColors.length} sub orb colours for ${(facts.orbs || []).length} sub orbs.`);

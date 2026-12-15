@@ -115,25 +115,40 @@ async function feedFacts() {
   const el = document.querySelector('#plain'), now = el.querySelector('.fd-now'), drop = el.querySelector('.fd-drop'), pill = el.querySelector('.fd-latest');
   const first = drop.width ? drop.toDataURL() : '';
   await new Promise(done => setTimeout(done, 400));
+  const chip = document.querySelector('#chip');
   return { text: el.textContent, lines: el.querySelectorAll('.fd > *').length, now: !now.hidden, doing: now.textContent, drop: drop.width,
     moved: Boolean(first) && drop.toDataURL() !== first, pill: !pill.hidden, atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
-    scrolls: el.scrollHeight > el.clientHeight + 1, plans: el.querySelectorAll('.fd-plan').length, blocks: el.querySelectorAll('.fd-plan .fd-blocks i.on').length };
+    scrolls: el.scrollHeight > el.clientHeight + 1, plans: el.querySelectorAll('.fd-plan').length, blocks: el.querySelectorAll('.fd-plan .fd-blocks i.on').length,
+    chip: chip.hidden ? '' : chip.textContent, tag: document.querySelector('#state').textContent,
+    cutNames: [...el.querySelectorAll('.fd-label')].filter(l => l.scrollWidth > l.clientWidth + 1).map(l => l.textContent) };
 }
 const FEED_FACTS = '(' + feedFacts.toString() + ')()';
+const QUIET_WORDS = /\b(?:working|done)\b/i;
 
-// What the feed must show: no status words; while it works, the drop at its foot moving beside the step it is on and
-// the newest line in view; when it has more than fits, a scroll and no Latest while it follows.
+// What the feed must show: no status words in it, in the head row's chip or under the glass; while it works, the drop
+// at its foot moving beside the step it is on and the newest line in view; when it has more than fits, a scroll and no
+// Latest while it follows; every plan's and workflow's name whole.
 function feedProblems(f, working) {
   return [STATUS_WORDS.test(f.text) && 'a status word shows', f.lines < 10 && `only ${f.lines} lines in the feed`, !f.atEnd && 'it does not follow the newest line',
     f.pill && 'Latest shows while it follows the newest line', working && !f.now && 'no drop while it works', working && !(f.drop > 0) && 'the drop is not drawn',
-    working && !f.moved && 'the drop does not move', working && f.doing !== 'Run the tests' && `the drop says ${JSON.stringify(f.doing)}`,
-    !working && f.now && 'the drop shows while it does not work'].filter(Boolean);
+    working && !f.moved && 'the drop does not move', working && f.doing !== FEED.NOW_WORDS && `the drop says ${JSON.stringify(f.doing)}`,
+    !working && f.now && 'the drop shows while it does not work', QUIET_WORDS.test(f.chip) && `the head row says ${JSON.stringify(f.chip)}`,
+    QUIET_WORDS.test(f.tag) && `the glass's tag says ${JSON.stringify(f.tag)}`, f.cutNames.length && `a name is cut: ${f.cutNames.join(' | ')}`].filter(Boolean);
+}
+
+// A picture of what the page shows now: two frames asked for and a paint after them, so the capture never holds an
+// older frame than the page's words that were checked.
+async function freshShot(page, name) {
+  const before = page.paints.length, until = Date.now() + 1500;
+  await page.js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+  while (page.paints.length <= before && Date.now() < until) await page.wait(30);
+  return page.shot(name);
 }
 
 // One view of the open orb: its picture and whether every line sits inside the face, apart from every other.
 async function look(kit, page, name, want, working = false) {
   await page.wait(250);
-  const got = await page.js(CHECK), shot = await page.shot(name), feed = want === 'plain' ? await page.js(FEED_FACTS) : null;
+  const got = await page.js(CHECK), shot = await freshShot(page, name), feed = want === 'plain' ? await page.js(FEED_FACTS) : null;
   const problems = [...got.out.map(t => 'outside the face: ' + t), ...got.cut.map(t => 'cut off: ' + t), ...got.overlap.map(t => 'overlapping: ' + t),
     ...(got.boxOut ? ['the box leaves the face'] : []), ...(got.view === want ? [] : ['it shows ' + got.view + ', not ' + want]), ...(got.lines > 4 ? [] : ['only ' + got.lines + ' lines of words']),
     ...(feed ? feedProblems(feed, working) : [])];

@@ -5,9 +5,10 @@
 //   states-long.png   small orbs whose titles are too long: the ellipsis, and the whole title kept for hover; the last
 //                     one is an orb brought back after a restart, which keeps its title
 //   states-same.png   three Fable orbs at rest, each in its own colour, named by number when nothing names them
-//   states-open-working.png  an open square working: its edge and glow in its colour, the Working chip, the title in its
-//                     head row and under the glass
-//   states-open-done.png     an open rectangle (a corner dragged) that finished: the Done chip, its edge on the rectangle
+//   states-open-working.png  an open square working: its edge and glow in its colour, no Working chip and no state word
+//                     under the glass (its feed's drop says it works), the title in its head row and under the glass
+//   states-open-done.png     an open rectangle (a corner dragged) that finished: no Done chip (its summary says it), its
+//                     edge on the rectangle
 //   states-open-three.png    three open Fable squares side by side, working, needing you and idle, each its own colour
 //   states-palette-small.png every one of the 12 palette colours as a small drop, in slot order, working and needing you,
 //                     six to a row
@@ -97,11 +98,13 @@ function readOrb(win) {
     color: getComputedStyle(d.body).getPropertyValue('--glass').trim(), glow: getComputedStyle(d.body).getPropertyValue('--glow-rgb').trim(), name: d.querySelector('#full').textContent, head: d.querySelector('#otitle').textContent,
     chip: chip.hidden ? '' : chip.textContent, edge: getComputedStyle(d.querySelector('#face')).borderTopColor, halo: Number(getComputedStyle(d.querySelector('#halo')).opacity),
     feed: d.querySelectorAll('#plain .fd > *').length, statusWords: /It is working|It is done|It is ready for you/.test(d.querySelector('#plain').textContent),
-    drop: !d.querySelector('#plain .fd-now').hidden, plain: d.body.classList.contains('plain') };
+    drop: !d.querySelector('#plain .fd-now').hidden, plain: d.body.classList.contains('plain'), line: d.querySelector('#state').textContent };
 }
 
-// The chip an open orb shows for each state (lib/open-glass.js).
-const CHIP = Object.freeze({ idle: '', working: 'Working', done: 'Done', question: 'Needs you', failed: 'Needs you' });
+// The chip an open orb shows for each state on its Plain face (lib/open-glass.js): none for working or done, which its
+// feed says; Needs you for a question or a failure.
+const CHIP = Object.freeze({ idle: '', working: '', done: '', question: 'Needs you', failed: 'Needs you' });
+const QUIET_WORDS = /\b(?:working|done)\b/i;
 const rgbOf = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
 
 function problemsOf(rows, read, open = false) {
@@ -115,6 +118,7 @@ function problemsOf(rows, read, open = false) {
     const numbered = r.name.endsWith(' ' + n), head = want === r.name ? '' : want;
     if (!numbered || r.head !== head) out.push(who + ' heads its face ' + JSON.stringify([r.name, r.head]) + ', not its number and its title');
     if (r.chip !== CHIP[state]) out.push(who + ' shows the chip ' + JSON.stringify(r.chip) + ', not ' + JSON.stringify(CHIP[state]));
+    if (QUIET_WORDS.test(r.line)) out.push(who + ' says ' + JSON.stringify(r.line) + ' under its glass while it shows Plain');
     if (r.edge !== rgbOf(color) || !(r.halo > 0.3)) out.push(who + ' has the edge ' + r.edge + ' and the glow ' + r.halo + ', not its own colour');
     if (!r.plain || r.feed < 8 || r.statusWords) out.push(who + ' shows ' + (r.plain ? '' : 'its terminal, and ') + r.feed + ' lines of its feed' + (r.statusWords ? ' and a status word' : ''));
     if (r.drop !== (state === 'working')) out.push(who + (r.drop ? ' shows the working drop' : ' shows no working drop'));
