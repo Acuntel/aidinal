@@ -296,6 +296,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/home-part.test.js` | The Covort home's doors and the changes that tell it to read again. |
 | `test/home-shell.test.js` | The Covort home opens at the start, comes back from the tray, and only steps aside when a model is picked. |
 | `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
+| `test/hook-main-brief.test.js` | The main orb's brief printed by the hook when it changed and again after compact, resume or clear, never to a sub orb, and a bad brief told without blocking the prompt. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
 | `test/hub-page.test.js` | The main orb's page draws its chat in order. |
