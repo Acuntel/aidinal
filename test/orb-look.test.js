@@ -48,6 +48,16 @@ test('the line under the title says the model and the state in words', () => {
     'a status word the shown state has moved past gives way to the shown state');
 });
 
+test('an open orb showing Plain says no working or done under its glass: its feed says both', () => {
+  const working = L.tagOf({ status: { name: 'Estimates', state: 'working', minutes: 6 }, model: FABLE, state: 'working', quiet: true });
+  assert.equal(working.line, 'Fable');
+  assert.equal(working.full, 'Estimates. Fable, working.', 'a screen reader still hears the state');
+  assert.equal(working.window, 'Estimates · Fable · working', 'the taskbar keeps it');
+  assert.equal(L.tagOf({ status: { name: 'Calendar', state: 'done' }, model: FABLE, state: 'done', quiet: true }).line, 'Fable');
+  assert.equal(L.tagOf({ status: { name: 'Price book', state: 'question' }, model: FABLE, state: 'waiting', quiet: true }).line, 'Fable · has a question');
+  assert.equal(L.tagOf({ status: { name: 'Estimates', state: 'working' }, model: FABLE, state: 'working', listening: true, quiet: true }).line, 'Fable · listening');
+});
+
 test('the look of each state: mint working, orange for needs you and a waiting result, nothing when idle', () => {
   assert.equal(L.lookOf('working'), 'working');
   assert.equal(L.lookOf('done'), 'needs', 'finished with a result waiting is needs you');
