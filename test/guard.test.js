@@ -45,7 +45,10 @@ const CHECK_RATIO_PER_CASE = 58 / 1345;
 // 346 ms (ratios 0.66 to 1.11), so the slowest is 0.33 s against the brief's target of 0.5 s. The limit is that
 // target, 0.5 s against a quiet 0.3 s calibration.
 const DECISION_RATIO_MAX = 1.6;
-const CHECK_SANITY_MS = 60000;
+// A bound in plain time, only for a calibration that went wrong: 60 s was set at 900 cases, when -Check took 8.6 s.
+// It scales with the number of cases as the ratio limit does, so it keeps that headroom per case: at 2,042 cases
+// -Check took 34 to 48 s alone and 80 to 85 s at the end of a full npm test on a shared PC (a bound of 136 s).
+const CHECK_SANITY_MS_PER_CASE = 60000 / 900;
 const EM_DASH = '—';
 const DOT = '·';
 
@@ -777,7 +780,8 @@ test('-Check runs every case within its calibrated time', () => {
   const { results, timing } = h.runCheckTimed(CASES);
   const count = readCases().length;
   assert.equal(results.length, count);
-  assert.ok(timing.decisionsMs < CHECK_SANITY_MS, `-Check took ${timing.decisionsMs} ms`);
+  const sanityMs = Math.round(CHECK_SANITY_MS_PER_CASE * count);
+  assert.ok(timing.decisionsMs < sanityMs, `-Check took ${timing.decisionsMs} ms, over the ${sanityMs} ms bound for ${count} cases`);
   const ratio = timing.decisionsMs / timing.calibrationMs;
   const limit = CHECK_RATIO_PER_CASE * count;
   assert.ok(ratio < limit, `-Check took ${timing.decisionsMs} ms against a calibration of ${timing.calibrationMs} ms (ratio ${ratio.toFixed(2)}, limit ${limit.toFixed(2)} for ${count} cases)`);

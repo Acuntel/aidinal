@@ -17,6 +17,10 @@ const GUARD = path.join(ROOT, 'guard.ps1');
 const RULES = path.join(ROOT, 'guard-rules.json');
 const CASES = path.join(__dirname, 'cases.jsonl');
 const RUN_TIMEOUT_MS = 120000;
+// A -Check run of a whole case file (2,042 cases in fix round 6) takes 45 to 65 s alone on the build PC and went over
+// 120 s at the start of a full npm test, when every test file runs at once. Its time is judged by the calibrated test
+// at the end of guard.test.js; this limit only stops a run that hangs.
+const CHECK_RUN_TIMEOUT_MS = 360000;
 const PS_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
 // The owner as launch passes them (formats.md, Orb environment): the name for sentences, the id for the board.
 const OWNER = 'Pat';
@@ -58,13 +62,13 @@ function preflight() {
 }
 
 // Runs guard.ps1. Without FORCE_ERROR the run is always headless, so no Approve window can open.
-function runGuard({ args = [], input = '', env = {}, cwd = ROOT, script = GUARD } = {}) {
+function runGuard({ args = [], input = '', env = {}, cwd = ROOT, script = GUARD, timeout = RUN_TIMEOUT_MS } = {}) {
   assertPreflight();
   const forced = env.AIDINAL_GUARD_FORCE_ERROR === 'build';
   const runEnv = forced ? env : { ...env, AIDINAL_GUARD_HEADLESS: '1' };
   const started = Date.now();
   const r = spawnSync('powershell.exe', [...PS_ARGS, '-File', script, ...args], {
-    input, env: cleanEnv(runEnv), cwd, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, windowsHide: true,
+    input, env: cleanEnv(runEnv), cwd, encoding: 'utf8', timeout, windowsHide: true,
   });
   if (r.error) throw r.error;
   return { code: r.status, out: r.stdout || '', err: r.stderr || '', ms: Date.now() - started };
@@ -78,7 +82,7 @@ function readCases() {
 
 // One -Check run: one {verdict, why} per case, and the run's last line {calibrationMs, decisionsMs}.
 function runCheckTimed(file, env = {}, script = GUARD) {
-  const r = runGuard({ args: ['-Check', file], env, script });
+  const r = runGuard({ args: ['-Check', file], env, script, timeout: CHECK_RUN_TIMEOUT_MS });
   assert.equal(r.code, 0, `-Check failed: ${r.err}`);
   const lines = r.out.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
   const timing = lines.pop();
