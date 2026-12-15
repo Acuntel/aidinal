@@ -191,7 +191,9 @@ async function states(kit, page) {
   const shots = [];
   await page.js(emitStatus(QUESTION));
   await page.js(FEED.emitFeed(FEED.QUESTION));
-  shots.push({ state: 'question', ...(await look(kit, page, 'plain-question.png', 'plain')) });
+  const asked = await look(kit, page, 'plain-question.png', 'plain');
+  if (!asked.feed || asked.feed.chip !== 'Needs you') kit.fail('plain-question.png: a question shows the chip ' + JSON.stringify(asked.feed && asked.feed.chip) + ', not Needs you.');
+  shots.push({ state: 'question', ...asked });
   await page.js(emitStatus(KEYS));
   await page.js('term.write(' + JSON.stringify(KEYS_SCREEN) + '); true');
   shots.push({ state: 'keys', ...(await look(kit, page, 'terminal-keys.png', 'terminal')) });

@@ -359,7 +359,7 @@ function nameTag() {
   $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();
   blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
-  const chip = OPEN.chipFor(state, listening, quiet), c = $('#chip');   // Plain says working and done in its feed, not in words c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');
+  const chip = OPEN.chipFor(state, listening, quiet), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');   // Plain names no working or done
 }
 function paintTag() {
   if (!M) return;

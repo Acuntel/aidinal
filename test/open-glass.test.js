@@ -67,6 +67,16 @@ test('chipFor on the open Plain face: no Working and no Done, which its drop and
   assert.deepEqual(G.chipFor('working', false, false), G.chipOf('working'), 'the terminal view keeps its chip');
 });
 
+test('the orb page sets its chip from chipFor with whether Plain shows, in code that runs (not after a comment)', () => {
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'orb.html'), 'utf8');
+  const line = page.split(/\r?\n/).find(l => l.includes('OPEN.chipFor('));
+  assert.ok(line, 'orb.html asks chipFor for its chip');
+  const code = line.split('//')[0];
+  assert.match(code, /OPEN\.chipFor\(state, listening, quiet\)/);
+  assert.match(code, /c\.hidden = !chip; c\.textContent = chip \? chip\.word : ''/);
+  assert.match(page, /quiet = isOpen && shownView === 'plain'/);
+});
+
 test('satChipOf: a helper running works, a finished one is done, a failed one failed, a stopped one has no chip', () => {
   assert.deepEqual(G.satChipOf('running'), G.chipOf('working'));
   assert.deepEqual(G.satChipOf('done'), G.chipOf('done'));
