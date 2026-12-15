@@ -18,9 +18,10 @@ test('the main orb card: its name, what it does, its Needs you count, its glow a
   const needs = home.mainCard({ needsCount: 3, busy: true, open: true });
   assert.deepEqual(needs, {
     name: 'Main orb', say: 'It holds Needs you and the chat, and runs your other orbs in plain English.', needsCount: 3,
-    glow: 'needs', status: '3 things need you.', button: 'Bring the main orb forward', open: true,
+    glow: 'working', status: '3 things need you.', button: 'Bring the main orb forward', open: true,
   });
   assert.equal(home.mainCard({ needsCount: 1 }).status, '1 thing needs you.');
+  assert.equal(home.mainCard({ needsCount: 2 }).glow, 'idle', 'its orange ring is the main orb; its count says it needs you, not a second orange glow');
   const busy = home.mainCard({ needsCount: 0, busy: true, open: false });
   assert.deepEqual([busy.glow, busy.status, busy.button], ['working', 'Working on your message.', 'Open the main orb']);
   const quiet = home.mainCard({});

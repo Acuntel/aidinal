@@ -112,10 +112,21 @@
     return `${s ? stopSheet(s) : ''}<div class="stoprow">${button('stop', WORDS.stop, ' class="danger"')}</div>${preview ? `<p class="stopsay">${esc(preview)}</p>` : ''}`;
   }
 
+  // A file by the words of its name ("estimates/price-book.ts" is "price book"), or '' when its name is not plain words:
+  // a helper's Plain shows no path and no code.
+  function fileWords(file) {
+    const stem = String(file).split(/[\\/]+/).filter(Boolean).pop() || '';
+    const words = stem.replace(/\.[A-Za-z0-9]{1,8}$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').split(/[\s._-]+/).filter(Boolean).map(w => w.toLowerCase());
+    return words.length && words.length <= 4 && words.every(w => /^[a-z]+$/.test(w)) ? words.join(' ') : '';
+  }
+
+  const listed = parts => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
   function touchLine(touching) {
     if (!touching.length) return '';
-    const more = touching.length > 3 ? ` and ${touching.length - 3} more` : '';
-    return `<p class="touch">Touching ${esc(touching.slice(0, 3).join(', '))}${more}.</p>`;
+    const names = [...new Set(touching.map(fileWords).filter(Boolean))].slice(0, 3), more = touching.length - names.length;
+    const parts = names.length ? [...names, ...(more ? [`${more} more`] : [])] : [`${touching.length} file${touching.length === 1 ? '' : 's'}`];
+    return `<p class="touch">Touching ${esc(listed(parts))}.</p>`;
   }
 
   // A helper's Plain face, as web/plain.js draws an orb's: the step, what it was asked as the heading, what it has done.

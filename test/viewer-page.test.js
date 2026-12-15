@@ -25,7 +25,12 @@ test('render draws a helper\'s viewer: both views, its Plain words escaped, how 
   assert.doesNotMatch(html, /<now>/);
   assert.match(html, /Compiled the pages\./);
   assert.match(html, /Shell · running · 3 minutes/);
-  assert.match(html, /apps\/web\/build\.ts/);
+  assert.match(html, /<p class="touch">Touching build\.<\/p>/, 'a file is named by its words, never its path');
+  assert.doesNotMatch(html, /apps\/web|build\.ts/);
+  const many = VIEW.render({ as: 'sat', sat: { ...SAT_VIEW, touching: ['estimates/tax.ts', 'estimates/price-book.ts', 'a1b2c3.js', 'web/roomList.js', 'x/y/z.md'] }, tab: 'plain' });
+  assert.match(many, /<p class="touch">Touching tax, price book, room list and 2 more\.<\/p>/);
+  const unnamed = VIEW.render({ as: 'sat', sat: { ...SAT_VIEW, touching: ['a1b2.js', 'c3d4.ts'] }, tab: 'plain' });
+  assert.match(unnamed, /<p class="touch">Touching 2 files\.<\/p>/);
   assert.match(html, /data-act="stop"/);
   assert.match(html, /Stopping this shell also stops the orb&#39;s current turn\./);
   assert.match(html, /Estimates: room quantities/);
