@@ -120,7 +120,9 @@ async function feedFacts() {
     moved: Boolean(first) && drop.toDataURL() !== first, pill: !pill.hidden, atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
     scrolls: el.scrollHeight > el.clientHeight + 1, plans: el.querySelectorAll('.fd-plan').length, blocks: el.querySelectorAll('.fd-plan .fd-blocks i.on').length,
     chip: chip.hidden ? '' : chip.textContent, tag: document.querySelector('#state').textContent,
-    cutNames: [...el.querySelectorAll('.fd-label')].filter(l => l.scrollWidth > l.clientWidth + 1).map(l => l.textContent) };
+    // An ellipsis shows for any overflow, a fraction of a pixel too; and a row's numbers must end inside the feed.
+    cutNames: [...el.querySelectorAll('.fd-label')].filter(l => l.scrollWidth > l.clientWidth).map(l => l.textContent),
+    cutRows: [...el.querySelectorAll('.fd-plan, .fd-bg')].filter(r => r.scrollWidth > r.clientWidth).map(r => r.textContent) };
 }
 const FEED_FACTS = '(' + feedFacts.toString() + ')()';
 const QUIET_WORDS = /\b(?:working|done)\b/i;
@@ -133,7 +135,8 @@ function feedProblems(f, working) {
     f.pill && 'Latest shows while it follows the newest line', working && !f.now && 'no drop while it works', working && !(f.drop > 0) && 'the drop is not drawn',
     working && !f.moved && 'the drop does not move', working && f.doing !== FEED.NOW_WORDS && `the drop says ${JSON.stringify(f.doing)}`,
     !working && f.now && 'the drop shows while it does not work', QUIET_WORDS.test(f.chip) && `the head row says ${JSON.stringify(f.chip)}`,
-    QUIET_WORDS.test(f.tag) && `the glass's tag says ${JSON.stringify(f.tag)}`, f.cutNames.length && `a name is cut: ${f.cutNames.join(' | ')}`].filter(Boolean);
+    QUIET_WORDS.test(f.tag) && `the glass's tag says ${JSON.stringify(f.tag)}`, f.cutNames.length && `a name is cut: ${f.cutNames.join(' | ')}`,
+    f.cutRows.length && `a row runs past the feed: ${f.cutRows.join(' | ')}`].filter(Boolean);
 }
 
 // A picture of what the page shows now: two frames asked for and a paint after them, so the capture never holds an

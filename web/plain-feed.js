@@ -47,7 +47,7 @@
     if (!total) return '';
     const done = Math.min(num(n), total), shown = Math.min(total, BLOCKS_MOST), lit = Math.round((done / total) * shown);
     const cells = Array.from({ length: shown }, (_, i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('');
-    return `<span class="fd-blocks" aria-hidden="true">${cells}</span><span class="fd-num">${done} of ${total}</span>`;
+    return `<span class="fd-bar"><span class="fd-blocks" aria-hidden="true">${cells}</span><span class="fd-num">${done} of ${total}</span></span>`;
   }
 
   function askHtml(i, mine) {
@@ -235,7 +235,7 @@
 
   const STYLE_ID = 'fd-style';
   const STYLE = [
-    '.fd{display:flex;flex-direction:column;max-width:74ch;container:fd / inline-size}',
+    '.fd{display:flex;flex-direction:column;max-width:74ch}',
     '.fd p{margin:0}',
     '.fd-faded{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px);mask-image:linear-gradient(to bottom,transparent 0,#000 18px)}',
     '.fd-empty{margin:6px 0 0;color:#8fa59a}',
@@ -248,16 +248,17 @@
     '.fd-st.run::before,.fd-bg.run::before{border:1.5px solid #c2efd0}',
     '.fd-st.stop::before{background:#6f8f80}',
     '.fd-st.bad{color:#ffc79a}',
-    '.fd-plan,.fd-bg{display:flex;align-items:center;gap:5px;min-width:0}',
+    '.fd-plan,.fd-bg{display:flex;flex-wrap:wrap;align-items:center;column-gap:5px;row-gap:1px;min-width:0}',
     '.fd-plan{margin:5px 0 4px;color:#d5e0d9;font-size:calc(12px * var(--k, 1))}',
     '.fd-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.fd-kind{flex:none;color:#9fb4ac}',
     '.fd-bg .fd-label{color:#d5e0d9}',
-    '.fd-blocks{flex:none;display:flex;gap:2px;margin-left:auto;padding-left:8px}',
+    // In a narrow feed (the smallest glass, a phone) a plan's or a workflow's name keeps its line whole and its blocks
+    // and count go under it, to the right; a name cut with an ellipsis is one too long for the line by itself.
+    '.fd-bar{flex:none;display:flex;align-items:center;gap:5px;margin-left:auto}',
+    '.fd-blocks{flex:none;display:flex;gap:2px;padding-left:8px}',
     '.fd-blocks i{width:8px;height:6px;border-radius:1.5px;background:#26332e;box-shadow:inset 0 0 0 1px #4a5f55}',
     '.fd-blocks i.on{background:#c2efd0;box-shadow:none}',
-    // A narrow feed (the smallest glass, a phone) draws its blocks smaller, so a plan's or a workflow's name keeps its room.
-    '@container fd (max-width: 420px){.fd-blocks i{width:4px;border-radius:1px}.fd-blocks{gap:1.5px;padding-left:6px}}',
     '.fd-num,.fd-meta{flex:none;font-family:Consolas,monospace;font-size:calc(10.5px * var(--k, 1));color:#9fb4ac;font-variant-numeric:tabular-nums}',
     '.fd-ask{margin:6px 0 4px;color:#d5e0d9}',
     '.fd-ask.open .fd-q{color:#ff8a1f}',

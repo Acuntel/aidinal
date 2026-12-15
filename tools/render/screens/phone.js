@@ -260,7 +260,7 @@ async function sheet(kit, page, opener, file, words, feed = false) {
   const r = await shoot(kit, page, file);
   judge(kit, r, words);
   const f = feed ? await page.js("(() => { const p = document.querySelector('.sheet .plain'); return p ? { scrolls: p.scrollHeight > p.clientHeight + 1, end: p.scrollTop + p.clientHeight >= p.scrollHeight - 1, words: /It is working|It is done|Working\\.|Ready\\./.test(p.textContent),"
-    + " cutNames: [...p.querySelectorAll('.fd-label')].filter(l => l.scrollWidth > l.clientWidth + 1).map(l => l.textContent) } : null; })()") : null;
+    + " cutNames: [...p.querySelectorAll('.fd-label')].filter(l => l.scrollWidth > l.clientWidth).map(l => l.textContent) } : null; })()") : null;
   if (feed && (!f || !f.scrolls || !f.end || f.words)) kit.fail(`${file}: the feed should scroll on its own, show its newest line and say no status word: ${JSON.stringify(f)}.`);
   if (feed && f && f.cutNames.length) kit.fail(`${file}: a plan's or a workflow's name is cut: ${f.cutNames.join(' | ')}.`);
   await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
