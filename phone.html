@@ -173,7 +173,9 @@
     box-shadow:0 1px 5px -1px var(--glass); }
   .sheet .mock { flex:1; width:100%; min-height:0; border:1px solid var(--line); border-radius:12px; background:#fff; }
   /* an orb's Plain feed (web/plain-feed.js styles its lines), the newest part, scrolled on its own above the message box */
-  .plain { --k:1.18; flex:1 1 0; min-height:96px; overflow-y:auto; font-size:15px; line-height:1.45; overflow-wrap:anywhere; overscroll-behavior:contain; }
+  /* scrollbar-color is inherited from html, and any value but auto makes the browser draw its own bar with arrows */
+  .plain { --k:1.18; flex:1 1 0; min-height:96px; overflow-y:auto; padding-right:6px; font-size:15px; line-height:1.45; overflow-wrap:anywhere;
+           overscroll-behavior:contain; scrollbar-color:auto; }
   .plain .fd-again { display:none; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
