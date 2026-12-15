@@ -12,7 +12,8 @@
 //   sat-waiting.png     a helper whose orb waits on a menu: Stop says it cannot ask now, and offers the whole orb
 //   sat-unsent.png      the same while words wait unsent in the orb's prompt, which Stop's Enter would send
 //   peer.png            a teammate's orb at rest, in the colour its own computer gave it, its owner's name in their colour
-//   card.png            that orb's card in Plain only, with its owner's name, Suggest and Start mine
+//   card.png            that orb's card in Plain only, with its owner's name, Suggest and Start mine; its Plain the feed
+//                       made from its public view (PF1): done lines, its plan as blocks, a workflow, an agent done, its step
 //   suggest.png         the Suggest box, with what was sent earlier
 //   orb-account.png     the open orb with its account pill under the meter, and the talk hint
 //   orb-accounts.png    the account menu open over the orb, every account whole; also at 460 and 640, with five limits
@@ -30,6 +31,7 @@
 // Code's prompt, and the Live panel keeps its Stop while its words change.
 
 const { PALETTE } = require('../../../lib/orb-identity.js');
+const FEED = require('../feed-sample.js');   // the open orb's own Plain feed (PF1)
 
 const NOW = Date.UTC(2026, 11, 9, 14, 30);
 const FACE = Object.freeze({ sat: { width: 500, height: 500 }, peer: { width: 230, height: 204 }, card: { width: 380, height: 440 } });
@@ -70,7 +72,9 @@ const READS = (() => {
 const LEE = Object.freeze({ id: 'lee', name: 'Lee', color: '#e3a6ff', online: true });
 const PEOPLE = Object.freeze([{ id: 'pat', name: 'Pat', color: '#8ccbff' }, { id: 'lee', name: 'Lee', color: '#e3a6ff' }]);
 const LEE_ORB = Object.freeze({ id: 'lee_orb_1', name: 'Owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14, step: { n: 3, of: 5 },
-  doing: 'Writing the Monday summary', done: ['Pulled last week\'s jobs and payments.', 'Drafted the layout of the email.'], touching: { files: ['reports/owner.ts'] } });
+  doing: 'Writing the Monday summary', done: ['Pulled last week\'s jobs and payments.', 'Drafted the layout of the email.'], touching: { files: ['reports/owner.ts'] },
+  // its public helpers, newest finished first as a public view lists them: a workflow running and an agent done
+  satellites: [{ kind: 'workflow', state: 'running', say: 'Running a workflow', minutes: 4, model: '' }, { kind: 'agent', state: 'done', say: 'Asking a helper: Total the payments', minutes: 2, model: '' }] });
 const PEER = Object.freeze({ person: LEE, orb: LEE_ORB, color: '#1fb895', me: { id: 'pat', name: 'Pat' },
   view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: LEE_ORB.done, say: '', tone: 'working' },
   sent: [{ text: 'Use the short job names in the table.', at: NOW - 40 * 60000 }, { text: 'Send it on Friday, not Monday.', at: NOW - 3 * 3600000 }] });
@@ -140,7 +144,8 @@ function wordsOutside(sel, glass) {
       if (!n.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
-      const box = n.parentElement.closest('.aclist'), clip = box ? box.getBoundingClientRect() : null;   // a menu scrolls what it cannot show
+      // a menu scrolls what it cannot show, and so does a Plain feed (web/plain-feed.js .fd, in the box that scrolls it)
+      const feed = n.parentElement.closest('.fd'), box = n.parentElement.closest('.aclist') || (feed ? feed.parentElement : null), clip = box ? box.getBoundingClientRect() : null;
       for (const b of range.getClientRects()) {
         if (clip && (b.bottom <= clip.top + 0.5 || b.top >= clip.bottom - 0.5)) continue;
         lines++;
@@ -371,6 +376,11 @@ async function peerCard(kit) {
   await card.wait(300);
   const shot = (await card.shot('card.png')).file;
   if (!(await card.js("window.__render.calls.filter(c => c[1] === 'viewer.fit').length"))) kit.fail('The card never asked for its window to fit it.');
+  // Its Plain is the feed from its public view (PF1): what it finished, its plan, its helpers and what it does now.
+  const feed = await card.js("(() => { const f = document.querySelector('#cardFeed'); return f ? { text: f.textContent, you: f.querySelectorAll('.fd-you').length, plan: f.querySelectorAll('.fd-plan').length } : null; })()");
+  if (!feed || feed.you || !feed.plan || !['3 of 5', 'Agent done: Total the payments', 'Workflow', 'Writing the Monday summary', 'Pulled last week'].every(w => feed.text.includes(w))) {
+    kit.fail('The card\'s Plain is not the feed of its public view: ' + JSON.stringify(feed));
+  }
   const through = await card.js(pointerAt([[2, 2], [190, 100]]));
   if (JSON.stringify(through) !== '[true,false]') kit.fail('A card did not let clicks through around it: ' + JSON.stringify(through));
   await card.js("document.querySelector('[data-act=\"suggest\"]').click(); true");
@@ -390,7 +400,7 @@ async function peerCard(kit) {
 
 async function orbAt(kit, size, extra) {
   const w = openWindow(size);
-  kit.route('GET /api/state', () => kit.state({ meter: METER, status: null, view: 'plain' }));
+  kit.route('GET /api/state', () => kit.state({ meter: METER, status: null, view: 'plain', feed: FEED.DONE }));
   const page = await kit.open({ path: '/orb?id=fable&open&test', width: w.width, height: w.height, transparent: true,
     inject: [kit.shell({ glass: w.glass }), doors({ 'shortcuts.get': KEYS, 'orb.accounts': ACCOUNTS, 'orb.usage': USAGE, 'people.colors': { people: PEOPLE }, 'views.meter': { meter: METER }, 'views.state': OWN, ...extra })] });
   await page.until("!document.body.classList.contains('small') && typeof term === 'object' && !!term");

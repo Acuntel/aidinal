@@ -8,7 +8,7 @@
   /* One orb on the desktop, in its own colour (lib/orb-identity.js). At rest a small round drop of Brady's water (lib/water.js),
      which shakes when moved, takes each spoken word, and glows mint while working and orange when it needs you. Tapped, a
      dark glass square (a rectangle once a corner is dragged) with a thin edge and a soft glow in its colour (lib/open-glass.js)
-     onto Plain: what Claude Code is doing in words, with a box to write in. Ctrl+Shift+T or a tap shows the real terminal,
+     onto Plain: a short history you can scroll of what you asked and what it did, with a box to write in. Ctrl+Shift+T or a tap shows the real terminal,
      which also opens by itself when Claude Code needs keys or failed. Every helper is a smaller round drop around it. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; } body.test { background:#1b2a3a; }
@@ -83,24 +83,10 @@
   .screen .xterm { height:100%; } .screen .xterm-viewport { background:transparent !important; overflow-y:hidden !important; }
   body.plain .screen { visibility:hidden; pointer-events:none; } body:not(.plain) .plainwrap { display:none; }
   .plainwrap { position:absolute; left:18px; right:18px; top:calc(var(--top) + 4px); bottom:62px; display:flex; flex-direction:column; }
-  .plain { flex:1; min-height:0; overflow:hidden; font-size:calc(12.5px * var(--k)); line-height:1.38; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
-  /* Plain's rhythm: the plan's bar stands apart, the heading and its line are one tight group, a rule sets off what is done */
-  .plain .plan { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
-  .plain .num { font-family:Consolas,monospace; font-size:calc(10.5px * var(--k)); color:#9fb4ac; white-space:nowrap; }
-  .plain .bar { display:flex; gap:4px; flex:1; } .plain .bar i { flex:1; height:3px; border-radius:2px; background:#2b3933; } .plain .bar i.on { background:#c2efd0; }
-  .plain .head { margin:0 0 4px; font-family:Georgia,serif; font-weight:normal; font-size:calc(18.5px * var(--k)); line-height:1.22; letter-spacing:-.01em; }
-  .plain .said { margin:0 0 4px; color:#b8c8bf; } .plain .said.needs { color:#ff8a1f; }
-  .plain .opts { margin:0 0 3px; padding-left:1.5em; color:#d5e0d9; }
-  .plain .hint { margin:0 0 5px; color:#8fa59a; }
-  .plain .count { margin:0 0 5px; font-family:Consolas,monospace; font-size:calc(10.5px * var(--k)); color:#9fb4ac; }
-  .plain .again { margin:2px 0 6px; }
-  .plain .restart { padding:3px 12px 4px; border-radius:11px; border:1px solid #3b5346; background:#1e3028; } .plain .restart:hover { border-color:#fff; }
-  .plain .sofar { margin-top:12px; padding-top:10px; border-top:1px solid #2a3a33; }
-  .plain .sofar h3 { margin:0 0 6px; font-size:calc(11.5px * var(--k)); font-weight:normal; color:#8fa59a; }
-  .plain .sofar ul { margin:0; padding:0; list-style:none; color:#d5e0d9; }
-  .plain .sofar li { position:relative; margin:0 0 5px; padding-left:1.45em; }
-  /* the done tick is drawn, a short stroke and a long one, as the board draws it */
-  .plain .sofar li::before { content:''; position:absolute; left:.22em; top:.3em; width:.3em; height:.62em; border:solid #8fa59a; border-width:0 1.5px 1.5px 0; transform:rotate(42deg); }
+  /* Plain is the feed (web/plain-feed.js styles its lines): it scrolls, with a thin dark thumb and no arrows */
+  .plain { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding-right:4px; font-size:calc(12.5px * var(--k)); line-height:1.38; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
+  .plain::-webkit-scrollbar { width:6px; } .plain::-webkit-scrollbar-track { background:transparent; } .plain::-webkit-scrollbar-button { display:none; height:0; }
+  .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; } .plain::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
   .box { margin:8px 0 0; resize:none; max-height:calc(3 * 1.35em + 12px); padding:5px 11px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05);
          color:#eef2ed; caret-color:#c2efd0; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
   .box::placeholder { color:#7d9188; }
@@ -223,6 +209,7 @@
 <script src="/x/voice-level.js"></script>
 <script src="/x/voice-meter.js"></script>
 <script src="/web/plain.js"></script>
+<script src="/web/plain-feed.js"></script>
 <script src="/web/satellites.js"></script>
 <script src="/web/viewer.js"></script>
 <script src="/web/orb-account.js"></script>
@@ -357,7 +344,7 @@ $('#satbtns').addEventListener('click', async e => {
 
 /* ---------- what it is doing, and what it is called (lib/orb-look.js) ---------- */
 let seenView = LOOKS.FRESH;   // the state as shown: a finished result the person opened stays out until the next turn
-const P = window.AidinalPlainModel, PAGE = window.AidinalPlainPage, VIEWER = window.AidinalViewerPage;
+const P = window.AidinalPlainModel, VIEWER = window.AidinalViewerPage;
 let orbStatus = null, meter = null, choice = { chosen: 'plain', dismissed: '' }, shownView = 'plain', slashAt = 0, tellTimer = 0, talkKeys = [];
 const keyLabel = name => String(name || '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
 const hintText = () => (talkKeys[0] ? 'Hold anywhere or hold ' + keyLabel(talkKeys[0]) + ' to talk' : voiceOn ? 'Hold anywhere to talk' : '');
@@ -402,7 +389,7 @@ function tell(text, cls = 'bad') {
 // A name Claude Code gives its own session (the same words a terminal tab shows), without its spinner mark.
 function fromTitle(t) { t = String(t || '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); return /^claude( code)?$/i.test(t) ? '' : t; }
 
-/* ---------- Plain: built only from the status part's status and the meter ---------- */
+/* ---------- Plain: the feed the status part keeps (evt 'feed', all of it in /api/state), its status and the meter ---------- */
 function onStatus(s) {
   orbStatus = s && typeof s === 'object' ? s : null;
   const list = orbStatus && Array.isArray(orbStatus.satellites) ? orbStatus.satellites.filter(x => x && typeof x.id === 'string' && x.id) : [];
@@ -419,13 +406,9 @@ function face() {
   $('#meter').textContent = meterOf(plainView);
   setChoice(null);
 }
-// Plain with the newest done lines that fit. Only a Plain on screen can be measured, so it is drawn again as it shows.
-function drawPlain() {
-  const v = plainView || P.view(orbStatus, meter), el = $('#plain');
-  let shown = 8;
-  el.innerHTML = PAGE.render({ view: v, ended, doneShown: shown });
-  while (isOpen && shownView === 'plain' && shown > 0 && el.scrollHeight > el.clientHeight + 1) el.innerHTML = PAGE.render({ view: v, ended, doneShown: --shown });
-}
+// The history scrolls and follows the newest line; while it works a drop of its own water jiggles at the foot.
+const feed = window.AidinalPlainFeed.createView({ el: $('#plain'), doc: document, water: WATER, still, color: () => (M ? M.rgb : [159, 180, 172]), jiggle: () => look.jiggle });
+const drawPlain = () => feed.draw({ working: Boolean(orbStatus && orbStatus.state === 'working'), visible: isOpen && shownView === 'plain', ended, empty: 'What you ask and what it does show here.' });
 let meterAt = 0, meterTimer = 0;
 function freshMeter() {
   if (!shell || meterTimer) return;
@@ -446,7 +429,7 @@ function showView(v, asked) {
   document.body.classList.toggle('plain', v === 'plain');
   $('#vPlain').setAttribute('aria-selected', String(v === 'plain')); $('#vTerm').setAttribute('aria-selected', String(v === 'terminal'));
   if (was !== v) call('views.set', { view: v });
-  if (was !== v && v === 'plain') drawPlain();
+  if (was !== v) drawPlain();   // the drop at the feed's foot moves only while Plain shows
   if (was !== v && v === 'terminal' && fit) { try { fit.fit(); } catch { /* not laid out yet */ } }
   if (asked && isOpen) { if (v === 'terminal') { if (term) term.focus(); } else $('#box').focus(); }
 }
@@ -536,7 +519,7 @@ async function openedByShell() {
 // Folding turns the square back into the round drop.
 async function foldOrb() {
   if (!isOpen) return; isOpen = false; document.body.classList.add('small'); document.body.classList.remove('narrow'); sizeWater(SMALL);
-  if (shell) await shell.mode('small'); nudge(.05); layoutSats(); paintTag();
+  if (shell) await shell.mode('small'); nudge(.05); layoutSats(); paintTag(); drawPlain();
 }
 // The window the shell opened has reached the page once its glass is as wide as the mode door said, or after 250 ms.
 function fitted(d) {
@@ -559,7 +542,8 @@ window.addEventListener('resize', () => {
 // The open size back after the Live on screen panel: the shell places the window again, and the page follows it.
 function refit() { if (isOpen && shell) shell.mode('open').then(fitted).then(() => { layoutOpen(); layoutSats(); face(); }); else layoutSats(); }
 if (shell && shell.onState) shell.onState(setState);
-if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); shell.on('seen', seenNow); }
+if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); shell.on('seen', seenNow);
+  shell.on('feed', p => { feed.take(p); if (M) drawPlain(); }); }
 
 /* ---------- copy and paste: text goes in as a paste; a picture is handed to Claude Code as a picture ---------- */
 function selectedText() {
@@ -786,7 +770,7 @@ if (shell && shell.on) shell.on('live-wait', p => { if (!live) return; live = { 
   const mine = s.status && typeof s.status === 'object' ? s.status : {}; GLASS = OPEN.colorOf(vs.color || mine.color, M.color); NUM = Number(vs.number || mine.number) || 0;
   M.rgb = [1, 3, 5].map(n => parseInt(GLASS.slice(n, n + 2), 16)); setVars({ ...OPEN.varsOf(GLASS), '--c': GLASS }); applyLook(s.look, true);
   if (vs.view === 'plain' || vs.view === 'terminal') choice = { chosen: vs.view, dismissed: '' };
-  sizeWater(SMALL); meter = s.meter || null;
+  sizeWater(SMALL); meter = s.meter || null; feed.set(s.feed);
   $('#full').textContent = M.name; $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do';
   blob.setAttribute('aria-label', M.full + '. Tap to open it, hold to talk, drag to move.');
   const newest = [s.status, orbStatus].filter(x => x && typeof x === 'object').sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];

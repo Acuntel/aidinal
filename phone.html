@@ -172,19 +172,10 @@
   .sheet-meta .glass-dot { display:inline-block; width:9px; height:9px; margin:0 8px 0 0; vertical-align:0; border-radius:50%; background:var(--glass);
     box-shadow:0 1px 5px -1px var(--glass); }
   .sheet .mock { flex:1; width:100%; min-height:0; border:1px solid var(--line); border-radius:12px; background:#fff; }
-  .plain { font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
-  .plain .plan { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
-  .plain .plan .num { font-size:12px; color:var(--muted); white-space:nowrap; }
-  .plain .bar { display:flex; gap:4px; flex:1; } .plain .bar i { flex:1; height:3px; border-radius:2px; background:#2b3933; } .plain .bar i.on { background:var(--mint); }
-  .plain .head { margin:0 0 8px; font:normal 22px/1.25 Georgia, serif; letter-spacing:-.01em; }
-  .plain .said { margin:0 0 8px; color:var(--soft); } .plain .said.needs { color:var(--orange); }
-  .plain .opts { margin:0 0 6px; } .plain .hint { margin:0 0 8px; color:var(--muted); }
-  .plain .count { margin:0 0 8px; font:12px/1.4 Consolas, monospace; color:var(--muted); }
-  .plain .again { display:none; }
-  .plain .sofar { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
-  .plain .sofar h3 { margin:0 0 6px; font-size:12.5px; font-weight:normal; color:var(--muted); }
-  .plain .sofar ul { margin:0; padding:0; list-style:none; } .plain .sofar li { position:relative; margin:5px 0; padding-left:1.5em; }
-  .plain .sofar li::before { content:'\2713'; position:absolute; left:0; color:var(--muted); }
+  /* an orb's Plain feed (web/plain-feed.js styles its lines), the newest part, scrolled on its own above the message box */
+  .plain { --k:1.18; flex:1 1 0; min-height:96px; overflow-y:auto; font-size:15px; line-height:1.45; overflow-wrap:anywhere; overscroll-behavior:contain; }
+  .plain .fd-again { display:none; }
+  .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
   .tell-bar { position:sticky; bottom:0; margin:auto -4px 0; padding:16px 4px 0; background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
   .tell-bar .line-note { margin:0 0 4px; }
@@ -206,6 +197,7 @@
 <script src="/x/plain-model.js"></script>
 <script src="/x/phone-view.js"></script>
 <script src="/web/plain.js"></script>
+<script src="/web/plain-feed.js"></script>
 <script src="/phone.js"></script>
 </body>
 </html>

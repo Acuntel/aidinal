@@ -77,18 +77,36 @@ test('a refresh keeps the entries and the sub rows in the page, so focus and a p
   assert.match(s, /function keepFocus\(/, 'focus goes back to the same entry or row if a move ever drops it');
 });
 
-test('the main orb is marked by a steel rim that is no state colour, drawn the same way on the home and on its own window', () => {
-  const home = rule(APP, '.main-orb::before'), own = rule(HUB, '.blob::before');
-  assert.ok(home && own, 'both pages draw the rim');
-  for (const css of [home, own]) {
-    assert.match(css, /var\(--main-rim\)/);
-    assert.doesNotMatch(css, /#ff8a1f|#c2efd0|255,\s*138,\s*31|194,\s*239,\s*208/i, 'the rim is not orange or mint');
+// Sam, 2026-12-12: "Just make the main orb border, not silver, orange, and make it a little bit thicker than all the
+// other ones." The main orb is orange: the home's round preview keeps its water drop with an orange ring, thicker than
+// the 1.5 px steel ring it had, and its own window's edge is the same orange.
+const ORANGE = '#ff8a1f';
+const token = html => (html.match(/--main-color:\s*([^;]+);/) || [])[1];
+
+test('the main orb is orange: one orange on the home\'s ring and on its own window\'s edge, the ring a little thicker than before', () => {
+  const ring = rule(APP, '.main-orb::before');
+  assert.ok(ring, 'the home draws the ring');
+  assert.equal(token(APP), ORANGE, 'the home\'s main orb is orange');
+  assert.equal(token(HUB), token(APP), 'one orange on both pages');
+  assert.match(ring, /border-radius:50%/, 'minimized things stay round: the preview\'s ring is round');
+  const width = Number((/border:([\d.]+)px solid var\(--main-color\)/.exec(ring) || [])[1]);
+  assert.ok(width >= 2 && width <= 3, `the ring is ${width} px, a little thicker than the 1.5 px it was`);
+  assert.doesNotMatch(APP, /--main-rim|208,\s*224,\s*233,\s*\.78/, 'no steel ring left');
+  assert.doesNotMatch(script(APP), /IDLE_RING/, 'the ring is CSS, the same whatever the state');
+  assert.match(script(APP), /drops\.main\.glow = m\.glow;/, 'the drop\'s own glow line is still its state');
+});
+
+test('no sub orb can be orange: every orb colour is far from the main orb\'s orange, in OKLab and in hue', () => {
+  const I = require('../lib/orb-identity.js');
+  const hueOf = hex => { const [, a, b] = I.oklab(hex); return (Math.atan2(b, a) * 180 / Math.PI + 360) % 360; };
+  const gap = (x, y) => { const d = Math.abs(hueOf(x) - hueOf(y)); return Math.min(d, 360 - d); };
+  const main = token(HUB);
+  assert.equal(main, ORANGE);
+  for (const c of I.PALETTE) {
+    assert.ok(I.distance(c, main) >= 0.17, `${c} is ${I.distance(c, main).toFixed(3)} from the main orb's orange`);
+    assert.ok(gap(c, main) >= 24, `${c} is ${gap(c, main).toFixed(0)} degrees of hue from the main orb's orange`);
   }
-  const token = html => (html.match(/--main-rim:\s*([^;]+);/) || [])[1];
-  assert.ok(token(APP), 'the home sets --main-rim');
-  assert.equal(token(APP), token(HUB), 'one rim colour on both pages');
-  assert.doesNotMatch(script(APP), /IDLE_RING/, 'the quiet main orb is not drawn with an orange ring');
-  assert.match(script(APP), /drops\.main\.glow = m\.glow;/, 'the main orb glows for its state only');
+  assert.equal(I.colorOf(99), I.PALETTE[0], 'an orb with no slot takes a palette colour, never the main orb\'s');
 });
 
 test('neither page uses an em dash or an exclamation mark in what a person reads', () => {

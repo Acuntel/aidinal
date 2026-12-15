@@ -8,10 +8,14 @@
 //   hub-rect.png       the same rectangle once the grip is let go: the head in one row, the lists and chat filling it
 //   hub-driving.png    the main orb driving the screen: the bar with Stop under the head, and computer use's Approve with
 //                      the whole message in a box that scrolls, its Approve awake after its moment
+//   hub-voice.png      the main orb while someone talks into it: its orange glow spread wider by the voice
 //   picker.png         the picker after a click on a local model that is not on this computer: it asks first
 // The main orb is open, so it is a square by default and a rectangle once a corner is dragged (SQ, 2026-12-11). The
 // rectangle is made the way the app makes it: in-page pointer events drag the grip, the page sends the hub.resize
 // doors, and the window takes the bounds lib/resize.js gives, as hub.js sets them.
+// Its look (Sam, 2026-12-12): an open sub orb's dark glass with no water band and no rim ring, its edge and glow orange,
+// the edge 3 px (twice a sub orb's) and the glow a little stronger. Each view checks the picture itself: the edge's
+// pixels orange, the glow's orange past the glass, the face dark inside it.
 // The main orb's page gets its state through a stand-in window.aidinal that answers the hub doors with lines made by
 // lib/needs.js and shown by lib/hub-chat.js, so the page draws what the shell would give it. Nothing is started,
 // downloaded or shown on screen. The lines the boards draw from the main orb to other orbs are left out on purpose:
@@ -33,7 +37,14 @@ const NOW = Date.UTC(2026, 11, 9, 15, 0, 0);
 // Each orb's own glass colour (lib/orb-identity.js), which its Needs you line's dot shows: three Fable orbs, three colours.
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const COLORS = Object.freeze({ 'sampc-fable-1': PALETTE[0], 'sampc-fable-2': PALETTE[1], 'sampc-fable-3': PALETTE[2], 'sampc-sonnet-2': PALETTE[3], 'sampc-opus-2': PALETTE[4] });
-const ORANGE = [255, 138, 31];
+const OPEN = require('../../../lib/open-glass.js');
+const EDGE_PX = 2 * OPEN.EDGE;          // the main orb's edge, twice an open sub orb's
+const EDGE_COLOR = 'rgb(255, 138, 31)'; // and orange, #ff8a1f
+// Where the picture is read, in CSS px from the glass's top edge at its middle: on the edge, in the glow just past it,
+// further out where a voice spreads the glow, and on the face inside it. The background is read at the window's corner.
+const PROBE = Object.freeze({ edge: 1.5, glow: -12, far: -20, face: 9 });
+const BACKGROUND = Object.freeze([1, 1]);
+const VOICE_STEPS = 8;                  // loud steps of the voice meter, enough to spread the glow fully
 
 // Computer use's Approve for the main orb, as its shared ask holds it whole (lib/computer-rules.js sharedAsk): a long
 // message the line itself shows cut.
@@ -87,6 +98,8 @@ const VIEWS = Object.freeze([
     chat: [msg(1, 'person', 'What is left on the estimates tab?'), msg(2, 'main', 'Three steps: quantities, notes, then the summary.')] }) },
   { file: 'hub-driving.png', driving: true, state: stateOf({ space: 'personal', view: 'mine', lines: DRIVING_LINES, busy: true, driving: true,
     chat: [msg(1, 'phone', 'Send Pat the drying report from Outlook.')] }) },
+  { file: 'hub-voice.png', voice: true, state: stateOf({ space: 'personal', view: 'mine', lines: MAIN_LINES,
+    chat: [msg(1, 'person', 'What is left on the estimates tab?'), msg(2, 'main', 'Three steps: quantities, notes, then the summary.')] }) },
 ]);
 
 // A stand-in for preload.js's window.aidinal that answers the main orb's doors and records each call.
@@ -101,15 +114,14 @@ function shellScript(state) {
   })();`;
 }
 
-const DRAWN = n => `document.querySelectorAll('#needs .line').length === ${n} && document.querySelector('#water').width > 0`;
+const DRAWN = n => `document.querySelectorAll('#needs .line').length === ${n} && document.querySelector('#halo').style.opacity !== ''`;
 
-// Runs in the page: the elements that must not be there, the parts wider than their room, the glass just inside its
-// top edge and the glow 12 px past it (read from the water canvas's own pixels above the middle), the glass's box from
-// the page's own layout, the corners of the face and of Home and Hide, the head's rows, and what the page says.
+// Runs in the page: the elements that must not be there, the parts wider than their room, the glass's box from the
+// page's own layout and where it sits, its edge and its glow as styled, the corners of the face and of Home and Hide,
+// the head's rows, and what the page says.
 function looked() {
-  const c = document.querySelector('#water'), g = c.getContext('2d'), box = view.box, unit = c.width / (box.w + 2 * view.margin), top = view.margin * unit;
-  const px = (x, y) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data);
-  const rect = sel => document.querySelector(sel).getBoundingClientRect(), css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+  const box = glass, rect = sel => document.querySelector(sel).getBoundingClientRect(), css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+  const at = rect('#blob'), halo = document.querySelector('#halo');
   const over = [...document.querySelectorAll('.inner, .lines, .talk, .line, .btns, .head')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className);
   const face = rect('#face'), inFace = r => (!r.width && !r.height) || (r.left >= face.left - 1 && r.right <= face.right + 1 && r.top >= face.top - 1 && r.bottom <= face.bottom + 1);
   const outside = ['.title', '.where', '#home', '#hide', '#box', '#needs', '#talk'].filter(s => !inFace(rect(s)));
@@ -119,8 +131,11 @@ function looked() {
   return {
     whole: boxes.filter(r => r.bottom <= edge + 1).length, cut: boxes.some(r => r.top < edge - 1 && r.bottom > edge + 1), fades: list.classList.contains('fade-bottom'),
     rows: [...list.querySelectorAll('.btns')].map(b => Math.round(b.getBoundingClientRect().height / 20)).filter(n => n > 1).length,
-    list: !!document.querySelector('#list'), lines: !!document.querySelector('#lines'), canvas: c.width, glow: px(c.width / 2, top - 12 * unit), ring: px(c.width / 2, top + 6 * unit), over,
-    window: [innerWidth, innerHeight], glass: [box.w, box.h, box.round], blob: [Math.round(rect('#blob').width), Math.round(rect('#blob').height)],
+    list: !!document.querySelector('#list'), lines: !!document.querySelector('#lines'), canvas: document.querySelectorAll('canvas').length, over,
+    ring: getComputedStyle(document.querySelector('#blob'), '::before').content, edge: { width: css('#face', 'borderTopWidth'), color: css('#face', 'borderTopColor') },
+    halo: { opacity: Number(halo.style.opacity), far: Number(halo.style.getPropertyValue('--far') || 0) },
+    top: [at.left + at.width / 2, at.top], scale: devicePixelRatio,
+    window: [innerWidth, innerHeight], glass: [box.w, box.h, box.round], blob: [Math.round(at.width), Math.round(at.height)],
     faceRound: css('#face', 'borderTopLeftRadius'), rim: css('#blob', 'borderTopLeftRadius'), buttonRound: [css('#home', 'borderTopLeftRadius'), css('#hide', 'borderTopLeftRadius')],
     oneRow: Math.abs(rect('.where').top - rect('.title').top) < 12, outside, grips: [...document.querySelectorAll('.grip.on')].map(x => x.dataset.corner),
     count: document.querySelector('#count').textContent, title: document.querySelector('.title').textContent, views: !document.querySelector('#views').hidden,
@@ -130,14 +145,44 @@ function looked() {
     whole: (() => { const d = document.querySelector('.detail.whole'); return d ? { scrolls: d.scrollHeight > d.clientHeight + 1, text: d.textContent } : null; })(),
   };
 }
-const measure = page => page.js('(' + looked.toString() + ')()');
+// The picture's own pixels at the probes (PROBE), from a capture of the page as it is drawn: the bitmap is BGRA at the
+// page's scale, answered as [r, g, b].
+async function probe(page, seen) {
+  const image = await page.win.webContents.capturePage(undefined, { stayHidden: true });
+  const { width, height } = image.getSize(), bmp = image.toBitmap(), unit = width / seen.window[0];
+  const at = (x, y) => {
+    const px = Math.min(width - 1, Math.max(0, Math.round(x * unit))), py = Math.min(height - 1, Math.max(0, Math.round(y * unit))), i = (py * width + px) * 4;
+    return [bmp[i + 2], bmp[i + 1], bmp[i]];
+  };
+  const [x, top] = seen.top;
+  return { ...Object.fromEntries(Object.entries(PROBE).map(([name, dy]) => [name, at(x, top + dy)])), bg: at(...BACKGROUND) };
+}
+async function measure(page) {
+  const seen = await page.js('(' + looked.toString() + ')()');
+  return { ...seen, pixels: await probe(page, seen) };
+}
+
+const ORANGE_EDGE = Object.freeze({ r: 200, gLow: 100, gHigh: 180, b: 90 });
+const TINT = 15;                        // the glow lifts red over blue by at least this much more than the background has
+const DARK = 40;                        // the face's darkest glass, each channel at most this
+const isOrange = ([r, g, b]) => r >= ORANGE_EDGE.r && g >= ORANGE_EDGE.gLow && g <= ORANGE_EDGE.gHigh && b <= ORANGE_EDGE.b;
+const orangeOver = ([r, , b], [r0, , b0]) => r > r0 && (r - b) - (r0 - b0) >= TINT;
+// A border is drawn in whole device pixels, so 3 px at a scale of 1.8 is 5 of them, 2.78 px.
+const edgeIs = (width, scale) => Math.abs(parseFloat(width) - EDGE_PX) < 1 / scale;
+// The main orb's look: no water and no rim ring, a 3 px orange edge, orange glow just past it, dark glass inside.
+function judgeLook(kit, file, seen) {
+  if (seen.canvas) kit.fail(`${file} still draws water (${seen.canvas} canvas).`);
+  if (seen.ring !== 'none') kit.fail(`${file} still draws a rim ring round its glass.`);
+  if (!edgeIs(seen.edge.width, seen.scale) || seen.edge.color !== EDGE_COLOR) kit.fail(`${file}'s edge is ${seen.edge.width} ${seen.edge.color}, not ${EDGE_PX} px of orange.`);
+  const p = seen.pixels;
+  if (!isOrange(p.edge)) kit.fail(`${file}'s edge is not orange in the picture (${p.edge.join(',')}).`);
+  if (!orangeOver(p.glow, p.bg)) kit.fail(`${file} does not glow orange just past its glass (${p.glow.join(',')} over ${p.bg.join(',')}).`);
+  if (Math.max(...p.face) > DARK) kit.fail(`${file}'s face is not dark glass just inside its edge (${p.face.join(',')}).`);
+}
 
 function judge(kit, file, seen, errors) {
   if (seen.list || seen.lines) kit.fail(`${file} has the old list of orbs or the lines to them.`);
-  if (!seen.canvas) kit.fail(`${file} drew no water.`);
-  if (seen.ring[3] < 200) kit.fail(`${file} has no glass at its rim (alpha ${seen.ring[3]}).`);
-  const [r, g, b, a] = seen.glow;
-  if (!(a > 30 && r > g && g > b)) kit.fail(`${file} does not glow orange just past its glass, though something needs the person (${seen.glow.join(',')}).`);
+  judgeLook(kit, file, seen);
   if (seen.over.length) kit.fail(`${file} is wider than its room in: ${seen.over.join(', ')}.`);
   if (seen.outside.length) kit.fail(`${file} draws ${seen.outside.join(', ')} outside the face.`);
   if (seen.cut && !seen.fades) kit.fail(`${file} cuts a line at the edge of Needs you with no fade to say there is more.`);
@@ -146,7 +191,7 @@ function judge(kit, file, seen, errors) {
   if (seen.glass[0] !== w - 2 * ROOM || seen.glass[1] !== h - 2 * ROOM || seen.blob[0] !== seen.glass[0] || seen.blob[1] !== seen.glass[1]) {
     kit.fail(`${file} lays its glass out as ${seen.glass.join(' by ')} (drawn ${seen.blob.join(' by ')}) in a ${w} by ${h} window.`);
   }
-  if (seen.rim !== `${seen.glass[2]}px` || seen.faceRound === '50%' || parseFloat(seen.faceRound) < 4) kit.fail(`${file} is not a rounded rectangle: glass ${seen.rim}, face ${seen.faceRound}.`);
+  if (seen.rim !== `${seen.glass[2]}px` || seen.faceRound !== seen.rim) kit.fail(`${file} is not a rounded rectangle the face fills: glass ${seen.rim}, face ${seen.faceRound}.`);
   if (seen.buttonRound.some(x => x !== '7px')) kit.fail(`${file} draws Home and Hide with corners ${seen.buttonRound.join(' and ')}, not 7 px.`);
   if (errors.length) kit.fail(`${file} logged errors: ${errors.join(' ')}`);
 }
@@ -174,7 +219,7 @@ async function dragCorner(kit, page, spec) {
   const drag = (sent.find(c => c[0] === 'hub.resize.drag') || [])[1] || {};
   const b = resize.fromCorner({ start: { x: 0, y: 0, width: SIDE, height: SIDE }, corner: d.corner, dx: drag.dx, dy: drag.dy, min: MIN, max: { w: 4000, h: 4000 }, keepSquare: drag.square === true });
   page.win.setContentSize(b.width, b.height);
-  await page.until(`innerWidth === ${b.width} && innerHeight === ${b.height} && view.box.w === ${b.width - 2 * ROOM}`);
+  await page.until(`innerWidth === ${b.width} && innerHeight === ${b.height} && glass.w === ${b.width - 2 * ROOM}`);
   await page.wait(SETTLE_MS);
   const held = await measure(page);
   await page.shot(spec.held);
@@ -199,6 +244,11 @@ async function shoot(kit, spec) {
   if (spec.driving) {
     await page.until("[...document.querySelectorAll('#needs button[data-b=\"approve\"]')].every(b => !b.disabled)");
     await page.wait(SETTLE_MS);              // a frame drawn after Approve woke
+  }
+  if (spec.voice) {
+    // Someone talks into it: the voice meter's loud steps, as lib/voice-meter.js hands them to the page.
+    await page.js(`hear(true); for (let i = 0; i < ${VOICE_STEPS}; i += 1) sound({ push: { power: ${OPEN.VOICE.power} }, scale: 1 }); true`);
+    await page.wait(SETTLE_MS);
   }
   const seen = await measure(page);
   const shot = await page.shot(spec.file);
@@ -281,11 +331,20 @@ async function picker(kit) {
   return { file: path.basename(shot.file), connected: marked, asked: asked.say, pullsBeforeYes: before, picked, goodAt: labels.map(l => `${l.id}: ${l.good}`) };
 }
 
+// A voice spreads the glow: the wider glow shows, and the picture is more orange further out than at rest.
+function judgeVoice(kit, views) {
+  const rest = views.find(v => v.file === 'hub.png'), loud = views.find(v => v.file === 'hub-voice.png');
+  if (!rest || !loud) return;
+  if (!(loud.halo.far > 0.9) || rest.halo.far !== 0) kit.fail(`The voice does not spread the glow: --far ${rest.halo.far} at rest and ${loud.halo.far} while talking.`);
+  if (!(loud.pixels.far[0] >= rest.pixels.far[0] + TINT)) kit.fail(`The voice does not show further out: ${rest.pixels.far.join(',')} at rest, ${loud.pixels.far.join(',')} while talking.`);
+}
+
 module.exports = async function hubScreen(kit) {
   const views = [];
   for (const spec of VIEWS) views.push(await shoot(kit, spec));
+  judgeVoice(kit, views);
   const pick = await picker(kit);
   kit.write('hub.json', { views, picker: pick });
-  return { views: views.map(v => ({ file: v.file, window: v.window, glass: v.glass, faceRound: v.faceRound, oneRow: v.oneRow, buttons: v.buttons, over: v.over, glow: v.glow,
-    whole: v.whole, cut: v.cut, fades: v.fades, rows: v.rows, ...(v.dragged ? { dragged: v.dragged.held, calls: v.dragged.calls } : {}) })), picker: pick };
+  return { views: views.map(v => ({ file: v.file, window: v.window, glass: v.glass, faceRound: v.faceRound, oneRow: v.oneRow, buttons: v.buttons, over: v.over,
+    edge: v.edge, halo: v.halo, pixels: v.pixels, whole: v.whole, cut: v.cut, fades: v.fades, rows: v.rows, ...(v.dragged ? { dragged: v.dragged.held, calls: v.dragged.calls } : {}) })), picker: pick };
 };

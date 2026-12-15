@@ -23,7 +23,7 @@ const { isFullSentence, plain } = require('./lib/copy');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
 const SIDE = 580;                          // the window's side by default, a square; hub.html draws the glass inside it
-const ROOM = 34;                           // px between the window's edge and the glass, for its water and rim (hub.html MARGIN)
+const ROOM = 34;                           // px between the window's edge and the glass, for its orange glow (hub.html MARGIN)
 const EDGE = SIDE / 4;                     // the orb's middle stays at least this far inside the screen
 // The window round the main orb's smallest glass (lib/resize.js LIMITS.hub).
 const MIN = Object.freeze({ w: resize.LIMITS.hub.min.w + 2 * ROOM, h: resize.LIMITS.hub.min.h + 2 * ROOM });
