@@ -65,7 +65,7 @@ test('render draws a teammate\'s orb card in Plain only, with its owner\'s name 
   assert.match(html, /Romo: owner report/);
   assert.match(html, /Opus · working · 14 min/);
   // Its Plain is the feed from its public view (PF1, 2026-12-12): what it finished, its plan as blocks, what it does now.
-  assert.match(html, /<div class="fd-card" id="cardFeed"><p class="fd-st ok">Pulled last week&#39;s jobs\.<\/p><div class="fd-plan">.*<span class="fd-num">3 of 5<\/span><\/div><p class="fd-st run">Writing the Monday summary<\/p><\/div>/);
+  assert.match(html, /<div class="fd-card" id="cardFeed"><p class="fd-st ok">Pulled last week&#39;s jobs\.<\/p><div class="fd-plan">.*<span class="fd-num">3 of 5<\/span><\/span><\/div><p class="fd-st run">Writing the Monday summary<\/p><\/div>/);
   assert.doesNotMatch(html, /It is working|fd-you/);
   assert.match(html, /data-act="suggest"[^>]*>Suggest a change</);
   assert.match(html, /data-act="start-mine"[^>]*>Start my own from this</);
