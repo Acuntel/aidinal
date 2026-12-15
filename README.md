@@ -357,6 +357,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/status-part.test.js` | The status part. |
 | `test/status.test.js` | An orb's status. |
 | `test/statusline.test.js` | The status line command. |
+| `test/step-words-hubctl.test.js` | The main orb's hubctl.js calls in plain words, never their message, read in one pass. |
 | `test/step-words-redact.test.js` | Steps in plain words, and nothing private leaving the computer. |
 | `test/stop-now.test.js` | A helper's Stop never types into an orb that waits. |
 | `test/sync-part.test.js` | The workspace part. |
