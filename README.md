@@ -160,6 +160,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/launch.js` | The program, arguments, folder and clean environment an orb or the main orb starts with. |
 | `lib/live-panel.js` | Live on screen: when an orb becomes a small panel in a corner while its agent drives the screen. |
 | `lib/mailbox.js` | The mailbox in a workspace's private repo: each computer writes only its own folder and only public keys. |
+| `lib/main-limit.js` | The main orb's usage limit: the account marked out, a switch now or one offered in Needs you, and the line going once a turn stops. |
+| `lib/main-term.js` | The main orb's one long-running Claude Code in a terminal: words typed as a paste once its session starts, its last output kept, a saved conversation resumed once. |
+| `lib/main-watch.js` | What the main orb's Claude Code is doing, read from its own folder: its state, what it waits for, driving, its session, usage, prompts and answers. |
 | `lib/model-pick.js` | Which model a new orb runs, picked from what each model is good at among the connected ones. |
 | `lib/needs.js` | The Needs you list, saved to needs.json. |
 | `lib/notes.js` | Saved notes in the private repo, one file per note, as docs/notes-format.md describes. |
@@ -307,12 +310,16 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/launchers.test.js` | The launchers find their own folder, and the watchdog's -Plan only looks. |
 | `test/live-panel.test.js` | Live on screen. |
 | `test/mailbox-suggest.test.js` | The mailbox and suggestions between teammates. |
+| `test/main-limit.test.js` | The main orb's usage limit, with the same words as before. |
 | `test/main-orb-logic.test.js` | The main orb's chat, queue, brief and model picking, without Electron. |
 | `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
 | `test/main-orb-part.test.js` | The main orb in the shell. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
 | `test/main-orb-screen.test.js` | The main orb driving the screen: its bar with Stop and its Approve shown whole. |
 | `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
+| `test/main-term-start.test.js` | The main orb's terminal starting, resuming once, ending, stopping and restarting, on a fake terminal. |
+| `test/main-term.test.js` | The main orb's terminal: words typed as a paste with Enter, keys, size and the output kept, on a fake terminal. |
+| `test/main-watch.test.js` | What the main orb is doing, read from its hook lines, its transcript, session.json and meter.json. |
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-identity.test.js` | The palette measured in OKLab, the lowest free colour and number, and which prompts are too vague to name an orb. |
