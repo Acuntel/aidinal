@@ -463,9 +463,10 @@ async function accounts(kit) {
   const page = await orbAt(kit, 540, {});
   const hint = await page.js("document.querySelector('#say').textContent");
   if (!/^Hold anywhere or hold Right Alt to talk$/.test(hint)) kit.fail('The open orb did not show the talk hint, it said: ' + hint);
-  // The open square's head row: +, the name and the title on the left, the views in the middle, the buttons on the right.
-  const caps = await page.js("[...document.querySelectorAll('.cap > *')].map(e => e.className + ':' + [...e.children].map(c => c.id).filter(Boolean).join('+')).join(',')");
-  if (caps !== 'lead:plus+full+otitle,state-chip working:,views:vPlain+vTerm,acts:pin+mini+fold+close') kit.fail('The caps read ' + caps + ', not +, the name and the title, the state chip, the views, then the star and the window buttons.');
+  // The open square's head row: +, the name and the title on the left, the views in the middle, the buttons on the right;
+  // its state chip is there but hidden, as Plain says no Working (PF1.3).
+  const caps = await page.js("[...document.querySelectorAll('.cap > *')].map(e => e.className.trim() + (e.hidden ? ' hidden' : '') + ':' + [...e.children].map(c => c.id).filter(Boolean).join('+')).join(',')");
+  if (caps !== 'lead:plus+full+otitle,state-chip hidden:,views:vPlain+vTerm,acts:pin+mini+fold+close') kit.fail('The caps read ' + caps + ', not +, the name and the title, the hidden state chip, the views, then the star and the window buttons.');
   const pillDot = await page.js("getComputedStyle(document.querySelector('#acct .dot')).backgroundColor");
   if (pillDot !== 'rgb(140, 203, 255)') kit.fail('The account pill\'s dot is not its owner\'s colour: ' + pillDot);
   out.push({ name: 'orb-account', size: 540, hint, ...(await look(kit, page, 'orb-account.png', '#face .cap, #face .views, #face .plainwrap, #face .meter, #face .acct, #face .say')) });
