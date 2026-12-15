@@ -296,9 +296,11 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/home-part.test.js` | The Covort home's doors and the changes that tell it to read again. |
 | `test/home-shell.test.js` | The Covort home opens at the start, comes back from the tray, and only steps aside when a model is picked. |
 | `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
+| `test/hook-main-brief.test.js` | The main orb's brief printed by the hook when it changed and again after compact, resume or clear, never to a sub orb, and a bad brief told without blocking the prompt. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
 | `test/hub-page.test.js` | The main orb's page draws its chat in order. |
+| `test/hub-screen-page.test.js` | The main orb's page when it drives the screen, read as text: Approve's wake and the driving bar with Stop. |
 | `test/launch.hub-fake.js` | Loads hub.js under plain Node for launch.test.js. |
 | `test/launch.spawn-check.js` | Runs one program in a real terminal for launch.test.js. |
 | `test/launch.test.js` | How an orb and the main orb start. |
@@ -309,7 +311,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
 | `test/main-orb-part.test.js` | The main orb in the shell. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
-| `test/main-orb-screen.test.js` | The main orb driving the screen: its bar with Stop, its Approve shown whole, and Approve's wake. |
+| `test/main-orb-screen.test.js` | The main orb driving the screen: its bar with Stop and its Approve shown whole. |
 | `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
@@ -355,6 +357,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/status-part.test.js` | The status part. |
 | `test/status.test.js` | An orb's status. |
 | `test/statusline.test.js` | The status line command. |
+| `test/step-words-hubctl.test.js` | The main orb's hubctl.js calls in plain words, never their message, read in one pass. |
 | `test/step-words-redact.test.js` | Steps in plain words, and nothing private leaving the computer. |
 | `test/stop-now.test.js` | A helper's Stop never types into an orb that waits. |
 | `test/sync-part.test.js` | The workspace part. |
