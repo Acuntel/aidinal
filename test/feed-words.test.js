@@ -214,6 +214,23 @@ test('failText says a step that failed, was not allowed or was stopped, never as
   assert.equal(W.failText(null, 'fail', 1, []), '');
 });
 
+test('a step said in the past (the main orb\'s hubctl.js calls) reads in the present while it runs and after Could not', () => {
+  const cases = [
+    ['Told Fable 2', 'Telling Fable 2', 'Could not tell Fable 2'], ['Stopped Fable 2', 'Stopping Fable 2', 'Could not stop Fable 2'],
+    ['Closed Fable 2', 'Closing Fable 2', 'Could not close Fable 2'], ['Proposed Opus', 'Proposing Opus', 'Could not propose Opus'],
+    ['Wrote a note', 'Writing a note', 'Could not write a note'], ['Copied the logs', 'Copying the logs', 'Could not copy the logs'],
+    ['Added Fable 2 to Needs you', 'Adding Fable 2 to Needs you', 'Could not add Fable 2 to Needs you'],
+    ['Type-checked the project', 'Type-checking the project', 'Could not type-check the project'],
+  ];
+  for (const [said, doing, failed] of cases) {
+    const step = W.stepOf({ tool: 'Bash', say: said });
+    assert.deepEqual([step.base, step.doing, W.failText(step, 'fail', 1, [])], [said, doing, failed], said);
+  }
+  const kept = [['Need the logs', 'Need the logs'], ['Detailed log of the tests', 'Detailed log of the tests'], ['Speed check', 'Speed check'],
+    ['Seed the database', 'Seeding the database'], ['Read the notes', 'Reading the notes']];
+  for (const [said, doing] of kept) assert.equal(W.presentTense(said), doing, `${said} is not a past to undo`);
+});
+
 test('metaOf says the time and tokens a turn took, in measurement words', () => {
   assert.equal(W.metaOf(42000, 18400), '42 s · 18.4k tokens');
   assert.equal(W.metaOf(4 * 60000 + 10000, 0), '4 min');

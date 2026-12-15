@@ -5,6 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const words = require('../lib/step-words.js');
 const feed = require('../lib/feed-words.js');
+const plainFeed = require('../lib/plain-feed.js');
+const statusLib = require('../lib/status.js');
 
 const HUBCTL = 'node "D:/apps/aidinal/hubctl.js"';
 const bash = (command, description = 'Run the main orb\'s command') => ({ command, description });
@@ -104,4 +106,26 @@ test('the Plain feed shows a hubctl.js step in the same words, finished and fail
   const failed = { e: 'fail', tool: 'Bash', say: words.failed('Bash', bash(`${HUBCTL} tell "Fable 2" "x"`)), ok: false };
   assert.equal(feed.stepText(feed.stepOf(failed), 1, []), 'Could not tell Fable 2');
   assert.deepEqual(words.filesOf('Bash', bash(`${HUBCTL} tell "Fable 2" "x"`)), []);
+});
+
+// The live feed (lib/plain-feed.js) says a running step in the present and one that did not finish from the words its
+// start gave, so a hubctl.js call said in the past must still read right there: never "Could not told Fable 2".
+test('in the Plain feed a hubctl.js step reads right while it runs, and when it fails, is refused or is stopped', () => {
+  const T = Date.UTC(2026, 11, 15, 9, 0, 0);
+  const play = lines => lines.reduce((acc, ev) => { const s = statusLib.reduce(acc.s, ev, {}); return { s, feed: plainFeed.fold(acc.feed, ev, s) }; },
+    { s: statusLib.empty({ id: 'main', name: 'Main orb' }), feed: plainFeed.empty() });
+  const turn = (args, end) => {
+    const input = bash(`${HUBCTL} ${args}`);
+    const pre = { t: T + 2, e: 'pre', id: 'h1', tool: 'Bash', say: words.say('Bash', input) };
+    const ended = end && { t: T + 3, id: 'h1', tool: 'Bash', ...end, ...(end.e === 'fail' ? { say: words.failed('Bash', input), ok: false } : {}) };
+    return play([{ t: T + 1, e: 'prompt', task: 'Ask Fable 2 to fix the totals' }, pre, ...(ended ? [ended] : [])]).feed;
+  };
+  const stepsOf = feed => plainFeed.wire(feed).filter(i => i.k === 'step').map(i => [i.dot, i.text]);
+  assert.equal(plainFeed.now(turn('tell "Fable 2" "x"')).words, 'Telling Fable 2', 'while it runs, in the present');
+  for (const [args, , failed] of SAID) {
+    assert.deepEqual(stepsOf(turn(args, { e: 'fail' })), [['bad', failed.replace(/\.$/, '')]], args);
+  }
+  assert.deepEqual(stepsOf(turn('open sonnet "x"', { e: 'denied' })), [['bad', 'Not allowed to start Sonnet']]);
+  assert.deepEqual(stepsOf(turn('tell "Fable 2" "x"', { e: 'fail', intr: true })), [['stop', 'Stopped telling Fable 2']]);
+  assert.deepEqual(stepsOf(turn('tell "Fable 2" "x"', { e: 'post', ok: true })), [['ok', 'Told Fable 2']], 'a finished one stays in the past');
 });
