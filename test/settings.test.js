@@ -236,12 +236,12 @@ test('a Jiggle change sends the look event to orbs, the main orb, viewers and th
   await door(ctx, 'settings.set', { key: 'orb.todoTools', value: true });
   assert.equal(looks().length, 1, 'no look event without a look change');
   assert.ok(ctx.called('send').some(args => args[0] === 'settings' && args[1] === 'settings.changed'), 'an open settings page hears that something changed');
-  await door(ctx, 'settings.set', { key: 'look.openDepth', value: 0.5 });
-  assert.equal(looks().length, 2);
-  assert.equal(looks()[1][2].openDepth, 0.5);
+  // The main orb is dark glass with no water now (PF2), so the open depth moves nothing and no row sets it.
+  assert.deepEqual(await door(ctx, 'settings.set', { key: 'look.openDepth', value: 0.5 }), { error: 'There is no setting called look.openDepth.' });
+  assert.equal(looks().length, 1, 'a refused change sends no look event');
 });
 
-test('the rows cover who you are, the work folder, Jiggle, open depth, the orb switches, the step list, the talk key, the mouse-hold command and live on screen', async t => {
+test('the rows cover who you are, the work folder, Jiggle, the orb switches, the step list, the talk key, the mouse-hold command and live on screen', async t => {
   const { ctx } = await app(t);
   const sections = await door(ctx, 'settings.sections');
   const rows = rowsOf(sections);
@@ -251,8 +251,8 @@ test('the rows cover who you are, the work folder, Jiggle, open depth, the orb s
   assert.deepEqual(row('person').options.slice(0, 2), [{ value: 'sam', label: 'Sam', color: '#8ccbff' }, { value: 'brady', label: 'Brady', color: '#e3a6ff' }]);
   assert.deepEqual([row('workdir').label, row('workdir').kind], ['Work folder', 'text']);
   assert.deepEqual([row('look.jiggle').label, row('look.jiggle').kind, row('look.jiggle').min, row('look.jiggle').max, row('look.jiggle').value], ['Jiggle', 'slider', 0, 1.2, 0.4]);
-  assert.deepEqual([row('look.openDepth').label, row('look.openDepth').min, row('look.openDepth').max, row('look.openDepth').value], ['Main orb depth', 0, 1, 0.3]);
-  assert.match(row('look.openDepth').say, /main orb/, 'it says what it moves: only the main orb is water when open');
+  assert.equal(row('look.openDepth'), undefined, 'no open orb is water now, the main orb included, so no depth row');
+  assert.deepEqual(sections.find(s => s.title === 'Look').rows.map(r => r.key), ['look.jiggle']);
   assert.deepEqual([row('orb.userSettings').label, row('orb.userSettings').value], ['Use my own Claude Code settings in orbs', true]);
   assert.deepEqual([row('orb.hookNotices').label, row('orb.hookNotices').kind], ['Notices from my own hooks in orbs', 'toggle']);
   assert.deepEqual([row('orb.todoTools').label, row('orb.todoTools').value], ['Keep a step list', false]);
