@@ -47,7 +47,8 @@ test('render shows what Stop answered: a question for the whole orb, offers, and
 });
 
 const PEER = { as: 'card', person: { id: 'lee', name: 'Lee', color: '#e3a6ff', online: true }, color: '#7C3AED',
-  orb: { name: 'Romo: owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14 },
+  orb: { name: 'Romo: owner report', model: { id: 'opus', name: 'Opus' }, state: 'working', minutes: 14, step: { n: 3, of: 5 }, doing: 'Writing the Monday summary',
+    done: ['Pulled last week\'s jobs.'] },
   view: { heading: 'Writing the Monday summary', step: { n: 3, of: 5, label: 'Step 3 of 5' }, done: ['Pulled last week\'s jobs.'], say: '', tone: 'working' }, sent: [] };
 
 // Sam, 2026-12-11: a teammate's orb carries its owner's name in their own colour, as a small chip beside its title.
@@ -58,7 +59,9 @@ test('render draws a teammate\'s orb card in Plain only, with its owner\'s name 
   assert.ok(html.includes(`<header class="who">${OWNER_CHIP}<span class="lock">View only</span>`), 'the owner\'s chip leads the card');
   assert.match(html, /Romo: owner report/);
   assert.match(html, /Opus · working · 14 min/);
-  assert.match(html, /Step 3 of 5\. Writing the Monday summary\./);
+  // Its Plain is the feed from its public view (PF1, 2026-12-12): what it finished, its plan as blocks, what it does now.
+  assert.match(html, /<div class="fd-card" id="cardFeed"><p class="fd-st ok">Pulled last week&#39;s jobs\.<\/p><div class="fd-plan">.*<span class="fd-num">3 of 5<\/span><\/div><p class="fd-st run">Writing the Monday summary<\/p><\/div>/);
+  assert.doesNotMatch(html, /It is working|fd-you/);
   assert.match(html, /data-act="suggest"[^>]*>Suggest a change</);
   assert.match(html, /data-act="start-mine"[^>]*>Start my own from this</);
   assert.match(html, /You can look and suggest\. Only Lee types into this orb\./);

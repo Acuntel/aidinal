@@ -168,7 +168,10 @@
   .card .who .lock::after { content:''; position:absolute; left:3px; top:2.5px; width:5px; height:5px; border:1.3px solid currentColor; border-bottom:0; border-radius:3px 3px 0 0; }
   .card .title { margin:12px 0 3px; font:normal 22px/1.18 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.015em; }
   .card .meta.num { margin:0 0 13px; font:11px/1.3 Consolas,monospace; color:#c2efd0; }
-  .card .now { margin:0 0 8px; font-size:13.5px; line-height:1.4; }
+  /* the card's Plain is the feed from the orb's public view (web/plain-feed.js styles its lines); it scrolls past 240 px */
+  .card .fd-card { max-height:240px; overflow-y:auto; padding-right:4px; font-size:12.5px; line-height:1.38; overflow-wrap:anywhere; user-select:text; }
+  .card .fd-card::-webkit-scrollbar { width:6px; } .card .fd-card::-webkit-scrollbar-button { display:none; height:0; }
+  .card .fd-card::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   .card .said { margin:10px 0 0; font-size:12px; line-height:1.4; color:#b8c8bf; }
   .card .said.needs { color:#ff8a1f; }
   .card .did { font-size:12.5px; }
@@ -210,10 +213,12 @@
 <script src="/x/voice-level.js"></script>
 <script src="/x/voice-meter.js"></script>
 <script src="/web/plain.js"></script>
+<script src="/web/plain-feed.js"></script>
 <script src="/web/viewer.js"></script>
 <script>
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), AS = ['sat', 'peer', 'card'].includes(Q.get('as')) ? Q.get('as') : 'sat', shell = window.aidinal;
 const $ = s => document.querySelector(s), VIEW = window.AidinalViewerPage, WATER = window.AidinalWater, LOOP = window.AidinalWaterLoop;
+window.AidinalPlainFeed.style(document);   // the lines of a teammate's card's feed
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
 const POLL_MS = { sat: 2000, peer: 3000, card: 3000 }, PEER_DIAMETER = 116, DONE_MOST = 8, HEX = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac';
 // A helper's glass is its window less PAD px on each side (lib/viewer-drag.js PAD), never under GLASS_LEAST, and narrow
@@ -366,6 +371,7 @@ function paint() {
     const was = focusOf(box);
     drawn = html; box.innerHTML = html;
     if (AS === 'sat') fitDone();
+    if (AS === 'card' && $('#cardFeed')) $('#cardFeed').scrollTop = $('#cardFeed').scrollHeight;   // its newest line
     refocus(box, was);
   }
   if (AS === 'sat') placeTerm();

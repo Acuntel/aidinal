@@ -11,17 +11,19 @@
 // Code's prompt (promptAfter, promptTold), and a small drop of glass on its own canvas (smallGlass, given lib/water.js).
 // These act only on what they are given and never reach for the page or the clock, so tests run all of it under Node;
 // everything shown is escaped, and only a #rrggbb colour reaches a style.
-// In a page this is window.AidinalViewerPage (it uses window.AidinalPlainPage, so /web/plain.js loads first).
+// In a page this is window.AidinalViewerPage (it uses window.AidinalPlainPage and window.AidinalPlainFeed, so
+// /web/plain.js and /web/plain-feed.js load first). A teammate's card shows the Plain feed made from the orb's public
+// view (web/plain-feed.js fromStatus): its steps, plan, helpers and question, never the words its owner typed.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
-  const fromPage = root && typeof root.AidinalPlainPage === 'object' ? root.AidinalPlainPage : null;
-  const plain = fromPage || (hasModule && typeof require === 'function' ? require('./plain.js') : null);
-  if (!plain) throw new Error('The viewer needs /web/plain.js, so load it first.');
-  const api = build(plain);
+  const fromPage = (name, file) => (root && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
+  const plain = fromPage('AidinalPlainPage', './plain.js'), feed = fromPage('AidinalPlainFeed', './plain-feed.js');
+  if (!plain || !feed) throw new Error('The viewer needs /web/plain.js and /web/plain-feed.js, so load them first.');
+  const api = build(plain, feed);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalViewerPage = api;
-}(typeof globalThis === 'object' ? globalThis : this, function build(plain) {
+}(typeof globalThis === 'object' ? globalThis : this, function build(plain, feed) {
   'use strict';
 
   const { esc } = plain;
@@ -39,6 +41,7 @@
     finished: 'It has finished, so there is nothing to stop.', liveOn: 'Live on screen', liveDoing: 'It is working on the screen.',
     liveWaiting: 'Waiting for your Approve in Needs you.',             // two lines at most: the main orb's and the phone's
     yours: 'Yours', pooled: 'Pooled', onIt: 'This orb is on it.', switchTo: 'Switch account', limits: 'Limits', sending: 'Sending…',
+    nothingYet: 'Nothing to show yet.',
   });
   const SWITCHED = Object.freeze({ same: 'This orb is already on that account.', set: 'This orb uses that account the next time Claude Code starts.',
     resumed: 'The orb is starting again on that account, on the same chat.', fresh: 'The orb is starting again on that account, on a new chat.',
@@ -157,23 +160,18 @@
       + `<small${tone ? ` class="${tone}"` : ''}>${esc(line)}</small></span></div>`;
   }
 
-  function nowLine(view) {
-    const step = isObj(view.step) && str(view.step.label) ? `${view.step.label}. ` : '';
-    const heading = sentence(view.heading);
-    return step || heading ? `<p class="now">${esc(step + heading)}</p>` : '';
-  }
+  // The card's Plain: the feed made from the orb's public view, its owner's words never in it.
+  const cardFeed = orb => `<div class="fd-card" id="cardFeed">${feed.render({ items: feed.fromStatus(orb), mine: false, empty: WORDS.nothingYet })}</div>`;
 
   function cardHtml(s) {
-    const person = isObj(s.person) ? s.person : {}, orb = isObj(s.orb) ? s.orb : {}, view = isObj(s.view) ? s.view : {};
+    const person = isObj(s.person) ? s.person : {}, orb = isObj(s.orb) ? s.orb : {};
     const model = isObj(orb.model) ? str(orb.model.name) : '', mins = count(orb.minutes), name = str(person.name) || 'Its owner';
-    const done = list(view.done).filter(x => typeof x === 'string' && x).slice(-4);
     return [
       `<article class="card"><header class="who">${owner(name, person.color)}<span class="lock">${esc(WORDS.viewOnly)}</span>`,
       `<button type="button" class="rnd" data-act="close" aria-label="${esc(WORDS.close)}" title="${esc(WORDS.close)}">✕</button></header>`,
       `<h2 class="title">${esc(nameOf(orb, model))}</h2>`,
       `<p class="meta num">${esc([model, stateWord(orb, person), mins ? `${mins} min` : ''].filter(Boolean).join(' · '))}</p>`,
-      nowLine(view), str(view.say) ? `<p class="said${view.tone === 'waiting' ? ' needs' : ''}">${esc(view.say)}</p>` : '',
-      done.length ? `<ul class="did">${done.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : '',
+      cardFeed(orb),
       `<div class="acts">${button('suggest', WORDS.suggest, ' class="primary"')}${button('start-mine', WORDS.startMine)}</div>`,
       str(s.said) ? `<p class="said">${esc(s.said)}</p>` : '', str(s.why) ? `<p class="said needs">${esc(s.why)}</p>` : '',
       `<p class="foot">You can look and suggest. Only ${esc(name)} types into this orb.</p></article>`,

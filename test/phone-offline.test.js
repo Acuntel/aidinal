@@ -35,7 +35,8 @@ const ORIGIN = 'http://127.0.0.1:47318';
 const UNREAD = 'Covort could not read the list of paired phones just now, so try again in a moment.';
 const EXCLUSIVE = 0x10000000;               // libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing, as a program holding it does
 const FRAME_MS = 1000 / 60;
-const SHELL = ['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js'];
+const SHELL = ['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js',
+  '/web/plain-feed.js'];
 
 // ---------- what the phone says (lib/phone-view.js) ----------
 

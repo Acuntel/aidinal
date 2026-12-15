@@ -1,18 +1,20 @@
 'use strict';
 // The Covort home and the main orb's own window, rendered hidden (see tools/render/harness.js):
-//   home.png         the home at 1180 by 720: the main orb first with its steel rim and an orange glow for the two
+//   home.png         the home at 1180 by 720: the main orb first with its orange ring and an orange glow for the two
 //                    things in Needs you, three Fable sub orbs working, waiting and done, each a drop of its own colour
 //                    and the two nothing named called Fable 2 and Fable 3, the four entries into Settings, and
 //                    Start a new orb. Every door is pressed once, and focus must stay on an entry and on a sub row over
 //                    a refresh.
 //   home-small.png   the same at 760 by 520, where the home is one column and the main orb sits beside its words
-//   home-quiet.png   at 1180 by 720 with nothing running and nothing waiting: no glow, the rim only, and the list says so
+//   home-quiet.png   at 1180 by 720 with nothing running and nothing waiting: no glow, the ring only, and the list says so
 //   home-six.png     six orbs at 1180 by 720: the list holds what it can and fades where it is cut
 //   home-short.png, home-six-short.png   three and six orbs at 1000 by 520: the short main card, and nothing spills
 //                    over the entries
-//   main-orb.png     the main orb's window: named Main orb, with its Home button and the same steel rim
+//   main-orb.png     the main orb's window: named Main orb, with its Home button and its edge in the same orange
 // Every home view fails if the lead column runs into the entries, if a sub row is cut with no fade, or if fewer than
-// two sub orbs show in full while two or more run.
+// two sub orbs show in full while two or more run. The main orb is orange (Sam, 2026-12-12): the home's round preview
+// keeps its drop with an orange ring a little thicker than the 1.5 px steel ring it had, its own window's edge is the
+// same orange, and no sub orb's drop is orange.
 // The home's page gets its state through a stand-in window.aidinal that answers home.state with what lib/home.js makes,
 // so the page draws what the shell would give it, and records every door it calls. Nothing is started or shown.
 const path = require('path');
@@ -25,7 +27,8 @@ const SETTLE_MS = 700;
 const ON_DISK = 'gemma4:e4b-it-qat';
 // Each orb has its own glass colour (lib/orb-identity.js), so three Fable orbs are three colours; the two nothing named
 // yet are called by their number (ID, 2026-12-11).
-const { PALETTE } = require('../../../lib/orb-identity.js');
+const identity = require('../../../lib/orb-identity.js');
+const { PALETTE } = identity;
 const BUSY = Object.freeze({
   main: { needsCount: 2, busy: false, open: true },
   orbs: [
@@ -51,7 +54,6 @@ const VIEWS = Object.freeze([
   { file: 'home-six-short.png', width: 1000, height: 520, facts: SIX },
 ]);
 const ORANGE = Object.freeze([255, 138, 31]);
-const MINT = Object.freeze([194, 239, 208]);
 const FADES = Object.freeze({ list: '.sub-list', lead: '.lead' });
 
 // The models as /api/models gives them (parts/75-models.js), with one local model on this computer.
@@ -98,10 +100,15 @@ function cuts(fades) {
   return { rows: rows.length, whole, unfaded, spills, needless, leadBottom: Math.round(rect(lead).bottom), entriesTop: Math.round(entries.top) };
 }
 
-// Runs in the page: the main orb's rim, which marks it apart from every sub orb and is no state colour.
+// Runs in the page: the main orb's ring on the home, which marks it apart from every sub orb.
 function rimOf(selector) {
   const css = getComputedStyle(document.querySelector(selector), '::before');
   return { content: css.content, color: css.borderTopColor, width: css.borderTopWidth };
+}
+// Runs in the main orb's own page: its face's edge, any ring left round its glass, and the page's scale.
+function edgeOf() {
+  const face = getComputedStyle(document.querySelector('#face'));
+  return { color: face.borderTopColor, width: face.borderTopWidth, ring: getComputedStyle(document.querySelector('#blob'), '::before').content, scale: devicePixelRatio };
 }
 
 // Runs in the page: sizes, the ring's pixels just outside the main drop, what overflows, and the words shown.
@@ -121,28 +128,35 @@ function looked(fades) {
     entries: [...document.querySelectorAll('.entry')].map(b => b.dataset.section), settings: document.querySelector('#settings').textContent.trim(),
     newOrb: document.querySelector('#newHead').textContent, models: document.querySelectorAll('.orb').length, scroll: document.querySelector('.home').scrollHeight,
     cut: window.__cuts(fades), rim: window.__rim('#mainOrb'), subRim: document.querySelector('.sub .drop') ? window.__rim('.sub .drop') : null,
+    subColors: [...document.querySelectorAll('.sub')].map(b => (window.__state.subs || []).find(s => s.key === b.dataset.key)).filter(Boolean).map(s => s.color),
   };
 }
 const measure = page => page.js(`window.__cuts = ${cuts.toString()}; window.__rim = ${rimOf.toString()}; (${looked.toString()})(${JSON.stringify(FADES)})`);
 
 const rgbOf = css => (String(css).match(/[\d.]+/g) || []).map(Number);
-// A colour's hue in degrees and its saturation (HSL), so a pale steel is told apart from a pale mint by its hue.
-function hueOf([r, g, b]) {
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 510;
-  if (!d) return { hue: 0, sat: 0 };
-  const sat = d / 255 / (1 - Math.abs(2 * l - 1));
-  const hue = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return { hue: hue * 60, sat };
-}
-const STATE_HUES = Object.freeze([hueOf(ORANGE).hue, hueOf(MINT).hue]);
-const HUE_APART = 30;
-const isState = rgb => { const { hue, sat } = hueOf(rgb); return sat > 0.15 && STATE_HUES.some(h => Math.min(Math.abs(hue - h), 360 - Math.abs(hue - h)) < HUE_APART); };
-// The main orb's rim is there, thin, and neither orange nor mint; a sub orb has none.
+const isOrange = rgb => rgb.slice(0, 3).join(',') === ORANGE.join(',');
+const RING_BEFORE = 1.5;                // px, the steel ring the home's main orb had before it was orange
+const EDGE_PX = 3;                      // px, the main orb's own window's edge (an open sub orb's is 1.5)
+const NOT_ORANGE = 0.17;                // the least OKLab distance any orb colour keeps from the main orb's orange
+const ORANGE_HEX = '#ff8a1f';
+// The main orb's ring on the home is there, orange, and a little thicker than before; a sub orb has none.
 function judgeRim(kit, file, rim, subRim) {
   const rgb = rgbOf(rim.color), alpha = rgb.length > 3 ? rgb[3] : 1;
-  if (rim.content === 'none' || !(parseFloat(rim.width) >= 1) || alpha < 0.2) kit.fail(`${file}: the main orb has no rim of its own (${JSON.stringify(rim)}).`);
-  if (isState(rgb)) kit.fail(`${file}: the main orb's rim is a state colour (${rim.color}).`);
-  if (subRim && subRim.content !== 'none' && parseFloat(subRim.width) > 0) kit.fail(`${file}: a sub orb has the main orb's rim.`);
+  if (rim.content === 'none' || alpha < 0.9) kit.fail(`${file}: the main orb has no ring of its own (${JSON.stringify(rim)}).`);
+  if (!isOrange(rgb)) kit.fail(`${file}: the main orb's ring is not its orange (${rim.color}).`);
+  if (!(parseFloat(rim.width) > RING_BEFORE)) kit.fail(`${file}: the main orb's ring is ${rim.width}, no thicker than the ${RING_BEFORE} px it was.`);
+  if (subRim && subRim.content !== 'none' && parseFloat(subRim.width) > 0) kit.fail(`${file}: a sub orb has the main orb's ring.`);
+}
+// No sub orb's drop is orange: each colour keeps its distance from the main orb's (lib/orb-identity.js).
+function judgeSubColors(kit, file, colors) {
+  const near = colors.filter(c => !(identity.distance(c, ORANGE_HEX) >= NOT_ORANGE));
+  if (near.length) kit.fail(`${file}: a sub orb is drawn near the main orb's orange (${near.join(', ')}).`);
+}
+// The main orb's own window: a 3 px edge in its orange (drawn in whole device pixels), and no ring round its glass.
+function judgeEdge(kit, file, edge) {
+  if (!isOrange(rgbOf(edge.color))) kit.fail(`${file}: the main orb's edge is ${edge.color}, not its orange.`);
+  if (!(Math.abs(parseFloat(edge.width) - EDGE_PX) < 1 / edge.scale)) kit.fail(`${file}: the main orb's edge is ${edge.width}, not ${EDGE_PX} px.`);
+  if (edge.ring !== 'none') kit.fail(`${file}: the main orb still has a ring round its glass.`);
 }
 // The glow just outside the main drop is the state's: orange when something needs you, and nothing orange when quiet.
 function judgeGlow(kit, file, ring, needs) {
@@ -168,6 +182,8 @@ function judge(kit, file, seen, { width, height, facts }) {
   if (seen.glass[3] < 200) kit.fail(`${file} drew no glass at the main orb's rim (alpha ${seen.glass[3]}).`);
   judgeGlow(kit, file, seen.ring, facts.main.needsCount > 0);
   judgeRim(kit, file, seen.rim, seen.subRim);
+  judgeSubColors(kit, file, seen.subColors);
+  if (seen.subColors.length !== (facts.orbs || []).length) kit.fail(`${file} reads ${seen.subColors.length} sub orb colours for ${(facts.orbs || []).length} sub orbs.`);
   judgeCuts(kit, file, seen.cut, width);
   if (seen.sub && !(side > seen.sub[2] * 2.5)) kit.fail(`${file}: the main orb (${side} px) is not clearly larger than a sub orb (${seen.sub[2]} px).`);
   if (!(side > seen.model[2] * 1.6)) kit.fail(`${file}: the main orb (${side} px) is not clearly larger than a model's drop (${seen.model[2]} px).`);
@@ -246,23 +262,23 @@ async function shootHome(kit, spec, models) {
   return { file: path.basename(shot.file), width: shot.width, height: shot.height, focus, pressed, ...seen };
 }
 
-// The main orb's own window: its name and its Home button, which calls home.show.
+// The main orb's own window: its name, its Home button, which calls home.show, and its orange edge.
 async function shootMain(kit) {
   const state = { v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space: 'personal', view: 'mine', spaces: [{ id: 'personal', label: 'Personal' }], busy: false, paused: false,
     queued: 0, needs: [], needsCount: 0, chat: [], glow: '', look: { jiggle: 0.4, openDepth: 0.3 }, talkKey: 'Alt', account: 'Main', orbs: [] };
   const page = await kit.open({ path: '/hub?test', width: SIDE, height: SIDE, transparent: true, inject: [homeShell(state).replace("name === 'home.state'", "name === 'hub.state'")
     .replace('const shell = window.aidinal;', 'window.aidinal = { on: () => () => {} }; const shell = window.aidinal;')] });
-  await page.until("document.querySelector('#water').width > 0");
+  await page.until("document.querySelector('#halo').style.opacity !== ''");
   await page.wait(SETTLE_MS);
-  const seen = await page.js(`window.__rim = ${rimOf.toString()}; ({ title: document.title, name: document.querySelector('.title').textContent,
-    home: document.querySelector('#home').getAttribute('aria-label'), rim: window.__rim('.blob') })`);
+  const seen = await page.js(`window.__edge = ${edgeOf.toString()}; ({ title: document.title, name: document.querySelector('.title').textContent,
+    home: document.querySelector('#home').getAttribute('aria-label'), edge: window.__edge() })`);
   const shot = await page.shot('main-orb.png');
   await page.js("document.querySelector('#home').click(); true");
   const called = await page.js("window.__doors.filter(d => d[0] === 'home.show').length");
   page.close();
   if (seen.title !== 'Main orb' || seen.name !== 'Main orb') kit.fail(`The main orb's window says ${JSON.stringify(seen)}.`);
   if (called !== 1) kit.fail('The Home button did not call home.show.');
-  judgeRim(kit, 'main-orb.png', seen.rim, null);
+  judgeEdge(kit, 'main-orb.png', seen.edge);
   return { file: path.basename(shot.file), ...seen, homeShow: called };
 }
 
@@ -272,7 +288,7 @@ module.exports = async function homeScreen(kit) {
   const views = [];
   for (const spec of VIEWS) views.push(await shootHome(kit, spec, models));
   const main = await shootMain(kit);
-  if (views[0].rim.color !== main.rim.color) kit.fail(`The home draws the main orb's rim ${views[0].rim.color}, and its own window ${main.rim.color}.`);
+  if (views[0].rim.color !== main.edge.color) kit.fail(`The home draws the main orb's ring ${views[0].rim.color}, and its own window its edge ${main.edge.color}.`);
   kit.write('home.json', { views, main });
   return { views: views.map(v => ({ file: v.file, main: v.main, sub: v.sub, model: v.model, ring: v.ring, rim: v.rim, cut: v.cut, over: v.over, focus: v.focus, pressed: v.pressed })), main };
 };
