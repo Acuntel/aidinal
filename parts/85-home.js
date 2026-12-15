@@ -1,6 +1,7 @@
 'use strict';
 // The home part: the doors behind the Covort home (app.html, the window kind 'picker') and the main orb's Home button.
-//   home.state     what the home shows (lib/home.js): the main orb first, the orbs now running as sub orbs, the entries
+//   home.state     what the home shows (lib/home.js): the main orb first (with what its terminal waits for), the orbs
+//                  now running as sub orbs, the entries
 //   home.main      brings the main orb forward, or opens it when it was hidden
 //   home.orb       brings one running orb forward: {key}
 //   home.settings  opens Settings at a section, {section}, through the settings.open door, or at its top meanwhile
@@ -27,14 +28,20 @@ const alive = win => isObj(win) && !(typeof win.isDestroyed === 'function' && wi
 
 // ---------- what the shell knows now ----------
 
+// The main orb's facts: its Needs you count, whether it works, what its terminal waits for and whether that terminal
+// runs (ctx.hub.state()'s waiting and running; lib/home.js keeps only a wait a key answers, and only while it runs), and
+// whether its window is shown.
 function mainFacts(ctx) {
   const hub = isObj(ctx.hub) ? ctx.hub : null;
   const lines = has(ctx.needs, 'list') ? safe(() => ctx.needs.list(), []) : [];
   const win = has(hub, 'window') ? safe(() => hub.window(), null) : null;
-  const state = has(hub, 'state') ? safe(() => hub.state(), {}) : {};
+  const got = has(hub, 'state') ? safe(() => hub.state(), {}) : {};
+  const state = isObj(got) ? got : {};
   return {
     needsCount: Array.isArray(lines) ? lines.filter(isObj).length : 0,
-    busy: isObj(state) && state.busy === true,
+    busy: state.busy === true,
+    waiting: typeof state.waiting === 'string' ? state.waiting : '',
+    running: state.running !== false,
     open: alive(win) && safe(() => win.isVisible() === true, false),
   };
 }
