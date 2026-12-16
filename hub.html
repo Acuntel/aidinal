@@ -3,22 +3,24 @@
 <head>
 <meta charset="utf-8">
 <title>Main orb</title>
+<link rel="stylesheet" href="/x/xterm.css">
 <style>
   /* The main orb. Its window is the size of the orb and see-through; only the glass, its glow and its corner grips take
      clicks. It is open, so it is a square by default and a rectangle once a corner is dragged, laid out from its own
      window size. It wears an open sub orb's look (lib/open-glass.js): a dark glass face that fills the glass, with its
      rounded corners, an edge and a soft glow round it. The main orb's edge and glow are orange, the edge twice as thick
-     and the glow a little stronger, so it is the main one at a glance (Sam, 2026-12-12). The face holds two things:
-     Needs you, and the chat. The glow breathes while the main orb works on a message and moves with a voice; the Needs
-     you count says when it needs you. */
+     and the glow a little stronger, so it is the main one at a glance (Sam, 2026-12-12). It is a real Claude Code in a
+     terminal (MT, 2026-12-12), so its face has the open sub orb's tabs: Needs you with its count, Plain (what it asked
+     and did, its whole answers) and Terminal (the real one), each in its own pane. The glow breathes while the main orb
+     works and moves with a voice; the Needs you count says when it needs you. */
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:transparent; overflow:hidden; }
   body { color:#eef2ed; font:13px/1.4 "Segoe UI",sans-serif; user-select:none; -webkit-user-select:none; caret-color:#c2efd0;
-         --w:512px; --h:512px; --round:28px; }
+         --w:512px; --h:512px; --round:28px; --column:520px; }
   body.test { background:#1b2a3a; }
-  button, input, select { font:inherit; color:inherit; }
+  button, input, select, textarea { font:inherit; color:inherit; }
   button { cursor:pointer; background:none; border:0; padding:0; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid #b9f4cf; outline-offset:2px; }
   ::selection { background:#3b5346; color:#fff; }
   [hidden] { display:none !important; }
 
@@ -33,10 +35,10 @@
           box-shadow:0 0 26px 3px rgba(var(--main-rgb), .9), 0 0 6px rgba(var(--main-rgb), .6); }
   .halo::before { content:''; position:absolute; inset:0; border-radius:inherit; opacity:var(--far, 0); box-shadow:0 0 26px 8px rgba(var(--main-rgb), .62); }
   /* the face: the whole glass with its corners, a 3 px orange edge over the glow (a sub orb's is 1.5 px in its own colour),
-     and a soft shadow under it. Anything on it but the lists, the chat and the controls moves it. */
+     and a soft shadow under it. Anything on it but the panes and the controls moves it. */
   .face { position:absolute; inset:0; border-radius:var(--round); overflow:hidden; cursor:grab; border:3px solid var(--main-color);
           background:radial-gradient(ellipse at 50% 36%, #131d1b 0%, #0a0f0e 60%, #060909 100%); box-shadow:inset 0 0 40px rgba(0,0,0,.6), 0 14px 26px -10px rgba(2,8,12,.7); }
-  .inner { position:absolute; inset:16px 20px 16px; display:flex; flex-direction:column; min-height:0; container:inner / inline-size; }
+  .inner { position:absolute; inset:16px 20px 16px; display:flex; flex-direction:column; min-height:0; }
 
   /* the four corner grips: a 20 px hit area on each corner of the glass. An L round the glass's corner, 10 px out (in its
      glow), shows faintly while the pointer is on the orb and whole on a grip and while it is dragged */
@@ -53,16 +55,11 @@
   .grip[data-corner="se"]::after { right:2px; bottom:2px; border-right-width:2px; border-bottom-width:2px; border-bottom-right-radius:var(--arm-round); }
   :where(.blob:hover) .grip::after { opacity:.28; } .grip:hover::after, .grip.on::after { opacity:1; }
 
-  /* the head row along the top: Home, the name, the space it shows (and in a workspace whose orbs), and Hide. The
-     space sits under the name until the glass is wide enough to hold them in one row */
-  .head { flex:none; display:grid; grid-template-columns:22px minmax(0, 1fr) 22px; grid-template-areas:"home title hide" "where where where"; align-items:center;
-          column-gap:10px; row-gap:8px; padding-bottom:14px; cursor:grab; }
-  .title { grid-area:title; min-width:0; margin:0; text-align:center; font:normal 21px/1.1 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .where { grid-area:where; min-width:0; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
-  @container inner (min-width: 540px) {
-    .head { grid-template-columns:22px auto minmax(0, 1fr) 22px; grid-template-areas:"home title where hide"; column-gap:14px; }
-    .title { text-align:left; }
-  }
+  /* the head, row 1: Home, the name, the space it shows (and in a workspace whose orbs), and Hide. In a narrow glass
+     Everyone and Only mine go under the space, at the right */
+  .head { flex:none; display:grid; grid-template-columns:22px auto minmax(0, 1fr) 22px; align-items:center; column-gap:12px; padding-bottom:12px; cursor:grab; }
+  .title { min-width:0; margin:0; font:normal 21px/1.1 Georgia,serif; font-variant-numeric:lining-nums; letter-spacing:-.02em; white-space:nowrap; }
+  .where { min-width:0; display:flex; align-items:center; justify-content:flex-end; gap:6px 8px; flex-wrap:wrap; }
   .space { appearance:none; -webkit-appearance:none; cursor:pointer; padding:4px 26px 5px 12px; border-radius:12px; border:1px solid #33463d; color:#d5e0d9; font-size:12px;
            background:#0d1513 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23b4c9bc' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 10px center; }
   .space:hover { border-color:#6f8f80; }
@@ -71,30 +68,49 @@
   .views button { padding:4px 12px 5px; border-radius:13px; font-size:12px; line-height:1.3; color:#9fb4ac; }
   .views button:hover { color:#eef2ed; }
   .views button[aria-pressed="true"] { background:#c2efd0; color:#13221a; }
-  .hide { grid-area:hide; width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
+  .hide { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
   .hide:hover { border-color:#b9f4cf; color:#eef2ed; }
   /* Home: back to the Covort home, which lists every orb and opens Settings; it mirrors the hide button */
-  .home { grid-area:home; width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
+  .home { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; background:#121b18; border:1px solid #2a3a33; color:#8fa59a; }
   .home:hover { border-color:#b9f4cf; color:#eef2ed; }
 
-  /* Live on screen: while the main orb drives the screen through computer use, a bar under the head says so, with Stop */
-  .live { flex:none; display:flex; align-items:center; gap:9px; margin:0 0 12px; padding:6px 6px 6px 12px; border-radius:12px; background:rgba(194,239,208,.07); box-shadow:inset 0 0 0 1px #2f4a3c; }
-  .live[hidden] { display:none; }
+  /* row 2: the tabs, centred, the open sub orb's own (orb.html .views): the shown one lit. Needs you holds its count on
+     every tab, orange above 0 and muted at 0, with one pulse when a line arrives */
+  .tabs { flex:none; align-self:center; display:flex; gap:2px; padding:3px; margin:0 0 14px; border-radius:16px; border:1px solid #2a3a33; background:rgba(255,255,255,.03); }
+  .tabs button { display:inline-flex; align-items:center; gap:7px; padding:4px 13px 5px; border-radius:13px; font-size:12px; line-height:1.3; color:#9fb4ac; white-space:nowrap;
+                 transition:background-color .2s cubic-bezier(.16, 1, .3, 1), color .2s cubic-bezier(.16, 1, .3, 1); }
+  .tabs button:hover { color:#eef2ed; }
+  .tabs button[aria-selected="true"] { background:#e5f2ea; color:#13221a; }
+  .count { min-width:17px; height:17px; margin-right:-5px; padding:0 5px; border-radius:9px; display:inline-grid; place-items:center; background:#ff8a1f; color:#1a0f02;
+           font:700 10.5px/1 Consolas,monospace; font-variant-numeric:tabular-nums; }
+  .count.zero { background:#26332e; color:#9fb4ac; }
+  .tabs button[aria-selected="true"] .count.zero { background:#cad8d0; color:#3b5346; }
+  .count.pulse { animation:count-pulse .9s cubic-bezier(.16, 1, .3, 1) 1; }
+  @keyframes count-pulse { 0% { transform:scale(1); box-shadow:0 0 0 0 rgba(255,138,31,.7); } 35% { transform:scale(1.22); } 100% { transform:scale(1); box-shadow:0 0 0 8px rgba(255,138,31,0); } }
+  @media (prefers-reduced-motion: reduce) { .count.pulse { animation:none; } }
+  body.still .count.pulse { animation:none; }
+
+  /* Live on screen: while the main orb drives the screen through computer use, a bar under the tabs says so, with Stop.
+     While its Approve is in Needs you the bar turns orange and See it opens that tab */
+  .live { flex:none; display:flex; align-items:center; gap:9px; margin:-4px 0 12px; padding:6px 6px 6px 12px; border-radius:12px; background:rgba(194,239,208,.07); box-shadow:inset 0 0 0 1px #2f4a3c; }
   .live .ldot { flex:none; width:8px; height:8px; border-radius:50%; background:#c2efd0; }
   .live .lsay { flex:1; min-width:0; color:#dfe8e2; font-size:12.5px; line-height:1.3; }
-  .live .stop { flex:none; padding:4px 14px 5px; border-radius:11px; border:1px solid #c2efd0; color:#eef2ed; font-size:12px; font-weight:600; }
+  .live .stop, .live .see { flex:none; padding:4px 14px 5px; border-radius:11px; border:1px solid #c2efd0; color:#eef2ed; font-size:12px; font-weight:600; }
   .live .stop:hover { background:#c2efd0; color:#13221a; }
+  .live .see { border-color:#ff8a1f; background:#ff8a1f; color:#1a0f02; }
+  .live .see:hover { background:#ffa451; border-color:#ffa451; }
+  .live.needs { background:rgba(255,138,31,.08); box-shadow:inset 0 0 0 1px rgba(255,138,31,.45); }
+  .live.needs .ldot { background:#ff8a1f; }
   .btn[disabled] { opacity:.45; cursor:default; }
 
-  /* Needs you: one line per thing that waits for the person, each with its buttons. It has the room first, and all of
-     the chat's while the chat is empty. A line cut at the scroll edge fades out, so it reads as more below. */
-  .asks { flex:0 1 auto; min-height:0; display:flex; flex-direction:column; }
-  .inner.quiet .asks { flex-grow:1; }
-  .inner.quiet .rule, .inner.quiet .talk { display:none; }
-  .asks h2 { flex:none; margin:0 0 8px; display:flex; align-items:center; gap:7px; font:600 12px/1.2 "Segoe UI",sans-serif; color:#9fb4ac; letter-spacing:.01em; }
-  .count { min-width:17px; height:17px; padding:0 4px; border-radius:9px; display:inline-grid; place-items:center; background:#ff8a1f; color:#1a0f02; font:700 10.5px/1 Consolas,monospace; }
-  .count.zero { background:#26332e; color:#9fb4ac; }
-  .lines { margin:0; padding:0 4px 0 0; list-style:none; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; cursor:default; }
+  /* the panes, one per tab, stacked: a hidden one keeps its size (the terminal its grid), never display:none */
+  .panes { position:relative; flex:1 1 0; min-height:0; }
+  .pane { position:absolute; inset:0; display:flex; flex-direction:column; min-height:0; }
+  .pane.off { visibility:hidden; pointer-events:none; }
+
+  /* Needs you: one line per thing that waits for the person, each with its buttons. A line cut at the scroll edge fades
+     out, so it reads as more below. */
+  .lines { flex:0 1 auto; margin:0; padding:0 4px 0 0; list-style:none; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; cursor:default; }
   .lines.fade-bottom { mask-image:linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
   .lines.fade-top { mask-image:linear-gradient(to bottom, transparent, #000 22px); }
   .lines.fade-top.fade-bottom { mask-image:linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 30px), transparent); }
@@ -120,25 +136,31 @@
   .reply { grid-column:2 / 4; display:flex; gap:6px; margin-top:8px; }
   .reply input { flex:1; min-width:0; padding:8px 12px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05); color:#eef2ed; user-select:text; -webkit-user-select:text; }
   .reply input::placeholder, .box::placeholder { color:#7d9188; }
-  .calm { margin:2px 0 0; color:#8fa59a; font-size:12px; }
+  .calm { margin:2px 0 0; padding:5px 6px; color:#8fa59a; font-size:12px; }
 
-  /* the chat: what room Needs you leaves, never less than two lines */
-  .rule { flex:none; height:1px; margin:12px 2px; background:linear-gradient(90deg, transparent, #2c3b35 18%, #2c3b35 82%, transparent); }
-  .talk { flex:1 1 0; min-height:44px; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding:0 4px 2px 0; cursor:default; user-select:text; -webkit-user-select:text; }
-  .msg { margin:0; font-size:12.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .msg.you { color:#9fb4ac; }
-  .msg .wait { margin-left:6px; color:#7d9188; font-size:11px; }
-  .msg .links { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; white-space:normal; }
-  .working { color:#c2efd0; font-size:12px; }
-  .say { flex:none; margin:12px 0 0; color:#8fa59a; font-size:11.5px; line-height:1.3; text-align:center; overflow-wrap:anywhere; }
+  /* Plain: the main orb's feed (web/plain-feed.js styles its lines), oldest first, scrolled to its newest line */
+  .plain { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding-right:4px; font-size:12.5px; line-height:1.38; overflow-wrap:anywhere; cursor:default;
+           user-select:text; -webkit-user-select:text; }
+  /* in a wide glass the feed keeps its reading measure as a column in the middle, and the box under it keeps that column */
+  .plain .fd { max-width:var(--column); margin:0 auto; }
+  .plain .fd-now { width:100%; max-width:var(--column); margin:3px auto 1px; }
+  /* Terminal: the real Claude Code, its glass showing through */
+  .screen { flex:1; min-height:0; cursor:text; user-select:text; -webkit-user-select:text; }
+  .screen .xterm { height:100%; } .screen .xterm-viewport { background:transparent !important; overflow-y:hidden !important; }
+  .screen .xterm-scrollable-element > .scrollbar.vertical, .screen .xterm-scrollable-element > .scrollbar.vertical > .slider { width:5px !important; }
+  .screen .xterm-scrollable-element > .scrollbar.vertical { right:0 !important; } .screen .xterm-scrollable-element > .scrollbar.vertical > .slider { left:0 !important; border-radius:3px; }
+
+  /* what the page says, then the box the shown tab takes words in (none on Terminal, where keys go to Claude Code) */
+  .say { flex:none; margin:10px 0 0; color:#8fa59a; font-size:11.5px; line-height:1.3; text-align:center; overflow-wrap:anywhere; }
   .say:empty { display:none; }
   .say.bad { color:#ffa9a0; }
-  /* the box stands apart from the chat, along the bottom; what the page says about it sits just above it */
-  .box { flex:none; align-self:stretch; margin-top:12px; padding:8px 14px; border-radius:16px; border:1px solid #33463d; background:rgba(255,255,255,.04); color:#eef2ed;
+  .box { flex:none; align-self:stretch; margin-top:10px; padding:8px 14px; border-radius:16px; border:1px solid #33463d; background:rgba(255,255,255,.04); color:#eef2ed;
          user-select:text; -webkit-user-select:text; }
-  .say:not(:empty) + .box { margin-top:6px; }
+  textarea.box { align-self:center; width:100%; max-width:var(--column); resize:none; max-height:calc(3 * 1.4em + 18px); line-height:1.4; overflow-y:auto; font-family:"Segoe UI",sans-serif; }
+  .say:not(:empty) ~ .box { margin-top:6px; }
   .box:hover { border-color:#4a6357; }
-  ::-webkit-scrollbar { width:5px; } ::-webkit-scrollbar-thumb { background:#2c3d35; border-radius:3px; } ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar { width:5px; } ::-webkit-scrollbar-thumb { background:#2c3d35; border-radius:3px; } ::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
+  ::-webkit-scrollbar-track { background:transparent; } ::-webkit-scrollbar-button { display:none; height:0; }
 </style>
 </head>
 <body>
@@ -162,16 +184,28 @@
           <svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true"><path d="M0 1h10" stroke="currentColor" stroke-width="1.6"/></svg>
         </button>
       </header>
-      <div class="live" id="live" role="status" hidden><i class="ldot" aria-hidden="true"></i><span class="lsay">The main orb is driving the screen.</span>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="What the main orb shows">
+        <button type="button" role="tab" id="tNeeds" data-tab="needs" aria-controls="pNeeds" aria-selected="false" title="What waits for you">Needs you <span class="count zero" id="count">0</span></button>
+        <button type="button" role="tab" id="tPlain" data-tab="plain" aria-controls="pPlain" aria-selected="true" title="What you asked and what it did, in plain words">Plain</button>
+        <button type="button" role="tab" id="tTerm" data-tab="terminal" aria-controls="pTerm" aria-selected="false" title="The real Claude Code terminal. Ctrl+Shift+T switches.">Terminal</button>
+      </nav>
+      <div class="live" id="live" role="status" hidden><i class="ldot" aria-hidden="true"></i><span class="lsay" id="lsay">The main orb is driving the screen.</span>
+        <button class="see" id="see" type="button" hidden title="Open Needs you, where its Approve is">See it</button>
         <button class="stop" id="stop" type="button" title="Stop what the main orb does on the screen, and its turn">Stop</button></div>
-      <section class="asks" aria-labelledby="asksHead">
-        <h2 id="asksHead">Needs you <span class="count zero" id="count">0</span></h2>
-        <ul class="lines" id="needs"></ul>
-      </section>
-      <div class="rule" aria-hidden="true"></div>
-      <div class="talk" id="talk" role="log" aria-live="polite" aria-label="The chat with the main orb"></div>
+      <div class="panes">
+        <section class="pane off" id="pNeeds" role="tabpanel" aria-labelledby="tNeeds">
+          <ul class="lines" id="needs"></ul>
+        </section>
+        <section class="pane" id="pPlain" role="tabpanel" aria-labelledby="tPlain">
+          <div class="plain" id="plain"></div>
+        </section>
+        <section class="pane off" id="pTerm" role="tabpanel" aria-labelledby="tTerm">
+          <div class="screen" id="screen"></div>
+        </section>
+      </div>
       <p class="say" id="say" role="status"></p>
-      <input class="box" id="box" maxlength="4000" autocomplete="off" spellcheck="true" aria-label="A message for the main orb. Enter sends it.">
+      <input class="box" id="nbox" maxlength="4000" autocomplete="off" spellcheck="true" aria-label="A message for the main orb. Enter sends it." hidden>
+      <textarea class="box" id="box" rows="1" maxlength="4000" spellcheck="true" aria-label="A message for the main orb. Enter sends it, and Shift with Enter starts a new line."></textarea>
     </div>
   </div>
   <span class="grip" data-corner="nw" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
@@ -179,16 +213,24 @@
   <span class="grip" data-corner="sw" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
   <span class="grip" data-corner="se" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
 </div>
+<script src="/x/xterm.js"></script>
+<script src="/x/fit.js"></script>
 <script src="/x/water.js"></script>
 <script src="/x/open-glass.js"></script>
 <script src="/x/voice-level.js"></script>
 <script src="/x/voice-meter.js"></script>
+<script src="/x/copy.js"></script>
+<script src="/x/plain-model.js"></script>
+<script src="/x/orb-keys.js"></script>
+<script src="/web/plain-feed.js"></script>
+<script src="/web/hub-needs.js"></script>
+<script src="/web/hub-term.js"></script>
 <script>
 const T = '__TOKEN__', shell = window.aidinal, $ = s => document.querySelector(s), blob = $('#blob');
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 if (new URLSearchParams(location.search).has('test')) document.body.classList.add('test');
-let H = null, drawn = {}, sayTimer = 0;
+const HT = window.AidinalHubTerm, NEEDS = window.AidinalHubNeeds, FEED = window.AidinalPlainFeed, PLAIN = window.AidinalPlainModel;
+let H = null, sayTimer = 0;
 
 /* ---------- the glass: an open square (a rectangle once a corner is dragged) of dark glass, its edge and glow orange.
    The glow breathes while the main orb works and moves with your voice, as an open sub orb's does ---------- */
@@ -246,133 +288,190 @@ function hear(on) { listening = !!on; openGlow(); run(); }
 function applyLook(l) {
   const o = l && typeof l === 'object' ? l : {};
   look = WATER.readLook({ look: o }); reduce = ['on', 'off'].includes(o.reduceMotion) ? o.reduceMotion : 'system';
-  layout(); run();
+  document.body.classList.toggle('still', still()); layout(); run();
 }
 document.addEventListener('visibilitychange', run);
-calm.addEventListener('change', () => { openGlow(); run(); });
+calm.addEventListener('change', () => { document.body.classList.toggle('still', still()); openGlow(); run(); });
 window.addEventListener('resize', layout);
 
-/* ---------- what the main orb holds: the header, Needs you and the chat, from the hub.state door ---------- */
-const LINK_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+/* ---------- what the main orb holds, from the hub.state door: the head, the tabs and the Live bar here; Needs you
+   (web/hub-needs.js), Plain (web/plain-feed.js) and Terminal (web/hub-term.js) each in its own pane ---------- */
 const GO = new Set(['answer', 'yes', 'switch-account', 'approve']);
-let replyOpen = null;                 // the line whose box is open: {id, button}
+const talkHint = () => (H && H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type here');
+function tell(text, bad = false) {
+  const el = $('#say'); el.textContent = text || ''; el.classList.toggle('bad', !!bad);
+  clearTimeout(sayTimer); if (text) sayTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+}
+const needs = NEEDS.createNeeds({ doc: document, list: $('#needs'), count: $('#count'), call, tell, go: GO, refresh: () => refresh(), still, hint: talkHint,
+  onReply: () => { boxHint(); setTab(null); } });
 let refreshing = null, again = false;
 async function refresh() {
   if (refreshing) { again = true; return refreshing; }
-  refreshing = call('hub.state').then(s => { if (s && !s.error && s.v === 1) { H = s; render(); openGlow(); run(); } });
+  refreshing = call('hub.state').then(s => { if (s && !s.error && (s.v === 2 || s.v === 1)) { H = s; render(); } });
   await refreshing; refreshing = null;
   if (again) { again = false; refresh(); }
 }
-function put(el, html) { if (drawn[el.id] === html) return false; drawn[el.id] = html; el.innerHTML = html; return true; }
-function render() { renderHead(); renderLive(); renderNeeds(); renderTalk(); edges(); }
-// While the main orb drives the screen, the bar with Stop shows under the head.
-function renderLive() { $('#live').hidden = !H.driving; }
-// Computer use's Approve wakes a moment after its line first shows, and again each time this window comes to the front,
-// so a click meant for something else never lands on it (as the guard's window and the phone do).
-const WAKE_MS = 700;
-let approveSeen = new Map(), wokeAt = 0, wakeTimer = 0;
-function approveAsleep(line, now, seen, woke) {
-  return line.kind === 'approval' && now - Math.max(seen.get(line.id) || 0, woke) < WAKE_MS;
-}
-function noteApproves(lines, now) {
-  approveSeen = new Map(lines.filter(l => l.kind === 'approval').map(l => [l.id, approveSeen.get(l.id) || now]));
-  if (lines.some(l => approveAsleep(l, now, approveSeen, wokeAt))) { clearTimeout(wakeTimer); wakeTimer = setTimeout(renderNeeds, WAKE_MS + 20); }
-}
-window.addEventListener('focus', () => { wokeAt = Date.now(); if (H) renderNeeds(); });
-// The list fades at an edge where it holds more than it shows.
-function edges() {
-  const el = $('#needs'), below = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
-  el.classList.toggle('fade-top', el.scrollTop > 1); el.classList.toggle('fade-bottom', below);
-}
+function render() { renderHead(); needs.render(H); renderLive(); setTab(null); drawFeed(); stuckLater(); openGlow(); run(); }
+let spaces = '';
 function renderHead() {
-  put($('#space'), H.spaces.map(s => `<option value="${esc(s.id)}"${s.id === H.space ? ' selected' : ''}>${esc(s.label)}</option>`).join(''));
+  const opts = (Array.isArray(H.spaces) ? H.spaces : []).map(s => `<option value="${FEED.esc(s.id)}"${s.id === H.space ? ' selected' : ''}>${FEED.esc(s.label)}</option>`).join('');
+  if (opts !== spaces) { spaces = opts; $('#space').innerHTML = opts; }
   $('#space').value = H.space;
   $('#views').hidden = H.space === 'personal';
   document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === H.view)));
   boxHint();
 }
-// The talk hint shows once, in the box held words land in: an open answer's box, or else the message box.
-const talkHint = () => (H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type here');
-function boxHint() { $('#box').placeholder = $('.reply input') ? 'Type here, and Enter sends it' : talkHint(); }
-// A line: its name, the words it says, its detail in full where it has more, a picker's choices, and its buttons. Its
-// full sentence is its title and the start of what a screen reader says.
-function lineHtml(l) {
-  const more = l.more ? `<p class="detail${l.whole ? ' whole' : ''}"${l.whole ? ' tabindex="0" aria-label="The whole message"' : ''}>${esc(l.more)}</p>` : '';
-  const opts = l.options.length ? `<ul class="opts" aria-label="Its choices, which you pick in the orb">${l.options.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : '';
-  const asleep = approveAsleep(l, Date.now(), approveSeen, wokeAt);
-  const btns = l.buttons.map(b => `<button type="button" class="btn${GO.has(b.id) ? ' go' : ''}" data-b="${esc(b.id)}" data-words="${b.words ? 1 : ''}"${asleep && b.id === 'approve' ? ' disabled' : ''}>${esc(b.label)}${b.id === 'open-mock' ? LINK_ICON : ''}</button>`).join('');
-  const style = l.color ? ` style="background:${esc(l.color)}"` : '';
-  const nameStyle = l.from && l.color ? ` style="color:${esc(l.color)}"` : '';
-  return `<li class="line k-${esc(l.kind)}" data-id="${esc(l.id)}" title="${esc(l.text)}"><i class="dot"${style}></i><div class="words"><b class="name"${nameStyle}>${esc(l.name)}</b>` +
-    `<span class="text">${esc(l.say)}</span>${more}${opts}</div><div class="btns">${btns}</div></li>`;
-}
-// A box open in a line keeps its words, and its focus, when the list is drawn again.
-function renderNeeds() {
-  const keep = replyOpen ? { ...replyOpen, value: ($('.reply input') || {}).value || '', focused: document.activeElement === $('.reply input') } : null;
-  noteApproves(H.needs, Date.now());
-  const html = H.needs.length ? H.needs.map(lineHtml).join('') : '<li class="calm">Nothing needs you right now.</li>';
-  $('#count').textContent = String(H.needsCount); $('#count').classList.toggle('zero', !H.needsCount);
-  if (!put($('#needs'), html)) return;                  // the list as it was: an open box stays as it is
-  if (keep && H.needs.some(l => l.id === keep.id)) openReply(keep.id, keep.button, keep.value, keep.focused); else replyOpen = null;
-  boxHint();
-}
-function linkLabel(link) { const name = link.replace(/[?#].*$/, '').split(/[\\/]/).filter(Boolean).pop() || link; return /^https?:/.test(link) && name.includes('.') && !/\.(html?|png|pdf)$/i.test(name) ? link.replace(/^https?:\/\//, '').slice(0, 40) : name; }
-function msgHtml(m) {
-  const links = (m.links || []).length ? `<div class="links">${m.links.map(l => `<button type="button" class="btn" data-link="${esc(l)}" title="${esc(l)}">Open ${esc(linkLabel(l))}${LINK_ICON}</button>`).join('')}</div>` : '';
-  if (m.who === 'main') return `<p class="msg">${esc(m.text)}${links}</p>`;
-  const who = m.who === 'phone' ? 'From your phone: ' : 'You: ';
-  return `<p class="msg you">${who}${esc(m.text)}${m.queued ? '<span class="wait">waits for its turn</span>' : ''}</p>`;
-}
-// The chat as drawn. While a turn runs, its line sits under the message being answered, above the ones that still wait
-// for their turn (they come last); a message held for an account says so at the end.
-function talkHtml(chat, busy, paused) {
-  const msgs = chat.map(msgHtml), waits = chat.findIndex(m => m.queued), at = waits < 0 ? msgs.length : waits;
-  const working = busy ? '<p class="msg working">Working on your message.</p>' : '';
-  const held = !busy && paused ? '<p class="msg you">Your message waits for an account. See Needs you.</p>' : '';
-  return [...msgs.slice(0, at), working, ...msgs.slice(at), held].join('');
-}
-function renderTalk() {
-  const el = $('#talk'), stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40, status = !!(H.busy || H.paused);
-  // With nothing said yet and lines waiting, Needs you takes the chat's room; the box below still takes a message.
-  document.querySelector('.inner').classList.toggle('quiet', !H.chat.length && !status && H.needs.length > 0);
-  const html = H.chat.length || status ? talkHtml(H.chat, H.busy, H.paused) : '<p class="msg you">Ask what your orbs are doing, or tell me what you need done.</p>';
-  if (put(el, html) && stick) el.scrollTop = el.scrollHeight;
-}
-function tell(text, bad = false) {
-  const el = $('#say'); el.textContent = text || ''; el.classList.toggle('bad', !!bad);
-  clearTimeout(sayTimer); if (text) sayTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+// The talk hint shows once, in the box held words land in: an open answer's box, or else the tab's own box.
+function boxHint() { $('#nbox').placeholder = needs.replyOpen() ? 'Type here, and Enter sends it' : talkHint(); $('#box').placeholder = talkHint(); }
+// While the main orb drives the screen, the bar with Stop shows under the tabs; while its Approve is in Needs you the
+// bar says so, with See it.
+function renderLive() {
+  const v = NEEDS.liveView(H);
+  $('#live').hidden = !v.shown; $('#live').classList.toggle('needs', v.needs);
+  $('#lsay').textContent = v.say || NEEDS.WORDS.driving; $('#see').hidden = !v.needs;
 }
 
-/* ---------- the buttons: every press goes to the shell, which acts through the Needs you list as it is now ---------- */
-function openReply(id, button, value = '', focus = true) {
-  document.querySelectorAll('.reply').forEach(r => r.remove()); document.querySelectorAll('.line.open').forEach(l => l.classList.remove('open'));
-  const li = [...document.querySelectorAll('.line')].find(x => x.dataset.id === id); if (!li) return;
-  const line = H.needs.find(l => l.id === id) || {}, key = H.talkKey ? talkHint() : 'Hold anywhere to talk, or type';
-  const form = document.createElement('form'); form.className = 'reply';
-  form.innerHTML = `<input maxlength="4000" aria-label="${button === 'reword' ? 'The suggestion in your own words' : 'Your answer'}" placeholder="${esc(button === 'reword' ? 'Say it the way you want it' : key)}"><button type="submit" class="btn go">Send</button>`;
-  li.append(form); li.classList.add('open'); replyOpen = { id, button };
-  const opener = li.querySelector(`button[data-b="${button}"]`); if (opener) opener.hidden = true;   // the box is the answer now
-  const input = form.querySelector('input'); input.value = value || (button === 'reword' ? line.detail || '' : '');
-  form.addEventListener('submit', e => { e.preventDefault(); press(id, button, input.value); });
-  input.addEventListener('keydown', e => { if (e.key === 'Escape') { replyOpen = null; form.remove(); li.classList.remove('open'); if (opener) opener.hidden = false; edges(); boxHint(); } });
-  if (focus) input.focus();
-  edges(); boxHint();
+/* ---------- the tabs: the person's choice, kept through hub.tab; Terminal by itself for a key, a picker, a sign-in, an
+   exit or a start with no session after 20 s (web/hub-term.js chooseTab); never Needs you by itself ---------- */
+const TABS = HT.TABS, PANE = Object.freeze({ needs: '#pNeeds', plain: '#pPlain', terminal: '#pTerm' });
+let choice = { chosen: 'plain', dismissed: '', shown: 'plain' }, tab = 'plain', stuckTimer = 0, termView = null;
+// The state, its terminal's start and end as the terminal itself heard them (the state says whether a session began).
+const termState = () => ({ ...H, term: { ...(H && H.term ? H.term : {}), ...(termView ? termView.facts() : {}) } });
+function setTab(input, asked = false) {
+  if (!H) return;
+  const next = HT.chooseTab(choice, HT.wantsTerminal(termState(), Date.now()), input, needs.replyFocused());
+  if (input && next.chosen !== choice.chosen) call('hub.tab', { tab: next.chosen });
+  choice = next; showTab(next.shown, asked);
 }
-async function press(id, button, words) {
-  const r = await call('hub.act', { id, button, ...(words !== undefined ? { words } : {}) });
-  if (r && r.ok) { if (replyOpen && replyOpen.id === id) replyOpen = null; tell(''); } else tell((r && (r.why || r.error)) || 'That did not work.', true);
-  refresh();
+function showTab(t, asked) {
+  const was = tab; tab = t;
+  for (const p of TABS) $(PANE[p]).classList.toggle('off', p !== t);
+  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+  $('#nbox').hidden = t !== 'needs';
+  $('#box').hidden = t !== 'plain';
+  if (was !== t) { if (t === 'terminal' && termView) termView.fit(); if (t === 'needs') needs.edges(); drawFeed(); }
+  if (asked) focusTab(t);
 }
-$('#needs').addEventListener('scroll', edges, { passive: true });
-window.addEventListener('resize', edges);
-$('#needs').addEventListener('click', e => {
-  const b = e.target.closest('button[data-b]'), li = e.target.closest('.line'); if (!b || !li) return;
-  if (b.dataset.words) openReply(li.dataset.id, b.dataset.b); else press(li.dataset.id, b.dataset.b);
+function focusTab(t) { if (t === 'terminal') { if (termView) termView.focus(); } else if (t === 'plain') $('#box').focus(); else (needs.input() || $('#nbox')).focus(); }
+// A start with no session yet shows Terminal once it has waited its 20 s, so the page looks again then.
+function stuckLater() {
+  clearTimeout(stuckTimer);
+  const t = termState().term, left = t.running && !t.ready && t.startedAt ? t.startedAt + HT.STUCK_MS - Date.now() : -1;
+  if (left >= 0) stuckTimer = setTimeout(() => setTab(null), left + 50);
+}
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab({ set: b.dataset.tab }, true); });
+$('#tabs').addEventListener('keydown', e => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!step) return;
+  e.preventDefault(); const next = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length];
+  setTab({ set: next }); $(`#tabs button[data-tab="${next}"]`).focus();
 });
-$('#talk').addEventListener('click', async e => {
-  const b = e.target.closest('button[data-link]'); if (!b) return;
-  const r = await call('hub.link', { link: b.dataset.link }); if (r && r.error) tell(r.error, true);
+// What lib/orb-keys.js reads as the view: on Terminal every key is Claude Code's; elsewhere Enter sends from a box.
+function keyView() { return tab === 'terminal' ? 'terminal' : 'plain'; }
+
+/* ---------- words for the main orb: typed into its Claude Code at once, or once it has started; never while it waits
+   for a key, a picker or a sign-in, when Terminal shows instead ---------- */
+async function sendWords(text) {
+  const hold = HT.holdWords(H);
+  if (hold) { tell(hold, true); choice = { ...choice, dismissed: '' }; setTab(null); return false; }
+  const r = await call('hub.say', { text });
+  if (r && r.ok) { tell(r.queued ? HT.WORDS.notYet : ''); refresh(); return true; }
+  tell((r && r.error) || 'The main orb did not take that.', true);
+  return false;
+}
+// Needs you's box: Enter sends, then Plain shows what it does with it.
+async function sendNeeds() {
+  const box = $('#nbox'), text = box.value;
+  if (!text.trim()) return;
+  if (await sendWords(text)) { box.value = ''; setTab({ set: 'plain' }); }
+}
+// Plain's box: Enter sends and Shift with Enter starts a new line; a slash command answers in Terminal, so it shows.
+async function sendPlain() {
+  const box = $('#box'), text = box.value;
+  if (!text.trim() || !(await sendWords(text))) return;
+  box.value = ''; fitBox();
+  if (/^\s*\//.test(text)) setTab({ set: 'terminal' });
+}
+function fitBox() { const b = $('#box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 2 + 'px'; }
+$('#box').addEventListener('input', fitBox);
+
+/* ---------- Plain: the main orb's feed (hub.feed), its answers whole with their links, and Earlier at the top ---------- */
+const MAIN_RGB = Object.freeze([255, 138, 31]);
+const FEED_EMPTY = 'What you ask the main orb, and what it does, shows here.';
+const feed = FEED.createView({ el: $('#plain'), doc: document, water: WATER, still, color: () => MAIN_RGB, jiggle: () => look.jiggle });
+let earlier = [], feedFrame = 0;
+function drawFeed() {
+  if (!H) return;
+  const t = termState().term;
+  feed.draw({ working: H.busy === true, visible: tab === 'plain', ended: t.running !== true && t.ended > 0, empty: FEED_EMPTY, whole: true, earlier });
+}
+async function loadFeed() {
+  const f = await call('hub.feed');
+  if (!f || f.v !== 1 || !Array.isArray(f.items)) return;
+  feed.set(f.items); earlier = Array.isArray(f.earlier) ? f.earlier.slice(-40) : [];
+  drawFeed();
+}
+const feedSoon = () => { if (feedFrame) return; feedFrame = requestAnimationFrame(() => { feedFrame = 0; loadFeed(); }); };
+$('#plain').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-link]');
+  if (b) { const r = await call('hub.link', { link: b.dataset.link }); if (r && r.error) tell(r.error, true); return; }
+  if (e.target.closest('[data-act="restart"]')) termView.start();
 });
+
+/* ---------- Terminal: the real Claude Code over the hub doors (web/hub-term.js) ---------- */
+termView = HT.createTerm({ el: $('#screen'), Terminal: window.Terminal, FitAddon: window.FitAddon && window.FitAddon.FitAddon, call, plain: PLAIN, tell,
+  on: (name, fn) => (shell && shell.on ? shell.on(name, fn) : () => {}), onChange: () => { setTab(null); drawFeed(); stuckLater(); } });
+let fitTimer = 0;
+new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => termView.fit(), 100); }).observe($('#screen'));
+// Plain links in the terminal open as an orb's do, when the shell serves the web links addon (hub.state links).
+function linksAddon(src) {
+  if (typeof src !== 'string' || !src.startsWith('/vendor/')) return;
+  const s = document.createElement('script'); s.src = src;
+  s.onload = () => { if (window.WebLinksAddon) termView.term.loadAddon(new window.WebLinksAddon.WebLinksAddon((e, uri) => termView.openLink(uri))); };
+  document.head.append(s);
+}
+
+/* ---------- keys, copy and paste: lib/orb-keys.js decides every key; the talk key never reaches Claude Code ---------- */
+let keyFile = HT.DEFAULT_KEYS, talkKeys = [];
+function selectedText() {
+  if (tab === 'terminal') return termView.term.hasSelection() ? termView.term.getSelection() : '';
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.selectionEnd > a.selectionStart) return a.value.slice(a.selectionStart, a.selectionEnd);
+  return String(getSelection() || '');
+}
+function copyOut() { const t = selectedText(); if (t && shell && shell.copy) shell.copy(t); if (tab === 'terminal') termView.term.clearSelection(); }
+async function pasteIn() {
+  const c = shell && shell.clip ? (await shell.clip()) || {} : {};
+  if (c.text) { if (tab === 'terminal') termView.paste(c.text); else intoBox(c.text); }
+}
+// Two quick slashes clear the box. In Terminal they do nothing: Escape there would stop the main orb's turn.
+function clearBox() { if (tab === 'terminal') return; const b = tab === 'needs' ? $('#nbox') : $('#box'); b.value = ''; fitBox(); }
+function act(action, e) {
+  const at = e && e.target instanceof Element ? e.target : null;
+  if (action === 'toggle-view') setTab({ toggle: true }, true);
+  else if (action === 'send' && at && at.closest('.reply')) at.closest('.reply').requestSubmit();
+  else if (action === 'send' && at && at.closest('button')) at.closest('button').click();
+  else if (action === 'send') { if (tab === 'needs') sendNeeds(); else if (tab === 'plain') sendPlain(); }
+  else if (action === 'copy') copyOut();
+  else if (action === 'paste') pasteIn();
+  else if (action === 'clear-box') clearBox();
+}
+const keys = HT.createKeys({ decide: window.AidinalOrbKeys.decide, view: keyView, selected: () => Boolean(selectedText()), shortcuts: () => keyFile, talkKeys: () => talkKeys, act });
+async function loadKeys() {
+  const a = await call('shortcuts.get');
+  if (a && Array.isArray(a.shortcuts)) keyFile = { timings: a.timings, shortcuts: a.shortcuts };
+  const e = a && a.engine ? a.engine : {};
+  talkKeys = [e.talkKey, e.askKey].filter(k => typeof k === 'string' && k);
+}
+window.addEventListener('keydown', keys.onKey, true); window.addEventListener('keyup', keys.onKey, true);
+// Ctrl+V in the terminal pastes without the controls that would act as keys, in place of xterm's own paste.
+window.addEventListener('paste', e => {
+  const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+  if (!text || !(e.target instanceof Element) || !e.target.closest('#screen')) return;
+  e.preventDefault(); e.stopPropagation(); termView.paste(text);
+}, true);
+$('#screen').addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if (termView.term.hasSelection()) copyOut(); else pasteIn(); });
+
+/* ---------- the buttons: every press goes to the shell ---------- */
 $('#space').addEventListener('change', async e => { const r = await call('hub.space', { space: e.target.value }); if (r && r.error) tell(r.error, true); refresh(); });
 $('#views').addEventListener('click', async e => {
   const b = e.target.closest('button[data-view]'); if (!b) return;
@@ -383,22 +482,15 @@ $('#stop').addEventListener('click', async () => {
   const r = await call('hub.stop');
   tell((r && (r.said || r.why || r.error)) || 'That did not work.', !(r && r.ok)); refresh();
 });
+$('#see').addEventListener('click', () => setTab({ set: 'needs' }, true));
 $('#home').addEventListener('click', () => call('home.show'));
-$('#box').addEventListener('keydown', async e => {
-  if (e.key !== 'Enter' || e.isComposing) return;
-  e.preventDefault();
-  const box = e.target, text = box.value; if (!text.trim()) return;
-  const r = await call('hub.say', { text });
-  if (r && r.ok) { box.value = ''; tell(r.queued ? 'It goes when the main orb has answered what came before.' : ''); } else tell((r && r.error) || 'The main orb did not take that.', true);
-  refresh();
-});
 
-/* ---------- the window: drag its edge, its glow, the head or the face round the lists to move it; hold still anywhere
-   on it to talk, except on a control. Pressing the lists or the chat and moving scrolls or selects, as before. Outside
-   it clicks go to what is behind ---------- */
+/* ---------- the window: drag its edge, its glow, the head or the face round the panes to move it; hold still anywhere
+   on it to talk, except on a control. Pressing a pane and moving scrolls or selects, as before. Outside it clicks go
+   to what is behind ---------- */
 let press0 = null, moveDx = 0, moveDy = 0, movePending = false;
 const NOT_BUBBLE = '.views, .reply, .grip';
-const SCROLLS = '#needs, #talk';
+const SCROLLS = '#needs, #plain, #screen';
 const SLOP = 10;
 const GRIP = Object.freeze({ half: 10, out: 2 });
 const GRIPS = Object.freeze([['nw', -1, -1], ['ne', 1, -1], ['sw', -1, 1], ['se', 1, 1]]);
@@ -430,7 +522,7 @@ window.addEventListener('pointermove', e => {
   const p = press0; if (!p || p.id !== e.pointerId || p.kind === 'voice') return;
   if (p.kind === 'tap' && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 6) return;
   clearTimeout(p.timer);
-  if (p.inside) { press0 = null; return; }               // moving in the lists or the chat scrolls or selects, so leave it alone
+  if (p.inside) { press0 = null; return; }               // moving in a pane scrolls or selects, so leave it alone
   p.kind = 'drag'; blob.classList.add('dragging');
   const dx = e.screenX - p.lx, dy = e.screenY - p.ly; p.lx = e.screenX; p.ly = e.screenY;
   moveDx += dx; moveDy += dy; if (!movePending) { movePending = true; requestAnimationFrame(sendMove); }
@@ -442,7 +534,7 @@ function letGo(cancel) {
 }
 window.addEventListener('pointerup', e => { if (press0 && press0.id === e.pointerId) letGo(false); });
 window.addEventListener('pointercancel', () => { letGo(true); endSize(); });
-window.addEventListener('blur', () => { letGo(true); endSize(); });
+window.addEventListener('blur', () => { letGo(true); endSize(); keys.clear(); });
 if (shell) {
   let out = true;
   window.addEventListener('mousemove', e => {
@@ -487,7 +579,14 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', e => { if (sizing && sizing.id === e.pointerId) endSize(); });
 
-/* ---------- holding still anywhere on it talks: the words land in the open answer box or the message box ---------- */
+/* ---------- holding still anywhere on it talks: the words land in the open answer box, the shown tab's box, or Claude
+   Code's own prompt with no Enter (never while it waits for a key) ---------- */
+function intoBox(text) {
+  const box = (tab === 'needs' && needs.input()) || (tab === 'needs' ? $('#nbox') : tab === 'plain' ? $('#box') : null);
+  if (!box) return !HT.holdWords(H) && termView.type(text) ? 'term' : '';
+  box.value = [box.value.trim(), text].filter(Boolean).join(' '); box.focus(); fitBox();
+  return 'box';
+}
 async function transcribe(b) {
   const pcm = await VOICE.pcmOf(b);
   const r = await fetch('/api/orb-transcribe', { method: 'POST', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: JSON.stringify({ pcm }) });
@@ -495,6 +594,7 @@ async function transcribe(b) {
   if (!r.ok) throw new Error(j.error || 'That did not work.');
   return String(j.text || '').trim();
 }
+const LANDED = Object.freeze({ box: 'Your words are in the box. Press Enter to send them.', term: 'Your words are typed in. Press Enter there to send them.' });
 async function talk(p) {
   p.kind = 'voice'; tell('Asking for the microphone.');
   try {
@@ -505,7 +605,7 @@ async function talk(p) {
       stream.getTracks().forEach(x => x.stop()); if (p.cancel || !chunks.length) { tell(''); return; }
       try { tell('Turning your words into text.'); const text = await transcribe(new Blob(chunks, { type: rec.mimeType }));
         if (!text) { tell('No speech was heard. Hold anywhere to talk again.', true); return; }
-        const box = $('.reply input') || $('#box'); box.value = [box.value.trim(), text].filter(Boolean).join(' '); box.focus(); tell('Your words are in the box. Press Enter to send them.');
+        const where = intoBox(text); tell(LANDED[where] || HT.holdWords(H) || 'The main orb\'s Claude Code is not running yet.', !where);
       } catch (err) { tell(err.message, true); }
     };
     rec.start(); voice.hold(stream); hear(true); tell('Listening. Let go when you are done.'); p.limit = setTimeout(() => { if (press0 === p) letGo(false); }, 44500);
@@ -517,15 +617,20 @@ let soon = 0;
 const refreshSoon = () => { if (soon) return; soon = requestAnimationFrame(() => { soon = 0; refresh(); }); };
 if (shell && shell.on) {
   shell.on('hub', refreshSoon);
+  shell.on('hub.feed', feedSoon);
   // The talk key: the word feed's listen opens the microphone for the main orb, letting go of the key closes it, and the
   // end turns the listening look off. Words move nothing.
   shell.on('listening', p => { const on = voice.feed(p); if (voice.active() !== 'hold') hear(on); });
   shell.on('look', l => applyLook(l));
 }
+window.addEventListener('focus', () => needs.wake());
 (async function boot() {
   layout();
   await refresh();
   applyLook(H && H.look);
+  if (H) { choice = { chosen: HT.firstTab(H), dismissed: '', shown: HT.firstTab(H) }; setTab(null); linksAddon(H.links); }
+  loadKeys(); loadFeed();
+  await termView.boot();
 })();
 </script>
 </body>

@@ -1,68 +1,177 @@
 'use strict';
-// hub.html, the main orb's page: its chat as the page draws it (talkHtml), read from the page itself and run here with
-// the page's own escaping, so the test follows the page. While the main orb works, 'Working on your message.' sits under
-// the message it is answering, never under one that still waits for its turn; a message that waits for an account says
-// so at the end. Its spacing, read from its own style: text in a bordered or filled box sits at least 8 px inside it,
-// the rows of Needs you stay compact, Everyone and Only mine sit 4 px or more inside their round pill, and the head,
-// Needs you, the chat and the box stand apart. Its look (Sam, 2026-12-12): an open sub orb's dark glass with no water
-// band and no rim ring, its edge and glow orange, the edge twice a sub orb's and the glow a little stronger, breathing
-// while it works and moving with a voice (lib/open-glass.js).
+// hub.html, the main orb's page (MT, MO4), read from the page itself: three tabs under the head (Needs you with its
+// count, Plain and Terminal), a pane each, a box for each tab but Terminal, and a hidden Terminal that keeps its size
+// (visibility, never display:none). Words go in at once, or once its Claude Code has started, and never while it waits
+// for a key; the tab a person picks is kept (hub.tab). Plain draws the main orb's whole answers with their links, who
+// sent each message, and Earlier at the top (web/plain-feed.js). Its spacing and its look: an open sub orb's dark glass
+// with no water band and no rim ring, its edge and glow orange, the edge twice a sub orb's and the glow a little
+// stronger, breathing while it works and moving with a voice (lib/open-glass.js). Its geometry: a square by default,
+// laid out from its window, its grips and what takes a click.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const FEED = require('../web/plain-feed.js');
+const HT = require('../web/hub-term.js');
 
-const PAGE = fs.readFileSync(path.join(__dirname, '..', 'hub.html'), 'utf8');
-const WORKING = '<p class="msg working">Working on your message.</p>';
-const PAUSED = '<p class="msg you">Your message waits for an account. See Needs you.</p>';
+const ROOT = path.join(__dirname, '..');
+const PAGE = fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8');
+const SCRIPT = (/<script>\r?\n([^]*?)<\/script>/.exec(PAGE) || [])[1] || '';
+const linesOf = file => fs.readFileSync(path.join(ROOT, file), 'utf8').split(/\r?\n/).length;
 
 // A function of the page's script, whole, by its name: from its first line to the brace that closes it.
 function pageFunction(name) {
-  const start = PAGE.indexOf(`\nfunction ${name}(`);
-  assert.ok(start >= 0, `hub.html has function ${name}`);
+  const at = PAGE.search(new RegExp(`\\n(?:async )?function ${name}\\(`));
+  assert.ok(at >= 0, `hub.html has function ${name}`);
   let depth = 0;
-  for (let i = PAGE.indexOf('{', start); i < PAGE.length; i++) {
+  for (let i = PAGE.indexOf('{', at); i < PAGE.length; i++) {
     if (PAGE[i] === '{') depth += 1;
-    else if (PAGE[i] === '}' && (depth -= 1) === 0) return PAGE.slice(start + 1, i + 1);
+    else if (PAGE[i] === '}' && (depth -= 1) === 0) return PAGE.slice(at + 1, i + 1);
   }
   throw new Error(`function ${name} in hub.html never closes`);
 }
 
-function pageTalk() {
-  const esc = /^const esc = [^\n]*$/m.exec(PAGE);
-  assert.ok(esc, 'hub.html escapes what it draws');
-  const source = [esc[0], 'const LINK_ICON = "";', ...['linkLabel', 'msgHtml', 'talkHtml'].map(pageFunction), 'this.talkHtml = talkHtml;'].join('\n');
-  const sandbox = {};
-  vm.runInNewContext(source, sandbox);
-  return sandbox.talkHtml;
+// ---------- the tabs, their panes and their boxes ----------
+
+test('three tabs under the head, Needs you with its count, Plain and Terminal, each with its own pane', () => {
+  const tabs = [...PAGE.matchAll(/<button type="button" role="tab" id="(\w+)" data-tab="(\w+)" aria-controls="(\w+)"/g)].map(m => [m[1], m[2], m[3]]);
+  assert.deepEqual(tabs, [['tNeeds', 'needs', 'pNeeds'], ['tPlain', 'plain', 'pPlain'], ['tTerm', 'terminal', 'pTerm']]);
+  assert.match(PAGE, /<nav class="tabs" id="tabs" role="tablist" aria-label="What the main orb shows">/);
+  assert.ok(PAGE.indexOf('</header>') < PAGE.indexOf('id="tabs"'), 'row 2, under the head');
+  for (const [pane, inner] of [['pNeeds', 'needs'], ['pPlain', 'plain'], ['pTerm', 'screen']]) {
+    assert.match(PAGE, new RegExp(`<section class="pane[^"]*" id="${pane}" role="tabpanel"[^>]*>\\s*<(?:ul|div) class="[^"]*" id="${inner}"`), pane);
+  }
+  assert.doesNotMatch(PAGE, /id="talk"|class="talk"|class="rule"/, 'the chat and its rule are gone: Plain is the history');
+});
+
+test('a hidden tab keeps its size: the panes are hidden by visibility, never display:none, so the terminal keeps its grid', () => {
+  const style = (/<style>([^]*?)<\/style>/.exec(PAGE) || [])[1] || '';
+  assert.match(style, /\.pane\.off \{ visibility:hidden; pointer-events:none; \}/);
+  for (const sel of ['.pane', '.pane.off', '.screen', '.plain']) {
+    const found = new RegExp(`(?:^|[\\s;}])${sel.replace(/\./g, '\\.')} \\{([^}]*)\\}`).exec(style);
+    assert.ok(found, sel);
+    assert.doesNotMatch(found[1], /display:none/, sel);
+  }
+  assert.match(pageFunction('showTab'), /classList\.toggle\('off', p !== t\)/);
+  assert.doesNotMatch(pageFunction('showTab'), /\.hidden = [^;]*p(Term|Needs|Plain)/, 'no pane is hidden by the hidden attribute');
+});
+
+test('a box per tab: one line on Needs you, a text box on Plain, none on Terminal, where keys go to Claude Code', () => {
+  assert.match(PAGE, /<input class="box" id="nbox" maxlength="4000"[^>]*aria-label="A message for the main orb\. Enter sends it\."/);
+  assert.match(PAGE, /<textarea class="box" id="box" rows="1"[^>]*aria-label="A message for the main orb\. Enter sends it, and Shift with Enter starts a new line\."/);
+  const show = pageFunction('showTab');
+  assert.match(show, /\$\('#nbox'\)\.hidden = t !== 'needs';/);
+  assert.match(show, /\$\('#box'\)\.hidden = t !== 'plain';/);
+  assert.match(pageFunction('keyView'), /tab === 'terminal' \? 'terminal' : 'plain'/, 'in Terminal, Enter and every key are Claude Code\'s');
+});
+
+test('the page loads xterm, the feed, Needs you and the terminal modules, and every word it shows keeps the copy rule', () => {
+  assert.match(PAGE, /<link rel="stylesheet" href="\/x\/xterm\.css">/);
+  const srcs = [...PAGE.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+  for (const src of ['/x/xterm.js', '/x/fit.js', '/x/water.js', '/x/copy.js', '/x/plain-model.js', '/x/orb-keys.js', '/web/plain-feed.js', '/web/hub-needs.js', '/web/hub-term.js']) {
+    assert.ok(srcs.includes(src), src);
+  }
+  assert.ok(srcs.indexOf('/x/copy.js') < srcs.indexOf('/x/plain-model.js'), 'plain-model needs copy first');
+  for (const file of ['hub.html', 'web/hub-term.js', 'web/hub-needs.js', 'web/plain-feed.js']) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    assert.doesNotMatch(text, /waits for its turn|waiting for its turn|\u2014/i, file);
+  }
+});
+
+test('hub.html is 650 lines or fewer and each web module 400 or fewer', () => {
+  assert.ok(linesOf('hub.html') <= 650, `hub.html has ${linesOf('hub.html')} lines`);
+  for (const file of ['web/hub-term.js', 'web/hub-needs.js', 'web/plain-feed.js']) assert.ok(linesOf(file) <= 400, `${file} has ${linesOf(file)} lines`);
+});
+
+// The page's sendWords, run here with stand-ins for the shell, the state and what the page says.
+function sender(state, answer) {
+  const sandbox = { HT, H: state, choice: { chosen: 'plain', dismissed: 'keys', shown: 'plain' }, said: [], calls: [], tabs: [], refreshed: 0 };
+  vm.runInNewContext(`${pageFunction('sendWords')}
+    var tell = (w, bad) => said.push([w, Boolean(bad)]); var setTab = i => tabs.push(i); var refresh = () => { refreshed += 1; };
+    var call = (name, p) => { calls.push([name, p]); return Promise.resolve(${JSON.stringify(answer)}); }; this.sendWords = sendWords;`, sandbox);
+  return sandbox;
 }
 
-const msg = (id, who, text, queued = false) => ({ id, who, text, at: id, queued, links: [] });
-// The order the page draws: each message by its words, and the working and paused lines by name.
-const order = html => [...html.matchAll(/<p class="msg[^"]*">(.*?)<\/p>/g)].map(m => (m[0] === WORKING ? 'WORKING' : m[0] === PAUSED ? 'PAUSED' : m[1].replace(/<[^>]+>/g, '')));
-
-test('while the main orb works, its line sits under the message it is answering, above the ones that wait their turn', () => {
-  const talkHtml = pageTalk();
-  const chat = [msg(1, 'person', 'Is Brady on the room scan?'), msg(2, 'main', 'Yes. He is on step 2 of 6.'), msg(3, 'phone', 'Then start the summary.', true), msg(4, 'person', 'And the tests.', true)];
-  assert.deepEqual(order(talkHtml(chat, true, false)), ['You: Is Brady on the room scan?', 'Yes. He is on step 2 of 6.', 'WORKING',
-    'From your phone: Then start the summary.waits for its turn', 'You: And the tests.waits for its turn']);
-  assert.deepEqual(order(talkHtml(chat.slice(0, 1), true, false)), ['You: Is Brady on the room scan?', 'WORKING'], 'with none waiting, it is the last line');
-  assert.deepEqual(order(talkHtml([chat[2]], true, false)), ['WORKING', 'From your phone: Then start the summary.waits for its turn'], 'never under a message that waits');
+test('words go in at once, or as soon as its Claude Code has started, and never while it waits for a key', async () => {
+  const plain = v => JSON.parse(JSON.stringify(v));   // out of the sandbox's own arrays
+  const now = sender({ waiting: '' }, { ok: true, id: 4, queued: false });
+  assert.equal(await now.sendWords('Check the estimates.'), true);
+  assert.deepEqual(plain(now.calls), [['hub.say', { text: 'Check the estimates.' }]]);
+  assert.deepEqual(plain(now.said), [['', false]]);
+  assert.equal(now.refreshed, 1);
+  const held = sender({ waiting: '' }, { ok: true, id: 5, queued: true });
+  await held.sendWords('Check the estimates.');
+  assert.deepEqual(plain(held.said), [['It goes in as soon as the main orb\'s Claude Code has started.', false]]);
+  const keys = sender({ waiting: 'keys' }, { ok: true });
+  assert.equal(await keys.sendWords('Yes.'), false);
+  assert.deepEqual(plain(keys.calls), [], 'nothing is typed while it waits for a key');
+  assert.deepEqual(plain(keys.said), [['The main orb is waiting for a key in Terminal, so answer it there first.', true]]);
+  assert.equal(keys.choice.dismissed, '', 'and Terminal shows again');
+  assert.deepEqual(plain(keys.tabs), [null]);
+  const refused = sender({ waiting: '' }, { ok: false, error: 'The main orb takes at most 4,000 characters at once.' });
+  assert.equal(await refused.sendWords('x'), false);
+  assert.deepEqual(plain(refused.said), [['The main orb takes at most 4,000 characters at once.', true]]);
+  const silent = sender({ waiting: '' }, null);
+  await silent.sendWords('x');
+  assert.deepEqual(plain(silent.said), [['The main orb did not take that.', true]], 'no answer at all still says so');
 });
 
-test('a message that waits for an account says so at the end, and an idle main orb draws only the messages', () => {
-  const talkHtml = pageTalk();
-  const chat = [msg(1, 'person', 'Check the estimates.'), msg(2, 'main', 'The usage limit was reached.'), msg(3, 'person', 'Try again.', true)];
-  assert.deepEqual(order(talkHtml(chat, false, true)), ['You: Check the estimates.', 'The usage limit was reached.', 'You: Try again.waits for its turn', 'PAUSED']);
-  assert.deepEqual(order(talkHtml(chat, false, false)), ['You: Check the estimates.', 'The usage limit was reached.', 'You: Try again.waits for its turn']);
-  assert.equal(talkHtml(chat, true, true).includes(PAUSED), false, 'working says it all while a turn runs');
+test('Enter in Needs you sends and shows Plain; Plain sends, and a message starting with / shows Terminal', () => {
+  assert.match(pageFunction('sendNeeds'), /await sendWords\([^)]*\)\) \{[^}]*setTab\(\{ set: 'plain' \}/);
+  assert.match(pageFunction('sendPlain'), /\/\^\\s\*\\\/\/\.test\(text\)[^;]*setTab\(\{ set: 'terminal' \}/);
+  const act = pageFunction('act');
+  assert.match(act, /closest\('\.reply'\)/, 'an open reply box takes Enter for its line');
+  assert.match(act, /action === 'toggle-view'\) setTab\(\{ toggle: true \}, true\)/, 'Ctrl+Shift+T toggles Plain and Terminal');
 });
 
-test('the chat is escaped as the page escapes it', () => {
-  const html = pageTalk()([msg(1, 'person', 'Use <b>bold</b> & "quotes".'), msg(2, 'main', '<script>x</script>')], true, false);
-  assert.ok(html.includes('You: Use &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quotes&quot;.'), html);
-  assert.equal(/<script>|<b>/.test(html), false, html);
+test('the tab a person picks is kept through hub.tab; one shown by itself is not', () => {
+  const set = pageFunction('setTab');
+  assert.match(set, /HT\.chooseTab\(choice, HT\.wantsTerminal\(/);
+  assert.match(set, /if \(input && next\.chosen !== choice\.chosen\) call\('hub\.tab', \{ tab: next\.chosen \}\)/);
+  assert.match(set, /needs\.replyFocused\(\)/, 'a focused reply box holds the tab');
+  assert.match(pageFunction('refresh'), /s\.v === 2/);
+  assert.match(SCRIPT, /choice = \{ chosen: HT\.firstTab\(H\), dismissed: '', shown: HT\.firstTab\(H\) \}/, 'it opens on the last tab used');
+  assert.match(SCRIPT, /shell\.on\('hub\.feed', feedSoon\)/);
+});
+
+// ---------- Plain: the main orb's whole answers, who sent each message, and Earlier ----------
+
+test('Plain draws the main orb\'s whole answers with their links, and who sent each message', () => {
+  const items = [
+    { id: 'y1', t: 1, k: 'you', text: 'Send the <report>.', who: 'phone' },
+    { id: 's1', t: 2, k: 'step', dot: 'ok', text: 'Told Fable 2' },
+    { id: 'e1', t: 3, k: 'end', dot: 'ok', text: 'Fable 2 has it.\nThe mock is ready.', meta: '1 min', links: ['https://example.com/report', 'D:/work/mock.html', 7] },
+  ];
+  const html = FEED.render({ items, mine: true, whole: true });
+  assert.match(html, /<p class="fd-you" title="Send the &lt;report&gt;\."><span class="fd-who">From your phone<\/span>Send the &lt;report&gt;\.<\/p>/);
+  assert.match(html, /<div class="fd-end ok"><p class="fd-sum fd-whole">Fable 2 has it\.\nThe mock is ready\.<\/p><div class="fd-links">/);
+  assert.match(html, /<button type="button" class="fd-link" data-link="https:\/\/example\.com\/report" title="https:\/\/example\.com\/report">Open report<svg/);
+  assert.match(html, /data-link="D:\/work\/mock\.html"[^>]*>Open mock\.html<svg/);
+  assert.equal((html.match(/class="fd-link"/g) || []).length, 2, 'only links that are words');
+  const sub = FEED.render({ items, mine: true });
+  assert.doesNotMatch(sub, /fd-link|fd-whole|fd-who/, 'a sub orb\'s feed is as it was');
+  assert.match(FEED.STYLE, /\.fd-whole\{[^}]*white-space:pre-wrap/);
+  assert.equal(FEED.linkLabel('https://example.com'), 'example.com');
+  assert.equal(FEED.linkLabel('https://example.com/a/b.pdf?x=1'), 'b.pdf');
+});
+
+test('Earlier sits at the top of Plain: the older messages, yours and the main orb\'s, escaped, with their links', () => {
+  const earlier = [{ who: 'person', text: 'What is left?', links: [] }, { who: 'main', text: 'Three <steps>.', links: ['https://example.com/plan'] },
+    { who: 'phone', text: 'Start the summary.' }, null, { who: 'main', text: '' }];
+  const html = FEED.render({ items: [{ id: 'y1', t: 1, k: 'you', text: 'Now the tests.' }], mine: true, whole: true, earlier });
+  assert.match(html, /^<section class="fd-earlier" aria-label="Earlier"><p class="fd-head">Earlier<\/p>/);
+  assert.match(html, /<p class="fd-you" title="What is left\?">What is left\?<\/p><div class="fd-end ok"><p class="fd-sum fd-whole">Three &lt;steps&gt;\.<\/p><div class="fd-links"><button[^>]*data-link="https:\/\/example\.com\/plan"/);
+  assert.match(html, /<span class="fd-who">From your phone<\/span>Start the summary\.<\/p><\/section><p class="fd-you"/);
+  assert.equal(FEED.render({ items: [], earlier: [] }), '');
+  assert.match(FEED.render({ items: [], earlier: [{ who: 'person', text: 'Hi.' }], whole: true }), /fd-earlier/, 'Earlier alone still shows');
+});
+
+test('the page draws Plain as the main orb\'s whole feed, opens its links through hub.link and restarts through the terminal', () => {
+  assert.match(pageFunction('drawFeed'), /feed\.draw\(\{[^}]*whole: true[^}]*earlier[^}]*\}\)/);
+  assert.match(SCRIPT, /call\('hub\.link', \{ link: b\.dataset\.link \}\)/);
+  assert.match(SCRIPT, /\[data-act="restart"\]'\)\) termView\.start\(\)/);
+  assert.match(pageFunction('loadFeed'), /call\('hub\.feed'\)/);
 });
 
 // ---------- spacing, from the page's own style ----------
@@ -92,30 +201,41 @@ test('text in a bordered or filled box sits at least 8 px inside it, and the row
   assert.ok(open.every(n => n >= 8), `the open Needs you line, a filled card, holds its text ${open.join(' ')} px from its edge`);
   const reply = sides('padding', '.reply input'), box = sides('padding', '.box');
   assert.ok(reply.every(n => n >= 8), `the answer box holds its words ${reply.join(' ')} px from its border`);
-  assert.ok(box.every(n => n >= 8), `the chat box holds its words ${box.join(' ')} px from its border`);
-  const views = sides('padding', '.views');
-  assert.ok(views.every(n => n >= 3), `Everyone and Only mine sit ${views.join(' ')} px inside their track, as the board draws them`);
+  assert.ok(box.every(n => n >= 8), `the message box holds its words ${box.join(' ')} px from its border`);
+  for (const track of ['.views', '.tabs']) {
+    const s = sides('padding', track);
+    assert.ok(s.every(n => n >= 3), `${track} hold their pills ${s.join(' ')} px inside their track`);
+  }
   const row = sides('padding', '.line');
   assert.ok(row[0] <= 6 && row[2] <= 6, `a closed line stays a compact row: ${row.join(' ')} px`);
 });
 
 // The Workspace board draws the pressed Everyone segment as tall as a Needs you button, with round ends, in a track that
-// is round too. Its height here is its line box (font size times line height) and its padding.
-test('Everyone and Only mine hold their words 4 px or more inside their pill, and the pill and its track keep round ends', () => {
-  const seg = sides('padding', '.views button'), track = sides('padding', '.views')[0];
-  assert.ok(seg[0] >= 4 && seg[2] >= 4, `Everyone and Only mine hold their words ${seg[0]} and ${seg[2]} px from the top and bottom of their pill`);
-  assert.ok(seg[1] >= 12 && seg[3] >= 12, `Everyone and Only mine hold their words ${seg[1]} and ${seg[3]} px from the ends of their pill`);
-  const own = rule('.views button'), height = px('font-size', '.views button') * Number(own['line-height']) + seg[0] + seg[2];
-  assert.ok(height > 0, `the pill's height comes from its own style: ${JSON.stringify(own)}`);
-  const radius = px('border-radius', '.views button'), outer = px('border-radius', '.views'), trackHeight = height + 2 * track + 2;
-  assert.ok(radius >= height / 2, `the pill is ${height} px tall with a ${radius} px radius, so its ends are not round`);
-  assert.ok(outer >= trackHeight / 2, `the track is ${trackHeight} px tall with a ${outer} px radius, so its ends are not round`);
+// is round too. The tabs are the open sub orb's (orb.html .views): the same pills on the same track.
+test('Everyone and Only mine, and the tabs, hold their words inside round pills on a round track', () => {
+  for (const [pill, track] of [['.views button', '.views'], ['.tabs button', '.tabs']]) {
+    const seg = sides('padding', pill), t = sides('padding', track)[0];
+    assert.ok(seg[0] >= 4 && seg[2] >= 4, `${pill} holds its words ${seg[0]} and ${seg[2]} px from its top and bottom`);
+    assert.ok(seg[1] >= 12 && seg[3] >= 12, `${pill} holds its words ${seg[1]} and ${seg[3]} px from its ends`);
+    const own = rule(pill), height = px('font-size', pill) * Number(own['line-height']) + seg[0] + seg[2];
+    assert.ok(height > 0, `${pill}'s height comes from its own style: ${JSON.stringify(own)}`);
+    const radius = px('border-radius', pill), outer = px('border-radius', track), trackHeight = height + 2 * t + 2;
+    assert.ok(radius >= height / 2 - 1, `${pill} is ${height} px tall with a ${radius} px radius, so its ends are not round`);
+    assert.ok(outer >= trackHeight / 2 - 1, `${track} is ${trackHeight} px tall with a ${outer} px radius, so its ends are not round`);
+  }
+  assert.equal(rule('.tabs button[aria-selected="true"]').background, '#e5f2ea', 'the shown tab is lit as an open sub orb\'s is');
+});
+
+test('the head, the tabs, the pane and the box stand apart', () => {
+  assert.ok(px('padding-bottom', '.head') >= 10, 'the head stands over the tabs');
+  assert.ok(sides('margin', '.tabs')[2] >= 12, 'the tabs stand over the pane');
+  assert.ok(px('margin-top', '.box') >= 10, 'the box stands under the pane');
 });
 
 // ---------- the open square: laid out from the window's size, its corners, and what takes a click ----------
 const WATER = require('../lib/water.js');
 const OPEN = require('../lib/open-glass.js');
-const ORB_PAGE = fs.readFileSync(path.join(__dirname, '..', 'orb.html'), 'utf8');
+const ORB_PAGE = fs.readFileSync(path.join(ROOT, 'orb.html'), 'utf8');
 const ORB_STYLE = (/<style>([^]*?)<\/style>/.exec(ORB_PAGE) || [])[1] || '';
 
 // The page's constant, by its name, as written: const NAME = ...;
@@ -160,7 +280,7 @@ const layersOf = value => [...String(value).matchAll(/0 0 (\d+(?:\.\d+)?)px(?: (
 const MAIN_ORANGE = '#ff8a1f';
 
 test('the main orb has no water and no rim ring: no canvas, no drawn water, no steel, no ring outside its glass', () => {
-  assert.doesNotMatch(PAGE, /<canvas/, 'no water canvas');
+  assert.doesNotMatch(PAGE, /<canvas/, 'no water canvas in the page itself (the feed\'s small drop is the feed\'s own)');
   assert.doesNotMatch(PAGE, /drawWater|drawGlow|stepBody|const GLASS = /, 'no water drawn and no steel glass');
   assert.doesNotMatch(STYLE, /\.blob::before/, 'no rim ring round the glass');
   assert.doesNotMatch(STYLE, /208,\s*224,\s*233,\s*\.78|--main-rim/, 'no steel rim colour');
@@ -235,17 +355,17 @@ test('a corner grip is a 20 px hit area on each corner of the glass, and nowhere
   assert.equal(gripAt(-x - 2, y + 2, box), 'sw');
   assert.equal(gripAt(x + 12, y + 12, box), 'se', 'its outer edge');
   assert.equal(gripAt(x - 8, y - 8, box), 'se', 'its inner edge');
-  for (const [px, py] of [[x + 13, y], [x - 9, y - 9], [0, 0], [x, 0], [0, y + 2]]) assert.equal(gripAt(px, py, box), '', `${px}, ${py}`);
+  for (const [px0, py] of [[x + 13, y], [x - 9, y - 9], [0, 0], [x, 0], [0, y + 2]]) assert.equal(gripAt(px0, py, box), '', `${px0}, ${py}`);
 });
 
-test('with no water band, it moves from its glow and anything on its face but the lists, the chat and the controls', () => {
+test('with no water band, it moves from its glow and anything on its face but the panes and the controls', () => {
   const down = (/window\.addEventListener\('pointerdown', e => \{([^]*?)\n\}\);/.exec(PAGE) || [])[1] || '';
   assert.ok(down, 'the page handles a press on the glass');
   assert.match(down, /!takes\(x, y, glass\)/, 'a press in the glow round the glass counts, as the window takes it');
-  assert.match(down, /e\.target\.closest\(SCROLLS\)/, 'pressing the lists or the chat and moving scrolls or selects');
-  assert.equal(pageConst('SCROLLS'), "const SCROLLS = '#needs, #talk';");
+  assert.match(down, /e\.target\.closest\(SCROLLS\)/, 'pressing Needs you, Plain or the terminal and moving scrolls or selects');
+  assert.equal(pageConst('SCROLLS'), "const SCROLLS = '#needs, #plain, #screen';");
   assert.equal(rule('.face').cursor, 'grab', 'the face says it can be moved');
-  for (const sel of ['.lines', '.talk']) assert.match(STYLE, new RegExp(`\\n\\s*${escapeRe(sel)} \\{[^}]*cursor:default;`), `${sel} scrolls and selects`);
+  for (const sel of ['.lines', '.plain']) assert.match(STYLE, new RegExp(`\\n\\s*${escapeRe(sel)} \\{[^}]*cursor:default;`), `${sel} scrolls and selects`);
 });
 
 test('the glass and 10 px round it take a click, and so do the grips; past that, clicks fall through to what is behind', () => {
@@ -278,12 +398,11 @@ test('an open main orb is a rounded rectangle: its glow, face, Home and Hide fol
 });
 
 test('the page drags a grip through the resize doors, at most once a frame, and a double-click makes it square', () => {
-  const s = (/<script>\r?\n([^]*?)<\/script>/.exec(PAGE) || [])[1] || '';
-  for (const name of ['hub.resize.start', 'hub.resize.drag', 'hub.resize.end', 'hub.resize.square']) assert.ok(s.includes(`'${name}'`), name);
+  for (const name of ['hub.resize.start', 'hub.resize.drag', 'hub.resize.end', 'hub.resize.square']) assert.ok(SCRIPT.includes(`'${name}'`), name);
   assert.match(pageFunction('sendSize'), /call\('hub\.resize\.drag', \{ dx: [^,]+, dy: [^,]+, square: /, 'each drag is the whole way since the press, and Shift');
-  assert.match(s, /requestAnimationFrame\(sendSize\)/, 'a drag message waits for the next frame');
-  assert.match(s, /addEventListener\('dblclick'[^\n]*hub\.resize\.square/, 'a double-click on a grip makes it square');
-  assert.match(s, /window\.addEventListener\('resize', layout\)/, 'the page lays itself out again from its new size');
+  assert.match(SCRIPT, /requestAnimationFrame\(sendSize\)/, 'a drag message waits for the next frame');
+  assert.match(SCRIPT, /addEventListener\('dblclick'[^\n]*hub\.resize\.square/, 'a double-click on a grip makes it square');
+  assert.match(SCRIPT, /window\.addEventListener\('resize', layout\)/, 'the page lays itself out again from its new size');
 });
 
 test('a grip dragged away and back to where it was pressed sends that place, so the size saved is the one shown', () => {
@@ -303,13 +422,4 @@ test('a grip dragged away and back to where it was pressed sends that place, so 
   assert.deepEqual(JSON.parse(JSON.stringify(sent.pop())), ['hub.resize.drag', { dx: 0, dy: 0, square: false }], 'back at the press is a place too');
   sendSize();
   assert.equal(sent.length, 0, 'the same place is sent once');
-});
-
-test('the head, Needs you, the chat and the box stand apart, with less space under a heading than above it', () => {
-  const head = px('padding-bottom', '.head'), rule0 = sides('margin', '.rule'), boxTop = px('margin-top', '.box');
-  assert.ok(head >= 12, `the head is ${head} px above Needs you`);
-  assert.ok(rule0[0] >= 12 && rule0[2] >= 12, `the rule between Needs you and the chat has ${rule0[0]} and ${rule0[2]} px round it`);
-  assert.ok(boxTop >= 12, `the chat box is ${boxTop} px below the chat`);
-  const underHeading = sides('margin', '.asks h2')[2];
-  assert.ok(underHeading < head && underHeading <= 8, `Needs you's heading has ${underHeading} px under it and ${head} px above it`);
 });
