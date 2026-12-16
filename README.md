@@ -354,6 +354,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/paths.test.js` | Tools and folders found on any computer. |
 | `test/phone-colors.test.js` | Every orb on the phone in its own colour, its asks too, a teammate's with its owner's name, and an Approve never listed twice. |
 | `test/phone-connect.test.js` | Connect your phone: each step from what Tailscale says, the QR code row, and the part's buttons. |
+| `test/phone-icon.test.js` | The phone's home-screen icon: the Covort c with its orange orb, at the 180 by 180 iOS asks for. |
 | `test/phone-offline.test.js` | The phone when the computer cannot be reached. |
 | `test/phone-server.test.js` | The phone's listener, its part and its page. |
 | `test/phone-remote.test.js` | The phone as a remote: Approve and Deny on the phone, and a message to one of your orbs. |
