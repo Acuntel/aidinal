@@ -18,7 +18,7 @@ test('the main orb card: its name, what it does, its Needs you count, its glow a
   const needs = home.mainCard({ needsCount: 3, busy: true, open: true });
   assert.deepEqual(needs, {
     name: 'Main orb', say: 'It holds Needs you and the chat, and runs your other orbs in plain English.', needsCount: 3,
-    glow: 'working', status: '3 things need you.', button: 'Bring the main orb forward', open: true,
+    glow: 'working', status: '3 things need you.', button: 'Bring the main orb forward', open: true, waiting: '',
   });
   assert.equal(home.mainCard({ needsCount: 1 }).status, '1 thing needs you.');
   assert.equal(home.mainCard({ needsCount: 2 }).glow, 'idle', 'its orange ring is the main orb; its count says it needs you, not a second orange glow');
@@ -26,6 +26,27 @@ test('the main orb card: its name, what it does, its Needs you count, its glow a
   assert.deepEqual([busy.glow, busy.status, busy.button], ['working', 'Working on your message.', 'Open the main orb']);
   const quiet = home.mainCard({});
   assert.deepEqual([quiet.needsCount, quiet.glow, quiet.status, quiet.button], [0, 'idle', 'Nothing needs you right now.', 'Open the main orb']);
+});
+
+test('the main orb card says when its terminal waits for a key, a picker or a sign-in, before its count and its work', () => {
+  const KEY = 'Waiting for a key in its terminal.';
+  for (const waiting of ['keys', 'picker', 'auth']) {
+    const card = home.mainCard({ needsCount: 0, busy: false, open: true, waiting, running: true });
+    assert.deepEqual([card.status, card.waiting, card.glow], [KEY, waiting, 'idle'], waiting);
+  }
+  const busy = home.mainCard({ needsCount: 2, busy: true, waiting: 'keys' });
+  assert.deepEqual([busy.status, busy.glow, busy.needsCount], [KEY, 'idle', 2], 'a key wait stops its work, and it says so before its count');
+  assert.equal(home.mainCard({ waiting: 'picker' }).status, KEY, 'running not given counts as running');
+});
+
+test('the main orb card says nothing of a key wait while its terminal is not running, or for anything else', () => {
+  const off = home.mainCard({ waiting: 'keys', running: false });
+  assert.deepEqual([off.status, off.waiting], ['Nothing needs you right now.', '']);
+  for (const waiting of ['', 'question', 'KEYS', 'dancing', 3, null, undefined, { keys: true }]) {
+    const card = home.mainCard({ busy: true, waiting });
+    assert.deepEqual([card.status, card.waiting, card.glow], ['Working on your message.', '', 'working'], String(waiting));
+  }
+  assert.equal(home.mainCard({}).waiting, '');
 });
 
 test('the main orb card refuses a count that is not a whole number of lines', () => {
@@ -101,8 +122,10 @@ test('the entries: Account, Preferences, Devices, Workspace and Context, each wi
 
 test('every sentence the home model writes is a plain full sentence: no em dash, no exclamation mark', () => {
   const state = home.homeState({ main: { needsCount: 2 }, orbs: [{ key: 'a#1', name: 'A', model: 'Sonnet', state: 'working' }], person: { name: 'Sam' }, accounts: 1 });
-  const words = [state.main.say, state.main.status, state.main.button, state.newOrb, state.settings, ...state.entries.map(e => e.say)];
+  const cards = [{ busy: true }, {}, { waiting: 'keys' }].map(f => home.mainCard(f).status);
+  const words = [state.main.say, state.main.status, state.main.button, state.newOrb, state.settings, ...state.entries.map(e => e.say), ...cards];
   for (const w of words) {
+    assert.doesNotMatch(w, /waits? for its turn|waiting for its turn/i, w);
     assert.match(w, /^[A-Z0-9].*[.]$|^[A-Z][a-z ]+$/, w);
     assert.doesNotMatch(w, /—|!/, w);
   }

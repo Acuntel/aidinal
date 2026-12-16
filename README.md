@@ -296,6 +296,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
 | `test/git-sync.test.js` | The workspace repo kept in step. |
 | `test/guard-asks.test.js` | The guard's asks on the phone: written while its window is open, closed by the phone's answer, run without a window. |
+| `test/guard-main-orb.test.js` | Any Approve window ends the main orb's driving lease in its own folder too, and leaves the rest of that folder alone. |
 | `test/guard.test.js` | The Approve guard, run without a window. |
 | `test/home-model.test.js` | What the Covort home shows, and how it opens Settings at a section. |
 | `test/home-page.test.js` | The Covort home's page and the main orb's name and Home button, read as text. |

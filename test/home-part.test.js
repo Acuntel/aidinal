@@ -74,6 +74,20 @@ test('home.state still answers when the main orb, Needs you, the accounts and th
   assert.deepEqual([b.main.needsCount, b.subs.length, b.entries[0].say], [0, 0, 'You are Sam, with 0 accounts on this computer.']);
 });
 
+test('home.state passes what the main orb\'s terminal waits for, and only while it runs', async () => {
+  let hubState = { busy: false, waiting: 'keys', running: true };
+  const { ctx } = setup({ hub: { window: () => null, state: () => hubState } });
+  const key = (await ctx.doors.run('home.state', {}, PICKER)).main;
+  assert.deepEqual([key.status, key.waiting, key.needsCount], ['Waiting for a key in its terminal.', 'keys', 2]);
+  assert.deepEqual(key, home.mainCard({ needsCount: 2, busy: false, open: false, waiting: 'keys', running: true }));
+  hubState = { ...hubState, running: false };
+  assert.equal((await ctx.doors.run('home.state', {}, PICKER)).main.waiting, '', 'a terminal that is not running waits for no key');
+  hubState = { ...hubState, running: true, waiting: 'question' };
+  assert.equal((await ctx.doors.run('home.state', {}, PICKER)).main.waiting, '', 'a question is answered in Plain, not with a key');
+  const today = setup();
+  assert.equal((await today.ctx.doors.run('home.state', {}, PICKER)).main.status, '2 things need you.', 'a main orb that says neither still answers');
+});
+
 test('home.state counts the main orb as not open while its window is hidden or gone', async () => {
   const { ctx, hubWin } = setup();
   hubWin.visible = false;

@@ -10,6 +10,9 @@
 //   home-six.png     six orbs at 1180 by 720: the list holds what it can and fades where it is cut
 //   home-short.png, home-six-short.png   three and six orbs at 1000 by 520: the short main card, and nothing spills
 //                    over the entries
+//   home-key.png     at 1180 by 720 with nothing in Needs you while the main orb's terminal waits for a key: its card
+//                    says "Waiting for a key in its terminal." and has no working glow
+//   home-working.png at 760 by 520 with nothing in Needs you while the main orb works: its card says so, beside its drop
 //   main-orb.png     the main orb's window: named Main orb, with its Home button and its edge in the same orange
 // Every home view fails if the lead column runs into the entries, if a sub row is cut with no fade, or if fewer than
 // two sub orbs show in full while two or more run. The main orb is orange (Sam, 2026-12-12): the home's round preview
@@ -44,6 +47,10 @@ const SIX = Object.freeze({ ...BUSY, orbs: [...BUSY.orbs,
   { key: 'opus#4', name: 'Calendar: sync button', model: 'Opus', color: PALETTE[3], number: 1, state: 'working' },
   { key: 'haiku#5', name: 'Chat: read receipts', model: 'Haiku', color: PALETTE[4], number: 1, state: 'idle' },
   { key: 'sonnet#6', name: 'Romo: estimate review', model: 'Sonnet', color: PALETTE[5], number: 1, state: 'waiting' }] });
+// Nothing in Needs you, so the card's own line shows: the main orb's terminal waiting for a key (its work stops there),
+// and the main orb at work.
+const KEY = Object.freeze({ ...BUSY, main: { needsCount: 0, busy: true, open: true, waiting: 'keys', running: true } });
+const WORKING = Object.freeze({ ...BUSY, main: { needsCount: 0, busy: true, open: true, waiting: '', running: true } });
 // What each view is: its file, size and state. press: every door is pressed once and focus is checked over a refresh.
 const VIEWS = Object.freeze([
   { file: 'home.png', width: 1180, height: 720, facts: BUSY, press: true },
@@ -52,6 +59,8 @@ const VIEWS = Object.freeze([
   { file: 'home-six.png', width: 1180, height: 720, facts: SIX },
   { file: 'home-short.png', width: 1000, height: 520, facts: BUSY },
   { file: 'home-six-short.png', width: 1000, height: 520, facts: SIX },
+  { file: 'home-key.png', width: 1180, height: 720, facts: KEY },
+  { file: 'home-working.png', width: 760, height: 520, facts: WORKING },
 ]);
 const ORANGE = Object.freeze([255, 138, 31]);
 const FADES = Object.freeze({ list: '.sub-list', lead: '.lead' });
@@ -124,6 +133,8 @@ function looked(fades) {
     ring: px(n / 2, n / 2 - rim - 8 * dpr), glass: px(n / 2, n / 2 - rim + 6 * dpr), over,
     touching: labels.some((a, i) => labels.slice(i + 1).some(b => meet(a, b))),
     name: document.querySelector('#mainName').textContent, status: document.querySelector('#mainStatus').textContent, count: document.querySelector('#needsCount').textContent,
+    statusShown: !document.querySelector('#mainStatus').hidden && document.querySelector('#mainStatus').getBoundingClientRect().width > 0,
+    statusBox: box('#mainStatus'), rowBox: box('.asks-row'),
     button: document.querySelector('#mainGo').textContent, subs: [...document.querySelectorAll('.sub b')].map(b => b.textContent),
     entries: [...document.querySelectorAll('.entry')].map(b => b.dataset.section), settings: document.querySelector('#settings').textContent.trim(),
     newOrb: document.querySelector('#newHead').textContent, models: document.querySelectorAll('.orb').length, scroll: document.querySelector('.home').scrollHeight,
@@ -173,6 +184,18 @@ function judgeCuts(kit, file, cut, width) {
   const want = Math.min(cut.rows, 2);
   if (cut.whole < want) kit.fail(`${file}: only ${cut.whole} of ${cut.rows} sub orbs show in full; at least ${want} should.`);
 }
+// The card's own line is lib/home.js's words for the main orb now, shown in full on its row whenever Needs you is empty
+// (the count says it otherwise); while it works it glows, and while its terminal waits for a key it does not.
+function judgeCard(kit, file, seen, main) {
+  const card = home.mainCard(main);
+  if (seen.status !== card.status) kit.fail(`${file}: the main orb's card says ${JSON.stringify(seen.status)}, not ${JSON.stringify(card.status)}.`);
+  if (!card.needsCount && !seen.statusShown) kit.fail(`${file}: the main orb's card hides its line ${JSON.stringify(card.status)} with nothing in Needs you.`);
+  const [sx, , sw] = seen.statusBox, [rx, , rw] = seen.rowBox;
+  if (seen.statusShown && (sx < rx - 1 || sx + sw > rx + rw + 1)) kit.fail(`${file}: the main orb's line runs past its row (${seen.statusBox} in ${seen.rowBox}).`);
+  const [r, g, , a] = seen.ring, lit = a > 12 && g > r;
+  if (card.glow === 'working' && !lit) kit.fail(`${file}: the main orb works and does not glow mint (${seen.ring.join(',')}).`);
+  if (card.waiting && a > 12) kit.fail(`${file}: the main orb waits for a key and still glows (${seen.ring.join(',')}).`);
+}
 const READY = "document.querySelectorAll('.orb canvas').length > 0 && document.querySelector('#mainWater').width > 0 && window.__doors.some(d => d[0] === 'home.state')";
 
 function judge(kit, file, seen, { width, height, facts }) {
@@ -180,6 +203,7 @@ function judge(kit, file, seen, { width, height, facts }) {
   if (seen.name !== 'Main orb') kit.fail(`${file} names the main orb ${JSON.stringify(seen.name)}.`);
   if (seen.glass[3] < 200) kit.fail(`${file} drew no glass at the main orb's rim (alpha ${seen.glass[3]}).`);
   judgeGlow(kit, file, seen.ring);
+  judgeCard(kit, file, seen, facts.main);
   judgeRim(kit, file, seen.rim, seen.subRim);
   judgeSubColors(kit, file, seen.subColors);
   if (seen.subColors.length !== (facts.orbs || []).length) kit.fail(`${file} reads ${seen.subColors.length} sub orb colours for ${(facts.orbs || []).length} sub orbs.`);

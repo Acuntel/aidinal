@@ -32,6 +32,17 @@ test('pastTense turns the first verb of a description into the past, and leaves 
   assert.equal(W.pastTense(''), '');
 });
 
+test('pastTense finds the irregular past of an -ing word whose own stem ends in a double letter', () => {
+  const cases = [
+    ['Telling Fable 2', 'Told Fable 2'], ['Selling it', 'Sold it'], ['Sell the old van', 'Sold the old van'],
+    ['Filling the form', 'Filled the form'], ['Calling the helper', 'Called the helper'], ['Spelling it out', 'Spelled it out'],
+    ['Setting the flag', 'Set the flag'], ['Running the tests', 'Ran the tests'], ['Feeding the queue', 'Fed the queue'],
+  ];
+  for (const [given, want] of cases) assert.equal(W.pastTense(given), want, given);
+  assert.equal(W.presentTense('Sold it'), 'Selling it');
+  assert.equal(W.failText(W.stepOf({ tool: 'Bash', say: 'Sold the old van' }), 'fail', 1, []), 'Could not sell the old van');
+});
+
 test('fileWords names a file by its words, never its folder or a key-like name', () => {
   assert.equal(W.fileWords('C:/work/shop/src/estimate-table.js'), 'estimate table');
   assert.equal(W.fileWords(HOME + '/app/plainFeed.ts'), 'plain feed');
