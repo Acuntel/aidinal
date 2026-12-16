@@ -60,18 +60,21 @@ const micScript = track => '(' + fakeMicrophone.toString() + ')(' + JSON.stringi
 const REDUCED_MOTION = '(() => { const real = window.matchMedia.bind(window); window.matchMedia = q => (/prefers-reduced-motion:\\s*reduce/.test(q) ? ' +
   '{ matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } : real(q)); })();';
 
-// The main orb's stand-in shell: a quiet personal space with a short chat, and the listeners the render emits to.
+// The main orb's stand-in shell: a quiet personal space on its Plain tab (hub.state v2), one question and its answer in
+// its feed (hub.feed), and the listeners the render emits to.
 function hubShell() {
   const state = {
-    v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space: 'personal', view: 'mine', spaces: [{ id: 'personal', label: 'Personal' }],
-    busy: false, paused: false, queued: 0, needs: [], needsCount: 0, glow: '', talkKey: 'Right Alt', account: 'Main', orbs: [],
+    v: 2, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space: 'personal', view: 'mine', spaces: [{ id: 'personal', label: 'Personal' }],
+    busy: false, driving: false, paused: false, queued: 0, needs: [], needsCount: 0, glow: '', talkKey: 'Right Alt', account: 'Main', orbs: [],
     look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' },
-    chat: [{ id: 1, who: 'person', text: 'What is left on the estimates tab?', at: NOW - 120000, queued: false, links: [] },
-      { id: 2, who: 'main', text: 'Three steps: quantities, notes, then the summary.', at: NOW - 60000, queued: false, links: [] }],
+    tab: 'plain', waiting: '', term: { running: false, ready: false, startedAt: 0, ended: 0, pending: 0, stuck: false, refused: '' }, feedAt: NOW,
   };
-  return `(() => { const state = ${JSON.stringify(state)}, listeners = {}, calls = [];
+  const feed = { v: 1, earlier: [], items: [{ id: `y${NOW - 120000}`, t: NOW - 120000, k: 'you', who: 'you', text: 'What is left on the estimates tab?' },
+    { id: `e${NOW - 60000}`, t: NOW - 60000, k: 'end', dot: 'ok', text: 'Three steps: quantities, notes, then the summary.', meta: '1 min', whole: true, links: [] }] };
+  const answers = { 'hub.state': state, 'hub.feed': feed };
+  return `(() => { const answers = ${JSON.stringify(answers)}, listeners = {}, calls = [];
     window.__render = { calls, listeners, emit(name, payload) { (listeners[name] || []).forEach(cb => cb(payload)); } };
-    window.aidinal = { call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(name === 'hub.state' ? state : { ok: true }); },
+    window.aidinal = { call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(Object.prototype.hasOwnProperty.call(answers, name) ? answers[name] : { ok: true }); },
       on: (name, cb) => { (listeners[name] = listeners[name] || []).push(cb); return () => {}; } };
   })();`;
 }
@@ -84,7 +87,7 @@ const SURFACES = Object.freeze([
     ready: "!!window.__render && !document.body.classList.contains('small') && document.querySelector('#water').width > 0" },
   // The main orb wears an open orb's dark glass with an orange glow (PF2): a voice moves its glow, as on an open orb.
   { name: 'hub', path: '/hub?test', width: HUB, height: HUB, hub: true, glow: true,
-    ready: "!!window.__render && document.querySelectorAll('#talk .msg').length === 2 && document.querySelector('#halo').style.opacity !== ''" },
+    ready: "!!window.__render && document.querySelectorAll('#plain .fd-end').length === 1 && document.querySelector('#halo').style.opacity !== ''" },
 ]);
 
 // Runs in the page: how far the skin strays from round each frame, the water's swell, and on an open glass how many px
@@ -191,8 +194,8 @@ function tryHold(sel, move, ms) {
 const readyOf = name => SURFACES.find(s => s.name === name).ready;
 const HOLDS = Object.freeze([
   { name: 'main orb', path: '/hub?test', width: HUB, height: HUB, hub: true, ready: readyOf('hub'), tries: [
-    ['the chat', '#talk', false, true], ['the head', '.title', false, true], ['Needs you', '.asks h2', false, true], ['the chat, moving', '#talk', true, false],
-    ['the message box', '#box', false, false], ['the hide button', '#hide', false, false], ['the space menu', '#space', false, false]] },
+    ['the Plain feed', '#plain', false, true], ['the head', '.title', false, true], ['the Plain feed, moving', '#plain', true, false],
+    ['the Needs you tab', '#tNeeds', false, false], ['the message box', '#box', false, false], ['the hide button', '#hide', false, false], ['the space menu', '#space', false, false]] },
   { name: 'small orb', path: '/orb?id=fable&test', width: SMALL.width, height: SMALL.height, ready: readyOf('small'), wait: 2000, tries: [['the glass', '#blob', false, true]] },
   { name: 'open orb in Terminal', path: '/orb?id=fable&open&test', width: OPEN.width, height: OPEN.height, glass: OPEN.glass, ready: readyOf('open'), tries: [
     ['the terminal', '#screen', false, true], ['the terminal, moving', '#screen', true, false], ['the Plain tab', '#vPlain', false, false], ['the close button', '#close', false, false],
