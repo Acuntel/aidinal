@@ -157,6 +157,7 @@ function start(ctx, deps) {
   const state = { ctx, d, trackers: new Map(), stopped: false, timer: null };
   ctx.layouts[MODE] = (rec, area) => live.panelBounds(area, cornerOf(state));
   ctx.doors.handle('live.stop', ['orb'], (payload, caller) => stopLive(state, caller && caller.rec));
+  ctx.live = Object.freeze({ stop: rec => stopLive(state, rec) });   // the panel's own Stop, for the remote's Stop (RM)
   ctx.doors.handle('live.leave', ['orb'], (payload, caller) => leave(state, caller && caller.rec));
   settingsModel.of(ctx).addSection({ id: 'live', title: 'Live on screen', order: 90, rows: () => [cornerRow(ctx.config)] });
   ctx.bus.on('orb-open', rec => { if (isOpenRec(rec) && typeof rec.key === 'string') trackerOf(state, rec); });

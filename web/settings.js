@@ -2,8 +2,9 @@
 // the shell only through window.aidinal.call and window.aidinal.on (preload.js). A change goes to the settings.set door
 // and the page draws again from its answer, so it always shows the settings as they are saved. A setting the shell
 // refuses says why in its own row, tied to its control, and a refused path stays in its box through every redraw until
-// it is saved or edited. sectionsHtml and commandsHtml are plain functions of data, so tests run them under Node;
-// everything they show is escaped.
+// it is saved or edited. A change made from a paired device (settings.changed with its key and from) shows "Changed
+// from iPhone." under its row for 8 seconds (RM, D2). sectionsHtml and commandsHtml are plain functions of data, so
+// tests run them under Node; everything they show is escaped.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -22,7 +23,18 @@
   const TITLES = Object.freeze({ settings: ['Settings', 'Covort settings'], commands: ['Commands', 'Covort commands'] });
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const HEX = /^#[0-9a-f]{6}$/i;
-  const CONTEXT_SAY = 'What every orb is told, read from where it lives. It stays on this computer: it is never sent anywhere or shown on the phone.';
+  const CONTEXT_SAY = 'What every orb is told, read from where it lives. It is never sent anywhere except to your own paired devices, when you open it there.';
+  // How long "Changed from iPhone." stays under a row, and the longest device name the page shows.
+  const CHANGED_MS = 8000;
+  const FROM_MAX = 60;
+  const STYLE_ID = 'settings-changed-style';
+  // The line's own look: mint, as the page's ok status is, with a small dot; it rises into place once, unless the
+  // person asked for less motion.
+  const CHANGED_CSS = '.changed { display: inline-flex; align-items: center; gap: 7px; margin-top: 3px; font-size: 12.75px; color: var(--mint, #c2efd0);'
+    + ' animation: changed-in .34s cubic-bezier(.16, 1, .3, 1); }'
+    + ' .changed-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; box-shadow: 0 1px 4px -1px rgba(194, 239, 208, .7); }'
+    + ' @keyframes changed-in { from { opacity: .35; transform: translateY(2px); } to { opacity: 1; transform: none; } }'
+    + ' @media (prefers-reduced-motion: reduce) { .changed { animation: none; } }';
   // The five groups the list on the left shows, as lib/settings-model.js GROUPS has them (a test holds the two equal):
   // a line under each name to scan by, the sentence at the top of its pane, and what an empty one says.
   const GROUPS = Object.freeze([
@@ -107,9 +119,15 @@
     return `<span class="shown">${esc(row.value)}</span>`;
   }
 
+  // "Changed from iPhone." under a row a paired device changed a moment ago, or ''.
+  function changedHtml(changed, key) {
+    const from = has(changed, key) && typeof changed[key] === 'string' ? changed[key] : '';
+    return from ? `<span class="changed"><span class="changed-dot" aria-hidden="true"></span>Changed from ${esc(from)}.</span>` : '';
+  }
+
   // A refused setting's reason sits in its own row: under the words beside a switch, a slider or a choice, and under the
   // box in a text row, which runs down the page.
-  function rowHtml(row, refused) {
+  function rowHtml(row, refused, changed) {
     const id = `r-${slug(row.key)}`;
     const said = refusalOf(refused, row.key);
     const reason = said ? `<span class="refused" id="${reasonId(row.key)}">${esc(said.error)}</span>` : '';
@@ -117,7 +135,7 @@
     const dot = HEX.test(String(row.dot)) ? `<span class="dot" aria-hidden="true" style="--dot:${row.dot}"></span>` : '';
     const label = dot ? `<span class="label with-dot" id="${id}">${dot}${esc(row.label)}</span>` : `<span class="label" id="${id}">${esc(row.label)}</span>`;
     const words = `<div class="what">${label}${row.say ? `<span class="say">${esc(row.say)}</span>` : ''}`
-      + `${row.note ? `<span class="note">${esc(row.note)}</span>` : ''}${under ? '' : reason}</div>`;
+      + `${row.note ? `<span class="note">${esc(row.note)}</span>` : ''}${changedHtml(changed, row.key)}${under ? '' : reason}</div>`;
     return `<li class="row kind-${slug(row.kind)}" data-row="${esc(row.key)}">${words}<div class="control">${controlHtml(row, id, said)}</div>${under ? reason : ''}</li>`;
   }
 
@@ -126,7 +144,8 @@
    * @param {Array<{id: string, title: string, say?: string, rows: object[]}>} sections
    * @param {Object<string, {error: string, value?: string}>} [refused] what the shell refused, by key: the reason, and
    *   for a text row the text that was typed
-   * @param {{level?: 2|3, empty?: string}} [o] the level of each section's heading, and what an empty list says
+   * @param {{level?: 2|3, empty?: string, changed?: Object<string, string>}} [o] the level of each section's heading,
+   *   what an empty list says, and the rows a paired device changed a moment ago: the device's name, by key
    * @returns {string}
    */
   function sectionsHtml(sections, refused, o = {}) {
@@ -136,7 +155,7 @@
     return list.map(s => {
       const id = `s-${slug(s.id)}`;
       return `<section class="group" aria-labelledby="${id}"><${h} id="${id}">${esc(s.title)}</${h}>${s.say ? `<p class="group-say">${esc(s.say)}</p>` : ''}`
-        + `<ul class="rows">${s.rows.filter(isPlain).map(row => rowHtml(row, refused)).join('')}</ul></section>`;
+        + `<ul class="rows">${s.rows.filter(isPlain).map(row => rowHtml(row, refused, o.changed)).join('')}</ul></section>`;
     }).join('');
   }
 
@@ -159,14 +178,15 @@
    * @param {object} [refused] as sectionsHtml takes it
    * @param {string} [current] the group in view; Account when it is not one of the five
    * @param {Object<string, string>} [bodies] a group's pane drawn by its own view instead of from rows, by group id
+   * @param {Object<string, string>} [changed] the rows a paired device changed a moment ago: the device, by key
    * @returns {string}
    */
-  function groupsHtml(sections, refused, current, bodies = {}) {
+  function groupsHtml(sections, refused, current, bodies = {}, changed = {}) {
     const now = knownGroup(current);
     const list = (Array.isArray(sections) ? sections : []).filter(s => isPlain(s) && Array.isArray(s.rows));
     const panes = GROUPS.map(g => {
       const mine = list.filter(s => groupOf(s) === g.id);
-      const body = has(bodies, g.id) && typeof bodies[g.id] === 'string' ? bodies[g.id] : sectionsHtml(mine, refused, { level: 3, empty: g.empty });
+      const body = has(bodies, g.id) && typeof bodies[g.id] === 'string' ? bodies[g.id] : sectionsHtml(mine, refused, { level: 3, empty: g.empty, changed });
       return `<section class="pane" role="tabpanel" id="g-${g.id}" aria-labelledby="t-${g.id}"${g.id === now ? '' : ' hidden'}>`
         + `<header class="pane-head"><h2 class="pane-title" id="h-${g.id}">${esc(g.title)}</h2><p class="pane-say">${esc(g.say)}</p></header>`
         + `${body}</section><!--/g-${g.id}-->`;
@@ -228,11 +248,21 @@
     if (el && typeof el.focus === 'function') el.focus();
   }
 
-  // section is the group in view; anchor is a section a deep link asked to bring into view once it is drawn.
+  // section is the group in view; anchor is a section a deep link asked to bring into view once it is drawn; changed
+  // holds, by key, the device that changed a row a moment ago, and timers the clock that takes each line away.
   function newPage(root, doc, shell) {
     const el = id => doc.getElementById(id);
-    return { root, doc, shell, panes: { settings: el('settings'), commands: el('commands') }, status: el('status'), title: el('title'), context: null,
-      state: Object.freeze({ view: 'settings', section: GROUP_IDS[0], anchor: '', sections: [], commands: null, seq: 0, refused: Object.freeze({}) }) };
+    return { root, doc, shell, panes: { settings: el('settings'), commands: el('commands') }, status: el('status'), title: el('title'), context: null, timers: new Map(),
+      state: Object.freeze({ view: 'settings', section: GROUP_IDS[0], anchor: '', sections: [], commands: null, seq: 0, refused: Object.freeze({}), changed: Object.freeze({}) }) };
+  }
+
+  // The line's style, added to the page once.
+  function addStyle(doc) {
+    if (!doc || typeof doc.createElement !== 'function' || !doc.head || doc.getElementById(STYLE_ID)) return;
+    const style = doc.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = CHANGED_CSS;
+    doc.head.appendChild(style);
   }
 
   // web/context-page.js: required under Node, and loaded before this script in settings.html.
@@ -263,7 +293,8 @@
   // Draws the settings view, then brings a deep link's section into view, once.
   function drawSettings(page) {
     const bodies = page.context ? { [CONTEXT]: page.context.html() } : {};
-    keepReadingPlace(page.panes.settings, () => redraw(page.doc, page.panes.settings, groupsHtml(page.state.sections, page.state.refused, page.state.section, bodies)));
+    const html = groupsHtml(page.state.sections, page.state.refused, page.state.section, bodies, page.state.changed);
+    keepReadingPlace(page.panes.settings, () => redraw(page.doc, page.panes.settings, html));
     const anchor = page.state.anchor;
     if (!anchor) return;
     update(page, { anchor: '' });
@@ -350,6 +381,30 @@
     drawSettings(page);
   }
 
+  // The page's own clock (the window's), so a test can move it.
+  const later = (root, fn, ms) => (typeof root.setTimeout === 'function' ? root.setTimeout(fn, ms) : setTimeout(fn, ms));
+  const stopTimer = (root, timer) => (typeof root.clearTimeout === 'function' ? root.clearTimeout(timer) : clearTimeout(timer));
+
+  // A row's "Changed from" line goes: its clock stops, and the row is drawn again when draw says so.
+  function forgetChange(page, key, draw) {
+    if (page.timers.has(key)) { stopTimer(page.root, page.timers.get(key)); page.timers.delete(key); }
+    if (!has(page.state.changed, key)) return;
+    update(page, { changed: without(page.state.changed, key) });
+    if (draw && page.state.view === 'settings') drawSettings(page);
+  }
+
+  // settings.changed {key, from}: a change from a paired device names its row for 8 seconds, counted again from each
+  // change; a change made here (from '') ends the line at once. No key, or a name that is not short text, changes nothing.
+  function noteChange(page, p) {
+    if (!isPlain(p) || typeof p.key !== 'string' || !p.key || typeof p.from !== 'string') return;
+    const from = p.from.trim(), key = p.key;
+    if (from.length > FROM_MAX) return;
+    forgetChange(page, key, false);
+    if (!from) return;
+    update(page, { changed: Object.freeze({ ...page.state.changed, [key]: from }) });
+    page.timers.set(key, later(page.root, () => { page.timers.delete(key); forgetChange(page, key, true); }, CHANGED_MS));
+  }
+
   // The person is fixing a refused path: the box is theirs again, so its mark and the sentence about it go at once.
   function forget(page, field) {
     const key = field.dataset.key;
@@ -407,7 +462,7 @@
     doc.querySelectorAll('[data-view]').forEach(t => t.addEventListener('click', () => show(page, t.dataset.view)));
     if (typeof shell.on === 'function') {
       shell.on('settings.view', p => show(page, isPlain(p) ? p.view : 'settings', p));
-      shell.on('settings.changed', () => load(page, page.state.view));
+      shell.on('settings.changed', p => { noteChange(page, p); load(page, page.state.view); });
     }
     // The talk key and the key helper can change while the page is away, so it looks again when it comes back.
     if (typeof root.addEventListener === 'function') root.addEventListener('focus', () => load(page, page.state.view));
@@ -415,6 +470,7 @@
 
   function createPage(root, doc, shell) {
     const page = newPage(root, doc, shell);
+    addStyle(doc);
     const views = contextApi();
     if (views) page.context = views.createView({ call: (name, payload) => call(page, name, payload), draw: () => drawSettings(page) });
     async function start() {

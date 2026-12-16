@@ -13,7 +13,9 @@
 //   settings-phone-scan-900.png and -520.png  Connect your phone at step 5 of 5: the phone page's address as a QR code
 //                      to open on the iPhone, and pairing (lib/phone-connect.js rows for a made-up tailnet; the self-check
 //                      never asks Tailscale, so these two steps come from made-up facts)
-// The Context group reads files from its own doors, so tools/render/screens/context.js draws it.
+//   settings-changed-900.png and -520.png  Preferences a moment after Jiggle was set to 0.65 from a paired iPhone:
+//                      "Changed from iPhone." under its row, from the settings.changed event the part sends (RM)
+// The Context group reads files from its own doors, so tools/render/screens/context.js draws it, with its sentence.
 // The data comes from the real parts where they need nothing on disk: parts/70-settings.js, parts/65-devices.js (with a
 // made-up computer name and two made-up teammates) and parts/60-phone.js (in the self-check, so it never listens or
 // asks Tailscale, with a temp data folder that is removed after). The Accounts and Workspace sections need sign-ins
@@ -143,6 +145,7 @@ function shellScript(data, start) {
         : has(answers, name) ? answers[name] : { error: 'The render screen does not answer ' + name + '.' }),
       on: (name, cb) => { (listeners[name] = listeners[name] || []).push(cb); return () => {}; },
     };
+    window.__settingsEmit = (name, payload) => (listeners[name] || []).forEach(cb => cb(payload));
   })();`;
 }
 
@@ -242,6 +245,49 @@ function judgeRefused(kit, data, { seen, errors }) {
   if (errors.length) kit.fail(`The refused settings logged errors: ${errors.join(' ')}`);
 }
 
+// ---------- Changed from iPhone (RM) ----------
+
+const CHANGED = Object.freeze({ key: 'look.jiggle', from: 'iPhone', value: 0.65, words: 'Changed from iPhone.', widths: [900, TABS_WIDTH] });
+
+// The sections as they are once the iPhone set Jiggle: the row's value moved.
+function withJiggle(data) {
+  const sections = data.sections.map(s => ({ ...s, rows: s.rows.map(r => (r.key === CHANGED.key ? { ...r, value: CHANGED.value } : r)) }));
+  return { ...data, sections };
+}
+
+// Where the line is: its words, the row it sits in, whether it is on screen and under the row's own words.
+async function measureChanged(page) {
+  return page.js(`(() => {
+    const line = document.querySelector('#settings .changed'), row = line && line.closest('.row'), what = line && line.closest('.what');
+    const box = line ? line.getBoundingClientRect() : null, label = row ? row.querySelector('.label').getBoundingClientRect() : null;
+    return { text: line ? line.textContent : '', row: row ? row.dataset.row : '', inWhat: Boolean(what), lines: document.querySelectorAll('#settings .changed').length,
+      onScreen: Boolean(box && box.width > 1 && box.top >= 0 && box.bottom <= innerHeight), below: Boolean(box && label && box.top >= label.bottom),
+      overflow: document.documentElement.scrollWidth > innerWidth, opacity: line ? Number(getComputedStyle(line).opacity) : 0 };
+  })()`);
+}
+
+async function shootChanged(kit, data, width) {
+  const page = await kit.open({ path: '/settings', width, height: HEIGHT, inject: [shellScript(withJiggle(data), { view: 'settings', section: 'preferences' })] });
+  await page.until(drawnGroup('preferences'));
+  await page.js(`window.__settingsEmit('settings.changed', ${JSON.stringify({ key: CHANGED.key, from: CHANGED.from })}); true`);
+  await page.until(`Boolean(document.querySelector('#settings .changed'))`);
+  await page.wait(SETTLE_MS);
+  const seen = await measureChanged(page);
+  const shot = await page.shot(`settings-changed-${width}.png`);
+  const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
+  page.close();
+  return { view: 'changed', section: 'preferences', width, shot, end: null, seen: { ...seen, height: 0, rows: 0 }, errors };
+}
+
+function judgeChanged(kit, { width, seen, errors }) {
+  const what = `"${CHANGED.words}" at ${width} px`;
+  if (seen.text !== CHANGED.words || seen.lines !== 1) kit.fail(`${what} reads ${JSON.stringify(seen.text)} on ${seen.lines} rows.`);
+  if (seen.row !== CHANGED.key || !seen.inWhat || !seen.below) kit.fail(`${what} is not under the words of the Jiggle row.`);
+  if (!seen.onScreen || seen.opacity < 0.99) kit.fail(`${what} is not on screen, whole, once it settled.`);
+  if (seen.overflow) kit.fail(`${what} makes the page wider than its window.`);
+  if (errors.length) kit.fail(`${what} logged errors: ${errors.join(' ')}`);
+}
+
 function specs() {
   const groups = GROUPS.flatMap(section => WIDTHS.map(width => ({ view: 'settings', section, width, file: `settings-${section}-${width}.png`, ready: drawnGroup(section) })));
   const tabs = { view: 'settings', section: 'devices', width: TABS_WIDTH, file: `settings-tabs-${TABS_WIDTH}.png`, ready: drawnGroup('devices') };
@@ -279,6 +325,11 @@ module.exports = async function settingsScreen(kit) {
   const refusedResult = await shootRefused(kit, data);
   judgeRefused(kit, data, refusedResult);
   results.push(refusedResult);
+  for (const width of CHANGED.widths) {
+    const changed = await shootChanged(kit, data, width);
+    judgeChanged(kit, changed);
+    results.push(changed);
+  }
   const summary = results.map(r => ({ view: r.view, section: r.section, files: [r.shot, r.end].filter(Boolean).map(s => path.basename(s.file)), width: r.width,
     pageHeight: r.seen.height, rows: r.seen.rows }));
   kit.write('settings.json', { views: summary, sections: data.sections.map(s => `${s.group}: ${s.title}`) });

@@ -256,7 +256,7 @@ test('need, note, stop, close, mock and open work, open refuses a model that is 
   models.connected = () => ['opus'];
   S.openOrb = id => { const r = orbRec(id, 9); r.term = null; S.orbs.set(r.key, r); return r; };
   S.startTerm = r => { r.term = { write() {} }; return ''; };
-  assert.deepEqual(hub.act('open', { a: 'opus', b: 'Plan the move.' }), { say: 'Started Opus 9 and gave it the job.' });
+  assert.deepEqual(hub.act('open', { a: 'opus', b: 'Plan the move.' }), { say: 'Started Opus 9 and gave it the job.', orb: 'desk1-opus-9' });
   assert.deepEqual(rec.typed.pop(), ['opus#9', 'Plan the move.', { enter: true }]);
   const ok = await hub.act('note', { a: 'reference', b: 'Where the price book lives', c: 'The price book is in the shared drive.' });
   S.config = { ...S.config, space: 'restomo' };

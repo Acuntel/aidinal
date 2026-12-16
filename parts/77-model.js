@@ -14,8 +14,9 @@
 // its number among the orbs of that model and its numbered name. A /model the person types is followed too. Ollama
 // keeps only the local models still running. The rules are lib/model-switch.js's.
 //
-// It gives the doors orb.models and orb.switchModel, and the event model {id, short, number, pending, pendingShort,
-// say?, tone?} to the orb's page. It starts no program of its own: the shell's restartTerm and startTerm do.
+// It gives the doors orb.models and orb.switchModel, ctx.orbModels {menu(rec), pick(rec, payload)} with the same
+// functions for the remote (RM), and the event model {id, short, number, pending, pendingShort, say?, tone?} to the
+// orb's page. It starts no program of its own: the shell's restartTerm and startTerm do.
 const path = require('path');
 const atomic = require('../lib/atomic');
 const switcher = require('../lib/account-switch');
@@ -324,8 +325,11 @@ function start(ctx, deps = {}) {
   const given = isObj(deps) ? deps : {};
   const d = { now: typeof given.now === 'function' ? given.now : Date.now, fetch: typeof given.fetch === 'function' ? given.fetch : globalThis.fetch };
   const state = { ctx, d, entries: new Map(), since: new Map(), timer: null };
-  ctx.doors.handle('orb.models', ['orb'], (payload, caller) => (isObj(caller) && isObj(caller.rec) ? menuFor(state, caller.rec) : { error: ms.SAY.noOrb }));
+  const menu = rec => (isObj(rec) ? menuFor(state, rec) : { error: ms.SAY.noOrb });
+  ctx.doors.handle('orb.models', ['orb'], (payload, caller) => menu(isObj(caller) ? caller.rec : null));
   ctx.doors.handle('orb.switchModel', ['orb'], (payload, caller) => switchDoor(state, payload, caller));
+  // The same two for a paired device's routes (RM), which find the rec in ctx.orbs by its id.
+  ctx.orbModels = Object.freeze({ menu, pick: (rec, payload) => switchDoor(state, payload, { rec }) });
   listen(state);
   const every = given.tickMs === undefined ? TICK_MS : given.tickMs;
   if (every > 0) {

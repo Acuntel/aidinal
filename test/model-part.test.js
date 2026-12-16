@@ -410,3 +410,23 @@ test('a closed orb forgets its switch, and the part stops with the app', async (
   t.ctx.bus.emit('quit');
   assert.doesNotThrow(() => t.api.tick());
 });
+
+// RM3 (2026-12-16): the remote's model chip goes through ctx.orbModels, the functions behind the two doors.
+test('ctx.orbModels answers as orb.models and orb.switchModel do, for the rec it is given', async () => {
+  const byDoor = setup(), bySeam = setup();
+  const a = openOrb(byDoor), b = openOrb(bySeam);
+  statusFile(a, 'idle');
+  statusFile(b, 'idle');
+  assert.deepEqual(Object.keys(bySeam.ctx.orbModels).sort(), ['menu', 'pick']);
+  assert.deepEqual(bySeam.ctx.orbModels.menu(b), await door(byDoor, 'orb.models', a));
+  const picked = bySeam.ctx.orbModels.pick(b, { model: 'opus' });
+  assert.deepEqual(picked, await door(byDoor, 'orb.switchModel', a, { model: 'opus' }));
+  assert.deepEqual(picked, { ok: true, did: 'typed', say: 'Switching to Opus in the same chat.' });
+  assert.deepEqual(bySeam.calls.typed.map(c => c.words), byDoor.calls.typed.map(c => c.words), 'the same /model typed the same way');
+  assert.equal(bySeam.ctx.orbModels.menu(b).pending, 'opus');
+  for (const bad of [{ model: 'gpt-9' }, null, { model: 'opus', unsent: 'yes' }]) {
+    assert.deepEqual(bySeam.ctx.orbModels.pick(b, bad), await door(byDoor, 'orb.switchModel', a, bad), JSON.stringify(bad));
+  }
+  assert.deepEqual(bySeam.ctx.orbModels.menu(null), { error: ms.SAY.noOrb });
+  assert.deepEqual(bySeam.ctx.orbModels.pick(undefined, { model: 'opus' }), { ok: false, error: ms.SAY.noOrb });
+});
