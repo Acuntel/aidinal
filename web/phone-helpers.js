@@ -202,7 +202,7 @@
 
   const base = key => `/api/phone/orb/${encodeURIComponent(key)}`, satUrl = (key, sat, tail) => `${base(key)}/helpers/${encodeURIComponent(sat)}/${tail}`;
   const whyOf = got => (isObj(got.json) && (str(got.json.why) || str(got.json.error))) || (got.status ? WORDS.error : WORDS.unreachable);
-  const timers = new WeakMap(), timersOf = page => { if (!timers.has(page)) timers.set(page, { log: 0, list: false }); return timers.get(page); };
+  const timers = new WeakMap(), timersOf = page => { if (!timers.has(page)) timers.set(page, { log: 0, list: '' }); return timers.get(page); };
   const seen = page => !(isObj(page.doc) && page.doc.hidden === true);
 
   // A post counted by the page (web/phone.js sending), so a new shell waits for its answer before it reloads the page.
@@ -328,12 +328,11 @@
   /** Asks for the open helpers sheet's list every 5 s while it shows and the page is seen; once a page, until it closes.
    * @param {object} page */
   function follow(page) {
-    const t = timersOf(page);
-    if (t.list || !isObj(page) || !isObj(page.win)) return;
-    t.list = true;
-    const key = keyOf(page.ui);
+    const t = isObj(page) && isObj(page.win) ? timersOf(page) : null, key = t ? keyOf(page.ui) : '';
+    if (!key || t.list === key) return;
+    t.list = key;   // another orb's asking, still waiting for its turn, ends at it
     const tick = async () => {
-      if (!key || keyOf(page.ui) !== key) { t.list = false; return; }
+      if (t.list !== key || keyOf(page.ui) !== key) { if (t.list === key) t.list = ''; return; }
       if (seen(page)) await refreshList(page, key);
       page.win.setTimeout(tick, LIST_MS);
     };

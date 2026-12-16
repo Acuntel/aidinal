@@ -268,6 +268,18 @@ test('follow asks for the list every 5 s while the helpers sheet shows and the p
   assert.equal(p.timers.length, 3, 'the asking ends with the sheet');
 });
 
+test('follow moves to another orb\'s helpers opened within the 5 s, and the first orb\'s asking ends', async () => {
+  const p = fakePage({ 'GET /api/phone/orb/o1/helpers': { status: 200, json: VIEW }, 'GET /api/phone/orb/o2/helpers': { status: 200, json: { ...VIEW, more: 2 } } });
+  page.follow(p);
+  p.setUi({ sheet: { kind: 'helpers', id: 'o2', title: 'Helpers' } });
+  page.follow(p);
+  assert.equal(p.timers.length, 2, 'the second orb is followed at once');
+  await p.timers[0].fn();
+  await p.timers[1].fn();
+  assert.deepEqual(p.got, ['/api/phone/orb/o2/helpers'], 'only the open orb is asked for');
+  assert.equal(p.timers.length, 3, 'and only its asking goes on');
+});
+
 test('the words keep the copy rule: full sentences, no em dash, no exclamation mark, no emoji', () => {
   const all = JSON.stringify(page.WORDS) + page.html(VIEW, uiWith());
   assert.doesNotMatch(all, /—/);
