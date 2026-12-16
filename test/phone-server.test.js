@@ -342,23 +342,7 @@ function stepHelper(ctx) {
   return { notes, h: { ctx, real: false, note: n => notes.push(n), assert: (ok, message) => { if (!ok) throw new Error(message); }, until } };
 }
 
-test("the self-check's strict chat check passes when the phone's message waits for the turn, and fails when it does not", { timeout: 60000 }, async t => {
-  const ctx = phoneCtx(t);
-  ctx.hub = turnHub(ctx.bus, 300);
-  const { port } = await startServer(t, ctx);
-  const { cookie } = await pairPhone(ctx, port);
-  const { notes, h } = stepHelper(ctx);
-  await smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub);
-  assert.match(notes.at(-1), /waited and arrived after the turn's answer/);
-  const chat = ctx.hub.chat(200);
-  const phone = chat.findIndex(m => m.who === 'phone');
-  assert.ok(phone > 0 && chat.slice(phone + 1).some(m => m.who === 'main'), `and then it had its own turn: ${JSON.stringify(chat)}`);
-  ctx.hub = turnHub(ctx.bus, 300, { eager: true });
-  await assert.rejects(smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub), /A message posted while the main orb was busy answered 200/);
-  // Says the message waits, then lets it in before the turn's own answer: the order check, not the queued flag, fails.
-  ctx.hub = turnHub(ctx.bus, 2000, { early: true });
-  await assert.rejects(smokeStep.strictChat(h, smokeStep.asker(port), cookie, ctx.hub), /reached the main orb before its turn had answered/);
-});
+// The strict chat check against main orbs that keep the contract or not is in test/smoke-main-chat.test.js.
 
 test("without the main orb's chat the self-check checks the 503 sentence instead, and a real run types nothing", async t => {
   const ctx = phoneCtx(t);

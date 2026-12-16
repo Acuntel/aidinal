@@ -1,427 +1,15 @@
 'use strict';
-// The main orb in the shell (hub.js) under plain Node: Electron and spawn are stand-ins (test/fixtures/main-orb), so
-// nothing is started, shown or spent. It pins formats.md "Main orb chat" part by part, the queue that waits for a turn,
-// the streamed claude -p with its usage read at no extra cost, the account it runs on and the switch after a usage
-// limit, the Needs you doors, the space and view, the brief and the commands. The models part (parts/75-models.js) and
-// hubctl.js are in test/main-orb-models.test.js.
+// The main orb in the shell (hub.js) under plain Node: Electron and the terminal are stand-ins (test/fixtures/main-orb),
+// so nothing is started, shown or spent. Its window, the Needs you doors, the space and view, its settings, the brief
+// and the commands hubctl.js runs. Its Claude Code in a terminal is in test/main-orb-term.test.js, its account and usage
+// limit in test/main-orb-limit.test.js, and the models part (parts/75-models.js) and hubctl.js in
+// test/main-orb-models.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const configLib = require('../lib/config');
 const { isFullSentence } = require('../lib/copy');
-const {
-  ROOT, SESSION, CONFIG, FAKE_ELECTRON, opened, loadHub, tempDir, orbRec, hubCtx, startMain, until, settled, chatEvents, answering, hubDoor, disk,
-} = require('./fixtures/main-orb/stand-ins');
-
-const SESSION2 = '00000000-0000-4000-8000-000000000002';
-
-// ---------- formats.md "Main orb chat" ----------
-
-test('ctx.hub has the contract: state, say, chat, tell, addBrief, addCommand and window', t => {
-  const { hub } = startMain(t, { shown: false });
-  for (const name of ['state', 'say', 'chat', 'tell', 'addBrief', 'addCommand', 'window', 'show', 'account', 'doing']) assert.equal(typeof hub[name], 'function', name);
-  assert.equal(hub.window(), null, 'no window until it is shown');
-  const s = hub.state();
-  assert.deepEqual([s.busy, s.space, s.view, s.queued], [false, 'personal', 'mine', 0]);
-  assert.deepEqual(s.usage.windows, []);
-});
-
-test('say takes plain text of 1 to 4,000 characters, answers {ok, id, queued}, and never throws for bad text', async t => {
-  const { hub, rec } = startMain(t, {}, answering('Hello, Pat.'));
-  for (const bad of ['', '   ', undefined, null, 7, {}, 'x'.repeat(4001)]) {
-    const r = hub.say(bad, { from: 'phone' });
-    assert.equal(r.ok, false);
-    assert.ok(isFullSentence(r.error), r.error);
-  }
-  assert.doesNotThrow(() => hub.say('Hi.', null));
-  const r = hub.say('  What is left?  ', { from: 'person' });
-  assert.deepEqual([r.ok, typeof r.id, r.queued], [true, 'number', true]);
-  await until(() => !hub.state().busy && hub.chat().length >= 4, 'the answers');
-  assert.deepEqual(hub.chat().map(m => [m.who, m.text]), [['person', 'Hi.'], ['main', 'Hello, Pat.'], ['person', 'What is left?'], ['main', 'Hello, Pat.']]);
-  assert.ok(chatEvents(rec).some(e => e.id === r.id), 'the bus said hub.chat for it');
-});
-
-test('a message sent while the turn runs is queued, goes in order when the turn ends, and the bus says each step', async t => {
-  let release = null;
-  const { hub, rec, children } = startMain(t, {}, (c, n) => {
-    if (n === 1) { release = () => { c.answer('First done.'); c.finish(0); }; return; }
-    c.answer(`Answer ${n}.`); c.finish(0);
-  });
-  const first = hub.say('First job.', { from: 'person' });
-  assert.equal(first.queued, false);
-  await until(() => hub.state().busy && release, 'the first turn');
-  const second = hub.say('Second job.', { from: 'phone' });
-  const third = hub.say('Third job.', { from: 'person' });
-  assert.deepEqual([second.queued, third.queued], [true, true]);
-  assert.deepEqual(hub.chat().map(m => [m.text, m.queued]), [['First job.', false], ['Second job.', true], ['Third job.', true]]);
-  assert.equal(hub.state().queued, 2);
-  assert.equal(children.length, 1, 'nothing more starts while the turn runs');
-  release();
-  await until(() => children.length === 3 && !hub.state().busy && hub.chat().length === 6, 'the queued messages to go');
-  assert.match(children[1].input, /Second job\.$/);
-  assert.match(children[2].input, /Third job\.$/);
-  assert.deepEqual(hub.chat().map(m => [m.who, m.text, m.queued]), [['person', 'First job.', false], ['main', 'First done.', false],
-    ['phone', 'Second job.', false], ['main', 'Answer 2.', false], ['person', 'Third job.', false], ['main', 'Answer 3.', false]]);
-  const ids = chatEvents(rec).map(e => e.id);
-  assert.ok(ids.filter(id => id === second.id).length >= 3, 'the bus said it was added, that it left the queue and that it got its answer');
-  assert.ok(ids.includes(first.id + 1), 'the answer itself was said');
-  for (const e of chatEvents(rec)) assert.deepEqual(Object.keys(e), ['id']);
-});
-
-test('chat gives the last limit messages, 50 by default and at most 200, with exactly the fields the phone reads', async t => {
-  const { hub, S } = startMain(t, {}, answering('Ok — done!'));
-  for (let i = 0; i < 3; i++) hub.say(`Message ${i}.`, { from: 'person' });
-  await until(() => hub.chat().length === 6 && !hub.state().busy, 'six messages');
-  assert.equal(hub.chat(2).length, 2);
-  assert.equal(hub.chat(2)[1].text, 'Ok, done.', 'the main orb\'s words follow the copy rules');
-  for (const m of hub.chat()) {
-    assert.deepEqual(Object.keys(m).sort(), ['at', 'id', 'queued', 'text', 'who']);
-    assert.ok(['person', 'phone', 'main'].includes(m.who));
-    assert.equal(typeof m.at, 'number');
-  }
-  // The text is what the main orb's own chat list shows.
-  const page = await hubDoor(S, 'hub.state');
-  assert.deepEqual(page.chat.map(m => m.text), hub.chat().map(m => m.text));
-});
-
-const lastLine = c => c.input.slice(c.input.lastIndexOf('\n') + 1);
-
-test('the queue survives a restart with no quit, and the message whose turn it cut goes again first', async t => {
-  const dir = tempDir(t);
-  const one = startMain(t, { dir }, () => {});
-  one.hub.say('Started.', { from: 'person' });
-  await until(() => one.hub.state().busy, 'the turn');
-  one.hub.say('Waiting through a restart.', { from: 'phone' });
-  // Windows ends the app while the turn runs (the power goes, or it ends Covort before telling it): no quit runs.
-  const two = startMain(t, { dir, shown: false }, answering('Here now.'));
-  assert.deepEqual(two.hub.chat().map(m => [m.text, m.queued]), [['Started.', true], ['Waiting through a restart.', true]]);
-  const early = two.hub.say('Before the window.', { from: 'person' });
-  assert.equal(early.queued, true, 'nothing goes before the main orb is shown, when the rules and hooks are written');
-  assert.equal(two.children.length, 0);
-  two.hub.show();
-  await until(() => two.children.length === 3 && !two.hub.state().busy && two.hub.chat().length === 6, 'the waiting messages');
-  assert.deepEqual(two.children.map(lastLine), ['Started.', 'Waiting through a restart.', 'Before the window.']);
-  assert.deepEqual(two.hub.chat().map(m => [m.who, m.text]), [['person', 'Started.'], ['main', 'Here now.'], ['phone', 'Waiting through a restart.'], ['main', 'Here now.'],
-    ['person', 'Before the window.'], ['main', 'Here now.']]);
-});
-
-// ---------- one turn: claude -p, streamed, on the main orb's account ----------
-
-test('a turn runs claude -p with stream-json and --verbose on the main orb\'s account, and reads the usage it reports', async t => {
-  const windows = { seven_day: { utilization: 0.44, resetsAt: 1767000000 } };
-  const { hub, children, S } = startMain(t, {}, c => { c.answer('Done.', { windows }); c.finish(0); });
-  const busyWhenTold = [];
-  S.send = (target, name) => { if (target === 'hub' && name === 'hub') busyWhenTold.push(hub.state().busy); };
-  hub.say('Hello.', { from: 'person' });
-  await until(() => children.length && children[0].closed && !hub.state().busy, 'the turn');
-  await settled();
-  assert.deepEqual([busyWhenTold[0], busyWhenTold[busyWhenTold.length - 1]], [true, false], 'the page hears the turn start and end');
-  const c = children[0];
-  assert.ok(c.args.includes('-p'));
-  assert.equal(c.args[c.args.indexOf('--output-format') + 1], 'stream-json');
-  assert.ok(c.args.includes('--verbose'));
-  assert.equal(c.opts.env.AIDINAL_HUB, '1');
-  assert.ok(c.opts.env.CLAUDE_CONFIG_DIR === undefined || !c.opts.env.CLAUDE_CONFIG_DIR.includes('slots'), 'Main runs with no slot');
-  assert.match(c.input, /^<orbs>\n[^]*<\/orbs>\n\nHello\.$/);
-  assert.deepEqual(hub.state().usage.windows.map(w => [w.key, w.used]), [['seven_day', 0.44]]);
-  assert.equal(hub.state().usage.account, 'pat-main');
-  assert.equal(hub.account(), '', 'no account named: Main');
-});
-
-test('across the app, no claude -p probe runs: a made-up day starts nothing, and only launch.js builds -p', t => {
-  const started = [];
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
-  const startHub = loadHub(file => { started.push(file); throw new Error('nothing starts'); });
-  const dir = tempDir(t);
-  process.env.AIDINAL_HUB_KEEP = path.join(dir, 'hub.json');
-  try {
-    const hub = startHub(hubCtx(dir).S);
-    hub.show();
-    t.mock.timers.tick(24 * 60 * 60 * 1000);
-  } finally { delete process.env.AIDINAL_HUB_KEEP; }
-  assert.deepEqual(started, []);
-  const sources = ['main.js', 'server.js', 'hub.js', 'hubctl.js', ...fs.readdirSync(path.join(ROOT, 'parts')).map(f => `parts/${f}`), ...fs.readdirSync(path.join(ROOT, 'lib')).map(f => `lib/${f}`)]
-    .filter(f => f.endsWith('.js'));
-  const withPrint = sources.filter(f => /['"]-p['"]|['"]--print['"]/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
-  assert.deepEqual(withPrint, ['lib/launch.js']);
-  for (const f of sources) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), 'utf8'), /['"]auth['"],\s*['"]status['"]|readWeek|readAccounts/, f);
-  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'hub.js'), 'utf8'), /Get-CimInstance|execFile|setInterval/, 'the main orb reads no memory and polls nothing');
-});
-
-test('the start gate is checked again for each message, and nothing starts while it refuses', async t => {
-  let open = false, checks = 0;
-  const SAY = 'The guard file guard.ps1 is missing from the app folder, so orbs cannot start.';
-  const gate = { ok: () => true, refusal: () => (open ? '' : SAY), results: () => [], recheck: () => { checks += 1; return open; } };
-  const { hub, children } = startMain(t, { ctx: { gate } }, answering('Back.'));
-  hub.say('Hello.', { from: 'person' });
-  await until(() => hub.chat().length === 2, 'the refusal');
-  assert.deepEqual([checks, children.length, hub.chat()[1].text], [1, 0, SAY]);
-  open = true;
-  hub.say('Hello again.', { from: 'person' });
-  await until(() => children.length === 1 && hub.chat().length === 4, 'the answer');
-  assert.equal(checks, 2);
-});
-
-test('a Claude Code that cannot be started is said once per message, and the main orb stays usable', async t => {
-  const { hub } = startMain(t, { refuse: true });
-  hub.say('Hello.', { from: 'person' });
-  hub.say('Hello again.', { from: 'person' });
-  await until(() => hub.chat().length === 4, 'both answers');
-  assert.equal(hub.state().busy, false);
-  assert.deepEqual(hub.chat().filter(m => m.who === 'main').map(m => m.text), ['I could not start Claude Code (EPERM).', 'I could not start Claude Code (EPERM).']);
-});
-
-test('a turn whose rules are missing, whose sign-in ran out or that said nothing is answered with why, and the next goes', async t => {
-  const missing = startMain(t, { ctx: { generated: { settings: '', rules: '', hubRules: '' } } });
-  missing.hub.say('Hello.', { from: 'person' });
-  await until(() => missing.hub.chat().length === 2, 'the refusal');
-  assert.match(missing.hub.chat()[1].text, /^The generated hook settings or rules are missing/);
-  const { hub, children } = startMain(t, {}, (c, n) => {
-    if (n === 1) { c.answer('Invalid API key. Please run /login', { error: true }); c.finish(1); return; }
-    c.stderr.write('something odd\n'); c.finish(2);
-  });
-  hub.say('One.', { from: 'person' });
-  hub.say('Two.', { from: 'person' });
-  await until(() => children.length === 2 && hub.chat().length === 4 && !hub.state().busy, 'both answers');
-  const said = hub.chat().filter(m => m.who === 'main').map(m => m.text);
-  assert.match(said[0], /sign-in/);
-  assert.equal(said[1], 'I did not get an answer. Ask me again.');
-  assert.ok(said.every(isFullSentence));
-});
-
-test('a usage limit keeps the conversation, marks the account out, and offers the next account in Needs you', async t => {
-  const limit = 'API Error: 429 This account has reached its usage limit. It resets at 6pm.';
-  const { hub, rec, children, S, dir } = startMain(t, {}, (c, n) => {
-    if (n === 1) { c.answer('Hi.'); c.finish(0); return; }
-    if (n === 2) { c.answer(limit, { error: true, rejected: true, windows: { seven_day: { utilization: 1, resetsAt: 1767000000 } } }); c.finish(1); return; }
-    c.answer('Moved and answered.', { session: SESSION }); c.finish(0);
-  });
-  hub.say('Hi.', { from: 'person' });
-  await until(() => hub.chat().length === 2 && !hub.state().busy, 'the first answer');
-  hub.say('Plan the week.', { from: 'person' });
-  const line = await until(() => S.needs.list().find(l => l.kind === 'account'), 'the account line');
-  assert.deepEqual(rec.marks, [['pat-main', 'fable']], 'Main is marked out for the main orb\'s model');
-  assert.deepEqual(line.buttons, ['switch-account', 'wait']);
-  assert.deepEqual([line.data.main, line.data.account, line.orbName], [true, 'pat-2', 'Main orb']);
-  assert.ok(isFullSentence(line.text) && line.text.length <= 140, line.text);
-  assert.equal(disk(dir).session, SESSION, 'the conversation is kept');
-  assert.match(hub.chat().filter(m => !m.queued).slice(-1)[0].text, /^The Main account ran out of Fable\. Press Switch account in Needs you/);
-  assert.deepEqual(hub.chat().filter(m => m.queued).map(m => m.text), ['Plan the week.'], 'the message that met the limit waits in the queue');
-  assert.deepEqual(disk(dir).queue.map(q => q.text), ['Plan the week.']);
-  assert.equal(hub.state().paused, true);
-  const waiting = hub.say('And after that?', { from: 'phone' });
-  assert.equal(waiting.queued, true);
-  await until(() => children.length === 3, 'the next message to try again');
-  assert.match(children[2].input, /Plan the week\.$/, 'the message that met the limit goes first');
-  assert.equal(children[2].args.includes('--resume'), true);
-  await until(() => !hub.state().busy && children.length === 4, 'the queue to go on');
-  assert.match(children[3].input, /And after that\?$/);
-});
-
-test('Switch account on the main orb\'s line moves it and sends the held message again on the new account', async t => {
-  const { hub, children, S, dir } = startMain(t, {}, (c, n) => {
-    if (n === 1) { c.answer('This account has reached its usage limit.', { error: true }); c.finish(1); return; }
-    c.answer('Moved and answered.'); c.finish(0);
-  });
-  hub.say('Plan the week.', { from: 'person' });
-  const line = await until(() => S.needs.list().find(l => l.kind === 'account'), 'the account line');
-  const r = await hubDoor(S, 'hub.act', { id: line.id, button: 'switch-account' });
-  assert.deepEqual(r, { ok: true, did: '' });
-  await until(() => children.length === 2 && !hub.state().busy && hub.chat().some(m => m.text === 'Moved and answered.'), 'the message again on the next account');
-  assert.equal(hub.account(), 'pat-2');
-  assert.equal(children[1].opts.env.CLAUDE_CONFIG_DIR, path.join(dir, 'slots', 'pat-2'));
-  assert.ok(children[1].args.includes('--resume'), 'the same conversation goes on');
-  assert.match(children[1].input, /Plan the week\.$/);
-  assert.equal(disk(dir).account, 'pat-2');
-  assert.ok(hub.chat().some(m => m.who === 'main' && /^I moved to Second\./.test(m.text)));
-  assert.equal(S.needs.list().length, 0, 'the line left');
-});
-
-test('Wait leaves the message held until the next one, and with no account left the line offers only Wait', async t => {
-  const { hub, children, S } = startMain(t, { next: () => ({ action: 'wait', model: 'fable', account: null }) }, (c, n) => {
-    if (n === 1) { c.answer('Claude AI usage limit reached|1767000000', { error: true }); c.finish(1); return; }
-    c.answer(`Answer ${n}.`); c.finish(0);
-  });
-  hub.say('Plan the week.', { from: 'person' });
-  const line = await until(() => S.needs.list().find(l => l.kind === 'account'), 'the account line');
-  assert.deepEqual(line.buttons, ['wait']);
-  assert.match(line.text, /^No other account has Fable left for the main orb/);
-  assert.match(hub.chat().filter(m => !m.queued).slice(-1)[0].text, /^No other account has Fable left, so I wait/);
-  assert.deepEqual(await hubDoor(S, 'hub.act', { id: line.id, button: 'wait' }), { ok: true, did: '' });
-  await settled();
-  assert.equal(children.length, 1, 'Wait sends nothing');
-  hub.say('Try now.', { from: 'person' });
-  await until(() => children.length === 3 && !hub.state().busy, 'both messages');
-  assert.match(children[1].input, /Plan the week\.$/);
-  assert.match(children[2].input, /Try now\.$/);
-});
-
-test('with switching by itself on, a usage limit moves the main orb and answers at once', async t => {
-  const { hub, children } = startMain(t, { next: () => ({ action: 'switch', model: 'fable', account: { id: 'pat-2', label: 'Second' } }) }, (c, n) => {
-    if (n === 1) { c.answer('This account has reached its usage limit.', { error: true }); c.finish(1); return; }
-    c.answer('Answered on Second.'); c.finish(0);
-  });
-  hub.say('Go.', { from: 'person' });
-  await until(() => children.length === 2 && !hub.state().busy && hub.chat().some(m => m.text === 'Answered on Second.'), 'the answer');
-  assert.equal(hub.account(), 'pat-2');
-  assert.ok(hub.chat().some(m => m.who === 'main' && m.text === 'The Main account ran out of Fable, so I moved to Second with the same model.'));
-});
-
-const WAIT_ONLY = () => ({ action: 'wait', model: 'fable', account: null });
-const LIMIT = c => { c.answer('This account has reached its usage limit.', { error: true }); c.finish(1); };
-
-test('a message held after a usage limit waits in hub.json\'s queue through a restart, still paused, and goes with the next one', async t => {
-  const dir = tempDir(t);
-  const one = startMain(t, { dir, next: WAIT_ONLY }, LIMIT);
-  one.hub.say('Plan the week.', { from: 'person' });
-  await until(() => one.S.needs.list().some(l => l.kind === 'account'), 'the account line');
-  await settled();
-  assert.equal(one.hub.state().paused, true);
-  assert.deepEqual(disk(dir).queue.map(q => q.text), ['Plan the week.'], 'the held message is in the queue on disk');
-  const two = startMain(t, { dir, next: WAIT_ONLY }, answering('Done.'));
-  await settled();
-  assert.equal(two.hub.state().paused, true, 'the main orb\'s limit line on disk keeps it waiting');
-  assert.equal((await hubDoor(two.S, 'hub.state')).paused, true, 'the page says the message waits for an account');
-  assert.equal(two.children.length, 0, 'nothing goes by itself after the restart');
-  assert.deepEqual(two.hub.chat().filter(m => m.queued).map(m => m.text), ['Plan the week.']);
-  two.hub.say('Try now.', { from: 'phone' });
-  await until(() => two.children.length === 2 && !two.hub.state().busy, 'both messages');
-  assert.match(two.children[0].input, /Plan the week\.$/);
-  assert.match(two.children[1].input, /Try now\.$/);
-});
-
-test('Switch account says the held message goes again only when it does', async t => {
-  let release = null;
-  const { hub, S, children, dir } = startMain(t, {}, (c, n) => {
-    if (n === 1) { LIMIT(c); return; }
-    if (n === 2) { release = () => { c.answer('Planned.'); c.finish(0); }; return; }
-    c.answer(`Answer ${n}.`); c.finish(0);
-  });
-  hub.say('Plan the week.', { from: 'person' });
-  const line = await until(() => S.needs.list().find(l => l.kind === 'account'), 'the account line');
-  hub.say('Try now.', { from: 'person' });
-  await until(() => children.length === 2 && release, 'the held message to go first');
-  assert.match(children[1].input, /Plan the week\.$/);
-  assert.deepEqual(await hubDoor(S, 'hub.act', { id: line.id, button: 'switch-account' }), { ok: true, did: '' });
-  assert.equal(hub.chat().filter(m => m.who === 'main').pop().text, 'I moved to Second.', 'a turn already runs, so nothing goes now');
-  release();
-  await until(() => children.length === 3 && !hub.state().busy, 'the next message');
-  assert.match(children[2].input, /Try now\.$/);
-  assert.equal(children[2].opts.env.CLAUDE_CONFIG_DIR, path.join(dir, 'slots', 'pat-2'));
-});
-
-test('the main orb\'s usage-limit line leaves by itself once a turn is answered', async t => {
-  const { hub, S, children } = startMain(t, { next: WAIT_ONLY }, (c, n) => { if (n === 1) { LIMIT(c); return; } c.answer(`Answer ${n}.`); c.finish(0); });
-  S.needs.add({ kind: 'notice', text: 'The phone is paired.', buttons: ['dismiss'] });
-  hub.say('Plan the week.', { from: 'person' });
-  await until(() => S.needs.list().some(l => l.kind === 'account'), 'the Wait line');
-  hub.say('Try now.', { from: 'person' });
-  await until(() => children.length === 3 && !hub.state().busy, 'both answers');
-  assert.deepEqual(S.needs.list().map(l => l.kind), ['notice'], 'the limit line left, and nothing else');
-  assert.equal(hub.state().paused, false);
-});
-
-test('a quit while the main orb works starts nothing more, and keeps its message and the waiting ones for the next start', async t => {
-  const dir = tempDir(t);
-  const one = startMain(t, { dir }, () => {});
-  one.hub.say('First job.', { from: 'person' });
-  await until(() => one.hub.state().busy && one.children.length === 1, 'the turn');
-  one.hub.say('Second job.', { from: 'phone' });
-  one.S.bus.emit('quit');
-  assert.equal(one.children[0].killed, true, 'a quit stops the running turn');
-  await until(() => !one.hub.state().busy, 'the cut turn to end');
-  await settled();
-  assert.equal(one.hub.say('Third job.', { from: 'person' }).queued, true, 'a message during the quit waits');
-  await settled();
-  assert.equal(one.children.length, 1, 'nothing more started while quitting');
-  assert.equal(one.hub.chat().some(m => m.who === 'main'), false, 'the cut turn got no made-up answer');
-  assert.deepEqual(disk(dir).queue.map(q => q.text), ['First job.', 'Second job.', 'Third job.'], 'hub.json keeps them all, the cut one first');
-  const two = startMain(t, { dir }, answering('Done.'));
-  await until(() => two.children.length === 3 && !two.hub.state().busy && two.hub.chat().length === 6, 'the three jobs after the restart');
-  assert.deepEqual(two.children.map(c => c.input.slice(c.input.lastIndexOf('\n') + 1)), ['First job.', 'Second job.', 'Third job.']);
-});
-
-test('Windows ending the session stops the main orb as a quit does, though Covort\'s own quit never runs then', async t => {
-  const dir = tempDir(t);
-  const one = startMain(t, { dir }, () => {});
-  one.hub.say('First job.', { from: 'person' });
-  await until(() => one.hub.state().busy && one.children.length === 1, 'the turn');
-  one.hub.say('Second job.', { from: 'phone' });
-  // A restart, a shutdown or a sign-out: only the main orb's window hears the session end.
-  one.hub.window().emit('session-end');
-  assert.equal(one.children[0].killed, true, 'the running turn is stopped');
-  await until(() => !one.hub.state().busy, 'the cut turn to end');
-  await settled();
-  assert.equal(one.children.length, 1, 'the waiting message did not start while Windows ends the session');
-  assert.equal(one.hub.chat().some(m => m.who === 'main'), false, 'the cut turn got no made-up answer');
-  assert.deepEqual(disk(dir).queue.map(q => q.text), ['First job.', 'Second job.'], 'hub.json keeps both, the cut one first');
-  const two = startMain(t, { dir }, answering('Done.'));
-  await until(() => two.children.length === 2 && !two.hub.state().busy && two.hub.chat().length === 4, 'both jobs after the restart');
-  assert.deepEqual(two.children.map(lastLine), ['First job.', 'Second job.']);
-});
-
-// The accounts part as the main orb meets it: Pat's own Main and Second, and Brady's pooled account, which is on only
-// in the Restomo space. envFor gives a slot's folder only where the account may be used, as mainEnvFor does.
-function pooledAccounts(dir, getS, rec) {
-  const list = [{ id: 'pat-main', label: 'Main', provider: 'claude', slot: '', owner: 'pat' }, { id: 'pat-2', label: 'Second', provider: 'claude', slot: 'account-2', owner: 'pat' },
-    { id: 'brady-1', label: 'Brady Max', provider: 'claude', slot: 'account-3', owner: 'brady', pooled: true }];
-  const pooledHere = () => getS().config.space === 'restomo';
-  return {
-    list: () => list.map(a => ({ ...a })),
-    menu: () => [{ id: 'pat-main', on: true }, { id: 'pat-2', on: true }, { id: 'brady-1', on: pooledHere() }],
-    envFor: id => (id === 'brady-1' && pooledHere() ? { CLAUDE_CONFIG_DIR: path.join(dir, 'slots', 'account-3') } : {}),
-    markOut: (id, model) => rec.marks.push([id, model]),
-    next: o => { rec.asked.push(o); return { action: 'wait', model: o.model, account: null }; },
-  };
-}
-
-test('the main orb runs on its kept account only while that account may be used in the space shown, else on Main', async t => {
-  const dir = tempDir(t);
-  fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ v: 2, account: 'brady-1', chat: [], queue: [] }));
-  const seen = { marks: [], asked: [] };
-  let S = null;
-  const main = startMain(t, { dir, ctx: { accounts: pooledAccounts(dir, () => S, seen), config: { ...CONFIG, space: 'restomo' } } }, LIMIT);
-  S = main.S;
-  assert.match(main.hub.brief(), /- The main orb runs on the Brady Max account\./, 'in Restomo the pooled account is used');
-  assert.equal(main.hub.state().usage.account, 'brady-1');
-  await hubDoor(S, 'hub.space', { space: 'personal' });
-  assert.match(main.hub.brief(), /- The main orb runs on the Main account\./, 'in the personal space it is not');
-  assert.equal(main.hub.state().usage.account, 'pat-main');
-  main.hub.say('Plan the week.', { from: 'person' });
-  await until(() => seen.marks.length === 1, 'the limit');
-  assert.ok(!String(main.children[0].opts.env.CLAUDE_CONFIG_DIR || '').includes('slots'), 'the turn ran on Main');
-  assert.deepEqual(seen.marks, [['pat-main', 'fable']], 'Main ran out, so Main is marked out, never the pooled account');
-  assert.equal(seen.asked[0].current, 'pat-main');
-  assert.match(main.hub.chat().filter(m => !m.queued).pop().text, /^No other account has Fable left, so I wait for the Main account to reset\./);
-});
-
-test('a turn whose slot could not be given runs on Main, and a limit then marks Main out', async t => {
-  const dir = tempDir(t);
-  fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ v: 2, account: 'pat-2', chat: [], queue: [] }));
-  const seen = { marks: [], asked: [] };
-  let S = null;
-  const accounts = { ...pooledAccounts(dir, () => S, seen), envFor: () => ({}) };
-  const main = startMain(t, { dir, ctx: { accounts } }, LIMIT);
-  S = main.S;
-  main.hub.say('Plan the week.', { from: 'person' });
-  await until(() => seen.marks.length === 1, 'the limit');
-  assert.deepEqual([seen.marks, seen.asked[0].current], [[['pat-main', 'fable']], 'pat-main']);
-});
-
-test('a conversation Claude Code no longer has starts fresh once', async t => {
-  const dir = tempDir(t);
-  fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ v: 2, session: SESSION, chat: [], queue: [] }));
-  const { hub, children } = startMain(t, { dir }, (c, n) => {
-    if (n === 1) { c.stderr.write(`No conversation found with session ID: ${SESSION}\n`); c.finish(1); return; }
-    c.answer('Fresh.', { session: SESSION2 }); c.finish(0);
-  });
-  hub.say('Hello.', { from: 'person' });
-  await until(() => children.length === 2 && !hub.state().busy && hub.chat().length === 2, 'the fresh answer');
-  assert.ok(children[0].args.includes('--resume'));
-  assert.ok(!children[1].args.includes('--resume'));
-  assert.equal(disk(dir).session, SESSION2);
-});
+const { ROOT, SESSION, CONFIG, FAKE_ELECTRON, loadHub, tempDir, orbRec, hubCtx, startMain, settled, hubDoor, disk } = require('./fixtures/main-orb/stand-ins');
 
 test('the old hub.json in the app folder is carried over once', t => {
   const dir = tempDir(t);
@@ -434,23 +22,6 @@ test('the old hub.json in the app folder is carried over once', t => {
   const hub = loadHub(() => { throw new Error('nothing starts'); })(hubCtx(data, { ROOT: app }).S);
   assert.deepEqual(hub.chat().map(m => m.text), ['Old question.']);
   assert.ok(fs.existsSync(path.join(data, 'hub.json')));
-});
-
-test('links in an answer become buttons on the main orb\'s page only, and only those links open', async t => {
-  const page = path.join(ROOT, 'hub.html');
-  const { hub, S } = startMain(t, {}, answering(`The mock is ready.\n${page}\nhttps://example.com/report`));
-  hub.say('Show me.', { from: 'person' });
-  await until(() => hub.chat().length === 2, 'the answer');
-  assert.equal(hub.chat()[1].text, 'The mock is ready.', 'the path became a button, not text');
-  const state = await hubDoor(S, 'hub.state');
-  assert.deepEqual(state.chat[1].links, [page, 'https://example.com/report']);
-  opened.length = 0;
-  assert.deepEqual(await hubDoor(S, 'hub.link', { link: page }), { ok: true });
-  assert.deepEqual(await hubDoor(S, 'hub.link', { link: 'https://example.com/report' }), { ok: true });
-  assert.deepEqual(opened, [['file', page], ['web', 'https://example.com/report']]);
-  assert.match((await hubDoor(S, 'hub.link', { link: path.join(ROOT, 'main.js') })).error, /^The main orb opens only/);
-  assert.match((await hubDoor(S, 'hub.link', null)).error, /^The main orb opens only/);
-  assert.equal(opened.length, 2);
 });
 
 // ---------- the doors ----------
@@ -479,7 +50,7 @@ test('the doors answer only the main orb\'s window, and a press goes through ctx
   assert.equal(hub.chat()[0].who, 'person');
   // A window of the right kind that is not the main orb's own is refused too.
   assert.deepEqual(await S.doors.run('hub.state', null, { kind: 'hub', win: {} }), { error: 'The hub.state door answers only the main orb\'s own window.' });
-  assert.equal((await S.doors.run('hub.state', null, { kind: 'hub', win: hub.window() })).v, 1);
+  assert.equal((await S.doors.run('hub.state', null, { kind: 'hub', win: hub.window() })).v, 2);
 });
 
 test('the main orb\'s window comes from the factory, is the orb\'s size, keeps its place and lets clicks fall through outside', async t => {
@@ -737,36 +308,6 @@ test('words typed into an orb go as one message, and never as keys, a slash comm
   assert.deepEqual(hub.tell('Sonnet 1', 'Read a/b.txt, then use / as the root.'), { say: 'Sent to Sonnet 1.' }, 'a slash later in the words is plain text');
 });
 
-test('what the main orb is on goes only where its message was written: that workspace\'s mailbox and orbs, and personal orbs', async t => {
-  const releases = [];
-  const { hub, S, children } = startMain(t, {}, c => { releases.push(() => { c.answer('Done.'); c.finish(0); }); });
-  const source = S.context.sources[0];
-  const orbIn = workspace => source({ key: 'sonnet#1', orb: { workspace } });
-  const lease = 'Draft my reply to the landlord about the lease.';
-  hub.say('A private thought.', { from: 'person' });
-  await until(() => releases.length === 1, 'the first turn');
-  // Written in Personal while a turn runs, then the header moves to Restomo before its turn starts.
-  assert.equal(hub.say(lease, { from: 'person' }).queued, true);
-  await hubDoor(S, 'hub.space', { space: 'restomo' });
-  releases[0]();
-  await until(() => releases.length === 2 && hub.state().busy, 'the personal message\'s turn');
-  assert.match(children[1].input, /landlord about the lease\.$/);
-  assert.deepEqual([hub.doing(), hub.doing('restomo')], ['', ''], 'the mailbox never hears a personal message');
-  assert.equal(orbIn('restomo'), null, 'nor do the workspace\'s orbs');
-  assert.deepEqual(orbIn('personal'), { main: lease }, 'a personal orb is told, on this computer only');
-  releases[1]();
-  await until(() => !hub.state().busy, 'the answer');
-  assert.deepEqual([hub.doing(), orbIn('personal')], ['', null], 'nothing is said between turns');
-  const team = 'Plan the estimates tab for the team.';
-  hub.say(team, { from: 'phone' });
-  await until(() => releases.length === 3, 'the Restomo message\'s turn');
-  assert.deepEqual([hub.doing(), hub.doing('restomo'), hub.doing('acme')], [team, team, ''], 'one workspace: a call without a space means it');
-  assert.deepEqual([orbIn('restomo'), orbIn('personal'), orbIn('acme')], [{ main: team }, { main: team }, null]);
-  S.config = configLib.validate({ ...S.config, workspaces: [{ id: 'restomo' }, { id: 'acme' }] }).config;
-  assert.deepEqual([hub.doing(), hub.doing('restomo')], ['', team], 'with two workspaces, only a call that names the space hears it');
-  releases[2]();
-  await until(() => !hub.state().busy, 'the end');
-});
 
 test('the page state has the person, the talk key the dictation program reported, and the orbs in words', async t => {
   const { S } = startMain(t, { ctx: { engine: { talkKey: 'LeftAlt' } } });
@@ -778,17 +319,18 @@ test('the page state has the person, the talk key the dictation program reported
   assert.deepEqual([state.busy, state.queued, state.glow, state.account], [false, 0, '', 'Main']);
 });
 
-test('the main orb runs on a ctx without the parts, as the seams and launch tests start it', async t => {
+test('the main orb runs on a ctx without the parts, as the seams and launch tests start it, and its messages wait', t => {
   const dir = tempDir(t);
   const bare = { ROOT, cfg: require('../models.json'), orbs: new Map(), SMOKE: false, dataDir: dir, workdir: dir, tools: {}, config: CONFIG,
     board: { file: path.join(dir, 'board.json') }, notice() {}, gate: { recheck: () => true, refusal: () => '' }, generated: {}, icon: () => null, url: p => p, prefs: {},
     openOrb: () => null, startTerm: () => '', openMock: () => '' };
   process.env.AIDINAL_HUB_KEEP = path.join(dir, 'hub.json');
   t.after(() => { delete process.env.AIDINAL_HUB_KEEP; });
-  const hub = loadHub(() => { throw new Error('nothing starts'); })(bare);
+  const hub = loadHub()(bare);
   hub.show();
-  assert.equal(hub.say('Hello.', {}).ok, true);
-  await until(() => hub.chat().length === 2, 'the answer');
-  assert.match(hub.chat()[1].text, /Claude Code was not found|missing/);
+  const r = hub.say('Hello.', {});
+  assert.deepEqual([r.ok, r.queued], [true, true], 'with no terminal here, it waits for the next start');
+  assert.deepEqual(disk(dir).queue.map(q => q.text), ['Hello.']);
   assert.equal(hub.brief().startsWith('<orbs>\n## Owner\nPat has no orbs open on this computer.'), true);
+  assert.equal(hub.termTap(), null);
 });

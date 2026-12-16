@@ -1,39 +1,26 @@
 'use strict';
-// Stand-ins for test/main-orb-part.test.js: a child process that streams what a claude -p turn would, an Electron with
-// a window that only records, hub.js loaded with them, and a shell context made of one temp folder. Nothing here starts
-// a program, shows a window or spends anything; every name is made up.
+// Stand-ins for the main orb's tests (hub.js under plain Node): an Electron with a window that only records, hub.js
+// loaded with it and with child_process refused, a shell context made of one temp folder, and the fake terminal
+// (test/fixtures/main-term/pty.js) as ctx.pty, so its Claude Code is a stand-in that starts nothing. A test plays what
+// Claude Code would write in the main orb's folder (session.json, events.jsonl, its transcript) through cc. Nothing
+// here starts a program, shows a window or spends anything; every name is made up.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const { EventEmitter } = require('events');
-const { PassThrough } = require('stream');
 const { createDoors } = require('../../../lib/doors');
 const needsLib = require('../../../lib/needs');
 const configLib = require('../../../lib/config');
+const fakePty = require('../main-term/pty');
+const F = require('../main-term/files');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const SESSION = '00000000-0000-4000-8000-000000000001';
+const T0 = 1767000000000;
 const WAIT = 3000;
-
-/** A claude -p child: what it is given on stdin, and the stream-json lines a test makes it write. */
-class FakeChild extends EventEmitter {
-  constructor(file, args, opts) {
-    super();
-    Object.assign(this, { file, args, opts, input: '', killed: false, closed: false });
-    this.stdout = new PassThrough();
-    this.stderr = new PassThrough();
-    this.stdin = { end: text => { this.input += String(text || ''); }, write: text => { this.input += String(text || ''); }, on() {} };
-  }
-  line(obj) { this.stdout.write(JSON.stringify(obj) + '\n'); }
-  answer(text, more = {}) {
-    this.line({ type: 'system', subtype: 'init', session_id: more.session || SESSION });
-    if (more.windows) this.line({ type: 'rate_limit_event', rate_limit_info: { status: more.rejected ? 'rejected' : 'allowed', unifiedWindows: more.windows } });
-    this.line({ type: 'result', is_error: more.error === true, result: text, session_id: more.session || SESSION });
-  }
-  finish(code = 0) { this.stdout.end(); this.stderr.end(); setImmediate(() => { this.closed = true; this.emit('exit', code); this.emit('close', code); }); }
-  kill() { this.killed = true; this.finish(1); }
-}
+const BEAT_MS = 300;
+const ENTER_MS = 600;
 
 /** A window that records its bounds, its click-through and what it was asked to do. */
 class FakeWindow extends EventEmitter {
@@ -44,14 +31,16 @@ class FakeWindow extends EventEmitter {
     this.ignore = [];
     this.sent = [];
     this.hidden = 0;
+    this.visible = true;
     this.webContents = { send: (...a) => this.sent.push(a), isDestroyed: () => false };
   }
   static fromWebContents() { return null; }
   setIgnoreMouseEvents(on, o) { this.ignore.push([on, o]); }
   loadURL(u) { this.url = u; return Promise.resolve(); }
-  showInactive() { this.shownInactive = true; }
-  show() { this.shown = true; }
-  hide() { this.hidden += 1; }
+  showInactive() { this.shownInactive = true; this.visible = true; }
+  show() { this.shown = true; this.visible = true; }
+  hide() { this.hidden += 1; this.visible = false; }
+  isVisible() { return this.visible; }
   focus() {}
   isDestroyed() { return !!this.destroyed; }
   getBounds() { return { ...this.bounds }; }
@@ -65,8 +54,8 @@ const FAKE_ELECTRON = {
   shell: { openExternal: u => { opened.push(['web', u]); return Promise.resolve(); }, openPath: f => { opened.push(['file', f]); return Promise.resolve(''); } },
 };
 
-/** hub.js with Electron faked and spawn answered by the test: start(file, args, opts) gives a FakeChild, or throws. */
-function loadHub(start, electron = FAKE_ELECTRON) {
+/** hub.js with Electron faked; a program it tried to start through child_process goes to start(file), which refuses. */
+function loadHub(start = () => { throw new Error('The main orb starts no program but through its terminal.'); }, electron = FAKE_ELECTRON) {
   const electronFile = require.resolve('electron');
   const hubFile = require.resolve('../../../hub.js');
   const saved = { electron: require.cache[electronFile], spawn: childProcess.spawn, execFile: childProcess.execFile };
@@ -84,7 +73,7 @@ function loadHub(start, electron = FAKE_ELECTRON) {
 }
 
 function tempDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-p16-part-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-mo3-hub-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -115,9 +104,9 @@ function accountsFor(dir, rec, next) {
 
 /**
  * A shell context for the main orb, made of one temp folder, with recorders for what it calls. next answers
- * ctx.accounts.next; a door's caller is the window its stand-in sender names.
+ * ctx.accounts.next; a door's caller is the window its stand-in sender names; pty is the fake terminal.
  */
-function hubCtx(dir, { next = OFFER, ...over } = {}) {
+function hubCtx(dir, { next = OFFER, pty = fakePty.create(), ...over } = {}) {
   const rec = { notices: [], sent: [], emitted: [], typed: [], marks: [], configs: [], notes: [] };
   const listeners = {};
   const S = {
@@ -127,7 +116,7 @@ function hubCtx(dir, { next = OFFER, ...over } = {}) {
     notice: line => rec.notices.push(line), problems: [],
     gate: { ok: () => true, refusal: () => '', results: () => [], recheck: () => true },
     generated: { settings: path.join(dir, 'claude-settings.json'), rules: path.join(dir, 'style.md'), hubRules: path.join(dir, 'hub.md') },
-    icon: () => null, url: p => `http://127.0.0.1:1${p}`, prefs: {},
+    icon: () => null, url: p => `http://127.0.0.1:1${p}`, prefs: {}, pty,
     bus: { on: (e, fn) => { (listeners[e] = listeners[e] || []).push(fn); return () => {}; }, emit: (e, ...a) => { rec.emitted.push([e, ...a]); (listeners[e] || []).forEach(fn => fn(...a)); } },
     send: (target, name, payload) => rec.sent.push([target, name, payload]),
     doors: createDoors({ kindOf: sender => (sender ? sender.kind : null), callerOf: sender => ({ win: sender && sender.win }) }),
@@ -142,22 +131,38 @@ function hubCtx(dir, { next = OFFER, ...over } = {}) {
   return { S, rec };
 }
 
+const mocked = new WeakSet();
+
 /**
- * One main orb with its children, started in a temp folder and shown (as main.js does once the parts started), unless
- * shown is false. script(child, n) plays each turn's child.
+ * One main orb started in a temp folder and shown (as main.js does once the parts started), unless shown is false.
+ * With timers (the default) the clock is the test's own (t.mock.timers), moved by cc.tick; pty null means no terminal.
+ * cc plays Claude Code in the main orb's folder: ready() writes this start's session.json and lets a beat read it.
  */
-function startMain(t, over = {}, script = () => {}) {
+function startMain(t, over = {}) {
+  if (over.timers !== false && !mocked.has(t)) { t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: T0 }); mocked.add(t); }
   const dir = over.dir || tempDir(t);
-  const children = [];
-  const start = (file, args, opts) => { if (over.refuse) throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM' }); const c = new FakeChild(file, args, opts); children.push(c); setImmediate(() => script(c, children.length)); return c; };
-  const startHub = loadHub(start);
   const prev = process.env.AIDINAL_HUB_KEEP;
   process.env.AIDINAL_HUB_KEEP = path.join(dir, 'hub.json');
   t.after(() => { if (prev === undefined) delete process.env.AIDINAL_HUB_KEEP; else process.env.AIDINAL_HUB_KEEP = prev; });
-  const { S, rec } = hubCtx(dir, { ...(over.next ? { next: over.next } : {}), ...(over.ctx || {}) });
-  const hub = startHub(S);
+  const pty = over.pty === null ? null : over.pty || fakePty.create();
+  const { S, rec } = hubCtx(dir, { ...(over.next ? { next: over.next } : {}), pty, ...(over.ctx || {}) });
+  const hub = loadHub()(S);
+  t.after(() => { try { S.bus.emit('quit'); } catch { /* a test that quit already */ } });
   if (over.shown !== false) hub.show();
-  return { dir, S, rec, hub, children, startHub };
+  const mainDir = path.join(dir, 'main-orb');
+  const cc = {
+    dir: mainDir,
+    tick: ms => t.mock.timers.tick(ms),
+    beat: () => t.mock.timers.tick(BEAT_MS),
+    enter: () => t.mock.timers.tick(ENTER_MS),
+    ready: (o = {}) => { F.session(mainDir, Date.now(), o); t.mock.timers.tick(BEAT_MS); },
+    lines: (...evs) => F.lines(mainDir, ...evs),
+    events: () => (fs.existsSync(path.join(mainDir, 'events.jsonl')) ? F.readLines(mainDir) : []),
+    term: () => (pty && pty.spawned.length ? pty.last() : null),
+    text: () => (pty && pty.spawned.length ? pty.last().text() : ''),
+  };
+  cc.tr = F.transcript(mainDir);
+  return { dir, S, rec, hub, pty, cc };
 }
 
 const until = async (cond, what) => {
@@ -166,11 +171,11 @@ const until = async (cond, what) => {
 };
 const settled = () => new Promise(r => setImmediate(r));
 const chatEvents = rec => rec.emitted.filter(e => e[0] === 'hub.chat').map(e => e[1]);
-const answering = text => c => { c.answer(text); c.finish(0); };
 // A door as the main orb's own window calls it.
 const hubDoor = (S, name, payload = null) => S.doors.run(name, payload, { kind: 'hub' });
 const disk = dir => JSON.parse(fs.readFileSync(path.join(dir, 'hub.json'), 'utf8'));
+const paste = words => `\x1b[200~${words}\x1b[201~`;
 
 module.exports = {
-  ROOT, SESSION, CONFIG, FAKE_ELECTRON, opened, FakeChild, FakeWindow, loadHub, tempDir, orbRec, hubCtx, startMain, until, settled, chatEvents, answering, hubDoor, disk,
+  ROOT, SESSION, T0, CONFIG, FAKE_ELECTRON, opened, FakeWindow, loadHub, tempDir, orbRec, hubCtx, startMain, until, settled, chatEvents, hubDoor, disk, paste,
 };

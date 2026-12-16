@@ -7,21 +7,24 @@
 // (refused, so nothing is typed), and a finished line's mock, served
 // sandboxed with the files beside it. The chat: without the main orb's chat (formats.md 'Main orb chat') the phone
 // says the main orb is not running and say answers 503 with that sentence; with it, and with the fake Claude Code and a
-// prompt allowed, a message posted while the main orb's turn runs waits and arrives after that turn. Nothing is typed
-// into any orb, no window opens, and no program runs: Tailscale least of all.
+// prompt allowed, the main orb's Claude Code is started (in the self-check only through start()), and a message posted
+// while its turn runs goes in at once: answered 200 with queued false, in its terminal before the turn's Stop, then
+// taken by Claude Code as its next prompt (its line in events.jsonl) and answered. Nothing is typed into any sub orb,
+// no window opens, and no program runs but the fake Claude Code and its hooks: Tailscale least of all.
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const childProcess = require('child_process');
 
 const HTTP_TIMEOUT_MS = 10000;
-const TURN_START_MS = 60000;            // the main orb starts its turn
-const TURN_END_MS = 120000;             // and ends it, with the phone's message after it
+const TURN_START_MS = 60000;            // the main orb's Claude Code starts, and its turn
+const TURN_END_MS = 120000;             // its turn ends, and the phone's message is answered after it
 const COOKIE = /^aidinal_phone=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000$/;
 const NO_MAIN = 'The main orb is not running.';
 const RUNNERS = Object.freeze(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']);
-// A turn of the fake Claude Code long enough to post into: each marker is a tool call it plays.
-const TURN_WORDS = 'The phone check needs a turn that takes a moment. [bash] [bash] [bash] [bash] [bash] [bash] [bash] [bash]';
+// A turn of the fake Claude Code long enough to post into: each marker is a tool call it plays, with its hooks.
+const TURN_START = 'The phone check needs a turn that takes a moment.';
+const TURN_WORDS = `${TURN_START} ${'[bash] '.repeat(12).trim()}`;
 const PHONE_WORDS = 'This message comes from the phone check.';
 const MOCK_MARK = 'The phone check mock';
 
@@ -172,27 +175,40 @@ async function noMainOrb(h, ask, cookie, s) {
   h.note('The main orb\'s chat is not in this build, so the phone says the main orb is not running and say answers 503 with that sentence.');
 }
 
-// The phone's message waits while the main orb's turn runs, and leaves the queue only once that turn's answer is in.
-// The main orb takes turns only once it is shown: main.js shows it when the app starts, and in the self-check 90-hub
-// shows it later, so the step shows it first, hidden like every window in the check.
-async function strictChat(h, ask, cookie, hub) {
+// What the main orb's hooks wrote in its own folder (<data>/main-orb), each whole line; a line still being written is
+// passed over until it is whole.
+function mainEvents(h) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(String(h.ctx.dataDir || ''), 'main-orb', 'events.jsonl'), 'utf8'); } catch { return []; }
+  return text.split('\n').flatMap(line => { try { return line.trim() ? [JSON.parse(line)] : []; } catch { return []; } });
+}
+const inTerminal = (hub, words) => { const tap = typeof hub.termTap === 'function' ? hub.termTap() : null; return Boolean(tap) && String(tap.replay().data).includes(words); };
+const answeredWith = (hub, id, words) => { const chat = hub.chat(200), at = chat.findIndex(m => m.id === id); return at >= 0 && !chat[at].queued && chat.slice(at + 1).some(m => m.who === 'main' && m.text.includes(words)); };
+
+// The main orb's Claude Code, started and ready. It starts in the self-check only through start(), and its page is
+// shown first, hidden like every window in the check.
+async function mainReady(h, hub) {
   if (typeof hub.window === 'function' && !hub.window() && typeof hub.show === 'function') hub.show();
+  if (typeof hub.start === 'function') hub.start();
+  await h.until(() => hub.state().ready === true, { timeout: TURN_START_MS, what: "the main orb's Claude Code to start" });
+}
+
+// The phone's message goes into the main orb's Claude Code at once while its turn runs: answered 200 with queued
+// false, its words in the terminal before the turn's Stop, then Claude Code takes them as its next prompt and answers.
+async function strictChat(h, ask, cookie, hub) {
+  await mainReady(h, hub);
   const said = await hub.say(TURN_WORDS, { from: 'person' });
-  h.assert(said && said.ok === true, `The main orb did not take the step's turn: ${JSON.stringify(said)}.`);
-  await h.until(() => hub.state().busy === true, { timeout: TURN_START_MS, what: 'the main orb to start its turn' });
+  h.assert(said && said.ok === true && said.queued === false, `The main orb did not take the step's message at once: ${JSON.stringify(said)}.`);
+  const turn = await h.until(() => mainEvents(h).find(e => e.e === 'prompt' && String(e.task).startsWith(TURN_START)), { timeout: TURN_START_MS, what: "the step's turn to start" });
   const posted = await ask({ method: 'POST', at: '/api/phone/say', body: { text: PHONE_WORDS }, cookie });
-  h.assert(posted.status === 200 && posted.json.ok === true && posted.json.queued === true, `A message posted while the main orb was busy answered ${posted.status}: ${posted.text}`);
-  const answered = () => { const chat = hub.chat(200), at = chat.findIndex(m => m.id === said.id); return at >= 0 && chat.slice(at + 1).some(m => m.who === 'main'); };
-  let early = false;
-  await h.until(() => {
-    const mine = hub.chat(200).find(m => m.id === posted.json.id);
-    if (!mine || mine.queued) return false;
-    early = !answered();
-    return true;
-  }, { every: 25, timeout: TURN_END_MS, what: "the phone's message to leave the queue" });
-  h.assert(!early, "The phone's message reached the main orb before its turn had answered.");
+  h.assert(posted.status === 200 && posted.json.ok === true && posted.json.queued === false, `A message posted while the main orb worked answered ${posted.status}: ${posted.text}`);
+  const seen = await h.until(() => (inTerminal(hub, PHONE_WORDS) ? { ended: mainEvents(h).some(e => ['stop', 'stopfail'].includes(e.e) && e.t >= turn.t) } : false),
+    { every: 25, timeout: TURN_END_MS, what: "the phone's words in the main orb's terminal" });
+  h.assert(!seen.ended, "The phone's words reached the main orb's terminal only after its turn had ended.");
+  const own = await h.until(() => mainEvents(h).find(e => e.e === 'prompt' && e.t > turn.t && String(e.task).startsWith(PHONE_WORDS)), { timeout: TURN_END_MS, what: "Claude Code to take the phone's words as its next prompt" });
+  await h.until(() => answeredWith(hub, posted.json.id, PHONE_WORDS), { timeout: TURN_END_MS, what: "the answer to the phone's message" });
   await h.until(() => hub.state().busy === false && !hub.chat(200).some(m => m.queued), { timeout: TURN_END_MS, what: 'the main orb to finish' });
-  h.note("A message posted from the phone while the main orb was busy waited and arrived after the turn's answer.");
+  h.note(`A message posted from the phone while the main orb worked answered 200 with queued false, was in its terminal before the turn's Stop, and became its next prompt ${own.t - turn.t} ms after the turn began, then was answered.`);
 }
 
 async function chat(h, ask, cookie, s) {
@@ -200,7 +216,7 @@ async function chat(h, ask, cookie, s) {
   if (!hub) return noMainOrb(h, ask, cookie, s);
   h.assert(s.main && s.main.running === true, `With the main orb's chat the state says ${JSON.stringify(s.main)}.`);
   if (h.real || process.env.AIDINAL_SMOKE_NO_PROMPT === '1') {
-    h.note('The main orb\'s chat is here, but this run types nothing into Claude Code, so the queue was not checked against a turn.');
+    h.note('The main orb\'s chat is here, but this run types nothing into Claude Code, so a message was not checked against a turn.');
     return undefined;
   }
   return strictChat(h, ask, cookie, hub);
@@ -225,6 +241,8 @@ module.exports = {
   asker,
   chat,
   strictChat,
+  mainReady,
+  answeredWith,
   async run(h) {
     const { ctx } = h;
     h.assert(ctx.phone && typeof ctx.phone.listen === 'function', 'The phone part did not start: there is no ctx.phone.');

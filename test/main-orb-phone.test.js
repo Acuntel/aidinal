@@ -1,14 +1,15 @@
 'use strict';
 // The main orb (hub.js) and the phone listener (lib/phone-server.js) meet on formats.md "Main orb chat", on the bus the
 // app gives parts (lib/parts.js createBus): the phone hears 'hub.chat' as soon as a message is added, and a message the
-// phone posts while the main orb's turn runs waits and goes after that turn's answer. hub.js runs on P16's stand-ins, so
-// nothing starts, shows or spends; the phone listener runs on port 0 with a phone paired through its route.
+// phone posts while the main orb works goes into its Claude Code at once (queued false). hub.js runs on its stand-ins
+// with the fake terminal and real time, so nothing starts, shows or spends; the phone listener runs on port 0 with a
+// phone paired through its route.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const { createBus } = require('../lib/parts');
-const phoneStep = require('../smoke/steps/60-phone');
-const { startMain, until } = require('./fixtures/main-orb/stand-ins');
+const F = require('./fixtures/main-term/files');
+const { startMain, until, paste } = require('./fixtures/main-orb/stand-ins');
 const { startServer, pairPhone, ask } = require('./fixtures/phone/stand-ins');
 
 const OPEN_MS = 3000;
@@ -33,57 +34,38 @@ function openStream(t, port, cookie) {
   return { waitFor, said: () => text };
 }
 
-test('the phone hears hub.chat from the main orb on the app\'s bus, and a message it posts mid-turn goes after that turn', async t => {
-  let release = null;
-  const { S, hub } = startMain(t, { ctx: { bus: createBus() } }, (c, n) => {
-    if (n === 1) { release = () => { c.answer('First done.'); c.finish(0); }; return; }
-    c.answer(`Answer ${n}.`); c.finish(0);
-  });
+test('the phone hears hub.chat from the main orb on the app\'s bus, and a message it posts mid-turn goes into Claude Code at once', async t => {
+  const { S, hub, cc } = startMain(t, { timers: false, ctx: { bus: createBus() } });
   S.hub = hub;
   const { port } = await startServer(t, S, { watchMs: WATCH_MS });
   const { cookie } = await pairPhone(S, port);
   const stream = openStream(t, port, cookie);
   await stream.waitFor(text => text.includes('retry:'), OPEN_MS, 'the stream to open');
-  hub.say('First job.', { from: 'person' });
+  F.session(cc.dir, Date.now());
+  await until(() => hub.state().ready, 'the main orb\'s Claude Code to be ready');
+  assert.equal(hub.say('First job.', { from: 'person' }).queued, false);
   await stream.waitFor(text => text.includes('event: change'), HEARD_MS, 'the phone to hear the desk\'s message through hub.chat');
-  await until(() => hub.state().busy && release, 'the first turn');
+  cc.lines({ t: Date.now(), e: 'prompt', task: 'First job.' }, { t: Date.now() + 1, e: 'pre', id: 'b1', tool: 'Bash', say: 'Run the tests' });
+  await until(() => hub.state().busy, 'the first turn');
   const posted = await ask(port, { method: 'POST', path: '/api/phone/say', cookie, body: { text: 'From the phone.' } });
   assert.equal(posted.status, 200, posted.text);
-  assert.deepEqual([posted.json.ok, posted.json.queued], [true, true], 'the turn runs, so the phone\'s message waits');
-  release();
-  await until(() => !hub.state().busy && hub.chat().length === 4, 'the phone\'s message to go and be answered');
-  assert.deepEqual(hub.chat().map(m => [m.who, m.text, m.queued]), [['person', 'First job.', false], ['main', 'First done.', false],
-    ['phone', 'From the phone.', false], ['main', 'Answer 2.', false]], 'the message went after the turn\'s own answer');
+  assert.deepEqual([posted.json.ok, posted.json.queued], [true, false], 'the turn runs, and the phone\'s message goes in at once');
+  await until(() => cc.text().endsWith(`${paste('From the phone.')}\r`), 'the phone\'s words and their Enter in the terminal');
+  assert.equal(hub.state().busy, true, 'typed while the turn still ran');
   const state = await ask(port, { path: '/api/phone/state', cookie });
   assert.equal(state.status, 200, state.text);
-  assert.deepEqual(state.json.chat.map(m => [m.who, m.phone, m.text]), [['you', false, 'First job.'], ['main', false, 'First done.'],
-    ['you', true, 'From the phone.'], ['main', false, 'Answer 2.']]);
-  assert.deepEqual([state.json.busy, state.json.queued, state.json.main.running], [false, 0, true]);
+  assert.deepEqual(state.json.chat.map(m => [m.who, m.phone, m.text, m.queued]), [['you', false, 'First job.', false], ['you', true, 'From the phone.', false]]);
+  assert.deepEqual([state.json.busy, state.json.queued, state.json.main.running], [true, 0, true]);
 });
 
-// The self-check's 60-phone step runs before 90-hub shows the main orb, and the main orb takes turns only once shown.
-test('the self-check\'s strict chat step shows the main orb first, then its message waits for the turn that runs', async t => {
-  let hub = null;
-  const run = startMain(t, { shown: false, ctx: { bus: createBus() } }, (c, n) => {
-    if (n > 1) { c.answer(`Answer ${n}.`); c.finish(0); return; }
-    // The step's own turn ends only once the phone's message waits behind it.
-    const wait = setInterval(() => {
-      if (!hub.chat(200).some(m => m.who === 'phone' && m.queued)) return;
-      clearInterval(wait);
-      c.answer('The turn is done.');
-      c.finish(0);
-    }, 10);
-    t.after(() => clearInterval(wait));
-  });
-  hub = run.hub;
-  run.S.hub = hub;
-  assert.equal(hub.window(), null, 'the main orb is not shown yet, as in the self-check before 90-hub');
-  const { port } = await startServer(t, run.S, { watchMs: WATCH_MS });
-  const { cookie } = await pairPhone(run.S, port);
-  const notes = [];
-  const h = { note: s => notes.push(s), assert: (ok, sentence) => assert.ok(ok, sentence), until: (cond, o = {}) => until(cond, o.what || 'the step') };
-  await phoneStep.strictChat(h, phoneStep.asker(port), cookie, hub);
-  assert.ok(hub.window(), 'the step showed the main orb');
-  assert.deepEqual(notes, ["A message posted from the phone while the main orb was busy waited and arrived after the turn's answer."]);
-  assert.deepEqual(hub.chat().map(m => m.who), ['person', 'main', 'phone', 'main']);
+test('before the main orb\'s Claude Code is ready, a phone message is queued and goes in once it is', async t => {
+  const { S, hub, cc } = startMain(t, { timers: false, ctx: { bus: createBus() } });
+  S.hub = hub;
+  const { port } = await startServer(t, S, { watchMs: WATCH_MS });
+  const { cookie } = await pairPhone(S, port);
+  const posted = await ask(port, { method: 'POST', path: '/api/phone/say', cookie, body: { text: 'Early words.' } });
+  assert.deepEqual([posted.status, posted.json.queued], [200, true]);
+  assert.equal((await ask(port, { path: '/api/phone/state', cookie })).json.queued, 1);
+  F.session(cc.dir, Date.now());
+  await until(() => cc.text().endsWith(`${paste('Early words.')}\r`) && hub.state().queued === 0, 'the words once Claude Code is ready');
 });

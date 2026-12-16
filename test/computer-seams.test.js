@@ -31,7 +31,7 @@ test('each MCP config a part gives goes after its own --mcp-config, right after 
   assert.equal(s.args[at - 1], FILES.settings);
   assert.equal(s.args[at + 1], MCP);
   assert.equal(s.args[at + 2], '--append-system-prompt-file');
-  const main = launch.mainOrbSpec({ model: 'claude-x', config: CONFIG, tools: TOOLS, workdir: path.join('D:', 'work'), files: { ...FILES, mcp: MCP }, baseEnv: {} });
+  const main = launch.mainOrbTermSpec({ model: 'claude-x', config: CONFIG, tools: TOOLS, workdir: path.join('D:', 'work'), orbDir: path.join(DATA, 'main-orb'), files: { ...FILES, mcp: MCP }, baseEnv: {} });
   assert.deepEqual(main.args.slice(main.args.indexOf('--mcp-config'), main.args.indexOf('--mcp-config') + 2), ['--mcp-config', MCP]);
 });
 
@@ -65,24 +65,18 @@ test('main.js starts each orb with the MCP configs the parts give it, and names 
 
 // ---------- hub.js ----------
 
-test('the main orb\'s Claude Code is started with the MCP configs ctx.mcpConfigs gives it', async t => {
+test('the main orb\'s Claude Code is started in its terminal with the MCP configs ctx.mcpConfigs gives it', t => {
   const file = path.join(os.tmpdir(), 'computer-main.json');
   const asked = [];
-  const m = M.startMain(t, { ctx: { mcpConfigs: who => { asked.push(who); return [file]; } } }, M.answering('Done.'));
-  await M.hubDoor(m.S, 'hub.say', { text: 'Take a screenshot.' });
-  await M.until(() => m.children.length, 'the main orb to start a turn');
-  const args = m.children[0].args;
+  const m = M.startMain(t, { ctx: { mcpConfigs: who => { asked.push(who); return [file]; } } });
+  const args = m.pty.last().args;
   assert.deepEqual(args.slice(args.indexOf('--mcp-config'), args.indexOf('--mcp-config') + 2), ['--mcp-config', file]);
   assert.deepEqual(asked, [{ hub: true }]);
-  m.S.bus.emit('quit');
 });
 
-test('a main orb without the seam, or one that throws, starts without MCP configs', async t => {
-  const m = M.startMain(t, { ctx: { mcpConfigs: () => { throw new Error('broken'); } } }, M.answering('Done.'));
-  await M.hubDoor(m.S, 'hub.say', { text: 'Hello.' });
-  await M.until(() => m.children.length, 'the main orb to start a turn');
-  assert.equal(m.children[0].args.includes('--mcp-config'), false);
-  m.S.bus.emit('quit');
+test('a main orb without the seam, or one that throws, starts without MCP configs', t => {
+  const m = M.startMain(t, { ctx: { mcpConfigs: () => { throw new Error('broken'); } } });
+  assert.equal(m.pty.last().args.includes('--mcp-config'), false);
 });
 
 // ---------- the Live part and the main orb's page ----------

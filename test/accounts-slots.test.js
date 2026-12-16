@@ -223,7 +223,7 @@ const TOOLS = Object.freeze({ claude: path.join('D:', 'bin', 'claude.exe'), node
 const CONFIG = Object.freeze({ ...configLib.validate({}).config, person: { id: 'pat', name: 'Pat', color: '#8ccbff' }, computer: 'patpc0a1b' });
 const REC = Object.freeze({ key: 'sonnet#1', orbId: ORB_ID, dir: path.join(DATA, 'orbs', ORB_ID), boardName: 'Sonnet', session: '', triedResume: false });
 const orbSpec = over => launch.spawnSpec({ model: 'sonnet', cfg, config: CONFIG, tools: TOOLS, rec: REC, files: FILES, workdir: path.join('D:', 'work'), extraEnv: {}, smoke: false, baseEnv: { Path: 'P' }, ...over });
-const mainSpec = over => launch.mainOrbSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: path.join('D:', 'work'), files: FILES, extraEnv: {}, smoke: false, baseEnv: { Path: 'P' }, ...over });
+const mainSpec = over => launch.mainOrbTermSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: path.join('D:', 'work'), orbDir: path.join(DATA, 'main-orb'), files: FILES, extraEnv: {}, smoke: false, baseEnv: { Path: 'P' }, ...over });
 
 test('envFor sets nothing for the empty slot and CLAUDE_CONFIG_DIR for a slot, and refuses a slot name that leaves the folder', () => {
   assert.deepEqual(accounts.envFor(DOC.accounts[0], SLOTS_DIR), {});
