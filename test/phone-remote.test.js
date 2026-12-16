@@ -178,6 +178,20 @@ test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, a
   assert.deepEqual(calls, [], 'nothing was typed');
 });
 
+test('a message waits for the computer while words wait unsent in the orb\'s prompt there, so they are never sent with it', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const asked = [];
+  ctx.unsentIn = rec => { asked.push(rec.orbId); return rec.orbId === 'pc1_orb_estimates'; };
+  const { post } = await paired(t, ctx);
+  const r = await post('/api/phone/say', { text: 'Use the second price column.', to: 'pc1_orb_estimates' });
+  assert.deepEqual([r.status, r.json.error], [409, "Words wait unsent in this orb's prompt on the computer, so send or clear them there first."]);
+  assert.deepEqual(calls, [], 'nothing was typed');
+  assert.deepEqual(asked, ['pc1_orb_estimates']);
+  assert.equal((await post('/api/phone/say', { text: 'Tuesday works.', to: 'pc1_orb_asking' })).status, 200, 'an orb with an empty prompt still takes words');
+  ctx.unsentIn = () => { throw new Error('the viewer part is not running'); };
+  assert.equal((await post('/api/phone/say', { text: 'Go on.', to: 'pc1_orb_estimates' })).status, 200, 'without the count, words go as before');
+});
+
 test('a message with no orb, or to main, still goes to the main orb', async t => {
   const { ctx, calls } = remoteCtx(t);
   const { post } = await paired(t, ctx);
