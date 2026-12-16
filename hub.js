@@ -373,17 +373,28 @@ module.exports = function startHub(S) {
     const names = ids.map(id => modelOf(id).name).join(', ');
     return `${m.name} is not connected on this computer, so it cannot start. ${names ? `Connected now: ${names}.` : 'No model is connected now.'}`;
   }
-  function openModel(a, job) {
+  function openModel(a, job, account = '') {
     const m = models().find(x => x.id === a);
     if (!m) return { error: `There is no model called ${hubChat.clip(a, 40) || 'that'}. Ids: ${models().map(x => x.id).join(', ')}.` };
     const refused = notConnected(m), words = typable(job);
     if (refused || words.error) return { error: refused || words.error };
     const r = S.openOrb(a, { quiet: true });
     if (!isObj(r)) return { error: `${m.name} could not open.` };
+    const moved = account ? onAccount(r, account) : '';
+    if (moved) return { error: moved };
     const no = ensureStarted(r);
     if (!r.term) return notStarted(r, no, words.text);
     if (words.text) S.typeWhenReady(r, words.text, { enter: true });
-    return { say: `Started ${r.boardName}${words.text ? ' and gave it the job.' : '.'}` };
+    return { say: `Started ${r.boardName}${words.text ? ' and gave it the job.' : '.'}`, ...(str(r.orbId) ? { orb: r.orbId } : {}) };
+  }
+  // A new orb goes on the account a person picked on a paired device (ctx.hub.open; hubctl.js never names one, RM S1),
+  // by the accounts part's own switch, before it starts. A first start keeps the small orb for Needs you, else it closes.
+  function onAccount(r, id) {
+    const a = accountsNow(), got = a && typeof a.switchOrb === 'function' ? callSafe(() => a.switchOrb(r, id), null) : null;
+    if (isObj(got) && got.firstStart) return str(got.say) || 'That account needs one first start in Terminal on the computer.';
+    const said = isObj(got) ? str(got.error) : 'The accounts part is not running, so the orb did not start on that account.';
+    if (said) callSafe(() => r.win.close());
+    return said;
   }
   function tell(name, text) {
     const r = find(name), words = typable(text);
@@ -676,6 +687,9 @@ module.exports = function startHub(S) {
   }
 
   return {
+    // For a paired device's routes (RM): the doors' own functions, and open on the account a person picked.
+    stop: () => stopTurn(), models: () => mainModel.menu(), switchModel: p => mainModel.pick(p), setSpace: p => setSpace(p), press: p => press(p),
+    open: p => { const q = isObj(p) ? p : {}; return openModel(str(q.model), str(q.text).trim(), str(q.account)); },
     show, window: () => hub.win, page: () => fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), look, brief: () => brief(), act, account: () => chat.meta().account,
     state, say, chat: limit => chat.list(limit), tell: (name, words) => tell(name, words), doing: space => doingFor(space),
     start: () => { hub.asked = true; return start(); }, feed: () => session.feed(), termTap: () => session.tap(),

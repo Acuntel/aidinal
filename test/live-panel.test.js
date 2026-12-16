@@ -257,6 +257,24 @@ test('the orb asking for the person, Claude Code ending and the orb closing each
   assert.equal(r.rec.mode, 'live', 'a closed orb is left alone');
 });
 
+// RM3 (2026-12-16): the remote's Stop is ctx.live.stop, the panel's own Stop.
+test('ctx.live.stop is the panel\'s own Stop: computer use halts, the orb comes back from the corner, and Claude Code gets one Esc', async t => {
+  const r = rig(t);
+  const halted = [];
+  r.ctx.bus.on('live-stop', rec => halted.push(rec.key));
+  r.line({ e: 'pre', id: 'toolu_1', tool: SHOT });
+  r.handle.tick();
+  assert.deepEqual(Object.keys(r.ctx.live), ['stop']);
+  const said = r.ctx.live.stop(r.rec);
+  assert.deepEqual(said, { ok: true, said: 'Covort pressed Esc in this orb, so its turn stops and the orb comes back from the corner.' });
+  assert.deepEqual([r.rec.term.writes, halted, r.rec.mode, r.layouts()], [['\x1b'], ['fable#1'], 'open', ['live', 'open']]);
+  const other = rig(t);
+  assert.deepEqual(await other.ctx.doors.run('live.stop', {}, { kind: 'orb', rec: other.rec }), said, 'the same answer as the panel\'s button');
+  const ended = rig(t, { rec: { term: null } });
+  assert.deepEqual(ended.ctx.live.stop(ended.rec), { ok: false, why: 'Claude Code is not running in this orb, so there was nothing to stop.' });
+  assert.deepEqual(r.ctx.live.stop(null), { error: 'This window has no orb.' });
+});
+
 test('a line that is not JSON is skipped, and an orb with no events file yet is read from its first line', t => {
   const r = rig(t);
   fs.appendFileSync(path.join(r.rec.dir, 'events.jsonl'), 'not json\n');

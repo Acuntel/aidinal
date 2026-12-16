@@ -716,3 +716,18 @@ test('the Accounts section is in the Account group, and each sign-in says whethe
   assert.match(lee.say, /^Pooled, from Lee\. /);
   for (const r of section.rows) assert.equal(settingsModel.validateRow(r), '', r.key);
 });
+
+// RM3 (2026-12-16): the remote's account pill reads an orb's menu in its own space, and New orb offers ready accounts.
+test('ctx.accounts.menuFor gives an orb\'s menu in the space it opened in, and ready says which accounts start with no first-run screen', async () => {
+  const t = setup();
+  leeLinked(t);
+  const rec = openOrb(t);
+  t.ctx.setConfig({ ...t.ctx.config, space: 'personal' });
+  const own = t.ctx.accounts.menuFor(rec);
+  assert.deepEqual(own, (await t.ctx.doors.run('orb.accounts', null, { kind: 'orb', rec })).items, 'the same menu the orb\'s own pill shows');
+  assert.deepEqual(own.filter(i => i.group === 'pooled').map(i => [i.id, i.on]), [['lee-1', true]], 'in the shop space it opened in');
+  assert.deepEqual(t.ctx.accounts.menu().filter(i => i.group === 'pooled'), [], 'the space in use now has none');
+  assert.deepEqual(['pat-main', 'pat-1', 'lee-1', 'nope', undefined, '__proto__'].map(id => t.ctx.accounts.ready(id)), [true, true, true, false, false, false]);
+  const fresh = setup({ trusted: false });
+  assert.deepEqual(['pat-main', 'pat-1'].map(id => fresh.ctx.accounts.ready(id)), [true, false], 'a slot that still shows a first-run screen is not ready');
+});

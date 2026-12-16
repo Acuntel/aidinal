@@ -158,3 +158,24 @@ test('without a Claude folder named, the personal files are in the .claude folde
   const slot = app(t, { deps: { claudeDir: undefined, env: { CLAUDE_CONFIG_DIR: other } } });
   assert.equal(byLabel(await door(slot.ctx, 'context.list'), 'Your instructions').file, path.join(other, 'CLAUDE.md'));
 });
+
+// RM3 (2026-12-16): the remote's Context reads through ctx.contextView, the doors' own look and read.
+test('ctx.contextView gives the doors\' own list and read, and Your Covort preferences leaves out a private row such as a live code', async t => {
+  const { ctx } = app(t);
+  const code = [4, 1, 8, 2, 0, 7].map(String).join('');
+  settingsModel.of(ctx).addSection({ id: 'phone', title: 'Phone', group: 'devices', rows: () => [
+    { key: 'phone.enabled', label: 'Phone page', kind: 'toggle', value: true },
+    { key: 'phone.code', label: 'Code', kind: 'shown', value: `${code.slice(0, 3)} ${code.slice(3)}`, private: true }] });
+  assert.deepEqual(Object.keys(ctx.contextView).sort(), ['list', 'read']);
+  const list = ctx.contextView.list();
+  assert.deepEqual(list, await door(ctx, 'context.list'));
+  const prefs = byLabel(list, 'Your Covort preferences');
+  const read = ctx.contextView.read({ id: prefs.id });
+  assert.deepEqual(read, await door(ctx, 'context.read', { id: prefs.id }));
+  assert.match(read.text, /## Phone\nPhone page: On\n/);
+  assert.ok(!read.text.includes(code.slice(0, 3)) && !read.text.includes('Code:'), 'no live code in the preferences');
+  const mine = byLabel(list, 'Your instructions');
+  assert.equal(ctx.contextView.read({ id: mine.id }).text, `# Mine\nPlain words.\nkey=${T.MASK}\n`, 'keys hidden, as the door hides them');
+  assert.deepEqual(ctx.contextView.read({ id: 'XYZ' }), await door(ctx, 'context.read', { id: 'XYZ' }));
+  assert.deepEqual(ctx.contextView.read(null), { error: 'The context door needs the id of a file from the list.' });
+});

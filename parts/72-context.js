@@ -6,9 +6,12 @@
 //   context.open  {id} the file in its own editor, only when it is a plain text kind (Windows runs a script it is asked
 //                 to open); your preferences open as config.json
 //   context.show  {id} the file in its folder
+// The same look and read are ctx.contextView {list(), read({id, part})}, for the remote's own routes (RM, D5), which
+// give them only to the person's own paired devices, read-only; open and show stay on this computer.
 // Reading is all it does: nothing it reads goes into a notice, a problem, a log or any message but the answer to the
-// settings page. Your own files are in the .claude folder of your home folder, or where CLAUDE_CONFIG_DIR says; the
-// self-check reads only the folder it names, walks no folder above its temp folder, and never opens anything.
+// settings page or to that route. Your own files are in the .claude folder of your home folder, or where
+// CLAUDE_CONFIG_DIR says; the self-check reads only the folder it names, walks no folder above its temp folder, and
+// never opens anything.
 const os = require('os');
 const path = require('path');
 const atomic = require('../lib/atomic');
@@ -126,7 +129,7 @@ function show(state, payload) {
 }
 
 /**
- * Starts the context part: the four context doors for the settings page.
+ * Starts the context part: the four context doors for the settings page, and ctx.contextView {list, read}.
  * @param {object} ctx the shell context
  * @param {{home?: string, claudeDir?: string, ceiling?: string, env?: object, now?: Function, tmpdir?: Function,
  *   openPath?: Function, showItemInFolder?: Function}} [deps] stand-ins for tests
@@ -134,6 +137,7 @@ function show(state, payload) {
  */
 function start(ctx, deps = {}) {
   const state = { ctx, d: { ...DEFAULTS, ...(isObj(deps) ? deps : {}) }, last: null };
+  ctx.contextView = Object.freeze({ list: () => look(state), read: payload => read(state, payload) });
   ctx.doors.handle('context.list', KINDS, () => look(state));
   ctx.doors.handle('context.read', KINDS, payload => read(state, payload));
   ctx.doors.handle('context.open', KINDS, payload => open(state, payload));

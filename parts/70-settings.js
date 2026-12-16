@@ -9,6 +9,12 @@
 // helper looks again (AutoHotkey installed, his scripts stopped or started), and every change of its status reaches an
 // open page as settings.changed. In the self-check it never starts and no process is listed.
 // Every change goes through ctx.setConfig, which checks it, writes config.json atomically and tells the bus.
+//
+// ctx.settingsApi (RM, the remote does what the computer does) is the one write path the settings.set door and a
+// paired device's routes share: sections(), set(key, value, {from}) and commands(). Each write that went through tells
+// an open Settings window settings.changed {key, from} (the page shows "Changed from iPhone." under that row) and the
+// bus settings {key, from}; a refused write tells neither. Its sections() and commands() never have the key helper look
+// again (which starts PowerShell): only the computer's own page asking does that.
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
@@ -39,6 +45,10 @@ const SHOWN_MAX = 300;
 const LIST_TIMEOUT_MS = 10000;
 const LIST_BYTES = 1024 * 1024;
 const NEEDS_KEY = 'The settings door needs the name of a setting and its new value.';
+// A paired device's kind as the phone server names it (iPhone, iPad, Android phone, Mac, Windows computer, Browser);
+// anything that is not plain words is said as another device, so the computer never shows free text from away.
+const FROM = /^[A-Za-z][A-Za-z0-9 ]{0,39}$/;
+const ANOTHER = 'another device';
 const UNCHECKED = 'Covort could not see which AutoHotkey scripts are running, so the key helper stays off and Covort looks again when you open settings.';
 const IN_SMOKE = 'The key helper never runs in the self-check.';
 const RUNNING = 'The key helper is running.';
@@ -348,25 +358,50 @@ function engineOf(ctx) {
   return isPlain(e) ? e : null;
 }
 
+// Who made a change: '' for this computer's own page, else the paired device's kind, cleaned.
+function fromOf(opts) {
+  const from = isPlain(opts) && typeof opts.from === 'string' ? opts.from.trim() : '';
+  return !from ? '' : FROM.test(from) ? from : ANOTHER;
+}
+
+/**
+ * ctx.settingsApi: the settings model's own sections and set, and the Commands list, without the key helper's look.
+ * set resolves to the row as it is after the change, or rejects with the sentence that says why nothing was saved.
+ * @returns {{sections: Function, set: (key: string, value: *, opts?: {from?: string}) => Promise<object>, commands: Function}}
+ */
+function createApi(ctx, model, getKeys, helper) {
+  async function set(key, value, opts) {
+    if (!validPayload({ key, value })) throw new Error(NEEDS_KEY);
+    const from = fromOf(opts);
+    const row = await model.set(key, value);
+    // Saved: telling the page and the bus never turns the write into a refusal.
+    try { ctx.send(KIND, 'settings.changed', { key, from }); } catch { /* no settings window is open */ }
+    try { ctx.bus.emit('settings', { key, from }); } catch { /* a listener's own problem, said by the bus */ }
+    return row;
+  }
+  return Object.freeze({
+    sections: () => model.sections(),
+    set,
+    commands: () => shortcuts.commandsList(getKeys(), ctx.menus, engineOf(ctx), { helper: helper.line() }),
+  });
+}
+
 // The page reads its sections or the Commands list when it opens and whenever its window gets focus, so each read also
 // has the key helper look again; what that finds reaches the page as settings.changed.
-function openDoors(ctx, model, page, getKeys, helper) {
+function openDoors(ctx, { model, page, api, helper, getKeys }) {
   ctx.doors.handle('settings.start', [KIND], () => page.where());
   ctx.doors.handle('settings.open', [...OPEN_FROM], payload => openAt(page, model, payload));
-  ctx.doors.handle('settings.sections', [KIND], () => { helper.lookAgain(); return model.sections(); });
+  ctx.doors.handle('settings.sections', [KIND], () => { helper.lookAgain(); return api.sections(); });
   ctx.doors.handle('settings.set', [KIND], async payload => {
     if (!validPayload(payload)) return { error: NEEDS_KEY };
     try {
-      const row = await model.set(payload.key, payload.value);
-      return { ok: true, row, sections: model.sections() };
+      const row = await api.set(payload.key, payload.value);
+      return { ok: true, row, sections: api.sections() };
     } catch (e) {
       return { error: sentence(e) };
     }
   });
-  ctx.doors.handle('settings.commands', [KIND], () => {
-    helper.lookAgain();
-    return shortcuts.commandsList(getKeys(), ctx.menus, engineOf(ctx), { helper: helper.line() });
-  });
+  ctx.doors.handle('settings.commands', [KIND], () => { helper.lookAgain(); return api.commands(); });
   ctx.doors.handle('shortcuts.get', [...KEY_PAGES], () => {
     const keys = getKeys(), talk = shortcuts.talkKey(engineOf(ctx));
     return { timings: { ...keys.timings }, shortcuts: keys.shortcuts.filter(s => s.owner === 'app'), engine: { talkKey: talk.key, askKey: talk.askKey } };
@@ -402,7 +437,10 @@ async function start(ctx, deps = {}) {
   const page = createPage(ctx);
   const state = { look: JSON.stringify(ctx.config.look), keysOf: JSON.stringify(ctx.config.shortcuts), keys: loadKeys(ctx, tell) };
   addSections(model, ctx, home, () => ({ engine: engineOf(ctx), helper: { ahk: helper.ahk(), note: helper.note() } }));
-  openDoors(ctx, model, page, () => state.keys, helper);
+  const getKeys = () => state.keys;
+  const api = createApi(ctx, model, getKeys, helper);
+  ctx.settingsApi = api;
+  openDoors(ctx, { model, page, api, helper, getKeys });
   ctx.menus.tray.push({ label: 'Settings', click: () => page.open('settings') }, { label: 'Commands', click: () => page.open('commands') });
   listen(ctx, state, helper, tell);
   await helper.refresh(state.keys);
