@@ -7,6 +7,8 @@
 // Pure render under Node, the drop on a made-up document and water; every word here is made up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const main = require('../web/phone-main.js');
 const { madeUpState, onlineUi, deepFreeze } = require('./fixtures/phone/stand-ins');
 
@@ -54,6 +56,15 @@ test('mid-turn, Plain is the route\'s feed with Earlier above, the answers whole
   assert.doesNotMatch(idle, /drop-slot|fd-now/, 'not working: nothing at the foot');
   const ended = home({ hub: { busy: true, chat: [] } }, { mainFeed: { ...FEED, items: FEED.items.slice(0, 3) } });
   assert.doesNotMatch(ended, /drop-slot/, 'a turn that ended draws no drop, as the computer\'s Plain');
+});
+
+test('on the phone what you said shows whole: phone.html lifts the feed\'s two-line cut, since a phone cannot hover for the rest', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'phone.html'), 'utf8');
+  const rule = /\.plain \.fd-you\s*\{([^}]*)\}/.exec(page);
+  assert.ok(rule, 'phone.html styles .plain .fd-you, which outranks the feed\'s own .fd-you');
+  assert.match(rule[1], /display:\s*block/);
+  assert.match(rule[1], /-webkit-line-clamp:\s*unset/);
+  assert.match(rule[1], /overflow:\s*visible/);
 });
 
 test('Terminal is a slot for the main orb\'s live terminal under the same tabs; a message waiting to go in says so', () => {
@@ -125,6 +136,45 @@ test('the drop is one canvas, put in the open Plain\'s slot, jiggling on its own
   assert.equal(drop.running(), false, 'no slot, no frames');
   drop.place(again, false);
   assert.equal(drop.running(), false, 'a hidden page draws no frames');
+});
+
+// A page whose scroll the test moves: the home's panel and the box at its foot, each at a height on the screen.
+function peekKit() {
+  const frames = new Map(), listeners = {};
+  let next = 1;
+  const win = { requestAnimationFrame: fn => { const id = next++; frames.set(id, fn); return id; },
+    addEventListener: (type, fn) => { listeners[type] = [...(listeners[type] || []), fn]; } };
+  const at = top => ({ top, getBoundingClientRect() { return { top: this.top }; } });
+  const panel = { ...at(600), classList: { on: new Set(), toggle(c, v) { if (v) this.on.add(c); else this.on.delete(c); } } };
+  const box = at(630);
+  const fire = type => (listeners[type] || []).forEach(fn => fn({ type }));
+  const frame = () => { const due = [...frames.values()]; frames.clear(); due.forEach(fn => fn(0)); };
+  return { win, panel, box, fire, frame, frames, peeks: () => panel.classList.on.has('main-peek') };
+}
+
+test('a sliver of the home\'s panel never shows above the box: under about two lines of room it is drawn clear, and it shows once the page scrolls to it', () => {
+  const k = peekKit();
+  const peek = main.createPeek({ win: k.win });
+  peek.watch(k.panel, k.box);
+  assert.equal(k.peeks(), true, '30 px above the box: a cut line, so none of it shows');
+  k.panel.top = 400;
+  k.fire('scroll');
+  k.fire('scroll');
+  assert.equal(k.frames.size, 1, 'one look a frame, however many scroll events');
+  k.frame();
+  assert.equal(k.peeks(), false, 'scrolled to it, it shows');
+  k.panel.top = 700;
+  k.fire('resize');
+  k.frame();
+  assert.equal(k.peeks(), false, 'all of it under the box: nothing to clear');
+  k.panel.top = 630 - main.PEEK_PX;
+  peek.watch(k.panel, k.box);
+  assert.equal(k.peeks(), false, 'a whole line and more shows');
+  peek.watch(null, k.box);
+  k.fire('scroll');
+  k.frame();
+  assert.doesNotThrow(() => main.createPeek({ win: {} }).watch(k.panel, k.box), 'no window to watch: nothing happens');
+  assert.equal(main.createPeek(null).watch(k.panel, k.box), undefined);
 });
 
 test('under reduced motion the drop is drawn still; with no water or no document it does nothing', () => {

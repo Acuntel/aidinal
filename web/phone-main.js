@@ -5,7 +5,8 @@
 // never a word that says so. Terminal is a slot the page puts its live, read-only terminal in (web/phone-term.js). The
 // box at the foot of the page texts it, as before. mainHtml is pure. createDrop runs in a page: the one drop of water
 // (web/plain-feed.js createLoader, Jiggle 0.4, still under reduced motion), kept across repaints and put in the slot
-// of the Plain that shows, in its orb's colour. In a page this is window.AidinalPhoneMain; Node loads it with require.
+// of the Plain that shows, in its orb's colour. createPeek keeps a sliver of the home's panel from showing between its
+// tabs and the page's box. In a page this is window.AidinalPhoneMain; Node loads it with require.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -99,5 +100,36 @@
     };
   }
 
-  return Object.freeze({ mainHtml, createDrop, WORDS, JIGGLE });
+  // ---------- in a page: no sliver under the box ----------
+
+  // Less of the home's panel than this above the box reads as a cut line: the panel's top fade (18 px), one line (22 px)
+  // and the part of the box's own fade above it (14 px).
+  const PEEK_PX = 56;
+  const NO_PEEK = Object.freeze({ watch() {} });
+
+  /**
+   * Keeps a sliver of the home's panel from showing between its tabs and the page's box, as on a cold open with Needs
+   * you above it: while less than PEEK_PX of it is above the box it is drawn clear (main-peek), and it shows as soon as
+   * the page scrolls to it. One look a frame on scroll and resize, and one each time the page is drawn (watch).
+   * @param {{win: Window}} o
+   * @returns {{watch: (panel: HTMLElement|null, box: HTMLElement|null) => void}} watch: the panel and the box on the page now
+   */
+  function createPeek(o) {
+    const win = isObj(o) ? o.win : null;
+    if (!isObj(win) || typeof win.addEventListener !== 'function' || typeof win.requestAnimationFrame !== 'function') return NO_PEEK;
+    let panel = null, box = null, frame = 0;
+    const placed = el => isObj(el) && typeof el.getBoundingClientRect === 'function';
+    const measure = () => {
+      frame = 0;
+      if (!placed(panel) || !placed(box) || !isObj(panel.classList)) return;
+      const room = box.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      panel.classList.toggle('main-peek', room > 0 && room < PEEK_PX);
+    };
+    const soon = () => { if (!frame) frame = win.requestAnimationFrame(measure); };
+    win.addEventListener('scroll', soon, { passive: true });
+    win.addEventListener('resize', soon);
+    return { watch(next, under) { panel = next || null; box = under || null; measure(); } };
+  }
+
+  return Object.freeze({ mainHtml, createDrop, createPeek, WORDS, JIGGLE, PEEK_PX });
 }));

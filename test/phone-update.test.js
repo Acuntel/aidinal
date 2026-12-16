@@ -242,6 +242,74 @@ test('in a page: an open reply holding words holds the reload; emptied, the page
   assert.equal(k.reloads(), 1);
 });
 
+// The person types in the main orb's box: it has the focus, and Send (the page's submit) takes the focus away.
+function typeInComposer(b, text) {
+  const box = b.parts.composer.querySelector('#say-text');
+  box.value = text;
+  box.blur = () => { b.doc.activeElement = null; };
+  b.doc.activeElement = box;
+  return box;
+}
+const submit = (b, act, input, more = {}) => b.p.app.fire('submit', { target: { dataset: { act, ...more }, querySelector: () => input }, preventDefault() {} });
+
+test('in a page: a message to the main orb on its way holds the reload; answered, the page reloads once with an empty box, so nothing is sent twice', async () => {
+  const k = workerKit();
+  const b = await onlineWith(k);
+  const box = typeInComposer(b, 'Send the estimate to Brady');
+  k.change();
+  assert.equal(k.reloads(), 0, 'held while the words are typed');
+  submit(b, 'say', box);
+  await b.flush();
+  assert.equal(b.pending('/api/phone/say').length, 1, 'Send was tapped: the message is on its way');
+  assert.equal(k.reloads(), 0, 'never while the message is on its way');
+  b.advance(2 * update.HELD_MS);
+  assert.equal(k.reloads(), 0, 'nor at the next looks while it waits');
+  b.pending('/api/phone/say')[0].answer(200, { ok: true, id: 4, queued: false });
+  await b.flush();
+  assert.equal(k.reloads(), 1, 'its answer read, the page reloads once');
+  assert.equal(JSON.parse(k.store.get(update.KEYS.kept)).say, '', 'the words that went do not come back in the box');
+});
+
+test('in a page: a message that could not go keeps its words for after the reload', async () => {
+  const k = workerKit();
+  const b = await onlineWith(k);
+  const box = typeInComposer(b, 'Ship the tax fix');
+  submit(b, 'say', box);
+  await b.flush();
+  k.change();
+  assert.equal(k.reloads(), 0, 'a new worker while the message is on its way waits');
+  b.pending('/api/phone/say')[0].answer(503, { error: 'Covort cannot be reached right now.' });
+  await b.flush();
+  assert.equal(k.reloads(), 1);
+  assert.equal(JSON.parse(k.store.get(update.KEYS.kept)).say, 'Ship the tax fix', 'not sent, so its words are kept');
+});
+
+test('in a page: a pairing code, a Yes and an Approve on their way each hold the reload until their answer is read', async () => {
+  const k = workerKit();
+  const b = bootPage({ win: k.win });
+  await b.flush();
+  b.pending('/api/phone/state')[0].answer(401, { error: 'Pair this phone first.' });
+  await b.flush();
+  submit(b, 'pair', { value: '123 456', blur() {} });
+  await b.flush();
+  k.change();
+  assert.equal(k.reloads(), 0, 'the code is on its way');
+  b.pending('/api/phone/pair')[0].answer(200, { ok: true });
+  await b.flush();
+  assert.equal(k.reloads(), 1, 'paired, then the new shell');
+  for (const [tap, route] of [[{ act: 'send', id: 'l3', button: 'yes' }, '/api/phone/needs/l3'], [{ act: 'ask', id: 'a1', answer: 'approve' }, '/api/phone/asks/a1']]) {
+    const kit = workerKit();
+    const page = await onlineWith(kit);
+    page.tap(tap);
+    await page.flush();
+    kit.change();
+    assert.equal(kit.reloads(), 0, `${route} is on its way`);
+    page.pending(route)[0].answer(200, { ok: true });
+    await page.flush();
+    assert.equal(kit.reloads(), 1, `${route} answered`);
+  }
+});
+
 test('in a page: what was kept comes back after the reload: the open sheet and the main orb\'s words', async () => {
   const k = workerKit({ [update.KEYS.kept]: JSON.stringify({ at: Date.now(), say: 'Half typed', drafts: { l1: 'The second' }, sheet: { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates', tab: 'plain' } }) });
   const b = await onlineWith(k);
@@ -252,4 +320,98 @@ test('in a page: what was kept comes back after the reload: the open sheet and t
   assert.equal(k.reloads(), 0);
   await b.flush();
   assert.equal(k.reg.updates, 0, 'nothing looks for a shell until the page is seen again');
+});
+
+// ---------- a page from before PF3, which cannot reload itself (web/phone-sw.js) ----------
+
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const sw = require('../web/phone-sw.js');
+
+const ORIGIN = 'https://pc.example.com';
+const WORKER = fs.readFileSync(path.join(__dirname, '..', 'web', 'phone-sw.js'), 'utf8');
+
+test('an old page is reloaded only when it is not seen, or when it looks again after a quiet gap; never on the first look the worker hears of', () => {
+  const now = 100 * MINUTE;
+  assert.equal(sw.nudgeNow({ last: 0, now, hidden: false }), false, 'its first look: it may be in use');
+  assert.equal(sw.nudgeNow({ last: now - MINUTE, now, hidden: false }), false, 'it looked a minute ago, as a page that is seen does');
+  assert.equal(sw.nudgeNow({ last: now - sw.QUIET_MS, now, hidden: false }), true, 'it was away: nothing is being typed in it');
+  assert.equal(sw.nudgeNow({ last: 0, now, hidden: true }), true, 'not seen, nobody types in it');
+  assert.ok(sw.QUIET_MS > MINUTE + 4000, 'longer than an old page\'s slow look and its 4 s limit');
+  for (const bad of [null, {}, { last: 'x', now }, { last: now - sw.QUIET_MS, now: NaN }]) assert.equal(sw.nudgeNow(bad), false, JSON.stringify(bad));
+});
+
+// IndexedDB as the worker uses it: one store, kept across the worker's runs, each request answered on a later turn.
+function madeUpIndexedDb() {
+  const data = new Map();
+  const soon = fn => setImmediate(fn);
+  function transaction() {
+    const tx = { busy: 0 };
+    const end = () => soon(() => { if (!tx.busy && !tx.ended && tx.oncomplete) { tx.ended = true; tx.oncomplete(); } });
+    tx.objectStore = () => ({
+      get(key) { const r = {}; tx.busy += 1; soon(() => { r.result = data.get(key); tx.busy -= 1; if (r.onsuccess) r.onsuccess(); end(); }); return r; },
+      put(value, key) { data.set(key, JSON.parse(JSON.stringify(value))); return {}; },
+    });
+    end();
+    return tx;
+  }
+  return { data, open() { const req = {}; soon(() => { req.result = { close() {}, transaction }; req.onsuccess(); }); return req; } };
+}
+
+// The real worker in a made-up worker scope: one phone window whose looks carry no mark, a clock the test moves, and
+// the pages it reloads.
+function oldPageWorker(db, clock, client) {
+  const listeners = {}, waits = [];
+  const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => { listeners[type] = fn; },
+    clients: { get: id => Promise.resolve(id === client.id ? client : null), claim: () => Promise.resolve() }, skipWaiting: () => Promise.resolve() };
+  vm.runInNewContext(WORKER, { self, URL, AbortController, setTimeout, clearTimeout, indexedDB: db, Date: { now: () => clock.now },
+    Response: class { constructor(body, o) { this.status = o && o.status; } }, caches: { open: async () => ({ match: async () => null }), keys: async () => [] }, fetch: async () => ({ ok: false }) });
+  return async function look() {
+    listeners.fetch({ clientId: client.id, request: { url: `${ORIGIN}/api/phone/state`, method: 'GET', mode: 'cors', headers: { get: () => null } },
+      waitUntil: p => waits.push(p), respondWith() {} });
+    await Promise.all(waits);
+  };
+}
+
+test('the worker reloads an old page at its first look after a quiet gap, also after the browser stopped and restarted the worker', async () => {
+  const db = madeUpIndexedDb(), clock = { now: 500 * MINUTE }, navigated = [];
+  const client = { id: 'c1', type: 'window', url: `${ORIGIN}/phone`, visibilityState: 'visible', navigate: u => { navigated.push(u); return Promise.resolve(client); } };
+  const first = oldPageWorker(db, clock, client);
+  await first();
+  assert.deepEqual(navigated, [], 'its first look: the person may be typing a reply');
+  clock.now += MINUTE;
+  await first();
+  assert.deepEqual(navigated, [], 'a page that is seen looks once a minute');
+  clock.now += 2 * sw.QUIET_MS;
+  const restarted = oldPageWorker(db, clock, client);
+  await restarted();
+  assert.deepEqual(navigated, [`${ORIGIN}/phone`], 'back from a quiet gap, it is reloaded once, though the worker was started again');
+  clock.now += 2 * sw.QUIET_MS;
+  await restarted();
+  assert.equal(navigated.length, 1, 'never twice by one worker');
+  assert.deepEqual(Object.keys(db.data.get(sw.LOOKS_KEY)), ['c1'], 'each page\'s last look is kept, by its id only');
+});
+
+test('the worker reloads an old page that is not seen at its first look, and never a page that is not the phone\'s', async () => {
+  const db = madeUpIndexedDb(), clock = { now: 500 * MINUTE }, navigated = [];
+  const hidden = { id: 'c2', type: 'window', url: `${ORIGIN}/phone`, visibilityState: 'hidden', navigate: u => { navigated.push(u); return Promise.resolve(null); } };
+  await oldPageWorker(db, clock, hidden)();
+  assert.deepEqual(navigated, [`${ORIGIN}/phone`]);
+  const other = { ...hidden, id: 'c3', url: `${ORIGIN}/viewer` };
+  await oldPageWorker(db, clock, other)();
+  assert.equal(navigated.length, 1, 'only the phone page');
+  const broken = { open() { throw new Error('no IndexedDB'); } };
+  const seen = { ...hidden, id: 'c4', visibilityState: 'visible' };
+  const run = oldPageWorker(broken, clock, seen);
+  await run();
+  clock.now += 2 * sw.QUIET_MS;
+  await run();
+  assert.equal(navigated.length, 1, 'with no store to know the gap by, a page that is seen waits for its next cold open');
+  const closing = { open() { const req = {}; setImmediate(() => { req.result = { close() {}, transaction() { throw new Error('The database is closing.'); } }; req.onsuccess(); }); return req; } };
+  const late = oldPageWorker(closing, clock, { ...seen, id: 'c5' });
+  await late();
+  clock.now += 2 * sw.QUIET_MS;
+  await late();
+  assert.equal(navigated.length, 1, 'a store that fails mid-way answers too, so the worker is never held');
 });

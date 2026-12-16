@@ -186,6 +186,9 @@
   .plain { --k:1.18; flex:1 1 0; min-height:96px; overflow-y:auto; padding-right:6px; font-size:15px; line-height:1.45; overflow-wrap:anywhere;
            overscroll-behavior:contain; scrollbar-color:auto; }
   .plain .fd-again { display:none; }
+  /* what you said shows whole: a feed on the computer cuts it to two lines and keeps the rest for a hover, which a
+     phone does not have */
+  .plain .fd-you { display:block; -webkit-line-clamp:unset; overflow:visible; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
   .tell-bar { position:sticky; bottom:0; margin:auto -4px 0; padding:16px 4px 0; background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
@@ -220,14 +223,16 @@
   .term-note[hidden] { display:none; }
   /* the main orb's answers keep their paragraphs; its Earlier messages are drawn by web/plain-feed.js (fd-earlier) */
   .plain .fd-sum { white-space:pre-line; }
-  /* the home's panel: a reading's worth at least, more when the page has room */
-  .main-panel { min-height:clamp(240px, 40dvh, 420px); }
+  /* the home's panel: a reading's worth at least, more when the page has room. A sliver of it between its tabs and the
+     box would read as a cut line, so it shows only once there is room for more (web/phone-main.js createPeek). */
+  .main-panel { min-height:clamp(240px, 40dvh, 420px); transition:opacity .2s ease; }
+  .main-panel.main-peek { opacity:0; }
   /* while an orb works, its drop of water jiggles at the foot of its Plain beside the step it is on (the drop is a canvas
      the page moves into this slot; web/plain-feed.js styles the row) */
   .plain .fd-now { margin:10px 0 4px; }
   .drop-slot { flex:none; display:block; width:22px; height:22px; margin-left:-3px; }
   .drop-slot .fd-drop { display:block; margin:0; }
-  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel { transition:none; } }
 </style>
 </head>
 <body>

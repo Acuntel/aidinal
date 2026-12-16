@@ -323,11 +323,12 @@
       timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '', seenAsks: new Set(), keptSay: kept ? kept.say : '',
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
         say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab },
-      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null,
+      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0,
     };
     p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, feed.key === sheetPage.MAIN ? { feed, mainFeed: feed } : { feed }),
       onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS, headers: phoneView.PAGE_HEADERS });
     p.drop = mainPage.createDrop({ win, doc, water: win.AidinalWater, still: () => reduced });
+    p.peek = mainPage.createPeek({ win });
     wire(p);
     if (feedPage) feedPage.style(doc);
     p.updater = updatePage ? updatePage.createUpdater({ win, held: () => heldWords(p), keep: () => keptOf(p) }) : null;
@@ -346,12 +347,25 @@
     return registered;
   }
 
-  // Words a reload for a new shell would lose: a box being typed in, or an open reply's or a sheet's box holding words.
+  // What a reload for a new shell would lose: a message, a code or a tap still on its way (its answer would never be
+  // read, and the main orb's words, kept for after the reload, would go twice), a box being typed in, or an open
+  // reply's or a sheet's box holding words.
   function heldWords(p) {
+    if (p.posting > 0) return true;
     const at = p.doc.activeElement;
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
     return typing || holds(p.el.needs.querySelector('form.reply input')) || holds(boxOf(p, BOXES.sheet));
+  }
+
+  // Runs one of the page's posts, counted from before its first paint until its answer is read and drawn; then a new
+  // shell that waited on it may come in.
+  async function sending(p, run) {
+    p.posting += 1;
+    try { await run(); } finally {
+      p.posting -= 1;
+      if (p.updater) p.updater.check();
+    }
   }
 
   // What comes back after that reload: the main orb's box, reply drafts and the open sheet.
@@ -385,8 +399,13 @@
     p.doc.body.classList.toggle('has-sheet', Boolean(p.ui.sheet));
     loop(p);
     sync(p);
+    p.peek.watch(p.el.chat ? p.el.chat.querySelector('.main-panel') : null, footOf(p));
     if (p.updater) p.updater.check();
   }
+
+  // The box at the foot of the page that the home's panel must not peek out above as a sliver: its form, or the line
+  // said in its place.
+  const footOf = p => (p.el.composer ? p.el.composer.querySelector('.composer, .say-wait') || p.el.composer : null);
 
   // What shows of an orb now: the open sheet's (your own orb's or the main orb's), or with no sheet the home's main orb,
   // on the tab used last. A teammate's sheet and a mock show neither feed nor terminal.
@@ -642,8 +661,8 @@
     if (what === 'retry') { setUi(p, { mode: p.ui.state ? p.ui.mode : 'loading' }); load(p); return; }
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
-    if (what === 'send') { act(p, id, button); return; }
-    if (what === 'ask') { answerAsk(p, id, t.dataset.answer === 'approve' ? 'approve' : 'deny'); return; }
+    if (what === 'send') { sending(p, () => act(p, id, button)); return; }
+    if (what === 'ask') { sending(p, () => answerAsk(p, id, t.dataset.answer === 'approve' ? 'approve' : 'deny')); return; }
     if (what === 'close') { closeSheet(p); return; }
     if (what === 'tab') { setTab(p, t.dataset.tab); return; }
     if (what === 'main-tab') { setTab(p, t.dataset.tab, 'home'); return; }
@@ -673,10 +692,10 @@
     e.preventDefault();
     const input = form.querySelector('input');
     if (input) input.blur();
-    if (form.dataset.act === 'reply') act(p, form.dataset.id, form.dataset.button, input ? input.value : '');
-    else if (form.dataset.act === 'say' && input) say(p, input);
-    else if (form.dataset.act === 'tell' && input) tell(p, form.dataset.orb, input);
-    else if (form.dataset.act === 'pair' && input) pairWith(p, input);
+    if (form.dataset.act === 'reply') sending(p, () => act(p, form.dataset.id, form.dataset.button, input ? input.value : ''));
+    else if (form.dataset.act === 'say' && input) sending(p, () => say(p, input));
+    else if (form.dataset.act === 'tell' && input) sending(p, () => tell(p, form.dataset.orb, input));
+    else if (form.dataset.act === 'pair' && input) sending(p, () => pairWith(p, input));
   }
 
   function onInput(p, e) {

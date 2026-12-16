@@ -3,8 +3,9 @@
 //   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the main orb, as the
 //                      PhoneMain board lays them out, without Hold to answer or Hold to talk
 //   phone-home-plain.png  the same scrolled to its foot (PF3): the main orb's own Plain and Terminal tabs right on the
-//                      home, its Plain mid-turn (Earlier, a whole answer with its link, a message from the phone, a plan
-//                      at 2 of 5) with its drop of water at the foot beside the step it is on, and no status word
+//                      home, its Plain mid-turn (Earlier, a whole answer with its link, a long message from the phone
+//                      with all its lines, a plan at 2 of 5) with its drop of water at the foot beside the step it is
+//                      on, and no status word
 //   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the room down to the box
 //   phone-approve.png  asks waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
 //                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
@@ -44,6 +45,7 @@ const computerRules = require('../../../lib/computer-rules');
 const computerTools = require('../../../lib/computer-tools');
 const FEED = require('../feed-sample');
 const TERM = require('../term-sample');
+const { PEEK_PX } = require('../../../web/phone-main.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
@@ -76,7 +78,8 @@ const MAIN_FEED = Object.freeze({
   items: [{ id: 'y1', t: 1, k: 'you', text: 'Is Brady on the room scan, and how far is the estimate?' }, { id: 's1', t: 2, k: 'step', dot: 'ok', text: 'Looked at the orbs · Told Estimates' },
     { id: 'e1', t: 3, k: 'end', dot: 'ok', text: 'Brady is on step 2 of 6 of the room scan, changing how walls snap to corners.\n\nThe estimate is on step 4 of 7, and I told it to check the tax table next.',
       meta: '40 s · 3.2k tokens', links: ['https://example.com/restomo/estimate-4471.pdf'] },
-    { id: 'y2', t: 4, k: 'you', who: 'phone', text: 'Start a Sonnet orb for the owner report and send me the draft.' },
+    { id: 'y2', t: 4, k: 'you', who: 'phone', text: 'Start a Sonnet orb for the owner report and send me the draft. Use last week\'s jobs and payments, '
+      + 'match each payment to its job, and put the two jobs still waiting on an adjuster at the top so I can call them first.' },
     { id: 'p2', t: 5, k: 'plan', title: 'Owner report', n: 2, of: 5 }, { id: 's2', t: 6, k: 'step', dot: 'ok', text: 'Started Sonnet · Told Owner report' },
     { id: 's3', t: 7, k: 'step', dot: 'run', text: NOW_MAIN }],
 });
@@ -183,18 +186,24 @@ const seedSeen = at => `new Promise(resolve => { const o = indexedDB.open('aidin
 // Words that must show whole: everything but an orb's name and count, a line's title and a sheet's title, which may end
 // in an ellipsis when they are long.
 const WHOLE = '.line-text, .line-detail, .line-note, .msg, .net span, .net b, .cold p, .sheet-meta, .plain .fd-st, .plain .fd-sum, .plain .fd-q, .plain li, .btn, '
-  + '.ask-said, .ask-to span, .ask-label span';
+  + '.ask-said, .ask-to span, .ask-label span, .plain .fd-you';
+// Words that must show all their lines: what you said, which a feed on the computer cuts to two (PF3: a phone cannot
+// hover for the rest).
+const ALL_LINES = '.plain .fd-you';
 
 // Runs in the page: overflow, words cut off, what the page says, the fonts in use, and whether every drop drew.
 function measureScript() {
   return `(() => {
     const doc = document.documentElement, text = document.body.innerText, font = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : ''; };
-    const clipped = [...document.querySelectorAll(${JSON.stringify(WHOLE)})].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
+    const clipped = [...[...document.querySelectorAll(${JSON.stringify(WHOLE)})].filter(e => e.scrollWidth > e.clientWidth + 1),
+      ...[...document.querySelectorAll(${JSON.stringify(ALL_LINES)})].filter(e => e.scrollHeight > e.clientHeight + 1)].map(e => e.textContent);
     const inked = c => { try { const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; } catch { return false; } return false; };
     const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
     const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX});
     const first = document.querySelector('canvas[data-drop]'), box = first ? first.getBoundingClientRect() : null;
-    return { height: Math.ceil(doc.scrollHeight), pageWidth: doc.clientWidth, overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length,
+    const panel = document.querySelector('[data-part="chat"] .main-panel'), foot = document.querySelector('[data-part="composer"] .composer, [data-part="composer"] .say-wait');
+    const peek = panel && foot ? { room: Math.round(foot.getBoundingClientRect().top - panel.getBoundingClientRect().top), opacity: getComputedStyle(panel).opacity } : null;
+    return { height: Math.ceil(doc.scrollHeight), pageWidth: doc.clientWidth, overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length, peek,
       small: small.map(e => (e.id || e.name || e.tagName.toLowerCase()) + ' at ' + getComputedStyle(e).fontSize), dropRow: box ? box.top + box.height / 2 : null,
       fonts: { title: font('.title'), body: getComputedStyle(document.body).fontFamily, count: font('.orbs .count'), badge: font('.badge') } };
   })()`;
@@ -240,6 +249,15 @@ function judge(kit, r, wanted) {
   if (seen.small.length) kit.fail(`${r.file}: these fields are under ${FIELD_MIN_PX} px, so an iPhone zooms in when one is tapped: ${seen.small.join(', ')}.`);
   if (!/Georgia/.test(seen.fonts.title) || !/Segoe UI/.test(seen.fonts.body)) kit.fail(`${r.file}: the fonts are ${JSON.stringify(seen.fonts)}.`);
   if (r.errors.length) kit.fail(`${r.file}: the page logged errors: ${r.errors.join(' ')}`);
+  judgePeek(kit, r.file, seen.peek);
+}
+
+// The home's panel above the box: under PEEK_PX of it is a sliver that reads as a cut line, so none of it shows; with
+// more room it shows.
+function judgePeek(kit, file, peek) {
+  if (!peek || peek.room <= 0) return;
+  if (peek.room < PEEK_PX && peek.opacity !== '0') kit.fail(`${file}: a sliver of the main orb's panel, ${peek.room} px, shows above the box.`);
+  if (peek.room >= PEEK_PX && peek.opacity !== '1') kit.fail(`${file}: the main orb's panel has ${peek.room} px above the box but is drawn at ${peek.opacity}.`);
 }
 
 async function online(kit, how) {
@@ -521,7 +539,7 @@ module.exports = async function phoneScreen(kit) {
   const first = [...await same(kit, how), ...await updated(kit, how), ...await narrow(kit, how)];
   const shots = [...first, ...await online(kit, how), await offline(kit, how), await pair(kit, how)];
   const summary = shots.map(r => ({ file: r.file, width: r.shot.width, height: r.shot.height, pageHeight: r.seen.height, drops: r.seen.drops, fonts: r.seen.fonts,
-    ...(r.sheet ? { sheet: r.sheet } : {}), ...(r.room ? { room: r.room } : {}) }));
+    ...(r.sheet ? { sheet: r.sheet } : {}), ...(r.room ? { room: r.room } : {}), ...(r.seen.peek ? { peek: r.seen.peek } : {}) }));
   kit.write('phone.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale }, shots: summary });
   return { shots: summary };
 };

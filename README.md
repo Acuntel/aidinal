@@ -253,7 +253,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/hub-term.js` | The main orb's Terminal tab, its real Claude Code drawn over the hub doors, its keys, and the rules for which tab shows. |
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
-| `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away. |
+| `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away, and a page too old to reload itself is reloaded once, when nobody can be typing in it. |
 | `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
 | `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live and read-only, fitted to the phone's width and filling its room. |
 | `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
