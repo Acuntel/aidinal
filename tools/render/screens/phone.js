@@ -9,14 +9,20 @@
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
 //   phone-answer.png   a question opened in place, with its box to answer in
-//   phone-orb.png      an orb tapped: the newest part of its Plain feed in a sheet (PF1: a long history, its plan at 4
-//                      of 7, a workflow running, an agent done, the step it is on), scrolled to its newest line, with a
-//                      box to message it, which takes the focus and gives it back on Escape
+//   phone-orb.png      an orb tapped: its Plain tab, the feed its route gives (PF1: a long history, its plan at 4 of 7, a
+//                      workflow running, an agent done, the step it is on), scrolled to its newest line, with a box to
+//                      message it, which takes the focus and gives it back on Escape
+//   phone-orb-term.png the same orb on its Terminal tab: its Claude Code at 64 columns, drawn by xterm from the replay,
+//                      fitted to the phone's width by font size, read only (MT.md MO7)
+//   phone-main.png     the main orb's row tapped: its sheet on Plain, its Earlier messages, then its feed and answer
+//   phone-main-term.png  the main orb on Terminal: its Claude Code at 72 columns, after it told an orb something
+//   phone-wide-term.png  an orb opened wide on the computer, 110 columns: drawn at 7 px and scrolled sideways
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
 //   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
 //                      his name in his colour under it
-//   phone-theirs.png   Brady's orb tapped: its sheet names him in his colour too, its feed made from its public view
+//   phone-theirs.png   Brady's orb tapped: its sheet names him in his colour too, its feed made from its public view, on
+//                      Plain only: no tabs and no terminal
 // Every orb's drop is its own glass colour (lib/orb-identity.js); a teammate's orb carries its owner's name.
 // The state is lib/phone-server.js phoneState from made-up orbs, lines and chat. The page gets it from the harness's
 // own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
@@ -29,6 +35,7 @@ const asks = require('../../../lib/asks');
 const computerRules = require('../../../lib/computer-rules');
 const computerTools = require('../../../lib/computer-tools');
 const FEED = require('../feed-sample');
+const TERM = require('../term-sample');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
@@ -47,7 +54,14 @@ const APPROVE_WORDS = Object.freeze(['Needs you', 'Owner report: email draft', '
   'Estimates: room quantities wants to press "Send" in Outlook.', 'pat@example.com', 'Button: Send']);
 const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
   'Calendar: sync button', 'Finished. The mock is ready.', 'Open mock', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No',
-  'You: Is Brady on the room scan?', 'Yes. He is on step 2 of 6, changing how walls snap to corners.', 'Message the main orb', '2 running']);
+  'You: Is Brady on the room scan?', 'Yes. He is on step 2 of 6, changing how walls snap to corners.', 'Message the main orb', '2 running', 'Main orb', 'Plain and Terminal']);
+// The main orb's Plain feed, as its route gives it: its older messages, then this turn.
+const MAIN_FEED = Object.freeze({
+  v: 1, orb: 'main',
+  earlier: [{ who: 'you', text: 'Start a Sonnet orb for the owner report.' }, { who: 'main', text: 'Started Sonnet. It is writing the owner report now.' }],
+  items: [{ id: 'y1', t: 1, k: 'you', text: 'Is Brady on the room scan, and how far is the estimate?' }, { id: 's1', t: 2, k: 'step', dot: 'ok', text: 'Looked at the orbs · Told Estimates' },
+    { id: 'e1', t: 3, k: 'end', dot: 'ok', text: 'Brady is on step 2 of 6 of the room scan, changing how walls snap to corners.\n\nThe estimate is on step 4 of 7, and I told it to check the tax table next.', meta: '40 s · 3.2k tokens' }],
+});
 const MINUTE = 60 * 1000;
 
 const sats = (ar, ad, sr, sd) => ({ agents: { running: ar, done: ad }, shells: { running: sr, done: sd } });
@@ -126,6 +140,12 @@ function routes(kit, how) {
   kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
   kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
   kit.route('GET /api/phone/events', () => ({ sse: true }));
+  // An orb's Plain feed and the main orb's, and their terminals: the replay, then the stream ends with a long retry.
+  kit.route('GET /api/phone/orb/o1/feed', () => ({ v: 1, orb: 'o1', items: FEED.HISTORY, earlier: [] }));
+  kit.route('GET /api/phone/orb/main/feed', () => MAIN_FEED);
+  kit.route('GET /api/phone/orb/o1/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.SUB) }));
+  kit.route('GET /api/phone/orb/main/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.MAIN) }));
+  kit.route('GET /api/phone/orb/o2/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.WIDE) }));
   // The finished line's mock, as an orb would have made it: a page of its own, light, in the sandbox.
   kit.route('GET /api/phone/mock/l2', () => '<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>'
     + 'body{margin:0;padding:28px 22px;font:16px/1.5 Georgia,serif;background:#f7f5f0;color:#1f2a24}h1{margin:0 0 6px;font-weight:normal;font-size:26px}'
@@ -156,7 +176,7 @@ function measureScript() {
     const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
     const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX});
     const first = document.querySelector('canvas[data-drop]'), box = first ? first.getBoundingClientRect() : null;
-    return { height: Math.ceil(doc.scrollHeight), overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length,
+    return { height: Math.ceil(doc.scrollHeight), pageWidth: doc.clientWidth, overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length,
       small: small.map(e => (e.id || e.name || e.tagName.toLowerCase()) + ' at ' + getComputedStyle(e).fontSize), dropRow: box ? box.top + box.height / 2 : null,
       fonts: { title: font('.title'), body: getComputedStyle(document.body).fontFamily, count: font('.orbs .count'), badge: font('.badge') } };
   })()`;
@@ -164,14 +184,18 @@ function measureScript() {
 
 // Where, in the row through the drops' middles, the outer drops' glow stops in a straight line within EDGE_BAND of
 // either side of the screen, as CSS px from the left: a glow pixel right beside bare page (the colour of the shot's
-// top left corner), with a bigger jump than a fade has. Electron is loaded here only, inside the harness.
-function edgeCuts(file, row, scale) {
+// top left corner), with a bigger jump than a fade has. The right side is the page's own: when the page is taller than
+// the phone, the window draws a scrollbar there, which a phone lays over the page instead. Electron is loaded here
+// only, inside the harness.
+function edgeCuts(file, row, scale, pageWidth) {
   const { nativeImage } = require('electron');
   const img = nativeImage.createFromPath(file);
-  const { width, height } = img.getSize();
+  const { height } = img.getSize();
+  const width = Math.min(img.getSize().width, Math.round(pageWidth * scale));
   const y = Math.round(row * scale), band = Math.round(EDGE_BAND * scale), bmp = img.toBitmap();
+  const stride = img.getSize().width;
   if (!(y >= 0 && y < height)) return [];
-  const at = (x, yy) => { const i = (yy * width + x) * 4; return [bmp[i], bmp[i + 1], bmp[i + 2]]; };
+  const at = (x, yy) => { const i = (yy * stride + x) * 4; return [bmp[i], bmp[i + 1], bmp[i + 2]]; };
   const near = (a, b, most) => a.every((v, k) => Math.abs(v - b[k]) <= most);
   const page = at(0, 0);
   const cut = x => { const a = at(x, y), b = at(x + 1, y); return !near(a, b, STEP_MAX) && (near(a, page, 1) || near(b, page, 1)); };
@@ -206,7 +230,7 @@ async function online(kit, how) {
   const r = await shoot(kit, page, 'phone-online.png');
   judge(kit, r, ONLINE_WORDS);
   if (!/Consolas/.test(r.seen.fonts.count)) kit.fail(`phone-online.png: the orbs' counts are in ${r.seen.fonts.count}, not Consolas.`);
-  const cuts = edgeCuts(r.shot.file, r.seen.dropRow, kit.scale);
+  const cuts = edgeCuts(r.shot.file, r.seen.dropRow, kit.scale, r.seen.pageWidth);
   if (cuts.length) kit.fail(`phone-online.png: the outer drops' glow stops in a straight line at x ${cuts.join(', ')} instead of fading out.`);
   // A question opened in place: its box, with Send and Cancel.
   await page.js(`document.querySelector('[data-act="open"][data-id="l1"]').click(); true`);
@@ -215,7 +239,14 @@ async function online(kit, how) {
   judge(kit, answer, ['Send', 'Cancel', 'Which price column is the list price?']);
   await page.js(`document.querySelector('[data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
   const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Wire quantities to the room size', '4 of 7',
-    'Agent done:', '12 of 30', FEED.NOW_WORDS, 'Close'], true);
+    'Agent done:', '12 of 30', FEED.NOW_WORDS, 'Close', 'Plain', 'Terminal'], true);
+  const tabs = [
+    await tabbed(kit, page, '[data-act="orb"][data-orb="0"]', 'term', 'phone-orb-term.png', ['Estimates: room quantities', 'Welcome to Claude Code', 'Running the tests', 'Message Estimates']),
+    await tabbed(kit, page, '[data-act="main"]', 'plain', 'phone-main.png', ['Main orb', 'Earlier', 'Start a Sonnet orb for the owner report.', 'Looked at the orbs · Told Estimates',
+      'The estimate is on step 4 of 7, and I told it to check the tax table next.', 'Message the main orb']),
+    await tabbed(kit, page, '[data-act="main"]', 'term', 'phone-main-term.png', ['Main orb', 'Told Estimates.', 'Message the main orb']),
+    await tabbed(kit, page, '[data-act="orb"][data-orb="1"]', 'term', 'phone-wide-term.png', ['Calendar: sync button', 'Welcome to Claude Code', 'Message Calendar'], true),
+  ];
   const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
   const approve = await asked(kit, page, how);
   // The computer goes away: the event stream breaks or the next look fails, and what the page last saw stays, dimmed.
@@ -226,7 +257,41 @@ async function online(kit, how) {
   judge(kit, lost, ['Offline', 'Last seen less than a minute ago.', 'Try again', 'Estimates']);
   await page.js(seedSeen(`Date.now() - ${SEEN_AGO_MS}`));
   page.close();
-  return [r, ...approve, answer, orb, mock, lost];
+  return [r, ...approve, answer, orb, ...tabs, mock, lost];
+}
+
+// Runs in the page: the open sheet's tabs, and its terminal's fit (the font xterm draws at, whether it scrolls sideways,
+// whether its text box can take the keyboard).
+const SHEET_SCRIPT = `(() => {
+  const box = document.querySelector('.sheet .term-box'), rows = box && box.querySelector('.xterm-rows'), screen = box && box.querySelector('.xterm-screen');
+  const area = box && box.querySelector('textarea');
+  return { tabs: [...document.querySelectorAll('.sheet [role="tab"]')].map(t => [t.textContent, t.getAttribute('aria-selected')]),
+    font: rows ? parseFloat(getComputedStyle(rows).fontSize) : 0, sideways: box ? box.scrollWidth > box.clientWidth + 1 : null,
+    screen: screen ? Math.round(screen.getBoundingClientRect().width) : 0, box: box ? box.clientWidth : 0, typable: area ? !area.readOnly : null };
+})()`;
+
+// A sheet opened on one of its tabs: Plain, its feed from the route, or Terminal, its made-up screen drawn by xterm from
+// the replay. The terminal must fit the phone's width at 7 px or more and never take the keyboard; a wide one is drawn
+// at 7 px and scrolls sideways, the last resort. Back on Plain and closed after, so the next sheet opens on Plain.
+async function tabbed(kit, page, opener, tab, file, words, wide = false) {
+  await page.js(`document.querySelector('${opener}').click(); true`);
+  await page.until(`!!document.querySelector('.sheet [role="tablist"]')`);
+  await page.js(`document.querySelector('.sheet [data-tab="${tab}"]').click(); true`);
+  const drawn = tab === 'term' ? "(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Welcome to Claude Code')); })()"
+    : `document.querySelector('.sheet .plain') && document.querySelector('.sheet .plain').textContent.includes(${JSON.stringify(words[words.length - 2])})`;
+  await page.until(drawn, 20000);
+  const r = await shoot(kit, page, file);
+  judge(kit, r, words);
+  const seen = await page.js(SHEET_SCRIPT);
+  const want = [['Plain', String(tab === 'plain')], ['Terminal', String(tab === 'term')]];
+  if (JSON.stringify(seen.tabs) !== JSON.stringify(want)) kit.fail(`${file}: the tabs are ${JSON.stringify(seen.tabs)}.`);
+  const fits = wide ? seen.font === 7 && seen.sideways === true : seen.font >= 7 && seen.sideways === false;
+  if (tab === 'term' && (!fits || seen.typable !== false)) kit.fail(`${file}: the terminal should ${wide ? 'be 7 px and scroll sideways' : 'fit at 7 px or more'} and take no keys: ${JSON.stringify(seen)}.`);
+  r.sheet = seen;
+  await page.js(`document.querySelector('.sheet [data-tab="plain"]').click(); true`);
+  await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
+  await page.until(`!document.querySelector('.sheet')`);
+  return r;
 }
 
 // A send comes to wait for Approve: it leads Needs you, its Approve asleep at first and awake a moment later. Then it
@@ -294,6 +359,8 @@ async function same(kit, how) {
   await page.until(`!!document.querySelector('.sheet .sheet-meta')`);
   const chip = await page.js("(() => { const o = document.querySelector('.sheet .sheet-meta .owner'); return o ? [o.textContent, getComputedStyle(o).color] : null; })()");
   if (!chip || chip[0] !== 'Brady' || chip[1] !== 'rgb(227, 166, 255)') kit.fail('phone-theirs.png: the teammate\'s sheet should name Brady in his colour: ' + JSON.stringify(chip));
+  const plainOnly = await page.js("document.querySelectorAll('.sheet [role=\"tablist\"], .sheet .term-slot, .sheet .term-box, .sheet [data-act=\"tell\"]').length");
+  if (plainOnly !== 0) kit.fail('phone-theirs.png: a teammate\'s orb shows Plain only, with no tabs, no terminal and no box.');
   page.close();
   return [r, theirs];
 }
@@ -313,7 +380,8 @@ module.exports = async function phoneScreen(kit) {
   routes(kit, how);
   const first = await same(kit, how);   // before online(), which leaves Last seen 4 minutes ago for the cold open
   const shots = [...first, ...await online(kit, how), await offline(kit, how), await pair(kit, how)];
-  const summary = shots.map(r => ({ file: r.file, width: r.shot.width, height: r.shot.height, pageHeight: r.seen.height, drops: r.seen.drops, fonts: r.seen.fonts }));
+  const summary = shots.map(r => ({ file: r.file, width: r.shot.width, height: r.shot.height, pageHeight: r.seen.height, drops: r.seen.drops, fonts: r.seen.fonts,
+    ...(r.sheet ? { sheet: r.sheet } : {}) }));
   kit.write('phone.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale }, shots: summary });
   return { shots: summary };
 };

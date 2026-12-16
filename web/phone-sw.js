@@ -2,18 +2,19 @@
 // cached when the worker installs and served cache first, so the installed app opens even while the computer is
 // asleep. Every /api request goes to the network only, gives up after 4 seconds and is never cached; when the network
 // fails the page gets a 503, which it shows as Offline. Each state that comes back fine notes the time in IndexedDB,
-// so a cold open can say when Covort was last seen. The event stream and the mocks pass straight through. The phone
-// listener writes the shell's version in place of __SHELL__, so a changed shell installs a new worker.
+// so a cold open can say when Covort was last seen. The event streams (the page's and an orb's terminal) and the mocks
+// pass straight through. The phone listener writes the shell's version in place of __SHELL__, so a changed shell
+// installs a new worker. The terminal's xterm files are in the shell, so its tab opens at once once installed.
 'use strict';
 
 const VERSION = '__SHELL__';
 const CACHE_PREFIX = 'aidinal-phone-';
 const CACHE = CACHE_PREFIX + VERSION;
 const SHELL = Object.freeze(['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js',
-  '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js']);
+  '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/x/xterm.js', '/x/xterm.css']);
 const FETCH_LIMIT_MS = 4000;
 const STATE_PATH = '/api/phone/state';
-const PASS_THROUGH = Object.freeze([/^\/api\/phone\/events$/, /^\/api\/phone\/mock\//]);
+const PASS_THROUGH = Object.freeze([/^\/api\/phone\/events$/, /^\/api\/phone\/mock\//, /^\/api\/phone\/orb\/[^/]+\/term$/]);
 const DB = Object.freeze({ name: 'aidinal-phone', store: 'seen', key: 'lastOkAt' });
 const OFFLINE_BODY = JSON.stringify({ error: 'Covort cannot be reached right now.' });
 
