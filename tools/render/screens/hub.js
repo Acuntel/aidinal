@@ -16,6 +16,8 @@
 //                      Needs you, with See it and Stop, and the Approve with the whole message, awake after its moment
 //   hub-voice.png      the main orb while someone talks into it: its orange glow spread wider by the voice
 //   hub-refused.png    its Claude Code could not start: Terminal says why, and that Enter tries again
+//   hub-model.png      the model chip beside Main orb with its menu open: Claude models, the local ones dimmed because
+//                      the main orb runs only Claude models (MS, 2026-12-16). Every view shows the chip.
 // After a picture, a message sent from Needs you goes in and Plain shows; a slash command from Plain is typed into
 // Claude Code's prompt in Terminal; neither tab switch resizes the terminal.
 //   picker.png        the picker after a click on a local model that is not on this computer: it asks first
@@ -31,6 +33,7 @@ const resize = require('../../../lib/resize');
 const HT = require('../../../web/hub-term.js');
 const SAMPLE = require('../hub-sample.js');
 const CFG = require('../../../models.json');
+const MODELS = require('../model-shots.js');
 
 const SIDE = 580;                       // hub.js makes the main orb's window this size by default (WINDOW.side)
 const ROOM = 34;                        // and the glass this far inside it (WINDOW.room)
@@ -70,7 +73,7 @@ function stateOf({ space = 'personal', view = 'mine', lines, busy = false, drivi
   return {
     v: 2, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space, view, spaces: [{ id: 'personal', label: 'Personal' }, { id: 'restomo', label: 'Restomo' }],
     busy, driving, paused: false, needs, needsCount: needs.length, glow: needs.length ? 'needs' : busy ? 'working' : '', tab, waiting, term, feedAt: NOW,
-    look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' }, talkKey: 'Alt', account: 'Main', orbs: [],
+    look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' }, talkKey: 'Alt', account: 'Main', orbs: [], model: { id: 'fable', short: 'Fable', pending: '', pendingShort: '' },
   };
 }
 const VIEWS = Object.freeze([
@@ -88,12 +91,13 @@ const VIEWS = Object.freeze([
   // Its Claude Code could not start: the terminal says why, and Enter tries again.
   { file: 'hub-refused.png', shown: 'terminal', refused: REFUSED, state: stateOf({ lines: L.main, tab: 'terminal', term: { ...NEVER_RAN, refused: REFUSED } }),
     replay: { data: '', ...NEVER_RAN }, start: { ok: false, error: REFUSED } },
+  { file: 'hub-model.png', shown: 'plain', menu: true, state: stateOf({ lines: L.main, tab: 'plain' }), feed: SAMPLE.FEED_MID },
 ]);
 
 // A stand-in for preload.js's window.aidinal that answers the main orb's doors and records each call.
 function shellScript(spec) {
   const doors = { 'hub.state': spec.state, 'hub.feed': spec.feed || { v: 1, items: [], earlier: [] }, 'hub.term.replay': spec.replay || SAMPLE.REPLAY, 'hub.term.start': spec.start || { ok: true },
-    'hub.say': { ok: true, id: 9, queued: true }, 'shortcuts.get': { timings: {}, shortcuts: HT.DEFAULT_KEYS.shortcuts, engine: { talkKey: 'LeftAlt', askKey: '' } } };
+    'hub.say': { ok: true, id: 9, queued: true }, 'hub.models': MODELS.menuFor({ main: true }), 'hub.switchModel': MODELS.SAYS.typed, 'shortcuts.get': { timings: {}, shortcuts: HT.DEFAULT_KEYS.shortcuts, engine: { talkKey: 'LeftAlt', askKey: '' } } };
   const json = JSON.stringify(doors).replace(/</g, '\\u003c');
   // hub.say refuses a slash or ! command as lib/main-session.js does, so the page's own path to Terminal is what shows.
   return `(() => { const doors = ${json}; const listeners = {}, calls = [];
@@ -117,9 +121,9 @@ const DRAWN = (spec) => `document.querySelector('#halo').style.opacity !== '' &&
 function looked() {
   const box = glass, rect = sel => document.querySelector(sel).getBoundingClientRect(), css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
   const at = rect('#blob'), halo = document.querySelector('#halo'), face = rect('#face');
-  const over = [...document.querySelectorAll('.inner, .lines, .line, .btns, .head, .tabs, .plain, .fd, .fd-links, .live')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.className);
+  const over = [...document.querySelectorAll('.inner, .lines, .line, .btns, .head, .named, .tabs, .plain, .fd, .fd-links, .live')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.className);
   const inFace = r => (!r.width && !r.height) || (r.left >= face.left - 1 && r.right <= face.right + 1 && r.top >= face.top - 1 && r.bottom <= face.bottom + 1);
-  const outside = ['.title', '.where', '#home', '#hide', '#tabs', '.panes', '#box', '#nbox', '#live'].filter(s => !inFace(rect(s)));
+  const outside = ['.title', '#mchip', '.where', '#home', '#hide', '#tabs', '.panes', '#box', '#nbox', '#live'].filter(s => !inFace(rect(s)));
   const reply = document.querySelector('.reply input'), list = document.querySelector('#needs'), edge = list.getBoundingClientRect().bottom;
   const boxes = [...list.querySelectorAll('.line')].map(li => li.getBoundingClientRect());
   const panes = Object.fromEntries([...document.querySelectorAll('.pane')].map(p => [p.id, { off: p.classList.contains('off'), visibility: getComputedStyle(p).visibility, display: getComputedStyle(p).display }]));
@@ -295,6 +299,7 @@ async function shoot(kit, spec) {
   }
   const dragged = spec.drag ? await dragCorner(kit, page, spec) : null;
   await page.wait(SETTLE_MS);
+  if (spec.menu) { await page.js("document.querySelector('#mchip').click(); true"); await page.until("!!document.querySelector('#mwrap .mmenu')"); await page.wait(SETTLE_MS); }
   if (spec.driving) {
     await page.until("[...document.querySelectorAll('#needs button[data-b=\"approve\"]')].every(b => !b.disabled)");
     await page.wait(SETTLE_MS);              // a frame drawn after Approve woke
@@ -306,6 +311,8 @@ async function shoot(kit, spec) {
   }
   const seen = await measure(page);
   const shot = await page.shot(spec.file);
+  const chip = MODELS.chipProblems(await page.js(MODELS.READ), { text: 'Fable', open: Boolean(spec.menu), main: true });
+  if (chip.length) kit.fail(`${spec.file}: ${chip.join('; ')}.`);
   const calls = await page.js('window.__hub.calls.map(c => c[0])');
   const sent = spec.send ? await sendFrom(kit, page, spec) : null;
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
