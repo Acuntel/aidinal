@@ -111,7 +111,8 @@ test('nothing is typed while it waits for a key, a picker or a sign-in, and the 
   const m = readyMain(t);
   m.cc.lines({ t: Date.now(), e: 'prompt', task: 'Go' }, { t: Date.now() + 1, e: 'notify', kind: 'permission_prompt' });
   m.cc.beat();
-  const r = m.hub.say('Hello.', { from: 'phone' });
+  assert.deepEqual(m.hub.say('Hello.', { from: 'phone' }), { ok: false, error: 'The main orb is waiting for a key on the computer, so press it there first.' });
+  const r = m.hub.say('Hello.', { from: 'person' });
   assert.deepEqual(r, { ok: false, error: 'The main orb is waiting for a key in Terminal, so answer it there first.' });
   assert.equal((await hubDoor(m.S, 'hub.state')).waiting, 'keys');
   assert.equal(m.hub.state().waiting, 'keys');
@@ -136,11 +137,26 @@ test('Stop sends one Esc and calls computer.stop for the main orb; with nothing 
   const stops = [];
   const m = readyMain(t, { ctx: { computer: { stop: key => stops.push(key), pending: () => 0, port: () => 0 } } });
   assert.deepEqual(await hubDoor(m.S, 'hub.stop'), { ok: false, why: 'The main orb is not working on anything, so there was nothing to stop.' });
+  assert.deepEqual(stops, ['hub'], 'computer use is told to stop every time');
   m.cc.lines({ t: Date.now(), e: 'prompt', task: 'Send the report.' });
   m.cc.beat();
   assert.deepEqual(await hubDoor(m.S, 'hub.stop'), { ok: true, said: 'Stopping the main orb.' });
-  assert.deepEqual(m.cc.term().written, ['\x1b']);
+  assert.deepEqual(await hubDoor(m.S, 'hub.stop'), { ok: true, said: 'The main orb is already stopping.' });
+  assert.deepEqual(m.cc.term().written, ['\x1b'], 'one Esc for the turn');
+  assert.deepEqual(stops, ['hub', 'hub', 'hub']);
+});
+
+test('Stop halts a sub-agent that drives the screen after the main turn ended, with no Esc', async t => {
+  const stops = [];
+  const m = readyMain(t, { ctx: { computer: { stop: key => stops.push(key), pending: () => 0, port: () => 0 } } });
+  m.cc.lines({ t: Date.now(), e: 'prompt', task: 'Open Outlook.' }, { t: Date.now() + 1, e: 'pre', id: 'a1', tool: 'Agent' }, { t: Date.now() + 2, e: 'stop' },
+    { t: Date.now() + 3, e: 'pre', id: 'c1', tool: 'mcp__computer__click', agent: 'ag1' });
+  m.cc.beat();
+  const s = await hubDoor(m.S, 'hub.state');
+  assert.deepEqual([s.driving, s.busy], [true, false]);
+  assert.deepEqual(await hubDoor(m.S, 'hub.stop'), { ok: true, said: 'Stopped what the main orb was doing on the screen.' });
   assert.deepEqual(stops, ['hub']);
+  assert.deepEqual(m.cc.term().written, [], 'no Esc: its own turn was over');
 });
 
 test('a computer tool drives: the state says so, and a hidden main orb comes back without the keyboard', async t => {

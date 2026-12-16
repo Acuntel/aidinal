@@ -331,8 +331,11 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
 | `test/main-orb-term.test.js` | The main orb's Claude Code in a terminal: messages typed at once, its brief, Stop, driving, its Terminal and Plain doors, and a quit. |
 | `test/main-session.test.js` | The main orb's session on a fake terminal: typing, waiting for a key, answers and who sent each into its chat and feed, and nothing lost. |
+| `test/main-session-stop.test.js` | The main orb's Stop as one Esc a turn, typing held behind a key or menu, a refused restart, a lost conversation and a message's space. |
+| `test/main-term-held.test.js` | The main orb's terminal holding its paste and Enter while Claude Code waits for a key, words typed first, and a refused restart. |
 | `test/main-term-start.test.js` | The main orb's terminal starting, resuming once, ending, stopping and restarting, on a fake terminal. |
 | `test/main-term.test.js` | The main orb's terminal: words typed as a paste with Enter, keys, size and the output kept, on a fake terminal. |
+| `test/main-watch-turn-end.test.js` | How the main orb's watch ends a turn: a person's Esc, a long quiet turn, and an answer that reaches the transcript late. |
 | `test/main-watch.test.js` | What the main orb is doing, read from its hook lines, its transcript, session.json and meter.json. |
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |

@@ -85,7 +85,7 @@ test('nothing is typed while it waits for a key, a picker or a sign-in, and word
   const T = r.T();
   r.lines({ t: T, e: 'session', source: 'startup' }, { t: T + 1, e: 'prompt', task: 'Go' }, { t: T + 2, e: 'notify', kind: 'permission_prompt' });
   r.beat();
-  assert.deepEqual(r.session.say('Hello.', 'phone'), { ok: false, error: SAY.waitKey });
+  assert.deepEqual(r.session.say('Hello.', 'phone'), { ok: false, error: SAY.waitKeyPhone }, 'the phone is told to press it on the computer');
   r.lines({ t: T + 3, e: 'pre', id: 'q1', tool: 'AskUserQuestion', ask: 'Which week?', options: ['This', 'Next'] });
   r.beat();
   assert.equal(r.session.facts().waiting, 'picker');

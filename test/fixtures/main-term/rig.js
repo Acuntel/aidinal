@@ -13,15 +13,16 @@ const EVENTS = Object.freeze(['data', 'started', 'ready', 'session', 'typed', 'e
 const paste = words => `\x1b[200~${words}\x1b[201~`;
 
 /**
- * @param {{pty?: object, made?: boolean, spec?: Function}} [opts] made: false leaves the folder for the engine to make
+ * @param {{pty?: object, made?: boolean, spec?: Function, held?: Function}} [opts] made: false leaves the folder for the
+ *   engine to make; held: whether Claude Code waits for a key now
  * @returns {object} term, pty, clock, dir, specs (what each start asked for), problems, heard, of(name), ready(o)
  */
-function termRig({ pty = fakePty.create(), made = true, spec } = {}) {
+function termRig({ pty = fakePty.create(), made = true, spec, held } = {}) {
   const clock = fakeClock.create();
   const dir = F.orbDir('term', made);
   const specs = [], problems = [], heard = [];
   const term = mainTerm.createMainTerm({
-    pty: () => pty, dir, clock, onProblem: line => problems.push(line),
+    pty: () => pty, dir, clock, onProblem: line => problems.push(line), ...(held ? { held } : {}),
     spec: spec || (o => { specs.push(o); return { file: 'claude.exe', args: o.resume ? ['--resume', o.resume] : [], cwd: dir, env: { AIDINAL_HUB: '1' } }; }),
   });
   for (const name of EVENTS) term.on(name, p => heard.push([name, p]));

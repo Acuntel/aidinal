@@ -42,7 +42,7 @@ test('a turn that never calls a computer tool does not show the bar, and Stop wi
   cc.lines({ t: Date.now(), e: 'prompt', task: 'What is open?' }, { t: Date.now() + 1, e: 'pre', id: 'r1', tool: 'Read' });
   cc.beat();
   assert.equal((await hubDoor(S, 'hub.state')).driving, false);
-  assert.deepEqual(stops, []);
+  assert.deepEqual(stops, ['hub'], 'Stop tells computer use every time, as a sub orb\'s Stop does, so nothing it does on the screen goes on');
 });
 
 test('an Approve line on the main orb shows the whole message its shared ask holds', async t => {

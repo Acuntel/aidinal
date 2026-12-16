@@ -84,6 +84,19 @@ test('with switching by itself on, a usage limit moves the main orb at once and 
   assert.equal(m.cc.text(), `${paste('Continue where you left off.')}\r`);
 });
 
+test('a switch whose new start is refused says why, the Terminal tab can show it, and the messages wait in hub.json', async t => {
+  const m = readyMain(t, { next: () => ({ action: 'switch', model: 'fable', account: { id: 'pat-2', label: 'Second' } }) });
+  m.hub.say('One.', { from: 'person' });
+  m.S.gate = { ok: () => false, refusal: () => 'The start check found a problem, so no orb starts.', results: () => [], recheck: () => false };
+  limit(m);
+  assert.equal(m.pty.spawned.length, 1, 'nothing new started');
+  assert.ok(m.rec.notices.includes('The start check found a problem, so no orb starts.'), 'the person is told');
+  assert.ok(m.S.problems.includes('The start check found a problem, so no orb starts.'));
+  assert.equal((await hubDoor(m.S, 'hub.state')).term.refused, 'The start check found a problem, so no orb starts.');
+  m.S.bus.emit('quit');
+  assert.deepEqual(disk(m.dir).queue.map(q => q.text), ['One.'], 'the message goes in at the next start');
+});
+
 test('with no account left the line offers only Wait, and Wait sends nothing', async t => {
   const m = readyMain(t, { next: WAIT_ONLY });
   limit(m);

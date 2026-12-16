@@ -59,6 +59,7 @@ const SAY = Object.freeze({
   tab: 'The tab is Needs you, Plain or Terminal.',
   keys: 'Keys for the terminal come as text of at most 16 KB.',
   grid: 'A terminal size needs two numbers.',
+  screenStopped: 'Stopped what the main orb was doing on the screen.',
 });
 const MAIN_ACCOUNT = Object.freeze({ id: '', label: 'Main', slot: '' });
 
@@ -261,11 +262,13 @@ module.exports = function startHub(S) {
     if (live() && !SMOKE && typeof hub.win.isVisible === 'function' && !hub.win.isVisible()) callSafe(() => hub.win.showInactive());
     told();
   }
-  // Stop: what the main orb does on the screen halts at once (its action and its Approve), with one Esc to Claude Code.
+  // Stop: what the main orb does on the screen halts at once, every time (a sub-agent can drive after its turn ended),
+  // as a sub orb's Stop does; Claude Code gets its one Esc only while its own turn is open.
   function stopTurn() {
+    const driving = session.facts().driving;
+    if (isObj(S.computer) && typeof S.computer.stop === 'function') callSafe(() => S.computer.stop(COMPUTER_KEY));
     const r = session.stop();
-    if (r.ok && isObj(S.computer) && typeof S.computer.stop === 'function') callSafe(() => S.computer.stop(COMPUTER_KEY));
-    return r;
+    return r.ok || !driving ? r : { ok: true, said: SAY.screenStopped };
   }
   // A quit, or Windows ending the app: its Claude Code ends, and every word not yet typed stays in hub.json.
   const stopForQuit = () => session.quit();
@@ -295,9 +298,11 @@ module.exports = function startHub(S) {
     if (r.line && (!added || !added.ok)) tellOnce(S, r.line.text);
     answer(r.answer);
   }
-  // On the account it moved to, its Claude Code starts again in the same conversation and goes on once ready.
+  // On the account it moved to, its Claude Code starts again in the same conversation and goes on once ready; a start
+  // that is refused is said, and its Terminal tab shows why.
   function goOn() {
-    if (session.restart().ok) session.own(mainLimit.SAY.continue);
+    const r = session.restart();
+    if (r.ok) session.own(mainLimit.SAY.continue); else tellOnce(S, r.error);
     told();
   }
   // Switch account on the main orb's own line moves it.
@@ -649,7 +654,7 @@ module.exports = function startHub(S) {
   door('hub.through', p => { if (live()) hub.win.setIgnoreMouseEvents(!(isObj(p) && p.on === false), { forward: true }); return { ok: true }; });
   door('hub.hide', () => { if (live()) hub.win.hide(); return { ok: true }; });
   door('hub.stop', () => stopTurn());
-  settingsModel.of(S).addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you and the chat. New orbs join the space it shows.',
+  settingsModel.of(S).addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you, Plain and its terminal. New orbs join the space it shows.',
     rows: () => [
       { key: 'main.space', label: 'Space', kind: 'choice', value: spaceNow(), options: spaces().map(s => ({ value: s.id, label: s.label })), apply: (c, v) => ({ ...c, space: v }),
         say: 'The space the main orb shows. Orbs opened from now on join it.' },
