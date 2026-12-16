@@ -72,3 +72,105 @@ test('the Live bar shows while the main orb drives, says when its Approve is in 
   assert.match(PAGE, /call\('hub\.stop'\)/);
   assert.ok(PAGE.indexOf('id="tabs"') < PAGE.indexOf('id="live"'), 'the bar sits under the tabs');
 });
+
+// ---------- the list kept in the page, on a stand-in DOM that reads only what createNeeds draws ----------
+class Classes {
+  constructor() { this.on = new Set(); }
+  add(c) { this.on.add(c); } remove(c) { this.on.delete(c); } contains(c) { return this.on.has(c); }
+  toggle(c, want) { if (want === undefined ? !this.on.has(c) : want) this.on.add(c); else this.on.delete(c); }
+}
+const node = extra => ({ classList: new Classes(), heard: {}, addEventListener(n, fn) { (this.heard[n] = this.heard[n] || []).push(fn); }, ...extra });
+function page() {
+  const doc = { activeElement: null };
+  const li = (id, html) => {
+    const it = node({ dataset: { id }, form: null, buttons: [...html.matchAll(/data-b="([^"]*)" data-words="([^"]*)"/g)].map(m => ({ dataset: { b: m[1], words: m[2] }, hidden: false })) });
+    it.append = f => { it.form = f; f.owner = it; };
+    it.querySelector = sel => it.buttons.find(b => sel.includes(`"${b.dataset.b}"`)) || null;
+    return it;
+  };
+  const list = node({ scrollHeight: 300, scrollTop: 0, clientHeight: 120, lines: [], drawn: 0 });
+  Object.defineProperty(list, 'innerHTML', { set(h) { list.drawn += 1; list.lines = [...h.matchAll(/<li class="line[^"]*" data-id="([^"]*)"[^>]*>([^]*?)<\/li>/g)].map(m => li(m[1], m[2])); } });
+  const forms = () => list.lines.map(l => l.form).filter(Boolean);
+  list.querySelector = () => (forms()[0] || {}).input || null;
+  list.querySelectorAll = sel => ({ '.line': list.lines, '.reply': forms(), '.line.open': list.lines.filter(l => l.classList.contains('open')) }[sel] || []);
+  doc.createElement = () => {
+    const f = node({ className: '', input: null, remove() { if (f.owner) f.owner.form = null; } });
+    Object.defineProperty(f, 'innerHTML', { set(h) { f.input = node({ value: '', placeholder: (/placeholder="([^"]*)"/.exec(h) || [])[1], focus() { doc.activeElement = f.input; } }); } });
+    f.querySelector = () => f.input;
+    return f;
+  };
+  return { doc, list, count: node({ textContent: '', offsetWidth: 17 }) };
+}
+function needsOf(answers = {}) {
+  const p = page(), calls = [], told = [], seen = { refresh: 0, reply: 0 };
+  const call = (name, payload) => { calls.push([name, payload]); return Promise.resolve(answers[name] || { ok: true }); };
+  const n = NEEDS.createNeeds({ doc: p.doc, list: p.list, count: p.count, call, tell: (w, bad) => told.push([w, Boolean(bad)]), go: GO,
+    refresh: () => { seen.refresh += 1; }, still: () => false, hint: () => 'Hold anywhere or hold Alt to talk', onReply: () => { seen.reply += 1; } });
+  const click = (id, b) => p.list.heard.click[0]({ target: { closest: s => (s.startsWith('button') ? p.list.lines.find(l => l.dataset.id === id).buttons.find(x => x.dataset.b === b) : p.list.lines.find(l => l.dataset.id === id)) } });
+  return { ...p, n, calls, told, seen, click };
+}
+const tick = () => new Promise(r => setImmediate(r));
+const ASK = line({ id: 'q1', buttons: [{ id: 'answer', label: 'Answer', words: true }] });
+const MOCK = line({ id: 'm1', kind: 'finished', buttons: [{ id: 'open-mock', label: 'Open mock' }] });
+
+test('the list draws again only when it changed, its count pulses once when a line arrives, and its edge fades', () => {
+  const r = needsOf();
+  r.n.render({ needs: [ASK], needsCount: 1 });
+  assert.equal(r.count.textContent, '1');
+  assert.equal(r.count.classList.contains('pulse'), false, 'the first count is no arrival');
+  assert.ok(r.list.classList.contains('fade-bottom'), 'more below than it shows');
+  r.n.render({ needs: [ASK], needsCount: 1 });
+  assert.equal(r.list.drawn, 1, 'the same lines are not drawn again');
+  r.n.render({ needs: [ASK, MOCK], needsCount: 2 });
+  assert.equal(r.list.drawn, 2);
+  assert.ok(r.count.classList.contains('pulse'));
+  r.n.render({ needs: [], needsCount: 0 });
+  assert.ok(r.count.classList.contains('zero'));
+});
+
+test('an answer opens in place with its box focused, keeps its words through a redraw, and goes through hub.act', async () => {
+  const r = needsOf();
+  r.n.render({ needs: [ASK, MOCK], needsCount: 2 });
+  r.click('q1', 'answer');
+  const box = r.n.input();
+  assert.ok(box && r.n.replyFocused() && r.n.replyOpen(), 'the box is open and focused');
+  assert.equal(box.placeholder, 'Hold anywhere or hold Alt to talk');
+  assert.equal(r.list.lines[0].buttons[0].hidden, true, 'the box is the answer now');
+  assert.ok(r.seen.reply >= 1, 'the page hears the box open');
+  box.value = 'Column B';
+  r.n.render({ needs: [ASK, MOCK, line({ id: 'n2' })], needsCount: 3 });
+  assert.equal(r.n.input().value, 'Column B', 'a redraw keeps the words');
+  assert.ok(r.n.replyFocused(), 'and the focus');
+  r.n.input().heard.keydown[0]({ key: 'Escape' });
+  assert.equal(r.n.replyOpen(), false, 'Escape closes it');
+  r.click('q1', 'answer');
+  r.n.input().value = 'Column B';
+  r.list.lines[0].form.heard.submit[0]({ preventDefault() {} });
+  await tick();
+  assert.deepEqual(r.calls, [['hub.act', { id: 'q1', button: 'answer', words: 'Column B' }]]);
+  assert.deepEqual(r.told, [['', false]]);
+  assert.equal(r.seen.refresh, 1);
+});
+
+test('a button with no words goes at once, and a refusal is said in its own words', async () => {
+  const r = needsOf({ 'hub.act': { ok: false, why: 'That line is gone.' } });
+  r.n.render({ needs: [MOCK], needsCount: 1 });
+  r.click('m1', 'open-mock');
+  await tick();
+  assert.deepEqual(r.calls, [['hub.act', { id: 'm1', button: 'open-mock' }]]);
+  assert.deepEqual(r.told, [['That line is gone.', true]]);
+});
+
+test('Approve wakes by itself after its moment, and sleeps again when the window comes to the front', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 50000 });
+  const r = needsOf();
+  const approve = line({ id: 'a1', kind: 'approval', buttons: [{ id: 'approve', label: 'Approve' }, { id: 'deny', label: 'Deny' }] });
+  r.n.render({ needs: [approve], needsCount: 1 });
+  assert.equal(r.list.drawn, 1);
+  t.mock.timers.tick(NEEDS.WAKE_MS + 20);
+  assert.equal(r.list.drawn, 2, 'drawn again awake');
+  r.n.wake();
+  assert.equal(r.list.drawn, 3, 'asleep again at the front');
+  t.mock.timers.tick(NEEDS.WAKE_MS + 20);
+  assert.equal(r.list.drawn, 4);
+});
