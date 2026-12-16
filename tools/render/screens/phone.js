@@ -1,7 +1,8 @@
 'use strict';
 // The phone page, rendered hidden (see tools/render/harness.js) in a window the size of a phone, 390 by 844:
 //   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the main orb, as the
-//                      PhoneMain board lays them out, without Hold to answer or Hold to talk
+//                      PhoneMain board lays them out, without Hold to answer or Hold to talk; the main orb's tabs sit
+//                      just above the box with no sliver of its panel between them (every shot checks that)
 //   phone-home-plain.png  the same scrolled to its foot (PF3): the main orb's own Plain and Terminal tabs right on the
 //                      home, its Plain mid-turn (Earlier, a whole answer with its link, a long message from the phone
 //                      with all its lines, a plan at 2 of 5) with its drop of water at the foot beside the step it is

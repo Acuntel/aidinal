@@ -330,7 +330,8 @@ const vm = require('node:vm');
 const sw = require('../web/phone-sw.js');
 
 const ORIGIN = 'https://pc.example.com';
-const WORKER = fs.readFileSync(path.join(__dirname, '..', 'web', 'phone-sw.js'), 'utf8');
+const WORKER_FILE = path.join(__dirname, '..', 'web', 'phone-sw.js');
+const WORKER = fs.readFileSync(WORKER_FILE, 'utf8');
 
 test('an old page is reloaded only when it is not seen, or when it looks again after a quiet gap; never on the first look the worker hears of', () => {
   const now = 100 * MINUTE;
@@ -366,7 +367,8 @@ function oldPageWorker(db, clock, client) {
   const self = { location: { origin: ORIGIN }, addEventListener: (type, fn) => { listeners[type] = fn; },
     clients: { get: id => Promise.resolve(id === client.id ? client : null), claim: () => Promise.resolve() }, skipWaiting: () => Promise.resolve() };
   vm.runInNewContext(WORKER, { self, URL, AbortController, setTimeout, clearTimeout, indexedDB: db, Date: { now: () => clock.now },
-    Response: class { constructor(body, o) { this.status = o && o.status; } }, caches: { open: async () => ({ match: async () => null }), keys: async () => [] }, fetch: async () => ({ ok: false }) });
+    Response: class { constructor(body, o) { this.status = o && o.status; } }, caches: { open: async () => ({ match: async () => null }), keys: async () => [] }, fetch: async () => ({ ok: false }) },
+  { filename: WORKER_FILE });
   return async function look() {
     listeners.fetch({ clientId: client.id, request: { url: `${ORIGIN}/api/phone/state`, method: 'GET', mode: 'cors', headers: { get: () => null } },
       waitUntil: p => waits.push(p), respondWith() {} });
