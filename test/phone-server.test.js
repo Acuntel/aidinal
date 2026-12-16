@@ -606,7 +606,7 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.doesNotMatch(html, /javascript:/i);
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
   assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js',
-    '/web/phone-update.js', '/phone.js']);
+    '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/phone.js']);
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const r = await ask(port, { path: '/phone' });
