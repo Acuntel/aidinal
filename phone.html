@@ -216,9 +216,7 @@
   .term-box .xterm-helper-textarea { font-size:16px; }
   .term-note { margin:9px 2px 0; color:var(--muted); font-size:13.5px; }
   .term-note[hidden] { display:none; }
-  /* the main orb's Earlier messages, before its feed, drawn as its chat is; its answers keep their paragraphs */
-  .earlier { margin:0 0 14px; padding:0 0 12px; border-bottom:1px solid var(--line); }
-  .earlier-h { margin:0 0 8px; font:normal 14px/1.3 Georgia, serif; letter-spacing:-.01em; color:var(--muted); }
+  /* the main orb's answers keep their paragraphs; its Earlier messages are drawn by web/plain-feed.js (fd-earlier) */
   .plain .fd-sum { white-space:pre-line; }
   @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open { transition:none; } }
 </style>

@@ -60,8 +60,13 @@ test('the main orb\'s sheet: its orange ring, both tabs, Earlier before its feed
   assert.match(html, /<h2 id="sheet-h"><i class="main-ring" aria-hidden="true"><\/i>Main orb<\/h2>/);
   assert.match(html, /role="tablist"/);
   assert.ok(html.indexOf('Earlier') < html.indexOf('What changed?'), 'Earlier comes first');
-  assert.match(html, /<p class="msg you">You: Is Brady on the scan\?<\/p>/);
-  assert.match(html, /Tax moved\.\n\nIt rounds half up\./);
+  assert.match(html, /<section class="fd-earlier" aria-label="Earlier">/, 'Earlier drawn as the main orb\'s own page draws it');
+  assert.match(html, /<p class="fd-you"[^>]*>Is Brady on the scan\?<\/p>/);
+  assert.match(html, /<p class="fd-sum fd-whole">Tax moved\.\n\nIt rounds half up\.<\/p>/, 'its answers whole, line breaks kept');
+  const fromPhone = draw({ kind: 'main', id: 'main', title: 'Main orb' }, { feed: { key: 'main', items: [{ id: 'y2', t: 1, k: 'you', who: 'phone', text: 'Sent from here.' }], earlier: [] } });
+  assert.match(fromPhone, /<span class="fd-who">From your phone<\/span>Sent from here\./, 'a message from the phone says so');
+  const own = draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name }, { feed: { key: OWN.id, items: [{ id: 'e1', t: 2, k: 'end', dot: 'ok', text: 'Done.', meta: '' }], earlier: [] } });
+  assert.doesNotMatch(own, /fd-whole|fd-earlier/, 'an orb\'s own sheet keeps its summaries');
   assert.match(html, /<form class="composer" data-act="tell" data-orb="main">/);
   assert.match(html, /placeholder="Message the main orb"/);
   const busy = draw({ kind: 'main', id: 'main', title: 'Main orb' }, {}, state({ busy: true }));

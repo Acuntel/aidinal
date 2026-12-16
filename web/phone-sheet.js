@@ -28,7 +28,7 @@
   const MUTED = '#8fa59a';
   const WORDS = Object.freeze({
     close: 'Close', mockTitle: 'Mock', orbGone: 'This orb is not open any more.', teammate: 'A teammate', send: 'Send', feedEmpty: 'Nothing to show yet.',
-    views: 'Show', plain: 'Plain', terminal: 'Terminal', mainTitle: 'Main orb', earlier: 'Earlier', you: 'You', noMain: 'The main orb is not running.',
+    views: 'Show', plain: 'Plain', terminal: 'Terminal', mainTitle: 'Main orb', noMain: 'The main orb is not running.',
     tell: name => `Message ${name}`, tellMain: 'Message the main orb',
     told: 'Sent. It reaches the orb as its next prompt.', toldLater: 'Sent. It goes in as soon as the orb is ready.',
     toldMain: 'Sent to the main orb.', queued: 'Goes in as soon as the main orb has started.', busy: 'The main orb is working.',
@@ -76,21 +76,16 @@
     return `<div class="tabs" role="tablist" aria-label="${WORDS.views}" style="--at:${tab === 'term' ? 1 : 0}">${one('plain', WORDS.plain)}${one('term', WORDS.terminal)}</div>`;
   }
 
-  function earlierHtml(earlier) {
-    const msgs = list(earlier).filter(m => isObj(m) && str(m.text)).map(m => {
-      if (m.who !== 'main') return `<p class="msg you">${WORDS.you}: ${esc(m.text)}</p>`;
-      return `<div class="msg main">${plain(m.text).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div>`;
-    });
-    return msgs.length ? `<div class="earlier"><p class="earlier-h">${WORDS.earlier}</p>${msgs.join('')}</div>` : '';
-  }
-
-  // The open tab's panel: Plain with the feed (the route's when it is this sheet's), or the terminal's slot.
+  // The open tab's panel: Plain with the feed (the route's when it is this sheet's), or the terminal's slot. The main
+  // orb's feed is drawn as its own page draws it (web/plain-feed.js whole): who sent each message, its answers whole,
+  // and its Earlier messages first.
   function panelHtml(view, items, earlier) {
     if (view.tab === 'term') {
       return `<div class="term-panel" id="sheet-panel" role="tabpanel" aria-labelledby="sheet-tab-term"><div class="term-slot" data-term="${esc(view.key)}"></div></div>`;
     }
-    const feed = feedPage.render({ items, mine: true, empty: WORDS.feedEmpty });
-    return `<div class="plain" id="sheet-panel" role="tabpanel" aria-labelledby="sheet-tab-plain" tabindex="0">${earlierHtml(earlier)}${feed}</div>`;
+    const main = view.kind === 'main';
+    const feed = feedPage.render({ items, mine: true, empty: WORDS.feedEmpty, whole: main, earlier: main ? list(earlier) : [] });
+    return `<div class="plain" id="sheet-panel" role="tabpanel" aria-labelledby="sheet-tab-plain" tabindex="0">${feed}</div>`;
   }
 
   const routed = (u, key) => (isObj(u.feed) && u.feed.key === key ? u.feed : null);
