@@ -7,8 +7,10 @@
 // texts that orb. A teammate's orb shows Plain only, its feed made from its public view, never their words, and has no
 // box. The tabs and panels take a scope, so the home's main orb (web/phone-main.js) draws the same ones. sheetHtml is
 // pure; createFeedLoader runs in a page: it asks the feed route for the open feed, then every 3 s while the page is
-// seen, with the ETag it got, so an unchanged feed costs a 304. In a page this is window.AidinalPhoneSheet; Node loads
-// it with require, for tests.
+// seen, with the ETag it got, so an unchanged feed costs a 304. The remote's own sheets (settings, new, helpers) have
+// neither feed nor terminal: the page's plug-in draws them (web/phone.js), in the same frame (frameHtml); without one
+// such a sheet keeps its title and Close. The plug-in's tools for an orb sit under the name of your own orb's sheet,
+// the main orb's and a teammate's. In a page this is window.AidinalPhoneSheet; Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -25,6 +27,9 @@
   const MAIN = 'main';
   const MAIN_COLOR = '#ff8a1f';     // the main orb is the one orange orb
   const TABS = Object.freeze(['plain', 'term']);
+  const REMOTE_KINDS = Object.freeze(['settings', 'new', 'helpers']);   // the remote's own sheets, drawn by the page's plug-in
+  const TOOLED = Object.freeze(['own', 'main', 'theirs']);             // the sheets the plug-in's tools for an orb sit in
+  const CLASSES = /^[a-z][a-z0-9 -]{0,60}$/;
   const FEED_MS = 3000;            // an open Plain tab looks again this often while the page is seen
   const FETCH_LIMIT_MS = 4000;     // as every request the phone makes (lib/phone-view.js)
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
@@ -57,16 +62,18 @@
   const mainRuns = s => isObj(s) && isObj(s.main) && s.main.running === true;
 
   /**
-   * What a sheet shows: the main orb, your own orb, a teammate's, a mock, one that closed, or none; the key its feed and
-   * terminal go by; and its tab (always plain for a teammate's orb, a mock or one that closed).
+   * What a sheet shows: the main orb, your own orb, a teammate's, a mock, one of the remote's own (settings, new,
+   * helpers), one that closed, or none; the key its feed and terminal go by; and its tab (always plain for a teammate's
+   * orb, a mock, the remote's own or one that closed).
    * @param {object|null} s the state from /api/phone/state
    * @param {object|null} sh the open sheet
-   * @returns {{kind: 'main'|'own'|'theirs'|'mock'|'gone'|'none', key: string, tab: 'plain'|'term'}}
+   * @returns {{kind: 'main'|'own'|'theirs'|'mock'|'remote'|'gone'|'none', key: string, tab: 'plain'|'term'}}
    */
   function viewOf(s, sh) {
     const none = kind => ({ kind, key: '', tab: 'plain' });
     if (!isObj(sh)) return none('none');
     if (sh.kind === 'mock') return none('mock');
+    if (REMOTE_KINDS.includes(sh.kind)) return none('remote');
     if (sh.kind === 'main') return mainRuns(s) ? { kind: 'main', key: MAIN, tab: tabOf(sh) } : none('gone');
     const orb = orbOf(s, sh);
     if (!orb) return none('gone');
@@ -211,25 +218,42 @@
   }
 
   /**
-   * The sheet part's HTML: an orb's sheet, the main orb's, or a mock, from the state and what is open. Pure.
-   * @param {object|null} s the state
-   * @param {{sheet?: object|null, feed?: {key: string, items: object[], earlier: object[]}|null, tell?: object|null}} u
-   *   what the page holds: the open sheet ({kind: 'orb'|'main'|'mock', id, owner?, title, tab?}), the feed the route gave
-   *   and the message last sent from a sheet
-   * @param {boolean} live online: boxes and buttons work
-   * @param {(orb: object) => string} glassOf the colour of an orb's drop
+   * A sheet's frame: its title and Close in its bar, then what goes under the bar and its body.
+   * @param {{title?: string, cls?: string, head?: string, body?: string}} o title, head and body are HTML, already
+   *   escaped; cls: more classes for the sheet (lower-case words)
    * @returns {string}
    */
-  function sheetHtml(s, u, live, glassOf) {
+  function frameHtml(o) {
+    const x = isObj(o) ? o : {};
+    const cls = CLASSES.test(str(x.cls)) ? ` ${x.cls}` : '';
+    return `<div class="sheet${cls}" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">${str(x.title)}</h2>`
+      + `<button type="button" class="btn" data-act="close">${WORDS.close}</button></div>${str(x.head)}${str(x.body)}</div>`;
+  }
+
+  /**
+   * The sheet part's HTML: an orb's sheet, the main orb's, a mock, or the frame of one of the remote's own, from the
+   * state and what is open. Pure.
+   * @param {object|null} s the state
+   * @param {{sheet?: object|null, feed?: {key: string, items: object[], earlier: object[]}|null, tell?: object|null}} u
+   *   what the page holds: the open sheet ({kind: 'orb'|'main'|'mock'|'settings'|'new'|'helpers', id, owner?, title,
+   *   tab?}), the feed the route gave and the message last sent from a sheet
+   * @param {boolean} live online: boxes and buttons work
+   * @param {(orb: object) => string} glassOf the colour of an orb's drop
+   * @param {(view: object) => string} [tools] the plug-in's tools for an orb (viewOf's answer), under the name
+   * @returns {string}
+   */
+  function sheetHtml(s, u, live, glassOf, tools) {
     const ui = isObj(u) ? u : {};
     const sh = isObj(ui.sheet) ? ui.sheet : null;
     if (!sh) return '';
+    const view = viewOf(s, sh);
+    if (view.kind === 'remote') return frameHtml({ title: esc(plain(sh.title)), cls: 'is-remote' });
     const mock = sh.kind === 'mock', main = sh.kind === 'main';
     const title = main ? `<i class="main-ring" aria-hidden="true"></i>${WORDS.mainTitle}` : esc(plain(sh.title)) || WORDS.mockTitle;
     const body = mock ? `<iframe class="mock" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${title}" src="/api/phone/mock/${encodeURIComponent(str(sh.id))}"></iframe>`
       : main ? mainSheet(s, sh, ui, live) : orbSheet(s, sh, ui, live, glassOf);
-    return `<div class="sheet${mock ? ' is-mock' : ''}${main ? ' is-main' : ''}" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">${title}</h2>`
-      + `<button type="button" class="btn" data-act="close">${WORDS.close}</button></div>${body}</div>`;
+    const made = typeof tools === 'function' && TOOLED.includes(view.kind) ? tools(view) : '';
+    return frameHtml({ title, cls: mock ? 'is-mock' : main ? 'is-main' : '', head: typeof made === 'string' ? made : '', body });
   }
 
   // ---------- in a page: the open sheet's feed ----------
@@ -283,6 +307,6 @@
     };
   }
 
-  return Object.freeze({ sheetHtml, viewOf, feedUrl, createFeedLoader, tabsHtml, termHtml, plainHtml, mainPlainHtml, chatItems, mainWaits, mainRuns, esc,
-    WORDS, MAIN, MAIN_COLOR, FEED_MS });
+  return Object.freeze({ sheetHtml, frameHtml, viewOf, feedUrl, createFeedLoader, tabsHtml, termHtml, plainHtml, mainPlainHtml, chatItems, mainWaits, mainRuns, esc,
+    WORDS, MAIN, MAIN_COLOR, FEED_MS, REMOTE_KINDS });
 }));
