@@ -4,11 +4,11 @@
 // was asked, its step, what it has done, how long it ran, what it touches) and a read-only Terminal: a background shell's
 // output file or an agent's transcript, tailed from an offset while it runs, a foreground shell's output once it ends,
 // and a shell's exact command (shown nowhere else). Raw output reaches the page as text and colours only. Its Stop goes
-// through the orb's own Claude Code (lib/stop-plan.js): a queued TaskStop message, or Esc with its sentence, or why it
-// cannot and what can be stopped instead. Nothing is typed while the orb waits on a menu or a picker, since the keys
-// would answer it, or while words wait unsent in its prompt (sat.prompt), since a message's Enter would send them too
-// and an Esc could go to them (lib/stop-now.js). Stopping the whole orb asks first, then ends Claude Code's whole
-// process tree (taskkill /T) and offers to resume. Teammates' orbs (ctx.mail, P15) show as small windows in a column
+// through the orb's own Claude Code by lib/sat-control.js's rules: a queued TaskStop message, or Esc with its sentence,
+// or why it cannot and what can be stopped instead, and nothing while the orb waits on a menu or holds words unsent in
+// its prompt (sat.prompt); stopping the whole orb asks first, ends Claude Code's whole process tree and offers to
+// resume. ctx.sats gives the remote (lib/remote-helper-routes.js) the same helpers, Stop and newest output, by an open
+// orb's record. Teammates' orbs (ctx.mail, P15) show as small windows in a column
 // while the workspace shows Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start
 // mine; only their public view ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go
 // to what is behind it when its page says so (viewer.through). A helper's viewer is a square of water, resized from its
@@ -16,9 +16,8 @@
 // person's dot colour for its account menu. Every door answers only the window it opened, and nothing it sees is logged.
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const viewerDrag = require('../lib/viewer-drag.js');
-const stopPlan = require('../lib/stop-plan.js');
+const control = require('../lib/sat-control.js');
 const stopNow = require('../lib/stop-now.js');
 const bgOutput = require('../lib/bg-output.js');
 const transcript = require('../lib/transcript-text.js');
@@ -45,28 +44,17 @@ const ESC_TAIL = 512;             // bytes from the end within which an escape n
 const STATUS_READS = 3;           // tries at status.json, at once, while the status part replaces it
 const PEER_MS = 3000;             // how often the teammates' orbs on the screen are matched to the mailbox
 const PEER_WINDOWS = 24;
-const KILL_WAIT_MS = 10000;
 const SENT_KEPT = 5;
 const TEXT_MAX = 600;
-const ESC = '\x1b';
 const SAY = Object.freeze({
   noOrb: 'This window has no orb.',
-  gone: 'That helper is no longer on the map.',
+  gone: control.SAY.gone,
   noSat: 'This window shows no helper.',
-  orbClosed: 'Its orb has closed, so there is nothing more to show.',
+  orbClosed: control.SAY.orbClosed,
   afterEnd: 'The output shows here when the command finishes.',
-  noOutput: 'This helper has not written anything to show yet.',
+  noOutput: control.SAY.noOutput,
   workflow: 'A workflow has no terminal of its own. Each of its agents has one.',
-  asked: 'The orb was asked to stop it. Claude Code reads the message as soon as it can.',
   promptHow: 'Say whether words wait unsent in the orb\'s prompt: true or false.',
-  notRunning: 'Claude Code is not running in this orb, so there was nothing to stop.',
-  stopOrbAsk: 'Stop the whole orb? Claude Code ends, with every agent and shell it started. You can resume the chat after.',
-  stopped: 'The orb stopped, with everything it started. Resume starts it again on the same chat.',
-  stoppedPartly: 'The orb stopped, but Covort could not end every process it started, so some may still be running.',
-  resumed: 'Claude Code is starting again on the same chat.',
-  alreadyRunning: 'Claude Code is already running in this orb.',
-  notResumed: 'Claude Code could not start again in this orb.',
-  notOffered: 'That is not something this helper can stop.',
   noPeer: 'This window shows no teammate\'s orb.',
   onCard: 'Suggest and Start mine are on the orb\'s card.',
   onlyMine: 'Only mine is on for this workspace, so teammates\' orbs are not shown. Choose Everyone to see them.',
@@ -90,8 +78,6 @@ const list = v => (Array.isArray(v) ? v : []);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const fileId = v => (FILE_ID.test(str(v)) ? v : '');
 const colorOr = c => (HEX.test(str(c)) ? c : NO_COLOR);
-const upperFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
-const asSentence = t => { const s = str(t).replace(/\s+/g, ' ').trim(); return s ? upperFirst(/[.?]$/.test(s) ? s : `${s}.`) : ''; };
 const possessive = name => `${name}'s`;
 
 function readJson(file, read = fs.readFileSync) {
@@ -173,15 +159,8 @@ function statusOf(state, rec) {
   return null;
 }
 
-// A helper the status part joined with another goes on under the id it kept, which status.local.alias names
-// (lib/status.js satId).
-function satIn(status, id) {
-  if (!status || !id) return null;
-  const find = want => status.satellites.find(x => isObj(x) && x.id === want) || null;
-  const aliases = isObj(status.local) && isObj(status.local.alias) ? status.local.alias : {};
-  const to = Object.prototype.hasOwnProperty.call(aliases, id) ? aliases[id] : '';
-  return find(id) || (typeof to === 'string' && to ? find(to) : null);
-}
+// A helper the status part joined with another goes on under the id it kept (lib/sat-control.js satIn).
+const satIn = control.satIn;
 
 function satFor(state, caller) {
   const t = targetOf(state, caller);
@@ -205,22 +184,8 @@ function openSat(state, payload, caller) {
   return { ok: true };
 }
 
-function stepOf(step) {
-  const m = /(\d+)\s*of\s*(\d+)/i.exec(str(step));
-  if (!m) return null;
-  const of = Number(m[2]), n = Math.min(Number(m[1]), of);
-  return of > 0 ? { n, of, label: `Step ${n} of ${of}` } : null;
-}
-
 const relFiles = touching => list(isObj(touching) ? touching.files : []).filter(f => typeof f === 'string' && f && !path.isAbsolute(f) && !/^[a-z]:/i.test(f)).slice(0, 30);
 const modelEntry = (state, id) => list(isObj(state.ctx.cfg) ? state.ctx.cfg.models : []).find(m => isObj(m) && m.id === id) || null;
-
-function terminalKind(sat) {
-  if (sat.kind === 'workflow') return 'none';
-  if (sat.kind === 'agent') return 'transcript';
-  if (sat.bg === true) return sat.state === 'running' ? 'live' : 'output';
-  return sat.state === 'running' ? 'after' : 'output';
-}
 
 function viewSat(state, caller) {
   const f = satFor(state, caller);
@@ -230,11 +195,11 @@ function viewSat(state, caller) {
   const orbModel = isObj(status.model) ? status.model : {}, own = HEX.test(str(status.color)) ? status.color.toLowerCase() : '';   // the orb's own glass
   return {
     as: 'sat', id: v.id, kind: v.kind, kindWord: v.kindWord, state: v.state, running: v.running, label: v.label,
-    heading: asSentence(v.say) || v.label, minutes: v.minutes, model: v.model, step: stepOf(sat.step),
+    heading: control.sentence(v.say) || v.label, minutes: v.minutes, model: v.model, step: control.stepOf(sat.step),
     done: list(sat.done).filter(x => typeof x === 'string' && x).slice(-8), touching: relFiles(sat.touching),
     orb: { name: str(status.name) || str(rec.name) || str(orbModel.name), model: str(orbModel.name) },
     color: own || satModel.glassFor(sat, modelEntry(state, str(orbModel.id)), state.ctx.cfg), glow: v.running ? 'working' : v.state === 'failed' ? 'failed' : '',
-    stop: stopNow.previewOf(stopNow.planFor(sat, status, holdsUnsent(state, rec))), terminal: terminalKind(sat),
+    stop: stopNow.previewOf(stopNow.planFor(sat, status, holdsUnsent(state, rec))), terminal: control.terminalKind(sat),
   };
 }
 
@@ -353,12 +318,12 @@ const missingChunk = from => ({ text: '', offset: from, more: false, reset: fals
  * New bytes of a file from an offset, as text: raw output as text and colours only (a character cut in half, or an
  * escape not finished, waits), or a transcript's whole records as terminal lines (a record cut short waits). With no
  * offset, or one past the end of a file that got shorter, the newest READ_MAX bytes. more is true only when the read was
- * capped, so a held-back tail never hurries the page.
+ * capped, so a held-back tail never hurries the page. start is where the read began, and jsonl whether it read records.
  * @param {string} file
  * @param {number|null} from
  * @param {'raw'|'jsonl'|'auto'} form
  * @param {Function} [read] readRange or a stand-in
- * @returns {{text: string, offset: number|null, more: boolean, reset: boolean, missing?: boolean}}
+ * @returns {{text: string, offset: number|null, more: boolean, reset: boolean, missing?: boolean, start?: number, jsonl?: boolean}}
  */
 function readChunk(file, from, form, read = readRange) {
   let size;
@@ -375,7 +340,13 @@ function readChunk(file, from, form, read = readRange) {
     return missingChunk(from);
   }
   const got = jsonl ? jsonlText(buf, jumped && start > 0, buf.length === READ_MAX) : rawText(buf, jumped && start > 0);
-  return { text: got.text, offset: start + got.used, more: end < size, reset };
+  return { text: got.text, offset: start + got.used, more: end < size, reset, start, jsonl };
+}
+
+// The newest part of a helper's Terminal, for ctx.sats (lib/sat-control.js transcriptOf leaves its command out).
+function newestOf(state, rec, status, sat) {
+  const src = sourceOf(state, rec, status, sat);
+  return src.file ? { ...readChunk(src.file, null, src.form, state.d.readRange), live: src.live } : { text: '', live: false, say: src.say };
 }
 
 function terminalOf(state, payload, caller) {
@@ -409,61 +380,13 @@ function promptSaid(state, payload, caller) {
   return { ok: true };
 }
 
-// ---------- Stop ----------
-
-const termOf = rec => (isObj(rec.term) && typeof rec.term.write === 'function' ? rec.term : null);
-
-// The satellite a Stop is for: the window's own, or one its own Stop offered instead (its workflow or agent).
-function stopTarget(f, payload) {
-  const want = isObj(payload) && typeof payload.id === 'string' ? payload.id : '';
-  if (!want || want === f.sat.id) return f.sat;
-  const plan = stopPlan.planStop(f.sat, f.status);
-  const offered = plan.how === 'cannot' && plan.offer.some(o => o.kind !== 'orb' && o.id === want);
-  return offered ? satIn(f.status, want) : null;
-}
+// ---------- Stop (lib/sat-control.js) ----------
 
 function stopSat(state, payload, caller) {
   const f = satFor(state, caller);
   if (f.error) return { error: f.error };
-  const sat = stopTarget(f, payload);
-  if (!sat) return { ok: false, why: SAY.notOffered };
-  const plan = stopNow.planFor(sat, f.status, holdsUnsent(state, f.rec));
-  if (plan.how === 'ask-orb') {
-    // With no Claude Code running there is no one to ask, and the words must not wait for its next start.
-    if (!termOf(f.rec)) return { ok: false, why: SAY.notRunning };
-    const did = state.ctx.typeWhenReady(f.rec, plan.text, { enter: true });
-    return did === 'closed' ? { ok: false, why: SAY.orbClosed } : { ok: true, how: plan.how, did, said: SAY.asked };
-  }
-  if (plan.how === 'interrupt') {
-    const term = termOf(f.rec);
-    if (!term) return { ok: false, why: SAY.notRunning };
-    term.write(ESC);
-    return { ok: true, how: plan.how, said: plan.text };
-  }
-  return { ok: false, how: plan.how, why: plan.text, offer: plan.offer };
-}
-
-/**
- * Ends a process and every process it started, by its tree (taskkill /T /F).
- * @param {number} pid
- * @returns {Promise<{ok: boolean}>}
- */
-function killTree(pid) {
-  return new Promise(resolve => {
-    const root = paths.envGet(process.env, 'SYSTEMROOT');
-    const exe = root ? path.join(root, 'System32', 'taskkill.exe') : 'taskkill';
-    let child = null;
-    const timer = setTimeout(() => { try { if (child) child.kill(); } catch { /* already gone */ } resolve({ ok: false }); }, KILL_WAIT_MS);
-    const done = ok => { clearTimeout(timer); resolve({ ok }); };
-    try {
-      child = spawn(exe, ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-    } catch {
-      done(false);
-      return;
-    }
-    child.on('error', () => done(false));
-    child.on('exit', code => done(code === 0));
-  });
+  const want = isObj(payload) ? payload.id : '';
+  return control.stopSat({ ctx: state.ctx, rec: f.rec, status: f.status, sat: f.sat, unsent: holdsUnsent(state, f.rec), want });
 }
 
 function orbOfWindow(state, caller) {
@@ -473,41 +396,14 @@ function orbOfWindow(state, caller) {
   return rec ? { rec } : { error: SAY.orbClosed };
 }
 
-// The shell's stopTerm takes the terminal from the orb, so the end reads as a stop and never as a failed exit, drops
-// the words waiting for it and tells the page. Its own kill would end only the processes on Claude Code's console, and
-// could end Claude Code before taskkill follows its tree to background shells and agents, so it is handed a stand-in
-// to kill; the real terminal is ended by its tree afterwards (release).
-function detach(state, rec) {
-  rec.term = Object.freeze({ pid: 0, kill() {}, write() {}, resize() {} });
-  state.ctx.stopTerm(rec);
-}
-
-// Lets go of the real terminal once its tree has ended; it also ends whatever is still on its console.
-function release(term) {
-  try { if (typeof term.kill === 'function') term.kill(); } catch { /* it had already ended */ }
-}
-
-// The whole orb: asked first; then the terminal is taken from the orb, Claude Code's whole process tree ends by its
-// pid while that tree can still be followed, and the terminal is let go.
-async function stopOrb(state, payload, caller) {
+function stopOrb(state, payload, caller) {
   const f = orbOfWindow(state, caller);
-  if (f.error) return { error: f.error };
-  const term = termOf(f.rec);
-  if (!term) return { ok: false, why: SAY.notRunning };
-  if (!(isObj(payload) && payload.confirm === true)) return { ok: false, ask: SAY.stopOrbAsk };
-  const pid = Number.isInteger(term.pid) && term.pid > 0 ? term.pid : 0;
-  detach(state, f.rec);
-  let killed = { ok: false };
-  try { killed = pid ? await state.d.killTree(pid) : killed; } catch { killed = { ok: false }; }
-  release(term);
-  return { ok: true, stopped: true, said: isObj(killed) && killed.ok === true ? SAY.stopped : SAY.stoppedPartly, offer: [{ kind: 'resume' }] };
+  return f.error ? { error: f.error } : control.stopOrb({ ctx: state.ctx, rec: f.rec, confirm: isObj(payload) && payload.confirm === true, killTree: state.d.killTree });
 }
 
 function resume(state, caller) {
   const f = orbOfWindow(state, caller);
-  if (f.error) return { error: f.error };
-  if (termOf(f.rec)) return { ok: true, said: SAY.alreadyRunning };
-  return state.ctx.restartTerm(f.rec) ? { ok: true, said: SAY.resumed } : { ok: false, why: SAY.notResumed };
+  return f.error ? { error: f.error } : control.resume({ ctx: state.ctx, rec: f.rec });
 }
 
 // ---------- teammates' orbs: only their public view ----------
@@ -777,11 +673,13 @@ function openDoors(state) {
  */
 function start(ctx, deps) {
   const given = isObj(deps) ? deps : {};
-  const d = { workArea: defaultWorkArea, killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync, readRange,
+  const d = { workArea: defaultWorkArea, killTree: control.killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync, readRange,
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
   const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), drags: new Map(), satSize: null, stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));
   openDoors(state); ctx.unsentIn = rec => isObj(rec) && holdsUnsent(state, rec);   // the model part asks it before /model (MS)
+  ctx.sats = control.createSats({ ctx, live: rec => liveRec(state, rec.key), statusOf: rec => statusOf(state, rec), unsent: rec => holdsUnsent(state, rec),
+    killTree: pid => d.killTree(pid), now: () => d.now(), read: (rec, status, sat) => newestOf(state, rec, status, sat) });
   ctx.bus.on('config', () => syncPeers(state));
   ctx.bus.on('orb-ready', rec => setPrompt(state, rec, { app: isObj(rec) && queuedUnsent(rec) }));
   ctx.bus.on('term-exit', rec => { if (isObj(rec)) state.prompts.delete(rec.key); });
@@ -796,4 +694,4 @@ function start(ctx, deps) {
   return { tick: () => syncPeers(state), stop };
 }
 
-module.exports = { start, killTree, READ_MAX, GAP, EDGE, CARD, FIT, SIZES };
+module.exports = { start, killTree: control.killTree, READ_MAX, GAP, EDGE, CARD, FIT, SIZES };
