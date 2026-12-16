@@ -161,10 +161,12 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/live-panel.js` | Live on screen: when an orb becomes a small panel in a corner while its agent drives the screen. |
 | `lib/mailbox.js` | The mailbox in a workspace's private repo: each computer writes only its own folder and only public keys. |
 | `lib/main-limit.js` | The main orb's usage limit: the account marked out, a switch now or one offered in Needs you, and the line going once a turn stops. |
+| `lib/main-model.js` | The main orb's model: kept in its folder, switched from the chip beside its name by /model typed in, or by a restart on an account that has it. |
 | `lib/main-session.js` | The main orb's Claude Code in a terminal joined to its chat log, its brief and its Plain feed: a message typed at once, or once it is ready. |
 | `lib/main-term.js` | The main orb's one long-running Claude Code in a terminal: words typed as a paste once its session starts, its last output kept, a saved conversation resumed once. |
 | `lib/main-watch.js` | What the main orb's Claude Code is doing, read from its own folder: its state, what it waits for, driving, its session, usage, prompts and answers. |
 | `lib/model-pick.js` | Which model a new orb runs, picked from what each model is good at among the connected ones. |
+| `lib/model-switch.js` | The rules for switching an open orb's model: the menu, typed or restarted, held while it works, confirmed by the meter or "Set model to", and its number and status on the new model. |
 | `lib/needs.js` | The Needs you list, saved to needs.json. |
 | `lib/notes.js` | Saved notes in the private repo, one file per note, as docs/notes-format.md describes. |
 | `lib/open-glass.js` | An open orb's look: dark glass with a thin edge and a soft glow in its own colour, the glow moving with a voice, and its state as a chip in the head row. |
@@ -239,6 +241,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/72-context.js` | Settings, Context: the doors that list what every orb is told, read a file in parts, and open it or its folder, for the settings page only. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
+| `parts/77-model.js` | An open orb's model switched from its chip: the doors orb.models and orb.switchModel, the switch held, typed, confirmed or restarted, and the orb's records following it. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
 | `parts/82-computer.js` | Computer use: every orb's Claude Code gets the computer server, its calls run as that orb, and Stop halts them. |
 | `parts/85-home.js` | The Covort home's doors: its state, bringing the main orb or a sub orb forward, Settings at a section, and Home. |
@@ -252,6 +255,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/hub-needs.js` | The main orb's Needs you tab: its lines and buttons, an answer typed in place, Approve's wake, the count on the tab and the Live bar's words. |
 | `web/hub-term.js` | The main orb's Terminal tab, its real Claude Code drawn over the hub doors, its keys, and the rules for which tab shows. |
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
+| `web/orb-model.js` | The model chip after an orb's name, and the main orb's, with its menu of models in their own colours. |
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away, and a page too old to reload itself is reloaded once, when nobody can be typing in it. |
 | `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
@@ -299,6 +303,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/copy.test.js` | Every string the app shows keeps the copy rule. |
 | `test/doctor.test.js` | The start gate and npm run doctor. |
 | `test/fake-claude.test.js` | The fake Claude Code: its hooks, tool calls, files and terminal titles. |
+| `test/fake-claude-model.test.js` | The fake Claude Code's /model: it moves to the model, says Set model to, and runs its status line on it. |
 | `test/feed-keeper.test.js` | The Plain feed kept by the status part: sent to the page, its summaries written, and the same after a restart. |
 | `test/feed-words.test.js` | The Plain feed's words: steps in the past, labels, summaries and the measurement line. |
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
@@ -324,8 +329,10 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/live-panel.test.js` | Live on screen. |
 | `test/mailbox-suggest.test.js` | The mailbox and suggestions between teammates. |
 | `test/main-limit.test.js` | The main orb's usage limit, with the same words as before. |
+| `test/main-model.test.js` | The main orb's model on a stand-in session: typed, held, confirmed, given up, a restart, kept in its folder and followed. |
 | `test/main-orb-limit.test.js` | The main orb's account and usage limit: the line in Needs you, a switch, and going on where it left off. |
 | `test/main-orb-logic.test.js` | The main orb's chat, the messages waiting for its Claude Code, its brief and model picking, without Electron. |
+| `test/main-orb-model.test.js` | The main orb's model chip behind hub.js: /model typed in, held while it works, confirmed, kept for its next start, and a restart on another account. |
 | `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
 | `test/main-orb-part.test.js` | The main orb in the shell. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat: the phone's message goes in at once. |
@@ -339,6 +346,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/main-term.test.js` | The main orb's terminal: words typed as a paste with Enter, keys, size and the output kept, on a fake terminal. |
 | `test/main-watch-turn-end.test.js` | How the main orb's watch ends a turn: a person's Esc, a long quiet turn, and an answer that reaches the transcript late. |
 | `test/main-watch.test.js` | What the main orb is doing, read from its hook lines, its transcript, session.json and meter.json. |
+| `test/model-part.test.js` | An open orb's model switched from its chip on a fake ctx: typed, held, confirmed, given up, restarted on an account that has it, fresh after a lost chat, and followed. |
+| `test/model-switch.test.js` | The rules for switching an open orb's model: the menu, typed or restarted, held, the words typed, what confirms it, and the status on the new model. |
 | `test/needs.test.js` | The Needs you list. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-identity.test.js` | The palette measured in OKLab, the lowest free colour and number, and which prompts are too vague to name an orb. |
@@ -347,6 +356,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/orb-look.test.js` | An orb's title, and the look of each state on its outline. |
 | `test/open-glass.test.js` | An open orb's edge and glow in its own colour, the glow's breath and voice, its state chip and its head row's name. |
 | `test/orb-account-page.test.js` | The open orb's account pill and menu on a made-up page: the doors asked, a switch, and the menu closed. |
+| `test/orb-model-page.test.js` | The model chip and its menu on a made-up page: the doors asked, a pick, the model event, keys, and the menu closed. |
 | `test/orb-resize.test.js` | An open orb resized from a corner and from its menu, and its size remembered. |
 | `test/orb-size.test.js` | An open orb's corner drag and size items, with a made-up window. |
 | `test/no-secrets.test.js` | No keys, tokens, emails or real ids in any tracked file. |
@@ -433,6 +443,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `smoke/steps/32-words.js` | The talk key moves the orb's water by sound, and pasted text moves nothing. |
 | `smoke/steps/36-viewer.js` | The viewer window and its Stop. |
 | `smoke/steps/40-accounts.js` | Accounts on made-up sign-in slots. |
+| `smoke/steps/42-model.js` | An orb's model switched from its chip: /model typed into the running fake, confirmed, and the orb's records following it. |
 | `smoke/steps/45-overlap.js` | Two orbs on one file: the second is held. |
 | `smoke/steps/50-peer.js` | A teammate's orbs through a made-up workspace repo. |
 | `smoke/steps/60-phone.js` | The phone's routes, paired as the installed app pairs. |
@@ -454,6 +465,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/term-sample.js` | Made-up terminal screens the phone's Terminal tab draws: a sub orb's, the main orb's and a wide one. |
 | `tools/render/feed-sample.js` | A made-up Plain feed the screens draw: a long history, a plan at 4 of 7, a workflow, an agent done and a question. |
 | `tools/render/hub-sample.js` | Made-up lines, a Plain feed mid-turn and terminal screens for the main orb's render screen. |
+| `tools/render/model-shots.js` | The model chip's pictures for the orb and hub screens: the chip, its menu, a held, a pending and a done switch, and the smallest glass. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and its Context group, the phone, computer use's Approve lines and the listening look. |
 | `tools/render/screens/computer.js` | The main orb with computer use's Approve lines: a send in Outlook with its recipient and message, Enter in a chat, and a spend. |
 | `tools/render/screens/context.js` | Settings, Context at 900, 600 and 520 px from a made-up computer, a file open with a key hidden, and a long file on its second part. |

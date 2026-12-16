@@ -720,6 +720,7 @@ async function handleLine(ctx, line) {
   if (cmd === '/exit' || cmd === '/quit') return close(ctx, 0, 'prompt_input_exit');
   if (cmd === '/clear') return clearSession(ctx);
   if (cmd === '/compact') return compactSession(ctx);
+  if (/^\/model \S+$/.test(cmd)) { ctx.model = modelInfo(cmd.slice(7)); say(ctx, `Set model to ${ctx.model.id}`); return playStatusline(ctx, { notes: [] }); }
   await runTurn(ctx, line);
   return startTasks(ctx);
 }

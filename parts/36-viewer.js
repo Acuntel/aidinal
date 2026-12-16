@@ -781,7 +781,7 @@ function start(ctx, deps) {
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
   const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), drags: new Map(), satSize: null, stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));
-  openDoors(state);
+  openDoors(state); ctx.unsentIn = rec => isObj(rec) && holdsUnsent(state, rec);   // the model part asks it before /model (MS)
   ctx.bus.on('config', () => syncPeers(state));
   ctx.bus.on('orb-ready', rec => setPrompt(state, rec, { app: isObj(rec) && queuedUnsent(rec) }));
   ctx.bus.on('term-exit', rec => { if (isObj(rec)) state.prompts.delete(rec.key); });

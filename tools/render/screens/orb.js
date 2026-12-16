@@ -7,6 +7,8 @@
 //   orb-small.png  small round orbs idle, working, done, waiting on you and listening, each in its own colour
 //   picker.png     the Covort home's water drops
 //   mock.png       Brady's voice-orb-mock.html as his own code draws it, to set beside the others
+//   orb-model-*.png the model chip after the open orb's name, its menu, a held and a pending switch, the switch done, and
+//                  the menu in the smallest open glass (tools/render/model-shots.js, MS 2026-12-16)
 // It also checks the small orbs' glow just past their line, the open orb's edge and glow in its own colour, the corner
 // drag (sent at most once a frame, the terminal refitted to the new size), the home under reduced motion, and that the
 // kit refuses whatever would put a native window on screen.
@@ -420,6 +422,7 @@ module.exports = async function orb(kit) {
   const open = await openOrb(kit);
   if (open.loopStopsAtRest < 0) kit.fail('The open orb kept drawing after everything was still.');
   const rect = await rectOrb(kit);
+  const model = await require('../model-shots.js').orbShots(kit, { open: OPEN, slot: OPEN_OWN.slot, number: OPEN_OWN.number, color: PALETTE[OPEN_OWN.slot], ownOf, OWN_SCRIPT });
   const small = await smallOrbs(kit), pick = await picker(kit), still = await pickerStill(kit), drawn = await mock(kit);
-  return { bench: numbers, open, rect, small, picker: pick, reducedMotion: still, mock: drawn, lockdown: await lockdown(kit) };
+  return { bench: numbers, open, rect, model, small, picker: pick, reducedMotion: still, mock: drawn, lockdown: await lockdown(kit) };
 };

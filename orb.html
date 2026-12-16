@@ -213,11 +213,12 @@
 <script src="/web/satellites.js"></script>
 <script src="/web/viewer.js"></script>
 <script src="/web/orb-account.js"></script>
+<script src="/web/orb-model.js"></script>
 <script>
-const T = '__TOKEN__', Q = new URLSearchParams(location.search), ID = Q.get('id'), shell = window.aidinal;
+const T = '__TOKEN__', Q = new URLSearchParams(location.search), shell = window.aidinal;
 const $ = s => document.querySelector(s), blob = $('#blob'), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-let M = null, models = [], index = 0, isOpen = false, press = null, term = null, fit = null, state = 'idle', topic = '', hint = '';
-let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false;
+let ID = Q.get('id'), M = null, models = [], index = 0, isOpen = false, press = null, term = null, fit = null, state = 'idle', topic = '', hint = '';
+let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false, waitLine = '';   // waitLine: a held model switch's sentence
 let live = null;   // while its agent drives the screen, the orb is the Live on screen panel: { tool }
 if (Q.has('test')) document.body.classList.add('test');
 const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -262,8 +263,8 @@ function openGlow() {
   const s = OPEN.styleOf(OPEN.glowOf({ look: LOOKS.lookOf(state, listening), seconds: phase, paused: still(), voice: heard.k, swell: heard.swell })), h = $('#halo');
   h.style.opacity = s.opacity; h.style.setProperty('--far', s.far);
 }
-// The name and the title stay whole: Plain and Terminal take a row of their own when the title does not fit beside them.
-function fitHead() { const t = $('#otitle'); document.body.classList.remove('crowded'); if (pane && !pane.narrow) document.body.classList.toggle('crowded', t.scrollWidth > t.clientWidth + 1); }
+// The name, its model chip and the title stay whole: Plain and Terminal take a row of their own when they do not fit beside them.
+function fitHead() { const t = $('#otitle'), l = $('.lead'); document.body.classList.remove('crowded'); if (pane && !pane.narrow) document.body.classList.toggle('crowded', t.scrollWidth > t.clientWidth + 1 || l.scrollWidth > l.clientWidth + 1); }
 function draw() {
   if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
   if (pane) { openGlow(); satLayer.style.transform = ''; return; }
@@ -355,17 +356,17 @@ function nameTag() {
   const own = OPEN.headOf({ model: M, number: NUM }).name, quiet = isOpen && shownView === 'plain', tag = LOOKS.tagOf({ status: orbStatus, topic: topic || own, model: M, state, listening, quiet }), line = $('#state');
   if (shell && shell.title) shell.title(tag.window);
   $('#title').textContent = tag.title; line.textContent = tag.line; $('.tag span').title = tag.full; document.body.dataset.look = LOOKS.lookOf(state, listening);
+  const chip = OPEN.chipFor(state, listening, quiet), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');   // Plain names no working or done
   const head = OPEN.headOf({ model: M, number: NUM, title: tag.title });   // the head row: "Fable 2", then the title when it says more
-  $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();
+  $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();   // after the state chip, which takes room too
   blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
-  const chip = OPEN.chipFor(state, listening, quiet), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');   // Plain names no working or done
 }
 function paintTag() {
   if (!M) return;
   document.body.classList.remove('working', 'done', 'waiting'); if (state !== 'idle') document.body.classList.add(state);
   nameTag();
-  if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
+  if (isOpen) say(listening ? letGo() : waitLine || hint, listening || waitLine ? 'on' : '');
 }
 // A state word comes from the hooks or the status (setState). Only opening the orb or its result puts a finished one out
 // (opened): a tap that opens it, the double tap that opens its mock, or the result opened from the Needs list ('seen').
@@ -474,7 +475,7 @@ function makeTerm() {
 const ENDED = '\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n';
 // What waits unsent in Claude Code's prompt, told to the viewer part so a helper's Stop never sends it (web/viewer.js).
 let prompt = null;
-const promptGot = input => { prompt = VIEWER.promptTold(prompt, input === null || started ? input : '', orbStatus, p => call('sat.prompt', p)); };
+const promptGot = input => { prompt = VIEWER.promptTold(prompt, input === null || started ? input : '', orbStatus, p => { call('sat.prompt', p); MODEL.prompt(p.unsent); }); };
 if (shell && shell.onTermData) {
   // What comes for the terminal is only written into it. The shell writes lines of its own there too (asking for Enter,
   // or saying words were dropped), so output never counts as a start: the shell names each start (onStarted).
@@ -518,7 +519,7 @@ async function openedByShell() {
 }
 // Folding turns the square back into the round drop.
 async function foldOrb() {
-  if (!isOpen) return; isOpen = false; document.body.classList.add('small'); document.body.classList.remove('narrow'); sizeWater(SMALL);
+  if (!isOpen) return; isOpen = false; MODEL.close(); document.body.classList.add('small'); document.body.classList.remove('narrow'); sizeWater(SMALL);
   if (shell) await shell.mode('small'); nudge(.05); layoutSats(); paintTag(); drawPlain();
 }
 // The window the shell opened has reached the page once its glass is as wide as the mode door said, or after 250 ms.
@@ -725,6 +726,16 @@ const ACCOUNT = window.AidinalOrbAccount.createAccount({ doc: document, call, vi
   changed: () => { $('#meter').textContent = meterOf(P.view(orbStatus, meter)); if (isOpen) drawPlain(); } });
 if (shell && shell.on) shell.on('account', () => ACCOUNT.load());
 
+/* ---------- the model: the chip after its name and its menu (web/orb-model.js). A switch is the model part's to make; the
+   page follows it in place, keeping its colour, its terminal and its chat ---------- */
+function remodel(p) {
+  waitLine = String(p.heldSay || ''); const i = models.findIndex(m => m.id === p.id); if (i < 0 || !M) return;
+  const was = ID; ID = p.id; index = i; M = { ...models[i], rgb: M.rgb }; NUM = Number(p.number) || NUM;
+  $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do'; nameTag(); if (was !== ID) ACCOUNT.load();
+}
+const MODEL = window.AidinalOrbModel.createModelChip({ doc: document, call, after: $('#full'), host: blob, tell, changed: remodel, unsent: () => Boolean(prompt && prompt.unsent), beforeOpen: () => ACCOUNT.close(), painted: fitHead });
+if (shell && shell.on) shell.on('model', MODEL.model);
+
 /* ---------- Live on screen: the shell's layout event makes the orb a panel in a corner while its agent drives the
    screen, and gives it back its own mode after. The panel is drawn once; a status changes only its words, so its Stop
    is never pulled from under a press, and its glass moves in the orb's own water loop. Stop presses Esc in the orb. ---------- */
@@ -742,7 +753,7 @@ function paintLive() {
 function onLayout(p) {
   if (p && typeof p === 'object' && p.mode === 'live') {
     live = { tool: typeof p.tool === 'string' ? p.tool : '', waiting: p.waiting === true };
-    ACCOUNT.close(); document.body.classList.add('live'); paintLive(); run();
+    ACCOUNT.close(); MODEL.close(); document.body.classList.add('live'); paintLive(); run();
     if (shell) shell.through(false);
     return;
   }
@@ -774,7 +785,7 @@ if (shell && shell.on) shell.on('live-wait', p => { if (!live) return; live = { 
   $('#full').textContent = M.name; $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do';
   blob.setAttribute('aria-label', M.full + '. Tap to open it, hold to talk, drag to move.');
   const newest = [s.status, orbStatus].filter(x => x && typeof x === 'object').sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
-  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys(); ACCOUNT.load();
+  hint = hintText(); onStatus(newest || null); paintTag(); loadKeys(); ACCOUNT.load(); MODEL.show({ id: M.id, short: M.name, color: M.color }); MODEL.load();
   if (shell && shell.pin) paintPin(await shell.pin());
   if (Q.has('open')) openOrb();
 })();

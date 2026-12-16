@@ -11,8 +11,7 @@
 // paste; for a prompt too long to show, or one Claude Code would run as a command, it types nothing and gives the orb a
 // pass to send that prompt once (go-ahead.json once, spent at the orb's next prompt, whose turn may then write past the
 // other orb until it ends: go-ahead.json turn); a prompt holding a character no one can see gets Open orb in its place.
-// Suggest types only into another of the person's own orbs that is open. A usage limit P13's account line already
-// tells of gets no failed line of its own.
+// Suggest types only into your own other open orbs. A usage limit an account line already tells of gets no failed line.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -27,7 +26,7 @@ const contextBlock = require('../lib/context-block.js');
 const needsLib = require('../lib/needs.js');
 const gates = require('../lib/hook-prewrite.js');
 const doors = require('../lib/doors.js');
-const orbName = require('../lib/orb-name.js');
+const orbName = require('../lib/orb-name.js'), { followStatus } = require('../lib/model-switch.js');
 const feedKeeper = require('../lib/feed-keeper.js');   // each orb's Plain feed, folded with every line this part folds
 
 const FILES = Object.freeze({ events: 'events.jsonl', status: 'status.json', context: 'context.txt', needs: 'needs.json', shells: 'shells' });
@@ -544,6 +543,7 @@ function writeOthers(state, t, facts) {
 function beatOrb(state, rec) {
   const t = state.trackers.get(rec && rec.key) || openTracker(state, rec);
   if (!t) return '';
+  t.status = followStatus(t.status, rec, list(state.ctx.cfg && state.ctx.cfg.models));   // a model switched from its chip (parts/77-model.js)
   const now = Date.now();
   try {
     foldNew(state, t, now);
