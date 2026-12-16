@@ -82,7 +82,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
 | `computer-mcp.js` | Computer use's MCP server, as an orb's Claude Code starts it over stdio; lib/computer-mcp.js does the work. |
 | `orb.html` | One orb in its own colour: a small round orb of water at rest, and opened, a square of dark glass with a thin edge and a soft glow in that colour around Plain (a feed of what you asked and what it did) and the real terminal, its state as a chip, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
-| `hub.html` | The main orb's page: Needs you and the chat on dark glass with a thick orange edge and glow, a square that becomes a rectangle when a corner is dragged, its size remembered. |
+| `hub.html` | The main orb's page: its tabs Needs you, Plain and Terminal on dark glass with a thick orange edge and glow, a square that becomes a rectangle when a corner is dragged, its size remembered. |
 | `app.html` | The Covort home: the main orb first, the running orbs as sub orbs, Settings and its sections, and Start a new orb with every model as a water drop. |
 | `viewer.html` | The read-only viewer: a helper's Plain and Terminal in a square of glass edged and lit in its orb's colour that a corner drag makes a rectangle, a teammate's small round orb with its owner's name and its card, and Suggest. |
 | `settings.html` | The settings page and the Commands list. |
@@ -244,6 +244,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 |---|---|
 | `web/` | Scripts and files the pages load. |
 | `web/context-page.js` | Settings, Context, drawn from data: each group of files, and a file opened in place with Open in editor and Show in folder. |
+| `web/hub-needs.js` | The main orb's Needs you tab: its lines and buttons, an answer typed in place, Approve's wake, the count on the tab and the Live bar's words. |
+| `web/hub-term.js` | The main orb's Terminal tab, its real Claude Code drawn over the hub doors, its keys, and the rules for which tab shows. |
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away. |
@@ -302,8 +304,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/hook-main-brief.test.js` | The main orb's brief printed by the hook when it changed and again after compact, resume or clear, never to a sub orb, and a bad brief told without blocking the prompt. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
-| `test/hub-page.test.js` | The main orb's page draws its chat in order. |
-| `test/hub-screen-page.test.js` | The main orb's page when it drives the screen, read as text: Approve's wake and the driving bar with Stop. |
+| `test/hub-page.test.js` | The main orb's page: its three tabs, a box per tab, words that go in at once, Plain's whole answers and Earlier, and its look. |
+| `test/hub-screen-page.test.js` | The main orb's Needs you list and its Live bar: Approve's wake, the count on the tab, and See it and Stop. |
+| `test/hub-term-page.test.js` | The main orb's Terminal tab and its tab rules, drawn by a stand-in xterm over stand-in doors. |
 | `test/launch.hub-fake.js` | Loads hub.js under plain Node for launch.test.js. |
 | `test/launch.spawn-check.js` | Runs one program in a real terminal for launch.test.js. |
 | `test/launch.test.js` | How an orb and the main orb start. |
@@ -421,11 +424,12 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
 | `tools/render/feed-sample.js` | A made-up Plain feed the screens draw: a long history, a plan at 4 of 7, a workflow, an agent done and a question. |
+| `tools/render/hub-sample.js` | Made-up lines, a Plain feed mid-turn and terminal screens for the main orb's render screen. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and its Context group, the phone, computer use's Approve lines and the listening look. |
 | `tools/render/screens/computer.js` | The main orb with computer use's Approve lines: a send in Outlook with its recipient and message, Enter in a chat, and a spend. |
 | `tools/render/screens/context.js` | Settings, Context at 900, 600 and 520 px from a made-up computer, a file open with a key hidden, and a long file on its second part. |
 | `tools/render/screens/home.js` | The Covort home at 1180 by 720 and 760 by 520, busy and quiet, every door it calls, and the main orb's Home button. |
-| `tools/render/screens/hub.js` | The main orb in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
+| `tools/render/screens/hub.js` | The main orb on each tab, at its smallest and wide, in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
