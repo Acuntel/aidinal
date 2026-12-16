@@ -48,9 +48,11 @@ function lineOf(fields, i) {
 function stateOf(lines) {
   const needs = lines.map(lineOf);
   return {
-    v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space: 'personal', view: 'mine', spaces: [{ id: 'personal', label: 'Personal' }],
-    busy: false, paused: false, queued: 0, needs, needsCount: needs.length, chat: [], glow: 'needs',
+    v: 2, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space: 'personal', view: 'mine', spaces: [{ id: 'personal', label: 'Personal' }],
+    busy: false, paused: false, queued: 0, needs, needsCount: needs.length, glow: 'needs',
     look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' }, talkKey: 'Alt', account: 'Main', orbs: [],
+    // The Approve lines are in Needs you, the tab these pictures open on (hub.json's tab).
+    tab: 'needs', waiting: '', term: { running: true, ready: true, startedAt: NOW - 60000, ended: 0, pending: 0, stuck: false, refused: '' }, feedAt: 0,
   };
 }
 const VIEWS = Object.freeze([

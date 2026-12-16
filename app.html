@@ -262,7 +262,7 @@ const setText = (el, text) => { if (el.textContent !== text) el.textContent = te
 const setLabel = (el, text) => { if (el.getAttribute('aria-label') !== text) el.setAttribute('aria-label', text); };
 function paintMain() {
   const m = H.main;
-  setText($('#mainName'), m.name); setText($('#mainSay'), m.say); setText($('#mainStatus'), m.status); $('#mainStatus').hidden = m.needsCount > 0; setText($('#mainGo'), m.button);
+  setText($('#mainName'), m.name); setText($('#mainSay'), m.say); setText($('#mainStatus'), m.status); $('#mainStatus').hidden = m.needsCount > 0 && !m.waiting; setText($('#mainGo'), m.button);
   setText($('#needsCount'), String(m.needsCount)); $('#needsCount').classList.toggle('zero', !m.needsCount);
   setLabel($('#mainOrb'), `${m.name}. ${m.status} ${m.button}.`);
   drops.main.glow = m.glow;                    // the glow is the state only; the rim (CSS) is what marks the main orb

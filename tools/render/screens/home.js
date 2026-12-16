@@ -12,6 +12,7 @@
 //                    over the entries
 //   home-key.png     at 1180 by 720 with nothing in Needs you while the main orb's terminal waits for a key: its card
 //                    says "Waiting for a key in its terminal." and has no working glow
+//   home-key-needs.png the same with two lines in Needs you: the line still shows, beside the count
 //   home-working.png at 760 by 520 with nothing in Needs you while the main orb works: its card says so, beside its drop
 //   main-orb.png     the main orb's window: named Main orb, with its Home button and its edge in the same orange
 // Every home view fails if the lead column runs into the entries, if a sub row is cut with no fade, or if fewer than
@@ -50,6 +51,8 @@ const SIX = Object.freeze({ ...BUSY, orbs: [...BUSY.orbs,
 // Nothing in Needs you, so the card's own line shows: the main orb's terminal waiting for a key (its work stops there),
 // and the main orb at work.
 const KEY = Object.freeze({ ...BUSY, main: { needsCount: 0, busy: true, open: true, waiting: 'keys', running: true } });
+// A key wait stops its work, so its line shows beside the count of lines in Needs you too.
+const KEY_NEEDS = Object.freeze({ ...BUSY, main: { needsCount: 2, busy: true, open: true, waiting: 'keys', running: true } });
 const WORKING = Object.freeze({ ...BUSY, main: { needsCount: 0, busy: true, open: true, waiting: '', running: true } });
 // What each view is: its file, size and state. press: every door is pressed once and focus is checked over a refresh.
 const VIEWS = Object.freeze([
@@ -60,6 +63,7 @@ const VIEWS = Object.freeze([
   { file: 'home-short.png', width: 1000, height: 520, facts: BUSY },
   { file: 'home-six-short.png', width: 1000, height: 520, facts: SIX },
   { file: 'home-key.png', width: 1180, height: 720, facts: KEY },
+  { file: 'home-key-needs.png', width: 1180, height: 720, facts: KEY_NEEDS },
   { file: 'home-working.png', width: 760, height: 520, facts: WORKING },
 ]);
 const ORANGE = Object.freeze([255, 138, 31]);
@@ -190,6 +194,7 @@ function judgeCard(kit, file, seen, main) {
   const card = home.mainCard(main);
   if (seen.status !== card.status) kit.fail(`${file}: the main orb's card says ${JSON.stringify(seen.status)}, not ${JSON.stringify(card.status)}.`);
   if (!card.needsCount && !seen.statusShown) kit.fail(`${file}: the main orb's card hides its line ${JSON.stringify(card.status)} with nothing in Needs you.`);
+  if (card.waiting && !seen.statusShown) kit.fail(`${file}: the main orb's terminal waits for a key and its card hides ${JSON.stringify(card.status)}.`);
   const [sx, , sw] = seen.statusBox, [rx, , rw] = seen.rowBox;
   if (seen.statusShown && (sx < rx - 1 || sx + sw > rx + rw + 1)) kit.fail(`${file}: the main orb's line runs past its row (${seen.statusBox} in ${seen.rowBox}).`);
   const [r, g, , a] = seen.ring, lit = a > 12 && g > r;

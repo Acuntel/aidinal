@@ -155,8 +155,11 @@ test('a change the shell hears tells the home once per turn to read its state ag
   ctx.bus.emit('status', {});
   await turn();
   assert.equal(sent.length, 2);
+  ctx.bus.emit('main-orb');
+  await turn();
+  assert.equal(sent.length, 3, 'the main orb starting or stopping work, or waiting for a key, is a change too');
   ctx.bus.emit('quit');
   ctx.bus.emit('status', {});
   await turn();
-  assert.equal(sent.length, 2, 'nothing is sent after quit');
+  assert.equal(sent.length, 3, 'nothing is sent after quit');
 });

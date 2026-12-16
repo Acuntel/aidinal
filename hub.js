@@ -41,6 +41,7 @@ const COMMAND = /^[a-z][a-z-]{0,30}$/;
 const SPACE = /^[a-z0-9-]{1,40}$/;
 const VIEWS = Object.freeze(['everyone', 'mine']);
 const COMPUTER_KEY = 'hub';                               // the main orb's key in computer use (parts/82-computer.js HUB_KEY)
+const LINKS = '/vendor/@xterm/addon-web-links';           // the terminal's link addon, served by parts/35-views.js
 const BRIEF = Object.freeze({ owner: 300, orbs: 1100, peers: 600, usage: 200 });
 const SAY = Object.freeze({
   gate: 'The main orb cannot start Claude Code right now.',
@@ -89,7 +90,9 @@ module.exports = function startHub(S) {
   const chat = hubChat.createChat({ file: keepFile(S), onProblem: line => tellOnce(S, line) });
   if (chat.problem) tellOnce(S, chat.problem);
   // ranOn is the account its Claude Code last started on; told and feedTold hold the page's next event.
-  const hub = { win: null, ranOn: null, briefs: [], commands: {}, told: false, feedTold: false, needsHeard: false, size: null, resizing: null };
+  // asked: ctx.hub.start() was called, which alone starts its Claude Code in the self-check; mainSeen: what the bus last
+  // heard of it (main-orb).
+  const hub = { win: null, ranOn: null, briefs: [], commands: {}, told: false, feedTold: false, needsHeard: false, size: null, resizing: null, asked: false, mainSeen: '' };
 
   // ---------- what the shell knows now ----------
   const config = () => (isObj(S.config) ? S.config : {});
@@ -241,11 +244,18 @@ module.exports = function startHub(S) {
   const mainDir = launch.mainOrbDir(S.dataDir);
   const session = createMainSession({
     dir: mainDir, chat, spec: specFor, pty: () => S.pty, model: { id: own.id, name: own.name }, space: () => spaceNow(), onProblem: line => problem(line),
-    send: (name, payload) => sendPage(name, payload), changed, told: () => told(), feedChanged: () => feedTold(), onLimit: () => limited(),
+    send: (name, payload) => sendPage(name, payload), changed, told: () => { told(); mainChanged(); }, feedChanged: () => feedTold(), onLimit: () => limited(),
     onStop: () => limitOver(), onDriving: () => comeBack(), beforeSay: () => writeBrief(), exists: f => callSafe(() => fs.existsSync(f), false),
   });
   if (session.carried) tellOnce(S, session.carried);
   const writeBrief = () => session.writeBrief(callSafe(() => brief(), ''));
+  // The bus hears main-orb when it starts or stops working, waiting for a key or running, so the home says so at once.
+  function mainChanged() {
+    const f = session.facts(), seen = `${f.busy}|${f.waiting}|${session.termState().running}`;
+    if (seen === hub.mainSeen) return;
+    hub.mainSeen = seen;
+    if (isObj(S.bus) && typeof S.bus.emit === 'function') callSafe(() => S.bus.emit('main-orb'));
+  }
   // A hidden main orb comes back, without taking the keyboard, when it starts to drive the screen.
   function comeBack() {
     if (live() && !SMOKE && typeof hub.win.isVisible === 'function' && !hub.win.isVisible()) callSafe(() => hub.win.showInactive());
@@ -476,6 +486,13 @@ module.exports = function startHub(S) {
     told();
     return r;
   }
+  // The page's start. In the self-check Claude Code starts only through ctx.hub.start(); until then the page's size is kept.
+  function pageStart(p) {
+    const g = gridOf(p);
+    if (!SMOKE || hub.asked) return start(g || {});
+    if (g) session.resize(g.cols, g.rows);
+    return { ok: true, started: false };
+  }
   function move(p) {
     const q = isObj(p) ? p : {};
     if (![q.dx, q.dy].every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= MOVE_MAX)) return { error: SAY.numbers };
@@ -568,7 +585,7 @@ module.exports = function startHub(S) {
       busy: f.busy, driving: f.driving, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length,
       glow: needs.length ? 'needs' : f.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
       orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, number: o.number, state: o.state })),
-      tab: tabNow(), waiting: f.waiting, term: session.termState(), feedAt: session.feedAt(),
+      tab: tabNow(), waiting: f.waiting, term: session.termState(), feedAt: session.feedAt(), links: LINKS,
     };
   }
   function state() {
@@ -616,7 +633,7 @@ module.exports = function startHub(S) {
   door('hub.say', p => say(isObj(p) ? p.text : '', { from: 'person' }));
   door('hub.feed', () => session.feed());
   door('hub.tab', p => setTab(p));
-  door('hub.term.start', p => start(gridOf(p) || {}));
+  door('hub.term.start', p => pageStart(p));
   door('hub.term.write', p => (keysOf(p) ? session.write(keysOf(p)) : { error: SAY.keys }));
   door('hub.term.resize', p => { const g = gridOf(p); return g ? session.resize(g.cols, g.rows) : { error: SAY.grid }; });
   door('hub.term.replay', () => session.replay());
@@ -648,7 +665,7 @@ module.exports = function startHub(S) {
   return {
     show, window: () => hub.win, page: () => fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), look, brief: () => brief(), act, account: () => chat.meta().account,
     state, say, chat: limit => chat.list(limit), tell: (name, words) => tell(name, words), doing: space => doingFor(space),
-    start: () => start(), feed: () => session.feed(), termTap: () => session.tap(),
+    start: () => { hub.asked = true; return start(); }, feed: () => session.feed(), termTap: () => session.tap(),
     addBrief(fn) { if (typeof fn !== 'function') throw new Error('A brief section must come from a function.'); hub.briefs = [...hub.briefs, fn]; },
     addCommand(name, fn) {
       if (typeof name !== 'string' || !COMMAND.test(name) || typeof fn !== 'function') throw new Error('A command needs a short lowercase name and a function.');

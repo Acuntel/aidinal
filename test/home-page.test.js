@@ -31,6 +31,10 @@ test('the main orb comes first: its own drop, its name, its Needs you count and 
   assert.match(script(APP), /call\('home\.state'\)/);
 });
 
+test('the main orb\'s card says its terminal waits for a key even with lines in Needs you; its other words yield to the count', () => {
+  assert.match(script(APP), /\$\('#mainStatus'\)\.hidden = m\.needsCount > 0 && !m\.waiting;/);
+});
+
 test('sub orbs come forward through home.orb, and the model grid is Start a new orb', () => {
   assert.match(script(APP), /call\('home\.orb', \{ key/);
   assert.match(APP, /<h2[^>]*id="newHead"[^>]*>Start a new orb<\/h2>/);

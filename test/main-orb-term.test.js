@@ -118,6 +118,20 @@ test('nothing is typed while it waits for a key, a picker or a sign-in, and the 
   assert.equal(m.cc.text(), '');
 });
 
+test('the bus hears main-orb when it starts or stops working or waiting for a key, so the home says so at once', t => {
+  const m = readyMain(t);
+  const heard = () => m.rec.emitted.filter(e => e[0] === 'main-orb').length;
+  const before = heard();
+  m.cc.lines({ t: Date.now(), e: 'prompt', task: 'Go' }, { t: Date.now() + 1, e: 'notify', kind: 'permission_prompt' });
+  m.cc.beat();
+  assert.equal(heard(), before + 1, 'working and waiting for a key, said once');
+  m.cc.beat();
+  assert.equal(heard(), before + 1, 'nothing new, nothing said');
+  m.cc.lines({ t: Date.now(), e: 'stop' });
+  m.cc.beat();
+  assert.equal(heard(), before + 2);
+});
+
 test('Stop sends one Esc and calls computer.stop for the main orb; with nothing running it says so', async t => {
   const stops = [];
   const m = readyMain(t, { ctx: { computer: { stop: key => stops.push(key), pending: () => 0, port: () => 0 } } });
@@ -257,6 +271,36 @@ test('ctx.hub.termTap is read-only: the replay, then data, started and exit', t 
   assert.deepEqual(heard.map(h => h[0]), ['started', 'data', 'exit']);
   assert.deepEqual(heard[2][1], { code: 2 });
   assert.equal(tap.replay().data, 'hello');
+});
+
+test('ctx.hub.termTap carries the terminal\'s size, so a phone draws it at its own width, and says a new one', async t => {
+  const m = startMain(t, { shown: false });
+  const tap = m.hub.termTap();
+  const sizes = [];
+  tap.on('resize', g => sizes.push(g));
+  m.hub.start();
+  await hubDoor(m.S, 'hub.term.resize', { cols: 96, rows: 28 });
+  assert.deepEqual(tap.replay().grid, { cols: 96, rows: 28 });
+  assert.deepEqual(sizes.at(-1), { cols: 96, rows: 28 });
+  assert.throws(() => tap.on('write', () => {}), /hears data, started, exit or resize/);
+});
+
+test('in the self-check the page\'s start only keeps its size, and Claude Code starts through ctx.hub.start() alone', async t => {
+  const prev = process.env.AIDINAL_SMOKE_CLAUDE_CONFIG;
+  process.env.AIDINAL_SMOKE_CLAUDE_CONFIG = require('./fixtures/main-orb/stand-ins').tempDir(t);
+  t.after(() => { if (prev === undefined) delete process.env.AIDINAL_SMOKE_CLAUDE_CONFIG; else process.env.AIDINAL_SMOKE_CLAUDE_CONFIG = prev; });
+  const m = startMain(t, { ctx: { SMOKE: true } });
+  assert.deepEqual(await hubDoor(m.S, 'hub.term.start', { cols: 90, rows: 30 }), { ok: true, started: false });
+  assert.equal(m.pty.spawned.length, 0, 'the page never starts Claude Code in the self-check');
+  m.hub.start();
+  assert.deepEqual(m.pty.last().size, { cols: 90, rows: 30 }, 'it starts at the size the page gave');
+  assert.equal((await hubDoor(m.S, 'hub.term.start', { cols: 100, rows: 30 })).ok, true);
+  assert.deepEqual(m.pty.last().size, { cols: 100, rows: 30 }, 'once started, the page\'s start resizes it');
+});
+
+test('hub.state names where the terminal\'s link addon is served, as an orb\'s views.state does', async t => {
+  const m = startMain(t);
+  assert.equal((await hubDoor(m.S, 'hub.state')).links, '/vendor/@xterm/addon-web-links');
 });
 
 test('what the main orb is on goes only where its message was written: that workspace\'s mailbox and orbs, and personal orbs', async t => {

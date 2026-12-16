@@ -14,7 +14,8 @@ const home = require('../lib/home');
 const HOME_KINDS = Object.freeze(['picker']);
 const HUB_KINDS = Object.freeze(['hub']);
 const SETTINGS_KINDS = Object.freeze(['picker', 'hub']);
-const CHANGES = Object.freeze(['status', 'orb-open', 'orb-closed', 'config', 'models']);
+// main-orb: hub.js says the main orb started or stopped working, waiting for a key or running.
+const CHANGES = Object.freeze(['status', 'orb-open', 'orb-closed', 'config', 'models', 'main-orb']);
 const SAY = Object.freeze({
   noMain: 'The main orb is not running, so it cannot open.',
   noOrb: 'That orb is no longer open.',
