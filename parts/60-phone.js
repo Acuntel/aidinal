@@ -9,6 +9,8 @@
 // shown, ending in a QR code of the phone page's address and a six-digit pairing code; phone.json keeps only hashes.
 // While the page is off, the card reads `tailscale status` only; while it is on, the publishing above reads it.
 // ctx.asks (lib/asks.js) is the asks waiting for Approve in <data>/guard-asks, which the phone shows and answers.
+// Each open orb's terminal output is tapped from the part's start (lib/term-taps.js, read-only), so the phone's
+// Terminal tab can show what an orb said before the phone looked.
 // In the self-check nothing listens until ctx.phone.listen is called, and Tailscale is never asked.
 const path = require('path');
 const phoneAuth = require('../lib/phone-auth');
@@ -18,6 +20,7 @@ const connect = require('../lib/phone-connect');
 const settingsModel = require('../lib/settings-model');
 const { lastSeenText } = require('../lib/phone-view');
 const { createPhoneServer, readPhone, writePhone, SAY: SERVER_SAY } = require('../lib/phone-server');
+const { createTermTaps } = require('../lib/term-taps');
 
 const RECHECK_MS = 5 * 60 * 1000;          // while the page is not published, Tailscale is asked again this often
 const SETTLED_MS = 30 * 60 * 1000;         // and once it is, now and then in case its name or the serve config changed
@@ -70,7 +73,7 @@ function serverOf(state) {
   if (state.server) return state.server;
   state.server = createPhoneServer({
     ctx: state.ctx, file: state.file, now: state.d.now, dnsName: () => state.dns, httpsPort: () => phoneConfig(state.ctx).httpsPort,
-    report: line => problem(state, line),
+    report: line => problem(state, line), taps: state.taps,
   });
   return state.server;
 }
@@ -250,6 +253,7 @@ function start(ctx, deps = {}) {
   const state = {
     ctx, d, file: path.join(ctx.dataDir, 'phone.json'), server: null, listenedFor: null, dns: '', url: '', setup: null, code: null,
     tailnet: null, lookedAt: 0, looking: false, toldSettings: '', timer: null, queue: Promise.resolve(), stopped: false, said: new Set(),
+    taps: createTermTaps({ bus: ctx.bus, now: d.now, report: line => problem({ ctx }, line) }),
   };
   ctx.asks = asksLib.createAsks({ dir: path.join(ctx.dataDir, asksLib.ASK_DIR), now: d.now });
   ctx.asks.sweep();
@@ -265,7 +269,7 @@ function start(ctx, deps = {}) {
   });
   settingsModel.of(ctx).addSection({ id: 'phone', title: 'Phone', group: 'devices', order: 80, say: SAY.section, rows: () => rows(state) });
   ctx.bus.on('config', () => { follow(state); });
-  ctx.bus.on('quit', () => { state.stopped = true; schedule(state, 0); close(state); });
+  ctx.bus.on('quit', () => { state.stopped = true; schedule(state, 0); close(state); state.taps.close(); });
   follow(state);
   return ctx.phone;
 }
