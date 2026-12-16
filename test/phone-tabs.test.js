@@ -12,23 +12,37 @@ const { bootPage } = require('./fixtures/phone/fake-page');
 
 const all = out => Object.values(out).join('\n');
 
-test('the main orb\'s row leads its chat and opens its Plain and Terminal; with no main orb there is none', () => {
+const visible = html => html.replace(/\saria-label="[^"]*"/g, '');   // screen-reader labels may still say the state
+
+test('the home leads the main orb with Plain and Terminal right there, on the tab used last; with no main orb there is none', () => {
   const out = page.render(deepFreeze(onlineUi(madeUpState())));
-  assert.match(out.chat, /^<section class="chat" aria-label="The main orb"><button type="button" class="main-open" data-act="main" aria-label="Open the main orb's Plain and Terminal">/);
-  assert.match(out.chat, /<span class="main-name">Main orb<\/span><span class="main-go">Plain and Terminal/);
-  assert.match(out.chat, /<div aria-live="polite"><p class="msg you">You: Is Brady on the room scan\?/, 'the messages are still read out as they come');
+  assert.match(out.chat, /^<section class="chat main-card" aria-label="The main orb"><button type="button" class="main-open" data-act="main"/);
+  assert.match(out.chat, /role="tablist"[^>]*><button type="button" role="tab" id="home-tab-plain" class="tab" data-act="main-tab" data-tab="plain" aria-selected="true"/);
+  assert.match(out.chat, /Is Brady on the room scan\?/, 'Plain shows what was said');
+  assert.match(page.render(deepFreeze(onlineUi(madeUpState(), { tab: 'term' }))).chat, /<div class="term-slot" data-term="main"><\/div>/);
   const none = page.render(deepFreeze(onlineUi(madeUpState({ hub: null })))).chat;
-  assert.doesNotMatch(none, /main-open/);
+  assert.doesNotMatch(none, /main-open|role="tablist"/);
   assert.match(none, /The main orb is not running\./);
 });
 
-test('MO5\'s words: a message before Claude Code started goes in as soon as it has, and a busy main orb is working', () => {
+test('MO5\'s words: a message before Claude Code started goes in as soon as it has; a busy main orb shows its drop, and no word says it works', () => {
   const s = madeUpState({ hub: { busy: true, chat: [{ id: 1, who: 'phone', text: 'Check the tax table.', at: 1, queued: true }] } });
   const out = page.render(deepFreeze(onlineUi(s)));
-  assert.match(out.chat, /You: Check the tax table\. <small class="queued">Goes in as soon as the main orb has started\.<\/small>/);
-  assert.match(out.chat, /The main orb is working\./);
+  assert.match(out.chat, /Check the tax table\./);
+  assert.match(out.chat, /<p class="main-note" role="status">Goes in as soon as the main orb has started\.<\/p>/);
+  assert.match(out.chat, /data-drop-slot="main"/);
+  assert.doesNotMatch(visible(all(out)), /is working|It is done|Working\.|Finished/);
   assert.doesNotMatch(all(out), /waits? for its turn|waiting for its turn/i);
   assert.doesNotMatch(JSON.stringify(page.WORDS), /waits? for its turn|waiting for its turn/i);
+});
+
+test('the main orb waiting for a key on the computer says so in place of the home\'s box, and a refused start is said under it', () => {
+  const s = madeUpState({ hub: { busy: false, chat: [], waiting: 'keys' } });
+  const out = page.render(deepFreeze(onlineUi(s)));
+  assert.match(out.composer, /The main orb is waiting for a key on the computer, so press it there\./);
+  assert.doesNotMatch(out.composer, /id="say-text"/);
+  const said = page.render(deepFreeze(onlineUi(madeUpState(), { say: { error: '', busy: false, said: 'It did not start. Your message goes in once the main orb starts.' } }))).composer;
+  assert.match(said, /<p class="say-error muted" role="status">It did not start\. Your message goes in once the main orb starts\.<\/p>/);
 });
 
 test('your own orb\'s sheet and the main orb\'s draw their tabs through the page; a teammate\'s has none', () => {
@@ -66,39 +80,85 @@ function termKit() {
 
 const flushAll = async b => { for (let i = 0; i < 3; i++) await b.flush(); };
 
+const orbStreams = b => b.streams.filter(s => s.url.includes('/orb/'));
+
 test('in a page: the main orb\'s sheet asks its feed on Plain, opens its terminal on Terminal, and stops both when it closes', async () => {
   const kit = termKit();
   const b = bootPage({ doc: kit.doc, win: kit.win });
   await flushAll(b);
   b.pending('/api/phone/state')[0].answer(200, madeUpState());
   await flushAll(b);
+  const feed = b.pending('/api/phone/orb/main/feed');
+  assert.equal(feed.length, 1, 'the home\'s Plain asks the main orb\'s feed at once');
   b.tap({ act: 'main' });
   await flushAll(b);
   assert.deepEqual(b.p.ui.sheet, { kind: 'main', id: 'main', title: 'Main orb', tab: 'plain' });
-  const feed = b.pending('/api/phone/orb/main/feed');
-  assert.equal(feed.length, 1, 'Plain asks the main orb\'s feed');
+  assert.equal(b.pending('/api/phone/orb/main/feed').length, 1, 'the sheet\'s Plain shares that look');
   feed[0].answer(200, { v: 1, orb: 'main', items: [{ id: 'e1', t: 2, k: 'end', dot: 'ok', text: 'Tax now rounds half up.', meta: '' }],
     earlier: [{ who: 'you', text: 'What changed this morning?' }] });
   await flushAll(b);
   assert.match(b.parts.sheet.innerHTML, /What changed this morning\?/);
   assert.match(b.parts.sheet.innerHTML, /Tax now rounds half up\./);
+  assert.match(b.parts.chat.innerHTML, /Tax now rounds half up\./, 'and the home under it has it too');
   b.tap({ act: 'tab', tab: 'term' });
   await flushAll(b);
   assert.equal(b.p.ui.sheet.tab, 'term');
-  assert.deepEqual(b.streams.filter(s => s.url.includes('/orb/')).map(s => s.url), ['/api/phone/orb/main/term'], 'Terminal opens the main orb\'s stream');
+  assert.deepEqual(orbStreams(b).map(s => s.url), ['/api/phone/orb/main/term'], 'Terminal opens the main orb\'s stream');
   assert.equal(kit.terms[0].opts.disableStdin, true);
   b.advance(10000);
   await flushAll(b);
   assert.equal(b.pending('/api/phone/orb/main/feed').length, 0, 'on Terminal the feed is not asked again');
   b.tap({ act: 'close' });
   await flushAll(b);
-  const term = b.streams.find(s => s.url === '/api/phone/orb/main/term');
-  assert.equal(term.closed, true, 'the terminal stream closes with the sheet');
-  assert.equal(kit.terms[0].disposed, true);
+  assert.equal(b.p.ui.tab, 'term', 'the home is on the tab used last');
+  assert.deepEqual([orbStreams(b).length, orbStreams(b)[0].closed, kit.terms[0].disposed], [1, false, undefined], 'so the main orb\'s terminal stays, now in the home');
   b.tap({ act: 'orb', orb: '0' });
   await flushAll(b);
   assert.equal(b.p.ui.sheet.tab, 'term', 'the next sheet opens on the tab used last');
-  assert.deepEqual(b.streams.filter(s => s.url.includes('/orb/')).map(s => s.url).slice(-1), ['/api/phone/orb/o1/term']);
+  assert.deepEqual(orbStreams(b).map(s => [s.url, s.closed]), [['/api/phone/orb/main/term', true], ['/api/phone/orb/o1/term', false]], 'one terminal at a time: the sheet\'s');
+  b.tap({ act: 'close' });
+  await flushAll(b);
+  assert.deepEqual(orbStreams(b).slice(1).map(s => [s.url, s.closed]), [['/api/phone/orb/o1/term', true], ['/api/phone/orb/main/term', false]], 'closed, the home\'s comes back');
+});
+
+test('in a page: the home\'s own tabs switch the main orb between Plain and Terminal, remember the choice, and never touch a sheet', async () => {
+  const kit = termKit();
+  const kept = new Map();
+  const b = bootPage({ doc: kit.doc, win: { ...kit.win, localStorage: { getItem: k => kept.get(k) || null, setItem: (k, v) => kept.set(k, v) } } });
+  await flushAll(b);
+  b.pending('/api/phone/state')[0].answer(200, madeUpState());
+  await flushAll(b);
+  b.tap({ act: 'main-tab', tab: 'term' });
+  await flushAll(b);
+  assert.deepEqual([b.p.ui.tab, b.p.ui.sheet, kept.get('aidinal-phone-tab')], ['term', null, 'term']);
+  assert.match(b.parts.chat.innerHTML, /data-tab="term" aria-selected="true"/);
+  assert.deepEqual(orbStreams(b).map(s => s.url), ['/api/phone/orb/main/term'], 'the home\'s Terminal is the main orb\'s live terminal');
+  b.hide();
+  await flushAll(b);
+  assert.equal(orbStreams(b)[0].closed, true, 'a hidden page streams nothing');
+  b.show();
+  await flushAll(b);
+  b.pending('/api/phone/state').forEach(c => c.answer(200, madeUpState()));
+  await flushAll(b);
+  assert.deepEqual(orbStreams(b).map(s => s.closed), [true, false], 'seen again, it opens again');
+  const asked = b.fetches.filter(c => c.url === '/api/phone/orb/main/feed').length;
+  b.tap({ act: 'main-tab', tab: 'plain' });
+  await flushAll(b);
+  assert.equal(orbStreams(b)[1].closed, true);
+  assert.equal(b.fetches.filter(c => c.url === '/api/phone/orb/main/feed').length, asked + 1, 'Plain asks the feed');
+});
+
+test('in a page: a web link in an answer opens in a page of its own; anything else opens nothing', async () => {
+  const opened = [];
+  const b = bootPage({ win: { open: (...args) => { opened.push(args); return null; } } });
+  await flushAll(b);
+  b.pending('/api/phone/state')[0].answer(200, madeUpState());
+  await flushAll(b);
+  const link = href => ({ closest: sel => (sel === '[data-link]' ? { dataset: { link: href } } : null) });
+  b.click(link('https://example.com/estimate'));
+  b.click(link('javascript:alert(1)'));
+  b.click(link('estimate.html'));
+  assert.deepEqual(opened, [['https://example.com/estimate', '_blank', 'noopener,noreferrer']]);
 });
 
 test('in a page: a message from the main orb\'s sheet before Claude Code started says it goes in as soon as it has', async () => {

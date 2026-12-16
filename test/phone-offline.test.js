@@ -36,7 +36,7 @@ const UNREAD = 'Covort could not read the list of paired phones just now, so try
 const EXCLUSIVE = 0x10000000;               // libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing, as a program holding it does
 const FRAME_MS = 1000 / 60;
 const SHELL = ['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js',
-  '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/x/xterm.js', '/x/xterm.css'];
+  '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/x/xterm.js', '/x/xterm.css'];
 
 // ---------- what the phone says (lib/phone-view.js) ----------
 
@@ -101,6 +101,20 @@ test('the worker serves the shell cache first and sends every /api request to th
   assert.equal(sw.kindOf({ method: 'GET', url: 'https://example.com/phone', mode: 'navigate' }, ORIGIN), 'pass', 'other sites');
   assert.equal(sw.kindOf({ method: 'GET', url: 'not a url' }, ORIGIN), 'pass');
   assert.equal(sw.shellKey(req('/x/water.js?v=3')), '/x/water.js');
+});
+
+test('a page too old to reload itself is known by the mark it lacks: only a GET to /api from a page, without the mark', () => {
+  const marked = { get: name => (name === sw.PAGE_HEADER ? view.PAGE_HEADERS[sw.PAGE_HEADER] : null) };
+  const bare = { get: () => null };
+  assert.deepEqual(Object.keys(view.PAGE_HEADERS), [sw.PAGE_HEADER], 'the page and the worker name the same mark');
+  assert.equal(sw.fromOldPage(req('/api/phone/state', { headers: bare }), ORIGIN), true, 'an old page\'s look at the state');
+  assert.equal(sw.fromOldPage(req('/api/phone/state', { headers: marked }), ORIGIN), false, 'a page that reloads itself says so');
+  assert.equal(sw.fromOldPage(req('/api/phone/orb/main/feed', { headers: bare }), ORIGIN), true);
+  for (const r of [req('/api/phone/state', { headers: bare, mode: 'navigate' }), req('/api/phone/events', { headers: bare }), req('/phone.js', { headers: bare }),
+    req('/api/phone/say', { method: 'POST', headers: bare }), { method: 'GET', url: 'https://example.com/api/phone/state', headers: bare }, req('/api/phone/state')]) {
+    assert.equal(sw.fromOldPage(r, ORIGIN), false, `${r.method} ${r.url} ${r.mode}`);
+  }
+  assert.equal(sw.NUDGE_MOST, 4, 'one worker reloads at most four old pages, so nothing can loop');
 });
 
 test('a new worker drops the old shells and keeps its own; the listener writes the version in', () => {

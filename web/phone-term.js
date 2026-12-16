@@ -3,9 +3,12 @@
 // orb's terminal stream (/api/phone/orb/<id or main>/term): the replay of its last output, then each piece, a start that
 // empties it, an exit, a new size and an orb that closed. It is drawn at the orb's own columns and rows, so Claude Code's
 // screen lands where it should, and fitted to the phone's width by font size, down to 9 px (smaller does not read on a
-// phone), with sideways scroll only past that. xterm follows the newest line unless the person scrolled up. Nothing typed here reaches the orb: input is
-// off and the hidden text box never takes the keyboard; the phone types through its message box only. A stream that
-// cannot open says so in a sentence and is tried again, 5 s later, then longer. In a page this is window.AidinalPhoneTerm.
+// phone), with sideways scroll only past that. It fills the height between its tabs and the message box: when that
+// room holds more rows than the orb's own, it draws more, so its newest lines sit at the foot of the room; never fewer.
+// It fits again when the phone turns, the keyboard opens (the visual viewport) or its box changes size. xterm follows
+// the newest line unless the person scrolled up. Nothing typed here reaches the orb: input is off and the hidden text
+// box never takes the keyboard; the phone types through its message box only. A stream that cannot open says so in a
+// sentence and is tried again, 5 s later, then longer. In a page this is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -20,6 +23,9 @@
   // px; min is the smallest that still reads on a phone; room keeps a little off the edge
   const SIZE = Object.freeze({ min: 9, max: 13, start: 9, step: 0.25, room: 0.98 });
   const GRID = Object.freeze({ cols: 80, rows: 24, most: 1000 });
+  const ROW_GUESS = 1.25;                  // a row's height for each px of font size, until xterm's screen can be measured
+  const BAR_PX = 6;                        // the sideways bar's room, when the terminal scrolls sideways
+  const FOLLOW_PX = 12;                    // this close to the foot still follows the newest line
   const SCROLLBACK = 2000;
   const RETRY_MS = 5000, RETRY_MOST_MS = 30000;
   const CLOSED = 2;                        // EventSource.CLOSED: the browser will not try again by itself
@@ -51,6 +57,19 @@
     const fits = Math.floor((x.width * SIZE.room) / x.cols / x.ratio / SIZE.step) * SIZE.step;
     const size = Math.min(SIZE.max, Math.max(SIZE.min, fits));
     return { size, scroll: x.cols * x.ratio * size > x.width };
+  }
+
+  /**
+   * The rows the phone's terminal draws: the orb's own at least, so Claude Code's screen lands where it should, and more
+   * when the room is taller, so the terminal fills it.
+   * @param {{height?: number, rowPx?: number, rows?: number}} o height: the room in px; rowPx: one row's height
+   * @returns {number}
+   */
+  function rowsFor(o) {
+    const x = isObj(o) ? o : {};
+    const rows = cell(x.rows) || GRID.rows;
+    if (!(isNum(x.height) && x.height > 0 && isNum(x.rowPx) && x.rowPx > 0)) return rows;
+    return Math.min(GRID.most, Math.max(rows, Math.floor(x.height / x.rowPx)));
   }
 
   /** The terminal stream of an orb, or of the main orb. */
@@ -107,40 +126,88 @@
     box.tabIndex = -1;
   }
 
+  // The box's room inside its padding, in CSS px.
+  function roomOf(win, box) {
+    const cs = typeof win.getComputedStyle === 'function' ? win.getComputedStyle(box) : null;
+    const px = k => (cs ? parseFloat(cs[k]) || 0 : 0);
+    return { width: (Number(box.clientWidth) || 0) - px('paddingLeft') - px('paddingRight'), height: (Number(box.clientHeight) || 0) - px('paddingTop') - px('paddingBottom') };
+  }
+
+  // One row's height: xterm's screen over its rows once it is drawn, else a guess from the font size.
+  function rowPxOf(screenEl, term, size) {
+    const shown = screenEl && typeof screenEl.querySelector === 'function' ? screenEl.querySelector('.xterm-screen') : null;
+    const h = shown && typeof shown.getBoundingClientRect === 'function' ? shown.getBoundingClientRect().height : 0;
+    return h > 0 && cell(term.rows) ? h / term.rows : size * ROW_GUESS;
+  }
+
+  // Calls fit when the room may have changed: the phone turned, the keyboard opened (the visual viewport) or the box
+  // changed size. Gives the function that stops listening.
+  function watchRoom(win, box, fit) {
+    const vv = isObj(win.visualViewport) && typeof win.visualViewport.addEventListener === 'function' ? win.visualViewport : null;
+    const seen = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => fit()) : null;
+    win.addEventListener('resize', fit);
+    if (vv) vv.addEventListener('resize', fit);
+    if (seen) seen.observe(box);
+    return () => {
+      win.removeEventListener('resize', fit);
+      if (vv) vv.removeEventListener('resize', fit);
+      if (seen) seen.disconnect();
+    };
+  }
+
   /**
-   * A terminal view for one orb's sheet: the element to put in the sheet's slot, fitted when it goes there.
+   * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
    * @param {{win: Window, doc: Document, orb: string, main?: boolean}} o orb is the orb's id, or 'main'
-   * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => void, stop: () => void}}
+   * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, stop: () => void}}
    */
   function createTermView(o) {
     if (!isObj(o) || !isObj(o.win) || !isObj(o.doc) || typeof o.doc.createElement !== 'function') throw new Error('The terminal view needs the page it is drawn in.');
     const { win, doc } = o;
     const main = o.main === true;
     const p = parts(doc, main);
-    const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, stopped: false, fails: 0, timer: 0, ratio: 0 };
+    const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0 };
     const say = text => { p.note.textContent = text; p.note.hidden = !text; };
 
+    function size(rows) {
+      if (v.shown.cols === v.grid.cols && v.shown.rows === rows) return;
+      v.shown = { cols: v.grid.cols, rows };
+      v.term.resize(v.grid.cols, rows);
+    }
+
+    // A room that holds fewer rows than the orb's scrolls: it follows the newest line unless the person scrolled up.
+    const keepUp = () => { if (v.follow && p.box.scrollHeight > p.box.clientHeight) p.box.scrollTop = p.box.scrollHeight; };
+
+    // The orb's columns fitted to the width by font size, and its rows or more to fill the room. False while the view is
+    // not on the page. A new font size is measured again a frame later, once xterm has drawn it.
     function fit() {
-      if (!v.term) return;
-      const cs = typeof win.getComputedStyle === 'function' ? win.getComputedStyle(p.box) : null;
-      const pad = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0;
-      const width = (Number(p.box.clientWidth) || 0) - pad;
-      if (width <= 0) return;   // not on the page yet
+      if (!v.term || v.stopped) return false;
+      const room = roomOf(win, p.box);
+      if (room.width <= 0) return false;
       v.ratio = v.ratio || ratioOf(doc);
-      const f = fontFor({ width, cols: v.grid.cols, ratio: v.ratio });
-      if (v.term.options.fontSize !== f.size) v.term.options.fontSize = f.size;
+      const f = fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
+      const changed = v.term.options.fontSize !== f.size;
+      if (changed) v.term.options.fontSize = f.size;
       p.el.classList.toggle('scrolls', f.scroll);
+      size(rowsFor({ height: room.height - (f.scroll ? BAR_PX : 0), rowPx: rowPxOf(p.screen, v.term, f.size), rows: v.grid.rows }));
+      keepUp();
+      if (changed && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => fit());
+      return true;
     }
 
     function setGrid(cols, rows) {
       v.grid = cell(cols) && cell(rows) ? { cols, rows } : { cols: GRID.cols, rows: GRID.rows };
-      v.term.resize(v.grid.cols, v.grid.rows);
-      fit();
+      if (!fit()) size(v.grid.rows);
     }
 
     const HANDLERS = {
-      replay: x => { v.fails = 0; v.term.reset(); setGrid(x.cols, x.rows); if (str(x.data)) v.term.write(x.data); say(x.running === true ? '' : main ? WORDS.mainNotRunning : WORDS.notRunning); },
-      data: x => { if (str(x.d)) v.term.write(x.d); },
+      replay: x => {
+        v.fails = 0; v.term.reset(); v.shown = { cols: 0, rows: 0 };
+        setGrid(x.cols, x.rows);
+        if (str(x.data)) v.term.write(x.data);
+        keepUp();
+        say(x.running === true ? '' : main ? WORDS.mainNotRunning : WORDS.notRunning);
+      },
+      data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
       started: () => { v.term.reset(); say(''); },
       exit: () => say(main ? WORDS.mainEnded : WORDS.ended),
       resize: x => { if (cell(x.cols) && cell(x.rows)) setGrid(x.cols, x.rows); },
@@ -172,14 +239,15 @@
       v.term = new win.Terminal({ fontFamily: 'Consolas, monospace', fontSize: SIZE.start, lineHeight: 1.12, cols: v.grid.cols, rows: v.grid.rows, scrollback: SCROLLBACK,
         disableStdin: true, cursorBlink: false, cursorInactiveStyle: 'none', allowTransparency: true, theme: { ...THEME },
         linkHandler: { activate: () => {}, allowNonHttpProtocols: false } });
+      v.shown = { ...v.grid };
       v.term.open(p.screen);
       readOnly(p.screen);
       fit();
       connect();
     }
 
-    const onResize = () => fit();
-    win.addEventListener('resize', onResize);
+    if (typeof p.box.addEventListener === 'function') p.box.addEventListener('scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
+    const unwatch = watchRoom(win, p.box, fit);
     loadXterm(win, doc).then(start, () => start(false));
     return {
       el: p.el,
@@ -196,10 +264,9 @@
         if (v.events) v.events.close();
         if (v.term) v.term.dispose();
         p.el.remove();
-        win.removeEventListener('resize', onResize);
+        unwatch();
       },
     };
   }
-
-  return Object.freeze({ fontFor, termUrl, createTermView, WORDS, SIZE });
+  return Object.freeze({ fontFor, rowsFor, termUrl, createTermView, WORDS, SIZE });
 }));

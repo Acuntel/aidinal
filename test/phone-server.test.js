@@ -70,7 +70,7 @@ test('each route on the list answers, the shell files without a cookie and every
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const shell = ['/phone', '/phone.js', '/phone-sw.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/x/copy.js', '/web/plain.js',
-    '/web/phone-sheet.js', '/web/phone-term.js', '/x/xterm.js', '/x/xterm.css'];
+    '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/x/xterm.js', '/x/xterm.css'];
   for (const at of shell) {
     const r = await ask(port, { path: at });
     assert.equal(r.status, 200, `${at} answered ${r.status}`);
@@ -530,7 +530,7 @@ test('the mock route serves only a finished line\'s page and the files beside it
   const { cookie } = await pairPhone(ctx, port, now);
   const s = (await ask(port, { path: '/api/phone/state', cookie })).json;
   assert.deepEqual(s.needs.filter(l => l.mock).map(l => l.id), [ids.shop], 'only the finished line whose page is in the work folder offers it');
-  assert.equal(s.needs.find(l => l.id === ids.shop).text, 'Finished. The mock is ready.');
+  assert.equal(s.needs.find(l => l.id === ids.shop).text, 'The mock is ready to open.');
   assert.equal((await ask(port, { path: `/api/phone/mock/${ids.shop}` })).status, 401, 'opening a mock takes a paired phone');
   const start = await ask(port, { path: `/api/phone/mock/${ids.shop}`, cookie });
   assert.equal(start.status, 302);
@@ -605,7 +605,8 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline handlers');
   assert.doesNotMatch(html, /javascript:/i);
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
-  assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/phone.js']);
+  assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js',
+    '/web/phone-update.js', '/phone.js']);
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const r = await ask(port, { path: '/phone' });
@@ -632,7 +633,7 @@ test('web/phone.js exports a pure render(state) that runs under Node with no win
   assert.deepEqual(out, page.render(ui), 'the same state gives the same page');
   const all = Object.values(out).join('\n');
   for (const shown of ['Updates', 'Restomo', 'Estimates', 'Owner report', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
-    'Finished. The mock is ready.', 'Open mock', 'From Brady', 'Yes', 'No', 'Reword', 'Answer this question on the computer.', 'Keep it', 'You: Is Brady on the room scan?',
+    'The mock is ready to open.', 'Open mock', 'From Brady', 'Yes', 'No', 'Reword', 'Answer this question on the computer.', 'Keep it', 'Is Brady on the room scan?',
     'Yes. He is on step 2 of 6.', 'Message the main orb']) {
     assert.ok(all.includes(shown), `the page shows ${shown}`);
   }
@@ -664,12 +665,15 @@ test('each orb shows its count under its name, and its label says the whole sent
   assert.match(quiet, /aria-label="Notes\. Done\. 2 agents and 1 shell done\."/);
 });
 
-test('the page has no pulsing dot: the main orb at work is a still dot beside its words', () => {
+test('the page has no pulsing dot and no status words: the main orb at work is its drop of water at the foot of its Plain', () => {
   const html = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
   assert.doesNotMatch(html, /@keyframes|animation\s*:/, 'nothing on the page pulses');
   const chat = page.render(deepFreeze(onlineUi(madeUpState({ hub: { busy: true, chat: [] } })))).chat;
-  assert.match(chat, /<p class="muted working"><i class="dot" aria-hidden="true"><\/i>The main orb is working\.<\/p>/);
-  assert.doesNotMatch(chat, /dots/);
+  assert.match(chat, /<span class="drop-slot" data-drop-slot="main" data-color="#ff8a1f"/);
+  assert.doesNotMatch(chat.replace(/\saria-label="[^"]*"/g, ''), /is working|It is done|Finished|dots/);
+  const lines = madeUpState({ lines: [{ id: 'f1', kind: 'finished', orb: 'o3', orbName: 'Calendar', text: 'Calendar is done.', detail: 'Built the sync button.', buttons: [], data: {} },
+    { id: 'f2', kind: 'finished', orb: 'o1', orbName: 'Estimates', text: 'Estimates is done.', detail: '', buttons: [], data: {} }], mockable: new Set() }).needs;
+  assert.deepEqual(lines.map(l => l.text), ['Built the sync button.', 'Open it on the computer to see what it did.'], 'a finished line says what it did, never that it finished');
 });
 
 test('every box and switch on the page is 16 px or more, so an iPhone does not zoom in when one is tapped', () => {

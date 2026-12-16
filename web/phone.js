@@ -1,14 +1,17 @@
-// The phone page (phone.html): your orbs with their counts, the space switch, Needs you, and the main orb's chat.
+// The phone page (phone.html): your orbs with their counts, the space switch, Needs you, and the main orb.
 // render(ui) is pure: it turns the state from /api/phone/state and what the person has open into HTML strings, one per
 // part of the page, with every word escaped and the words a model wrote put through the copy rules. An ask waiting for
 // Approve leads Needs you with exactly what will run, never changed, and Approve only where the phone may approve it;
 // its Approve wakes a moment after it first shows, so a tap meant for the line above never lands on it. An orb of your
 // own takes a message from its sheet as its next prompt. A line the phone cannot answer says to answer it on the
-// computer. Your own orb's sheet and the main orb's (its row above the chat) have two tabs, Plain and Terminal
-// (web/phone-sheet.js draws the sheets; web/phone-term.js is the live, read-only terminal). boot() runs only in a page:
-// it registers the service worker, keeps the state fresh through the event stream, keeps an open sheet's feed and
-// terminal live, answers taps, draws the water drops and says Offline, with when Covort was last seen, whenever the
-// computer cannot be reached. In a page this is window.AidinalPhone; Node loads it with require, for tests.
+// computer. The main orb leads with its own Plain and Terminal tabs right on the home (web/phone-main.js), its box at the
+// foot of the page; tapping its name opens it full screen. Your own orb's sheet and the main orb's have the same two
+// tabs (web/phone-sheet.js draws the sheets; web/phone-term.js is the live, read-only terminal). Nothing says an orb is
+// working: its drop of water jiggles at the foot of its Plain. boot() runs only in a page: it registers the service
+// worker and reloads for a new shell when no words would be lost (web/phone-update.js), keeps the state fresh through
+// the event stream, keeps the Plain or terminal that shows live, answers taps, draws the water and says Offline, with
+// when Covort was last seen, whenever the computer cannot be reached. In a page this is window.AidinalPhone; Node loads
+// it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -17,20 +20,22 @@
     copy: need('AidinalCopy', '../lib/copy.js'), view: need('AidinalPhoneView', '../lib/phone-view.js'),
     plainModel: need('AidinalPlainModel', '../lib/plain-model.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js'),
     sheetPage: need('AidinalPhoneSheet', './phone-sheet.js'), termPage: need('AidinalPhoneTerm', './phone-term.js'),
+    mainPage: need('AidinalPhoneMain', './phone-main.js'), updatePage: need('AidinalPhoneUpdate', './phone-update.js'),
   };
-  if (!deps.copy || !deps.view || !deps.sheetPage) throw new Error('The phone page needs /x/copy.js, /x/phone-view.js and /web/phone-sheet.js, so load them first.');
+  if (!deps.copy || !deps.view || !deps.sheetPage || !deps.mainPage) {
+    throw new Error('The phone page needs /x/copy.js, /x/phone-view.js, /web/phone-sheet.js and /web/phone-main.js, so load them first.');
+  }
   const api = build(deps);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhone = api;
   if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { copy, view: phoneView, plainModel, feedPage, sheetPage, termPage } = deps;
+  const { copy, view: phoneView, plainModel, feedPage, sheetPage, termPage, mainPage, updatePage } = deps;
   const SHEET = sheetPage.WORDS;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
   const PARTS = Object.freeze(['head', 'net', 'pair', 'orbs', 'needs', 'chat', 'composer', 'sheet']);
-  const CHAT_SHOWN = 8;
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const COLOR = /^#[0-9a-f]{6}$/i;
   const MUTED = '#8fa59a';
@@ -38,8 +43,7 @@
     title: 'Updates', space: 'Space', needs: 'Needs you', none: 'Nothing needs you right now.', noOrbs: 'No orbs are open in this space.',
     answer: 'Answer', yes: 'Yes', no: 'No', reword: 'Reword', dismiss: 'Dismiss', openMock: 'Open mock', send: 'Send', cancel: 'Cancel', close: 'Close',
     answerHint: 'Type or dictate your answer', rewordHint: 'Change the words, then send them', yourAnswer: 'Your answer', yourWords: 'Your words',
-    composer: 'Message the main orb', you: 'You', queued: SHEET.queued, busy: SHEET.busy, mainOrb: 'Main orb', mainViews: 'Plain and Terminal',
-    mainOpen: 'Open the main orb\'s Plain and Terminal',
+    composer: 'Message the main orb',
     offline: 'Offline', cold: 'Covort cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
     unreachable: 'Covort cannot be reached right now.', notSent: 'Covort cannot be reached right now, so the message was not sent.',
     fault: 'Something went wrong in Covort.',
@@ -56,7 +60,6 @@
     check: '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     send: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     chevron: '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.6l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    go: '<svg class="go" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.6 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   });
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -217,46 +220,28 @@
     return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${count}</h2>${body}</section>`;
   }
 
-  function messageHtml(m) {
-    if (m.who !== 'main') {
-      const waits = m.queued === true ? ` <small class="queued">${WORDS.queued}</small>` : '';
-      return `<p class="msg you">${WORDS.you}: ${esc(m.text)}${waits}</p>`;
-    }
-    const paras = plain(m.text).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
-    return `<div class="msg main">${paras.map(p => `<p>${esc(p)}</p>`).join('')}</div>`;
-  }
-
-  // The main orb's row, leading its chat: its orange ring and name, and a way into its Plain and Terminal.
-  const mainRowHtml = () => `<button type="button" class="main-open" data-act="main" aria-label="${WORDS.mainOpen}"><i class="main-ring" aria-hidden="true"></i>`
-    + `<span class="main-name">${WORDS.mainOrb}</span><span class="main-go">${WORDS.mainViews}${ICON.go}</span></button>`;
-
-  function chatHtml(s) {
-    const main = isObj(s.main) ? s.main : { running: false, say: '' };
-    const messages = list(s.chat).filter(m => isObj(m) && str(m.text)).slice(-CHAT_SHOWN);
-    const quiet = main.running === true ? '' : `<p class="muted">${esc(str(main.say) || 'The main orb is not running.')}</p>`;
-    const busy = main.running === true && s.busy === true ? `<p class="muted working"><i class="dot" aria-hidden="true"></i>${WORDS.busy}</p>` : '';
-    const head = main.running === true ? mainRowHtml() : '';
-    if (!messages.length && !quiet && !busy && !head) return '';
-    return `<section class="chat" aria-label="The main orb">${head}<div aria-live="polite">${messages.map(messageHtml).join('')}${busy}${quiet}</div></section>`;
-  }
-
+  // The box at the foot of the page texts the main orb; while the main orb waits for a key, a menu or a sign-in on the
+  // computer it says so instead, and a start that was refused is said under it.
   function composerHtml(s, u, live) {
     const say = isObj(u.say) ? u.say : {};
+    const waits = s && sheetPage.mainRuns(s) ? sheetPage.mainWaits(s.main) : '';
+    if (waits) return `<p class="line-note say-wait">${waits}</p>`;
     const off = !live || !s || !isObj(s.main) || s.main.running !== true || say.busy === true;
+    const told = str(say.error) ? `<p class="say-error bad" role="alert">${esc(say.error)}</p>` : str(say.said) ? `<p class="say-error muted" role="status">${esc(say.said)}</p>` : '';
     return `<form class="composer" data-act="say"><label class="vh" for="say-text">${WORDS.composer}</label>`
       + `<input id="say-text" name="text" type="text" placeholder="${WORDS.composer}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" maxlength="2000"${disabled(off)}>`
-      + `<button type="submit" class="send" aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>`
-      + (str(say.error) ? `<p class="say-error bad" role="alert">${esc(say.error)}</p>` : '');
+      + `<button type="submit" class="send" aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>${told}`;
   }
 
   /**
    * The page as HTML strings, one per part, from the state and what is open. Pure: the same ui gives the same strings.
    * @param {{mode: string, state: object|null, lastSeen?: string, open?: {id: string, button: string}|null,
    *   drafts?: object, busy?: object, errors?: object, pair?: {error: string, busy: boolean},
-   *   say?: {error: string, busy: boolean}, sheet?: object|null, waking?: object,
-   *   tell?: {orb: string, busy: boolean, error: string, said: string}|null, feed?: object|null}} ui waking: the asks
-   *   whose Approve is still asleep, by id; tell: the message last sent from a sheet; sheet: {kind: 'orb'|'main'|'mock',
-   *   id, owner?, title, tab?: 'plain'|'term'}; feed: the open sheet's feed from its route (web/phone-sheet.js)
+   *   say?: {error: string, busy: boolean, said?: string}, sheet?: object|null, waking?: object,
+   *   tell?: {orb: string, busy: boolean, error: string, said: string}|null, feed?: object|null, mainFeed?: object|null,
+   *   tab?: 'plain'|'term'}} ui waking: the asks whose Approve is still asleep, by id; tell: the message last sent from a
+   *   sheet; sheet: {kind: 'orb'|'main'|'mock', id, owner?, title, tab?: 'plain'|'term'}; feed: the open feed from its
+   *   route (web/phone-sheet.js); mainFeed: the main orb's, kept for the home; tab: the tab used last, the home's
    * @returns {{head: string, net: string, pair: string, orbs: string, needs: string, chat: string, composer: string, sheet: string}}
    */
   function render(ui) {
@@ -266,7 +251,7 @@
     const live = mode === 'online';
     return {
       head: headHtml(s), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
-      orbs: s ? orbsHtml(s) : '', needs: s ? needsHtml(s, u, live) : '', chat: s ? chatHtml(s) : '',
+      orbs: s ? orbsHtml(s) : '', needs: s ? needsHtml(s, u, live) : '', chat: s ? mainPage.mainHtml(s, u) : '',
       composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetPage.sheetHtml(s, u, live, dropColor) : '',
     };
   }
@@ -282,7 +267,7 @@
 
   const DB = Object.freeze({ name: 'aidinal-phone', store: 'seen', key: 'lastOkAt' });
   const SPACE_KEY = 'aidinal-phone-space';
-  const TAB_KEY = 'aidinal-phone-tab';     // Plain or Terminal, the tab a sheet opens on
+  const TAB_KEY = 'aidinal-phone-tab';     // Plain or Terminal, the tab used last: the home's and the one a sheet opens on
   const POLL_MS = 60000;          // a fresh state now and then, besides the event stream
   const SEEN_TICK_MS = 30000;     // how often 'Last seen' is said again while offline
   const STREAM_RETRY_MS = 1000;   // after the event stream breaks, the page looks again this soon
@@ -309,11 +294,13 @@
   const readSeen = win => seenStore(win, 'readonly', store => store.get(DB.key));
   const saveSeen = (win, at) => seenStore(win, 'readwrite', store => store.put(at, DB.key));
 
+  // Every look carries the mark of a page that reloads itself for a new shell (lib/phone-view.js PAGE_HEADERS).
   async function within(win, url, init, ms) {
     const ctrl = new win.AbortController();
     const timer = win.setTimeout(() => ctrl.abort(), ms);
     try {
-      const res = await win.fetch(url, { cache: 'no-store', credentials: 'same-origin', ...init, signal: ctrl.signal });
+      const headers = { ...phoneView.PAGE_HEADERS, ...(isObj(init.headers) ? init.headers : {}) };
+      const res = await win.fetch(url, { cache: 'no-store', credentials: 'same-origin', ...init, headers, signal: ctrl.signal });
       const json = await res.json().catch(() => null);
       return { status: res.status, json };
     } catch { return { status: 0, json: null }; } finally { win.clearTimeout(timer); }
@@ -323,22 +310,30 @@
     return within(win, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, phoneView.FETCH_LIMIT_MS);
   }
 
+  const stored = (win, key, fallback) => { try { return win.localStorage.getItem(key) || fallback; } catch { return fallback; } };
+
   function browserPart(win) {
     const doc = win.document, app = doc.getElementById('app');
     const el = Object.fromEntries(PARTS.map(k => [k, app.querySelector(`[data-part="${k}"]`)]));
     const reduced = win.matchMedia ? win.matchMedia('(prefers-reduced-motion: reduce)').matches : false;
+    const kept = updatePage ? updatePage.takeKept(win, Date.now()) : null;
+    const tab = stored(win, TAB_KEY, '') === 'term' ? 'term' : 'plain';
     const p = {
       win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, looks: 0, shownLook: 0, events: null, streamFails: 0, broke: 0,
-      timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '', seenAsks: new Set(),
-      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: {}, busy: {}, errors: {}, pair: { error: '', busy: false }, say: { error: '', busy: false },
-        sheet: null, waking: {}, tell: null, feed: null },
-      space: (() => { try { return win.localStorage.getItem(SPACE_KEY) || ''; } catch { return ''; } })(),
-      tab: (() => { try { return win.localStorage.getItem(TAB_KEY) === 'term' ? 'term' : 'plain'; } catch { return 'plain'; } })(), term: null,
+      timer: 0, ticker: 0, frame: 0, phase: 0, stamp: 0, bodies: new Map(), opener: '', seenAsks: new Set(), keptSay: kept ? kept.say : '',
+      ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
+        say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab },
+      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0,
     };
-    p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, { feed }), onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS });
+    p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, feed.key === sheetPage.MAIN ? { feed, mainFeed: feed } : { feed }),
+      onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS, headers: phoneView.PAGE_HEADERS });
+    p.drop = mainPage.createDrop({ win, doc, water: win.AidinalWater, still: () => reduced });
+    p.peek = mainPage.createPeek({ win });
     wire(p);
     if (feedPage) feedPage.style(doc);
-    registerWorker(win);
+    p.updater = updatePage ? updatePage.createUpdater({ win, held: () => heldWords(p), keep: () => keptOf(p) }) : null;
+    const registered = registerWorker(win);
+    if (p.updater && registered) p.updater.watch(registered);
     paint(p);
     readSeen(win).then(at => { p.lastOkAt = Math.max(p.lastOkAt, at); return load(p); });
     return p;
@@ -346,16 +341,43 @@
 
   function registerWorker(win) {
     const sw = win.navigator && win.navigator.serviceWorker;
-    if (!sw || typeof sw.register !== 'function') return;
-    sw.register('/phone-sw.js', { scope: '/phone', updateViaCache: 'none' }).catch(() => { /* the page still works, only not offline */ });
+    if (!sw || typeof sw.register !== 'function') return null;
+    const registered = Promise.resolve(sw.register('/phone-sw.js', { scope: '/phone', updateViaCache: 'none' }));
+    registered.catch(() => { /* the page still works, only not offline */ });
+    return registered;
   }
+
+  // What a reload for a new shell would lose: a message, a code or a tap still on its way (its answer would never be
+  // read, and the main orb's words, kept for after the reload, would go twice), a box being typed in, or an open
+  // reply's or a sheet's box holding words.
+  function heldWords(p) {
+    if (p.posting > 0) return true;
+    const at = p.doc.activeElement;
+    const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
+    const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
+    return typing || holds(p.el.needs.querySelector('form.reply input')) || holds(boxOf(p, BOXES.sheet));
+  }
+
+  // Runs one of the page's posts, counted from before its first paint until its answer is read and drawn; then a new
+  // shell that waited on it may come in.
+  async function sending(p, run) {
+    p.posting += 1;
+    try { await run(); } finally {
+      p.posting -= 1;
+      if (p.updater) p.updater.check();
+    }
+  }
+
+  // What comes back after that reload: the main orb's box, reply drafts and the open sheet.
+  const keptOf = p => ({ say: draftIn(p, BOXES.composer), drafts: p.ui.drafts, sheet: p.ui.sheet });
 
   function setUi(p, patch) {
     p.ui = { ...p.ui, ...patch };
     paint(p);
   }
 
-  // Each part is written again only when its HTML changed, and never under a field the person is typing in.
+  // Each part is written again only when its HTML changed, and never under a field the person is typing in. The main
+  // orb's words kept across a reload go back in its box the first time it is drawn.
   function paint(p) {
     const out = render(p.ui);
     const typingIn = p.doc.activeElement && p.doc.activeElement.matches && p.doc.activeElement.matches('input, select') ? p.doc.activeElement : null;
@@ -364,11 +386,12 @@
       if (!p.el[k] || out[k] === p.shown[k]) continue;
       if (typingIn && p.el[k].contains(typingIn)) { p.deferred = true; continue; }
       const box = BOXES[k];
-      const said = box ? draftIn(p, box) : null;
+      const said = box ? draftIn(p, box) || (k === 'composer' ? p.keptSay : '') : null;
       const feedBox = p.el[k].querySelector('.plain'), follow = !feedBox || !feedPage || feedPage.atEnd(feedBox);
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
       if (said !== null) restoreDraft(p, box, said);
+      if (k === 'composer' && boxOf(p, BOXES.composer)) p.keptSay = '';
       followFeed(p.el[k], follow, feedBox ? feedBox.scrollTop : 0);
       if (k === 'orbs' || k === 'net') drawAll(p);
     }
@@ -376,31 +399,55 @@
     p.doc.body.classList.toggle('has-sheet', Boolean(p.ui.sheet));
     loop(p);
     sync(p);
+    p.peek.watch(p.el.chat ? p.el.chat.querySelector('.main-panel') : null, footOf(p));
+    if (p.updater) p.updater.check();
   }
 
-  // The open sheet's Plain feed is kept fresh and its terminal live only while the page is seen and online: your own
-  // orb's or the main orb's, on its tab. The terminal's view outlives the sheet's HTML, so it goes back in its slot
-  // each time the sheet is written again; it stops when the sheet closes, the tab changes or the page is hidden.
+  // The box at the foot of the page that the home's panel must not peek out above as a sliver: its form, or the line
+  // said in its place.
+  const footOf = p => (p.el.composer ? p.el.composer.querySelector('.composer, .say-wait') || p.el.composer : null);
+
+  // What shows of an orb now: the open sheet's (your own orb's or the main orb's), or with no sheet the home's main orb,
+  // on the tab used last. A teammate's sheet and a mock show neither feed nor terminal.
+  function shownView(p) {
+    if (p.ui.sheet) {
+      const view = sheetPage.viewOf(p.ui.state, p.ui.sheet);
+      return view.kind === 'main' || view.kind === 'own' ? view : null;
+    }
+    return sheetPage.mainRuns(p.ui.state) ? { kind: 'main', key: sheetPage.MAIN, tab: p.ui.tab === 'term' ? 'term' : 'plain' } : null;
+  }
+
+  // The Plain that shows has its feed kept fresh, and the terminal that shows is live, only while the page is seen and
+  // online: one of each at most. The terminal's view outlives the HTML, so it goes back in its slot each time the part
+  // is written again; it stops when the tab changes, its sheet opens or closes on another orb, or the page is hidden.
+  // The drop goes in the slot of the Plain that shows.
   function sync(p) {
-    const view = sheetPage.viewOf(p.ui.state, p.ui.sheet);
-    const on = p.ui.mode === 'online' && !p.doc.hidden && (view.kind === 'main' || view.kind === 'own');
-    p.feeds.follow(on && view.tab === 'plain' ? view.key : '');
-    const key = on && view.tab === 'term' && termPage && typeof p.doc.createElement === 'function' ? view.key : '';
+    const live = p.ui.mode === 'online' && !p.doc.hidden;
+    const view = live ? shownView(p) : null;
+    p.feeds.follow(view && view.tab === 'plain' ? view.key : '');
+    const key = view && view.tab === 'term' && termPage && typeof p.doc.createElement === 'function' ? view.key : '';
     if (p.term && p.term.key !== key) { p.term.view.stop(); p.term = null; }
     if (key && !p.term) p.term = { key, view: termPage.createTermView({ win: p.win, doc: p.doc, orb: key, main: key === sheetPage.MAIN }) };
-    if (p.term && p.el.sheet) p.term.view.mount(p.el.sheet.querySelector('.term-slot'));
+    const part = p.ui.sheet ? p.el.sheet : p.el.chat;
+    if (p.term && part) p.term.view.mount(part.querySelector('.term-slot'));
+    p.drop.place(part ? part.querySelector('[data-drop-slot]') : null, live);
   }
 
-  // An orb's feed in its sheet follows the newest line, unless the person had scrolled up in it before it was written again.
+  // An orb's feed follows the newest line, unless the person had scrolled up in it before it was written again.
   function followFeed(part, follow, top) {
     const feedBox = part.querySelector('.plain');
-    if (feedBox) feedBox.scrollTop = follow ? feedBox.scrollHeight : top;
+    if (!feedBox) return;
+    feedBox.scrollTop = follow ? feedBox.scrollHeight : top;
+    fadeTop(feedBox);
   }
+
+  // Scrolled at all, a feed's top edge fades (web/plain-feed.js fd-faded), so a line cut there reads as more above.
+  const fadeTop = box => { if (box && box.classList) box.classList.toggle('fd-faded', box.scrollTop > 2); };
 
   // A message box is written again with its part, so it is always found afresh: the one on the page now. The main
   // orb's is in the composer part, an orb's in its sheet.
   const BOXES = Object.freeze({ composer: ['composer', '#say-text'], sheet: ['sheet', '#tell-text'] });
-  const boxOf = (p, [part, sel]) => p.el[part].querySelector(sel);
+  const boxOf = (p, [part, sel]) => (p.el[part] ? p.el[part].querySelector(sel) : null);
   const sayBox = p => boxOf(p, BOXES.composer);
   const draftIn = (p, box) => { const input = boxOf(p, box); return input ? input.value : ''; };
   function restoreDraft(p, box, text) {
@@ -504,14 +551,16 @@
   async function say(p, input) {
     const text = input.value.trim();
     if (!text) return;
-    setUi(p, { say: { error: '', busy: true } });
+    setUi(p, { say: { error: '', busy: true, said: '' } });
     const got = await post(p.win, '/api/phone/say', { text });
     if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
     // The box Send was tapped in was written over while the message went; the one on the page now holds its words.
     const box = ok ? sayBox(p) : null;
     if (box) box.value = '';
-    setUi(p, { say: { error: ok ? '' : errorOf(got, WORDS.notSent), busy: false } });
+    // A message kept because the main orb's Claude Code did not start says why; one waiting for it, the home says.
+    const said = ok && str(got.json.refused) ? `${got.json.refused} ${SHEET.keptMain}` : '';
+    setUi(p, { say: { error: ok ? '' : errorOf(got, WORDS.notSent), busy: false, said } });
     if (ok) load(p);
   }
 
@@ -576,33 +625,47 @@
     if (back) back.focus();
   }
 
-  // Plain or Terminal, kept for the next sheet; the tab chosen takes the focus, as a tab list's does.
-  function setTab(p, tab) {
-    if (!isObj(p.ui.sheet)) return;
+  // Plain or Terminal, on a sheet or the home's main orb: one choice, kept, that the home and the next sheet open on.
+  // The tab chosen takes the focus, as a tab list's does.
+  function setTab(p, tab, scope = 'sheet') {
+    if (scope === 'sheet' && !isObj(p.ui.sheet)) return;
     p.tab = tab === 'term' ? 'term' : 'plain';
     try { p.win.localStorage.setItem(TAB_KEY, p.tab); } catch { /* the tab is only not kept */ }
-    setUi(p, { sheet: { ...p.ui.sheet, tab: p.tab } });
-    const chosen = p.el.sheet.querySelector(`#sheet-tab-${p.tab}`);
+    setUi(p, { tab: p.tab, ...(isObj(p.ui.sheet) ? { sheet: { ...p.ui.sheet, tab: p.tab } } : {}) });
+    const part = scope === 'sheet' ? p.el.sheet : p.el.chat;
+    const chosen = part.querySelector(`#${scope}-tab-${p.tab}`);
     if (chosen) chosen.focus();
   }
 
   function onKey(p, e) {
     if (e.key === 'Escape' && p.ui.sheet) { closeSheet(p); return; }
     const tab = e.target && e.target.matches && e.target.matches('[role="tab"]');
-    if (tab && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); setTab(p, e.target.dataset.tab === 'term' ? 'plain' : 'term'); }
+    if (!tab || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    setTab(p, e.target.dataset.tab === 'term' ? 'plain' : 'term', String(e.target.id).startsWith('home-') ? 'home' : 'sheet');
+  }
+
+  // A link under one of the main orb's answers: a web address opens in a page of its own; nothing else opens here.
+  function openLink(p, link) {
+    const url = str(link);
+    if (!/^https?:\/\/\S+$/i.test(url) || typeof p.win.open !== 'function') return;
+    p.win.open(url, '_blank', 'noopener,noreferrer');
   }
 
   function onClick(p, e) {
+    const link = e.target.closest ? e.target.closest('[data-link]') : null;
+    if (link && link.dataset && typeof link.dataset.link === 'string') { openLink(p, link.dataset.link); return; }
     const t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t || t.tagName === 'FORM' || t.tagName === 'SELECT' || t.disabled) return;
     const { act: what, id, button } = t.dataset;
     if (what === 'retry') { setUi(p, { mode: p.ui.state ? p.ui.mode : 'loading' }); load(p); return; }
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
-    if (what === 'send') { act(p, id, button); return; }
-    if (what === 'ask') { answerAsk(p, id, t.dataset.answer === 'approve' ? 'approve' : 'deny'); return; }
+    if (what === 'send') { sending(p, () => act(p, id, button)); return; }
+    if (what === 'ask') { sending(p, () => answerAsk(p, id, t.dataset.answer === 'approve' ? 'approve' : 'deny')); return; }
     if (what === 'close') { closeSheet(p); return; }
     if (what === 'tab') { setTab(p, t.dataset.tab); return; }
+    if (what === 'main-tab') { setTab(p, t.dataset.tab, 'home'); return; }
     if (what === 'main') { openSheet(p, { kind: 'main', id: sheetPage.MAIN, title: SHEET.mainTitle, tab: p.tab }, '[data-act="main"]'); return; }
     if (what === 'mock') {
       const line = list(p.ui.state && p.ui.state.needs).find(l => l.id === id);
@@ -629,15 +692,16 @@
     e.preventDefault();
     const input = form.querySelector('input');
     if (input) input.blur();
-    if (form.dataset.act === 'reply') act(p, form.dataset.id, form.dataset.button, input ? input.value : '');
-    else if (form.dataset.act === 'say' && input) say(p, input);
-    else if (form.dataset.act === 'tell' && input) tell(p, form.dataset.orb, input);
-    else if (form.dataset.act === 'pair' && input) pairWith(p, input);
+    if (form.dataset.act === 'reply') sending(p, () => act(p, form.dataset.id, form.dataset.button, input ? input.value : ''));
+    else if (form.dataset.act === 'say' && input) sending(p, () => say(p, input));
+    else if (form.dataset.act === 'tell' && input) sending(p, () => tell(p, form.dataset.orb, input));
+    else if (form.dataset.act === 'pair' && input) sending(p, () => pairWith(p, input));
   }
 
   function onInput(p, e) {
     const form = e.target.form;
     if (form && form.dataset.act === 'reply') p.ui = { ...p.ui, drafts: { ...p.ui.drafts, [form.dataset.id]: e.target.value } };
+    if (p.updater) p.updater.check();   // a box emptied lets a new shell that waits come in
   }
 
   function onChange(p, e) {
@@ -653,7 +717,8 @@
     p.app.addEventListener('submit', e => onSubmit(p, e));
     p.app.addEventListener('input', e => onInput(p, e));
     p.app.addEventListener('change', e => onChange(p, e));
-    p.app.addEventListener('focusout', () => p.win.setTimeout(() => { if (p.deferred) paint(p); }, 0));
+    p.app.addEventListener('focusout', () => p.win.setTimeout(() => { if (p.deferred) paint(p); else if (p.updater) p.updater.check(); }, 0));
+    p.app.addEventListener('scroll', e => { if (e.target && e.target.classList && e.target.classList.contains('plain')) fadeTop(e.target); }, { capture: true, passive: true });
     p.doc.addEventListener('keydown', e => onKey(p, e));
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else { loop(p); sync(p); } });
     p.win.addEventListener('online', () => load(p));

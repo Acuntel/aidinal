@@ -21,8 +21,8 @@ function element(tag) {
   return el;
 }
 
-function fakeBrowser({ xterm = true } = {}) {
-  const sources = [], terms = [], timers = new Map(), listeners = {};
+function fakeBrowser({ xterm = true, viewport = false, observer = false } = {}) {
+  const sources = [], terms = [], timers = new Map(), listeners = {}, seen = { viewport: {}, observed: [], observers: [] };
   let next = 1;
   const head = element('head');
   const doc = {
@@ -55,12 +55,20 @@ function fakeBrowser({ xterm = true } = {}) {
     addEventListener: (n, fn) => { listeners[n] = [...(listeners[n] || []), fn]; },
     removeEventListener: (n, fn) => { listeners[n] = (listeners[n] || []).filter(f => f !== fn); },
   };
+  // An iPhone's keyboard shrinks the visual viewport, not the window; a box's own size change is seen by ResizeObserver.
+  if (viewport) {
+    win.visualViewport = { addEventListener: (n, fn) => { seen.viewport[n] = [...(seen.viewport[n] || []), fn]; },
+      removeEventListener: (n, fn) => { seen.viewport[n] = (seen.viewport[n] || []).filter(f => f !== fn); } };
+  }
+  if (observer) {
+    win.ResizeObserver = class { constructor(fn) { this.fn = fn; this.on = true; seen.observers.push(this); } observe(el) { seen.observed.push(el); } disconnect() { this.on = false; } };
+  }
   // The script tag loads xterm: its onload puts Terminal on the window, as the real file does.
   const load = (ok = true) => {
     const script = head.children.find(c => c.tagName === 'SCRIPT');
     if (ok && xterm) { win.Terminal = FakeTerminal; script.onload(); } else script.onerror();
   };
-  return { win, doc, head, sources, terms, timers, listeners, load, tick: () => { const due = [...timers.values()]; timers.clear(); due.forEach(t => t.fn()); } };
+  return { win, doc, head, sources, terms, timers, listeners, seen, load, tick: () => { const due = [...timers.values()]; timers.clear(); due.forEach(t => t.fn()); } };
 }
 
 test('fontFor fits the orb\'s columns to the phone\'s width by font size, and scrolls sideways only below the smallest size', () => {
@@ -194,4 +202,45 @@ test('without xterm on the phone it says the terminal could not load, and a view
   await settle();
   assert.deepEqual([c.terms.length, c.sources.length], [0, 0]);
   assert.throws(() => term.createTermView({}), /needs the page/);
+});
+
+test('rowsFor keeps the orb\'s own rows at least, and adds rows to fill a taller room', () => {
+  assert.equal(term.rowsFor({ height: 600, rowPx: 12.5, rows: 30 }), 48, 'the room holds 48 rows');
+  assert.equal(term.rowsFor({ height: 200, rowPx: 12.5, rows: 30 }), 30, 'never fewer than the orb\'s own, so its screen lands where it should');
+  assert.equal(term.rowsFor({ height: 0, rowPx: 12.5, rows: 30 }), 30, 'not on the page yet');
+  assert.equal(term.rowsFor({ height: 600, rowPx: 0, rows: 30 }), 30);
+  assert.equal(term.rowsFor({ height: 1e9, rowPx: 1, rows: 30 }), 1000, 'at most 1,000 rows');
+  assert.equal(term.rowsFor({}), 24, 'no size known: 24');
+  assert.equal(term.rowsFor(null), 24);
+});
+
+test('the terminal fills the height between the tabs and the message box, and fits again when the keyboard opens or the phone turns', async () => {
+  const b = fakeBrowser({ viewport: true, observer: true });
+  const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'main', main: true });
+  b.load();
+  await settle();
+  const t = b.terms[0], box = v.el.children[0];
+  v.mount(element('div'));
+  box.clientWidth = 358;
+  box.clientHeight = 600;
+  b.sources[0].fire('replay', { data: 'Hello\r\n', running: true, cols: 60, rows: 30 });
+  assert.equal(t.options.fontSize, 10, '60 columns fit at 10 px');
+  assert.deepEqual(t.calls.slice(-2), [['resize', 60, 48], ['write', 'Hello\r\n']], 'its own 60 columns, and 48 rows to fill the room (30 are its own), before the replay is written');
+  b.sources[0].fire('resize', { cols: 60, rows: 50 });
+  assert.deepEqual(t.calls.slice(-1), [['resize', 60, 50]], 'an orb with more rows than the room keeps them all');
+  b.sources[0].fire('resize', { cols: 60, rows: 20 });
+  assert.deepEqual(t.calls.slice(-1), [['resize', 60, 48]]);
+  box.clientHeight = 300;
+  b.seen.viewport.resize.forEach(fn => fn());
+  assert.deepEqual(t.calls.slice(-1), [['resize', 60, 24]], 'the keyboard opened: the room is smaller');
+  box.clientHeight = 450;
+  b.seen.observers[0].fn([]);
+  assert.deepEqual(t.calls.slice(-1), [['resize', 60, 36]], 'the box changed size');
+  assert.deepEqual(b.seen.observed, [box], 'it watches its own box');
+  const before = t.calls.length;
+  b.seen.observers[0].fn([]);
+  assert.equal(t.calls.length, before, 'the same room asks for no new size');
+  v.stop();
+  assert.equal(b.seen.viewport.resize.length, 0, 'stopped, it hears the keyboard no more');
+  assert.equal(b.seen.observers[0].on, false);
 });

@@ -111,8 +111,8 @@ async function pairAndUse(win, made, ctx, asked) {
   await js(win, `(() => { const i = document.querySelector('form.reply input'); i.value = 'The second column.'; i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit(); })()`);
   await until(win, `!document.querySelector('[data-id="${asked}"]')`, 'the answered line leaving the list');
   await js(win, `(() => { const i = document.querySelector('#say-text'); i.value = 'Is the import done?'; i.form.requestSubmit(); })()`);
-  await until(win, "document.querySelector('.chat') && document.querySelector('.chat').textContent.includes('You: Is the import done?') && !document.querySelector('#say-text').disabled",
-    'the message in the chat, and the box ready for the next one');
+  await until(win, "document.querySelector('.chat') && document.querySelector('.chat').textContent.includes('Is the import done?') && !document.querySelector('#say-text').disabled",
+    'the message in the main orb\'s Plain, and the box ready for the next one');
   const sayBox = await js(win, "document.querySelector('#say-text').value");
   return { answered: !ctx.needs.list().some(l => l.id === asked), said: ctx.hub.calls.map(c => c[0]), sayBox };
 }
