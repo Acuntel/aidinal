@@ -26,6 +26,9 @@ const RUNNERS = Object.freeze(['spawn', 'spawnSync', 'execFile', 'execFileSync',
 const TURN_START = 'The phone check needs a turn that takes a moment.';
 const TURN_WORDS = `${TURN_START} ${'[bash] '.repeat(12).trim()}`;
 const PHONE_WORDS = 'This message comes from the phone check.';
+// Its turn starts right after the step's own Stop; two tool calls make its answer come seconds later, as a real
+// model's does, so each turn keeps its own answer (the fake answers a turn with no tool call at once).
+const PHONE_TEXT = `${PHONE_WORDS} [bash] [bash]`;
 const MOCK_MARK = 'The phone check mock';
 
 // Keeps a line for every program Node starts while the step runs, and still starts it.
@@ -200,7 +203,7 @@ async function strictChat(h, ask, cookie, hub) {
   const said = await hub.say(TURN_WORDS, { from: 'person' });
   h.assert(said && said.ok === true && said.queued === false, `The main orb did not take the step's message at once: ${JSON.stringify(said)}.`);
   const turn = await h.until(() => mainEvents(h).find(e => e.e === 'prompt' && String(e.task).startsWith(TURN_START)), { timeout: TURN_START_MS, what: "the step's turn to start" });
-  const posted = await ask({ method: 'POST', at: '/api/phone/say', body: { text: PHONE_WORDS }, cookie });
+  const posted = await ask({ method: 'POST', at: '/api/phone/say', body: { text: PHONE_TEXT }, cookie });
   h.assert(posted.status === 200 && posted.json.ok === true && posted.json.queued === false, `A message posted while the main orb worked answered ${posted.status}: ${posted.text}`);
   const seen = await h.until(() => (inTerminal(hub, PHONE_WORDS) ? { ended: mainEvents(h).some(e => ['stop', 'stopfail'].includes(e.e) && e.t >= turn.t) } : false),
     { every: 25, timeout: TURN_END_MS, what: "the phone's words in the main orb's terminal" });

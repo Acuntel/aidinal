@@ -20,7 +20,10 @@ const ASKS = String.raw`Here is the plan.\n**Questions**\n- Which column is the 
 const ANSWER = 'The second column.';
 const FIRST_WORDS = 'Plan the week.';
 const MAIN_FIRST = `${FIRST_WORDS} [bgbash 2]`;
-const MAIN_SECOND = 'Then start the tests.';
+// The second message's turn starts right after the first one's Stop; its two tool calls make its answer come seconds
+// later, as a real model's does (the fake answers a turn with no tool call at once).
+const SECOND_WORDS = 'Then start the tests.';
+const MAIN_SECOND = `${SECOND_WORDS} [bash] [bash]`;
 const READY_MS = 30000, JOB_MS = 60000, MAIN_MS = 90000;
 // After the status part folds the Stop, a second of its beats (main.js looks every 300 ms) must bring no finished line
 // while the shell still runs.
@@ -126,7 +129,11 @@ async function bothGoIn(h) {
   await h.until(() => ctx.hub.state().busy, { timeout: MAIN_MS, what: 'the main orb\'s turn' });
   const second = ctx.hub.say(MAIN_SECOND, { from: 'phone' });
   h.assert(second.ok && second.queued === false, `A message sent while the main orb worked did not go in at once: ${JSON.stringify(second)}.`);
-  await h.until(() => answeredWith(ctx.hub, first.id, FIRST_WORDS) && answeredWith(ctx.hub, second.id, MAIN_SECOND), { timeout: MAIN_MS, what: 'both messages to be answered' });
+  const both = () => answeredWith(ctx.hub, first.id, FIRST_WORDS) && answeredWith(ctx.hub, second.id, SECOND_WORDS);
+  await h.until(both, { timeout: MAIN_MS, what: 'both messages to be answered' }).catch(e => {
+    const said = ctx.hub.chat(200).map(m => [m.id, m.who, m.text.slice(0, 40), m.queued]);
+    throw new Error(`${e.message} The chat holds ${JSON.stringify(said)}; the main orb is ${JSON.stringify(ctx.hub.state())}.`);
+  });
   const chat = ctx.hub.chat(200);
   h.note(`Two messages went into the main orb's Claude Code at once, the second while the first one's turn ran, and both were answered: ${chat.length} messages in its chat.`);
 }
