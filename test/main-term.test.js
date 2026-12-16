@@ -131,6 +131,19 @@ test('a resize while running resizes the terminal, and before a start it is kept
   assert.match(t.term.resize(NaN, 24).error, /two numbers/);
 });
 
+test('a new size is said as resize, after the started of a start at a new size, and never when it stays the same', () => {
+  const t = rig();
+  const heard = [];
+  for (const name of ['started', 'resize']) t.term.on(name, p => heard.push([name, p]));
+  t.term.start({ cols: 90, rows: 30 });
+  t.term.resize(90, 30);
+  t.term.resize(100, 30);
+  t.term.stop();
+  t.term.start({ cols: 100, rows: 30 });
+  assert.deepEqual(heard.map(h => h[0] === 'started' ? 'started' : `${h[1].cols}x${h[1].rows}`), ['started', '90x30', '100x30', 'started']);
+  assert.throws(() => t.term.on('resized', () => {}), /no event called resized/);
+});
+
 test('the replay keeps the last 48 KB as a page event carries it, starting on a line, with no program titles', () => {
   const t = rig();
   t.term.start({ cols: 80, rows: 24 });

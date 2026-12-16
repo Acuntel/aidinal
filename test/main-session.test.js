@@ -115,6 +115,45 @@ test('Stop is exactly one Esc and only while it works; when idle it says so', ()
   assert.deepEqual(r.pty.last().written, ['\x1b']);
 });
 
+test('two Stops read in one beat, the second for a turn with no prompt of its own (a task note), each keep their own answer', () => {
+  const r = rig();
+  r.session.start();
+  r.ready();
+  const T = r.T();
+  r.lines({ t: T, e: 'session', source: 'startup', tp: r.tr.tp }, { t: T + 10, e: 'prompt', task: 'Then start the tests.' });
+  r.tr.prompt('Then start the tests.', T + 11);
+  r.tr.reply('The tests are started.', T + 20);
+  r.lines({ t: T + 30, e: 'stop' });
+  r.tr.reply('The build in the background is done.', T + 40);
+  r.lines({ t: T + 50, e: 'stop' });
+  r.beat();
+  r.beat();
+  assert.deepEqual(r.session.feed().items.filter(i => i.k === 'end').map(i => i.text), ['The tests are started.', 'The build in the background is done.']);
+  assert.deepEqual(F.readLines(r.dir).filter(l => l.e === 'answer').map(l => l.of), [T + 30, T + 50], 'each answer line names its own Stop');
+});
+
+test('a task note\'s turn read beats after the turn before still gets its own answer in the feed', () => {
+  const r = rig();
+  r.session.start();
+  r.ready();
+  const T = r.T();
+  r.lines({ t: T, e: 'session', source: 'startup', tp: r.tr.tp }, { t: T + 10, e: 'prompt', task: 'Then start the tests.' }, { t: T + 12, e: 'pre', id: 'b1', tool: 'Bash', say: 'Run the tests' });
+  r.tr.prompt('Then start the tests.', T + 11);
+  r.beat();
+  r.lines({ t: T + 20, e: 'post', id: 'b1', tool: 'Bash', ok: true });
+  r.tr.reply('The tests are started.', T + 25);
+  r.lines({ t: T + 30, e: 'stop' });
+  r.beat();
+  r.beat();
+  r.tr.add({ type: 'attachment', attachment: { type: 'queued_command', prompt: '<task-notification>done</task-notification>', commandMode: 'task-notification', timestamp: new Date(T + 900).toISOString() } });
+  r.tr.reply('The build in the background is done.', T + 950);
+  r.lines({ t: T + 1000, e: 'stop' });
+  r.beat();
+  r.beat();
+  r.beat();
+  assert.deepEqual(r.session.feed().items.filter(i => i.k === 'end').map(i => i.text), ['The tests are started.', 'The build in the background is done.']);
+});
+
 test('prompts typed in its terminal and each answer join the chat with links; who sent each and the whole answer reach the feed', () => {
   const r = rig();
   r.session.start();
@@ -276,7 +315,7 @@ test('the tap is read-only and gives the replay, data, started and exit; null wi
   assert.equal(tap.replay().data, 'hello');
   offs.forEach(off => off());
   offs[0]();
-  assert.throws(() => tap.on('write', () => {}), /data, started or exit/);
+  assert.throws(() => tap.on('write', () => {}), /data, started, exit or resize/);
   const many = Array.from({ length: 16 }, () => tap.on('data', () => {}));
   assert.throws(() => tap.on('data', () => {}), /already has 16 listeners/);
   many.forEach(off => off());

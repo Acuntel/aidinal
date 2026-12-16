@@ -101,6 +101,31 @@ test('the answer is the main agent\'s last words of the turn, never a sub-agent\
   assert.deepEqual(t.watch.read(T + 4300).answers, []);
 });
 
+test('a turn that starts right after a Stop and answers within a second keeps its own answer, and so does the turn before', () => {
+  const t = rig();
+  const { T, tr } = t;
+  t.lines({ t: T, e: 'session', source: 'startup', tp: tr.tp }, { t: T + 10, e: 'prompt', task: 'Plan the week.' });
+  tr.prompt('Plan the week.', T + 11);
+  tr.reply('The week is planned.', T + 20);
+  t.lines({ t: T + 30, e: 'stop' }, { t: T + 40, e: 'prompt', task: 'Then start the tests.' });
+  tr.prompt('Then start the tests.', T + 41);
+  tr.reply('The tests are started.', T + 50);
+  t.lines({ t: T + 60, e: 'stop' });
+  assert.deepEqual(t.watch.read(T + 70).answers, [{ text: 'The week is planned.', at: T + 20, turnAt: T + 10 }, { text: 'The tests are started.', at: T + 50, turnAt: T + 40 }]);
+});
+
+test('a Stop read a beat before the next turn still takes only words from before that turn began', () => {
+  const t = rig();
+  const { T, tr } = t;
+  t.lines({ t: T, e: 'session', source: 'startup', tp: tr.tp }, { t: T + 10, e: 'prompt', task: 'One' }, { t: T + 30, e: 'stop' });
+  assert.deepEqual(t.watch.read(T + 35).answers, [], 'its words are not in the transcript yet');
+  t.lines({ t: T + 40, e: 'prompt', task: 'Two' });
+  tr.reply('Words of the second turn.', T + 50);
+  assert.deepEqual(t.watch.read(T + 60).answers, [], 'the second turn\'s words never answer the first');
+  t.lines({ t: T + 70, e: 'stop' });
+  assert.deepEqual(t.watch.read(T + 80).answers, [{ text: 'Words of the second turn.', at: T + 50, turnAt: T + 40 }]);
+});
+
 test('answers and prompts that come in one read are given in the order they were written', () => {
   const t = rig();
   const { T, tr } = t;
