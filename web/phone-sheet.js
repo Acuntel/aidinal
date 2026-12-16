@@ -33,6 +33,8 @@
     told: 'Sent. It reaches the orb as its next prompt.', toldLater: 'Sent. It goes in as soon as the orb is ready.',
     toldMain: 'Sent to the main orb.', queued: 'Goes in as soon as the main orb has started.', busy: 'The main orb is working.',
     keysWait: 'This orb is waiting for a key on the computer, so press it there.', pickWait: 'This orb is waiting for a choice in a menu, so pick it on the computer.',
+    mainKeys: 'The main orb is waiting for a key on the computer, so press it there.', mainPick: 'The main orb is waiting for a choice in a menu, so pick it on the computer.',
+    mainAuth: 'The main orb needs you to sign in again on the computer.', keptMain: 'Your message goes in once the main orb starts.',
   });
   const SEND_ICON = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -121,11 +123,15 @@
     return meta + tabsHtml(view.tab) + panelHtml(view, feed ? feed.items : list(orb.feed), []) + tellHtml(orb.id, orb.name, waitsOf(orb), u, live);
   }
 
+  // The main orb waiting for a key, a menu or a sign-in can only be answered on the computer, so its box says so instead.
+  const MAIN_WAITS = Object.freeze({ keys: WORDS.mainKeys, picker: WORDS.mainPick, auth: WORDS.mainAuth });
+  const mainWaits = main => (Object.prototype.hasOwnProperty.call(MAIN_WAITS, str(main.waiting)) ? MAIN_WAITS[main.waiting] : '');
+
   function mainSheet(s, sh, u, live) {
     if (!mainRuns(s)) return `<p class="muted">${esc(str(isObj(s) && isObj(s.main) ? s.main.say : '') || WORDS.noMain)}</p>`;
     const busy = s.busy === true ? `<p class="sheet-meta muted working"><i class="dot" aria-hidden="true"></i>${WORDS.busy}</p>` : '';
     const view = viewOf(s, sh), feed = routed(u, MAIN);
-    return busy + tabsHtml(view.tab) + panelHtml(view, feed ? feed.items : [], feed ? feed.earlier : []) + tellHtml(MAIN, WORDS.mainTitle, '', u, live);
+    return busy + tabsHtml(view.tab) + panelHtml(view, feed ? feed.items : [], feed ? feed.earlier : []) + tellHtml(MAIN, WORDS.mainTitle, mainWaits(s.main), u, live);
   }
 
   /**

@@ -19,6 +19,18 @@ const state = (over = {}) => ({ v: 1, busy: false, main: { running: true, say: '
 const glassOf = o => o.glass || '#64748B';
 const draw = (sh, ui = {}, s = state(), live = true) => sheet.sheetHtml(s, { sheet: sh, ...ui }, live, glassOf);
 
+test('the main orb waiting for a key, a choice or a sign-in on the computer says so in place of its box', () => {
+  const sh = { kind: 'main', id: 'main', title: 'Main orb' };
+  const keys = draw(sh, {}, state({ main: { running: true, say: '', waiting: 'keys' } }));
+  assert.match(keys, /<p class="line-note">The main orb is waiting for a key on the computer, so press it there\.<\/p>/);
+  assert.doesNotMatch(keys, /data-act="tell"/, 'no box to send into a dialog it cannot answer');
+  assert.match(keys, /role="tablist"/, 'Plain and Terminal still show');
+  assert.match(draw(sh, {}, state({ main: { running: true, say: '', waiting: 'picker' } })), /The main orb is waiting for a choice in a menu, so pick it on the computer\./);
+  assert.match(draw(sh, {}, state({ main: { running: true, say: '', waiting: 'auth' } })), /The main orb needs you to sign in again on the computer\./);
+  assert.match(draw(sh, {}, state({ main: { running: true, say: '', waiting: 'question' } })), /data-act="tell" data-orb="main"/, 'a question in words is answered from the box');
+  for (const w of [sheet.WORDS.mainKeys, sheet.WORDS.mainPick, sheet.WORDS.mainAuth]) assert.doesNotMatch(w, /waits for its turn|waiting for its turn|!/);
+});
+
 test('your own orb opens on Plain with both tabs, the state\'s feed until the route answers, and its message box', () => {
   const html = draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name });
   assert.match(html, /<div class="tabs" role="tablist" aria-label="Show" style="--at:0">/);

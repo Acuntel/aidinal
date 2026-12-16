@@ -58,6 +58,16 @@ test('the phone hears hub.chat from the main orb on the app\'s bus, and a messag
   assert.deepEqual([state.json.busy, state.json.queued, state.json.main.running], [true, 0, true]);
 });
 
+test('a phone message while the main orb\'s Claude Code could not start is kept, and the phone hears why', async t => {
+  const { S, hub } = startMain(t, { timers: false, pty: null, ctx: { bus: createBus() } });
+  S.hub = hub;
+  const { port } = await startServer(t, S, { watchMs: WATCH_MS });
+  const { cookie } = await pairPhone(S, port);
+  const posted = await ask(port, { method: 'POST', path: '/api/phone/say', cookie, body: { text: 'Kept for later.' } });
+  assert.equal(posted.status, 200, posted.text);
+  assert.deepEqual([posted.json.queued, posted.json.refused], [true, 'The main orb\'s terminal is not available here, so its Claude Code did not start.']);
+});
+
 test('before the main orb\'s Claude Code is ready, a phone message is queued and goes in once it is', async t => {
   const { S, hub, cc } = startMain(t, { timers: false, ctx: { bus: createBus() } });
   S.hub = hub;

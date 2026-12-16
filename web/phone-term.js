@@ -2,8 +2,8 @@
 // served at /x/xterm.js and /x/xterm.css, loaded only when a terminal first opens, since it is large. The view takes the
 // orb's terminal stream (/api/phone/orb/<id or main>/term): the replay of its last output, then each piece, a start that
 // empties it, an exit, a new size and an orb that closed. It is drawn at the orb's own columns and rows, so Claude Code's
-// screen lands where it should, and fitted to the phone's width by font size, down to 7 px, with sideways scroll only
-// past that. xterm follows the newest line unless the person scrolled up. Nothing typed here reaches the orb: input is
+// screen lands where it should, and fitted to the phone's width by font size, down to 9 px (smaller does not read on a
+// phone), with sideways scroll only past that. xterm follows the newest line unless the person scrolled up. Nothing typed here reaches the orb: input is
 // off and the hidden text box never takes the keyboard; the phone types through its message box only. A stream that
 // cannot open says so in a sentence and is tried again, 5 s later, then longer. In a page this is window.AidinalPhoneTerm.
 (function expose(root, build) {
@@ -17,7 +17,8 @@
 
   const XTERM = Object.freeze({ js: '/x/xterm.js', css: '/x/xterm.css' });
   const FONT = 'Consolas, monospace';
-  const SIZE = Object.freeze({ min: 7, max: 13, start: 9, step: 0.25, room: 0.98 });   // px; room keeps a little off the edge
+  // px; min is the smallest that still reads on a phone; room keeps a little off the edge
+  const SIZE = Object.freeze({ min: 9, max: 13, start: 9, step: 0.25, room: 0.98 });
   const GRID = Object.freeze({ cols: 80, rows: 24, most: 1000 });
   const SCROLLBACK = 2000;
   const RETRY_MS = 5000, RETRY_MOST_MS = 30000;
@@ -38,7 +39,7 @@
   const parse = text => { try { const v = JSON.parse(str(text)); return isObj(v) ? v : null; } catch { return null; } };
 
   /**
-   * The font size that fits cols columns into width px, in quarter pixels between 7 and 13, and whether even 7 px is
+   * The font size that fits cols columns into width px, in quarter pixels between 9 and 13, and whether even 9 px is
    * too wide, so the terminal scrolls sideways.
    * @param {{width?: number, cols?: number, ratio?: number}} o ratio: a character's width for each px of font size
    * @returns {{size: number, scroll: boolean}}

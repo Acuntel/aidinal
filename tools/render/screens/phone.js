@@ -16,7 +16,7 @@
 //                      fitted to the phone's width by font size, read only (MT.md MO7)
 //   phone-main.png     the main orb's row tapped: its sheet on Plain, its Earlier messages, then its feed and answer
 //   phone-main-term.png  the main orb on Terminal: its Claude Code at 72 columns, after it told an orb something
-//   phone-wide-term.png  an orb opened wide on the computer, 110 columns: drawn at 7 px and scrolled sideways
+//   phone-wide-term.png  an orb opened wide on the computer, 110 columns: drawn at 9 px and scrolled sideways
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
 //   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
@@ -43,6 +43,7 @@ const HEIGHT = 844;
 const SETTLE_MS = 700;        // the drops draw and the page settles
 const SEEN_AGO_MS = 4 * 60 * 1000;
 const FIELD_MIN_PX = 16;      // a smaller box or switch makes an iPhone zoom the page in when it is tapped
+const TERM_MIN_PX = 9;        // the smallest the phone's terminal draws at (web/phone-term.js), as smaller does not read
 const EDGE_BAND = 16;         // CSS px at each side of the screen, where the outer drops' glow fades out
 const STEP_MAX = 6;           // the most two neighbouring pixels of a fading glow differ by, in any colour channel
 const NEVER = Object.freeze(['Hold to answer', 'Hold to talk']);
@@ -271,8 +272,9 @@ const SHEET_SCRIPT = `(() => {
 })()`;
 
 // A sheet opened on one of its tabs: Plain, its feed from the route, or Terminal, its made-up screen drawn by xterm from
-// the replay. The terminal must fit the phone's width at 7 px or more and never take the keyboard; a wide one is drawn
-// at 7 px and scrolls sideways, the last resort. Back on Plain and closed after, so the next sheet opens on Plain.
+// the replay. The terminal is drawn at 9 px or more (smaller does not read on a phone) and never takes the keyboard; it
+// scrolls sideways only at 9 px, the last resort, as a wide one must. Back on Plain and closed after, so the next sheet
+// opens on Plain.
 async function tabbed(kit, page, opener, tab, file, words, wide = false) {
   await page.js(`document.querySelector('${opener}').click(); true`);
   await page.until(`!!document.querySelector('.sheet [role="tablist"]')`);
@@ -285,8 +287,8 @@ async function tabbed(kit, page, opener, tab, file, words, wide = false) {
   const seen = await page.js(SHEET_SCRIPT);
   const want = [['Plain', String(tab === 'plain')], ['Terminal', String(tab === 'term')]];
   if (JSON.stringify(seen.tabs) !== JSON.stringify(want)) kit.fail(`${file}: the tabs are ${JSON.stringify(seen.tabs)}.`);
-  const fits = wide ? seen.font === 7 && seen.sideways === true : seen.font >= 7 && seen.sideways === false;
-  if (tab === 'term' && (!fits || seen.typable !== false)) kit.fail(`${file}: the terminal should ${wide ? 'be 7 px and scroll sideways' : 'fit at 7 px or more'} and take no keys: ${JSON.stringify(seen)}.`);
+  const fits = seen.font >= TERM_MIN_PX && (seen.font === TERM_MIN_PX || seen.sideways === false) && (!wide || seen.sideways === true);
+  if (tab === 'term' && (!fits || seen.typable !== false)) kit.fail(`${file}: the terminal should ${wide ? 'be 9 px and scroll sideways' : 'be 9 px or more, scrolling sideways only at 9 px,'} and take no keys: ${JSON.stringify(seen)}.`);
   r.sheet = seen;
   await page.js(`document.querySelector('.sheet [data-tab="plain"]').click(); true`);
   await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);

@@ -64,9 +64,10 @@ function fakeBrowser({ xterm = true } = {}) {
 }
 
 test('fontFor fits the orb\'s columns to the phone\'s width by font size, and scrolls sideways only below the smallest size', () => {
-  assert.deepEqual(term.fontFor({ width: 342, cols: 80, ratio: 0.55 }), { size: 7.5, scroll: false });
+  assert.deepEqual(term.fontFor({ width: 342, cols: 60, ratio: 0.55 }), { size: 10, scroll: false });
   assert.deepEqual(term.fontFor({ width: 342, cols: 40, ratio: 0.55 }), { size: 13, scroll: false }, 'never larger than the computer\'s own size');
-  assert.deepEqual(term.fontFor({ width: 342, cols: 120, ratio: 0.55 }), { size: 7, scroll: true }, 'too many columns: the smallest size, then sideways');
+  assert.deepEqual(term.fontFor({ width: 342, cols: 80, ratio: 0.55 }), { size: 9, scroll: true }, 'never smaller than 9 px, so it reads on a phone; then sideways');
+  assert.deepEqual(term.fontFor({ width: 342, cols: 120, ratio: 0.55 }), { size: 9, scroll: true }, 'too many columns: the smallest size, then sideways');
   assert.deepEqual(term.fontFor({}), { size: 9, scroll: false });
   assert.deepEqual(term.fontFor({ width: 'x', cols: -1, ratio: 9 }), { size: 9, scroll: false });
   assert.equal(term.termUrl('main'), '/api/phone/orb/main/term');
@@ -93,13 +94,13 @@ test('the view loads xterm once, read-only, and draws the replay, then each piec
   v.el.children[0].clientWidth = 358;
   b.sources[0].fire('replay', { data: 'Hello\r\n', running: true, startedAt: 1, ended: 0, cols: 80, rows: 24 });
   assert.deepEqual(t.calls.slice(1), [['reset'], ['resize', 80, 24], ['write', 'Hello\r\n']]);
-  assert.equal(t.options.fontSize, 7.5);
+  assert.equal(t.options.fontSize, 9);
   assert.equal(v.el.children[1].hidden, true, 'a running terminal says nothing under it');
   b.sources[0].fire('data', { d: '> ' });
   b.sources[0].fire('started', { startedAt: 2 });
   b.sources[0].fire('resize', { cols: 120, rows: 30 });
   assert.deepEqual(t.calls.slice(4), [['write', '> '], ['reset'], ['resize', 120, 30]]);
-  assert.equal(t.options.fontSize, 7);
+  assert.equal(t.options.fontSize, 9);
   assert.equal(v.el.classes.has('scrolls'), true, 'past the smallest size it scrolls sideways');
   b.sources[0].fire('data', 'not json');
   b.sources[0].fire('resize', { cols: 0, rows: 0 });

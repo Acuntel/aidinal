@@ -538,7 +538,8 @@
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
     const box = ok ? boxOf(p, BOXES.sheet) : null;
     if (box) box.value = '';
-    const said = ok ? toldOf(orb, got.json.queued === true) : '';
+    const refused = ok && orb === sheetPage.MAIN ? str(got.json.refused) : '';
+    const said = refused ? `${refused} ${SHEET.keptMain}` : ok ? toldOf(orb, got.json.queued === true) : '';
     setUi(p, { tell: { orb, busy: false, error: ok ? '' : errorOf(got, WORDS.notSent), said } });
     if (ok) load(p);
   }

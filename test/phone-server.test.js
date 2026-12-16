@@ -241,6 +241,11 @@ test('the phone opens on the space and view the main orb shows, until the phone 
   const look = async q => (await ask(port, { path: `/api/phone/state${q || ''}`, cookie })).json;
   showing('personal', 'everyone');
   assert.deepEqual((await look()).orbs.map(o => o.name), ['Notes for the week'], 'the main orb shows Personal');
+  assert.deepEqual((await look()).main, { running: true, say: '', waiting: '' });
+  for (const [waiting, want] of [['keys', 'keys'], ['picker', 'picker'], ['auth', 'auth'], ['question', ''], ['<b>', '']]) {
+    ctx.hub = { ...hub, state: () => ({ busy: true, space: 'personal', view: 'everyone', waiting }) };
+    assert.equal((await look()).main.waiting, want, `the phone hears what the main orb waits for (${waiting})`);
+  }
   showing('restomo', 'mine');
   const mine = await look();
   assert.deepEqual([mine.space, mine.orbs.map(o => o.ownerName)], ['restomo', ['Sam', 'Sam']], 'and Only mine leaves teammates out');
