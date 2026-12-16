@@ -14,6 +14,7 @@ const windows = require('./lib/windows');
 const hubChat = require('./lib/hub-chat');
 const mainLimit = require('./lib/main-limit');
 const { createMainSession } = require('./lib/main-session');
+const { createMainModel } = require('./lib/main-model');
 const usageLib = require('./lib/usage');
 const needsLib = require('./lib/needs');
 const suggest = require('./lib/suggest');
@@ -87,7 +88,7 @@ module.exports = function startHub(S) {
   const { ROOT, cfg, orbs, SMOKE } = S;
   const models = () => (isObj(cfg) && Array.isArray(cfg.models) ? cfg.models : []);
   const modelFull = (isObj(cfg) && isObj(cfg.hub) && str(cfg.hub.model)) || MODEL;
-  const own = models().find(m => m.model === modelFull) || { id: 'fable', name: 'Fable' };
+  const first = models().find(m => m.model === modelFull) || { id: 'fable', name: 'Fable' };
   const chat = hubChat.createChat({ file: keepFile(S), onProblem: line => tellOnce(S, line) });
   if (chat.problem) tellOnce(S, chat.problem);
   // ranOn is the account its Claude Code last started on; told and feedTold hold the page's next event.
@@ -239,13 +240,18 @@ module.exports = function startHub(S) {
     hub.ranOn = ran.account;
     const generated = isObj(S.generated) ? S.generated : {};
     const mcp = typeof S.mcpConfigs === 'function' ? callSafe(() => S.mcpConfigs({ hub: true }), []) : [];   // computer use, as every orb has it
-    return launch.mainOrbTermSpec({ model: modelFull, config: config(), tools: S.tools, workdir: S.workdir, orbDir: mainDir, smoke: SMOKE, resume,
+    return launch.mainOrbTermSpec({ model: str(own().model) || modelFull, config: config(), tools: S.tools, workdir: S.workdir, orbDir: mainDir, smoke: SMOKE, resume,
       port: str(process.env.AIDINAL_PORT), token: str(process.env.AIDINAL_TOKEN), files: { settings: generated.settings, rules: generated.hubRules, data: S.dataDir, mcp }, extraEnv: ran.env });
   }
   const mainDir = launch.mainOrbDir(S.dataDir);
+  // The model it runs, kept in its folder and switched from the chip beside its name (lib/main-model.js).
+  const mainModel = createMainModel({ dir: mainDir, models, fallback: first.id, session: () => session, facts: () => (isObj(S.models) ? callSafe(() => S.models.facts(), {}) : {}),
+    usage: () => callSafe(() => JSON.parse(fs.readFileSync(path.join(S.dataDir, 'usage.json'), 'utf8')), null), send: (name, payload) => sendPage(name, payload), changed: () => told(),
+    account: { current: () => accountNow(), next: id => { const c = nextAccount(accountNow().id, id); return c.action === 'wait' ? null : c.account; }, use: id => switchTo(id) }, onProblem: problem });
+  const own = () => mainModel.model();
   const session = createMainSession({
-    dir: mainDir, chat, spec: specFor, pty: () => S.pty, model: { id: own.id, name: own.name }, space: () => spaceNow(), onProblem: line => problem(line),
-    send: (name, payload) => sendPage(name, payload), changed, told: () => { told(); mainChanged(); }, feedChanged: () => feedTold(), onLimit: () => limited(),
+    dir: mainDir, chat, spec: specFor, pty: () => S.pty, model: { id: own().id, name: own().name }, space: () => spaceNow(), onProblem: line => problem(line),
+    send: (name, payload) => sendPage(name, payload), changed, told: () => { told(); mainChanged(); mainModel.look(); }, feedChanged: () => feedTold(), onLimit: () => limited(),
     onStop: () => limitOver(), onDriving: () => comeBack(), beforeSay: () => writeBrief(), exists: f => callSafe(() => fs.existsSync(f), false),
   });
   if (session.carried) tellOnce(S, session.carried);
@@ -271,13 +277,13 @@ module.exports = function startHub(S) {
     return r.ok || !driving ? r : { ok: true, said: SAY.screenStopped };
   }
   // A quit, or Windows ending the app: its Claude Code ends, and every word not yet typed stays in hub.json.
-  const stopForQuit = () => session.quit();
+  const stopForQuit = () => { mainModel.stop(); session.quit(); };
 
   // ---------- a usage limit: the next account, offered in Needs you or taken at once (lib/main-limit.js) ----------
-  function nextAccount(from) {
+  function nextAccount(from, model = own().id) {
     const a = accountsNow();
     if (!a || typeof a.next !== 'function') return { action: 'wait', account: null };
-    return callSafe(() => a.next({ model: own.id, current: from }), { action: 'wait', account: null }) || { action: 'wait', account: null };
+    return callSafe(() => a.next({ model, current: from }), { action: 'wait', account: null }) || { action: 'wait', account: null };
   }
   const pausedNow = () => { const needs = needsNow(); return Boolean(needs) && callSafe(() => needs.list(), []).some(mainLimit.isMainLimit); };
   // A turn stopped, so the main orb's usage limit is over and its line leaves by itself.
@@ -291,7 +297,7 @@ module.exports = function startHub(S) {
   // The account its Claude Code started on is marked out; it moves at once, or the next account is offered.
   function limited() {
     const a = accountsNow(), from = hub.ranOn || accountNow();
-    const r = mainLimit.limited({ from, own, choice: nextAccount(from.id), accounts: accountList() });
+    const r = mainLimit.limited({ from, own: own(), choice: nextAccount(from.id), accounts: accountList() });
     if (r.markOut && a && typeof a.markOut === 'function') callSafe(() => a.markOut(r.markOut.account, r.markOut.model));
     if (r.switchTo && switchTo(r.switchTo.id)) { answer(r.answer); goOn(); return; }
     const needs = needsNow(), added = r.line && needs ? callSafe(() => needs.add(r.line), null) : null;
@@ -588,7 +594,7 @@ module.exports = function startHub(S) {
     return {
       v: 2, person: { id: str(person().id), name: owner(), color: str(person().color) }, space: spaceNow(), view: viewNow(), spaces: spaces(),
       busy: f.busy, driving: f.driving, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length,
-      glow: needs.length ? 'needs' : f.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
+      glow: needs.length ? 'needs' : f.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label, model: mainModel.view(),
       orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, number: o.number, state: o.state })),
       tab: tabNow(), waiting: f.waiting, term: session.termState(), feedAt: session.feedAt(), links: LINKS,
     };
@@ -654,12 +660,14 @@ module.exports = function startHub(S) {
   door('hub.through', p => { if (live()) hub.win.setIgnoreMouseEvents(!(isObj(p) && p.on === false), { forward: true }); return { ok: true }; });
   door('hub.hide', () => { if (live()) hub.win.hide(); return { ok: true }; });
   door('hub.stop', () => stopTurn());
+  door('hub.models', () => mainModel.menu());
+  door('hub.switchModel', p => mainModel.pick(p));
   settingsModel.of(S).addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you, Plain and its terminal. New orbs join the space it shows.',
     rows: () => [
       { key: 'main.space', label: 'Space', kind: 'choice', value: spaceNow(), options: spaces().map(s => ({ value: s.id, label: s.label })), apply: (c, v) => ({ ...c, space: v }),
         say: 'The space the main orb shows. Orbs opened from now on join it.' },
       { key: 'main.account', label: 'Account', kind: 'shown', value: accountNow().label, say: 'A usage limit offers the next account in Needs you.' },
-      { key: 'main.model', label: 'Model', kind: 'shown', value: own.name },
+      { key: 'main.model', label: 'Model', kind: 'shown', value: own().name, say: 'Switch it from the chip beside Main orb. It keeps its chat.' },
     ] });
   if (isObj(S.context) && typeof S.context.addSource === 'function') S.context.addSource(q => contextFor(q));
   if (isObj(S.bus) && typeof S.bus.on === 'function') {
