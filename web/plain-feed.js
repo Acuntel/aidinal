@@ -6,7 +6,9 @@
 // here reads the page or the clock, so tests run it under Node; everything shown is escaped. In a page, createView()
 // keeps the feed in an element: it follows the newest line unless the person scrolled up (then a Latest pill brings it
 // back), and while the orb works a small drop of its own water (lib/water.js) jiggles at the foot beside the step it is
-// on (createLoader; under reduced motion it only swells). In a page this is window.AidinalPlainFeed.
+// on (createLoader; under reduced motion it only swells). The main orb's page draws it whole (render's whole): each
+// answer in full with its links as buttons (data-link, which the page opens), who sent each message, and Earlier at the
+// top, the older messages from before its terminal (MT). In a page this is window.AidinalPlainFeed.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -28,7 +30,12 @@
   const WORDS = Object.freeze({
     restart: 'Restart Claude Code', restartSay: 'Start Claude Code in this orb again.', latest: 'Latest', latestSay: 'Go to the newest line',
     choose: 'Choose an answer in the terminal.', answer: 'Answer in the box below.', plan: 'Plan', log: 'What it did',
+    earlier: 'Earlier', phone: 'From your phone', open: 'Open',
   });
+  const LINKS_MOST = 8;                   // links drawn under one answer
+  const EARLIER_MOST = 40;                // older messages drawn under Earlier
+  const LINK_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+  const ANSWER_FROM = Object.freeze(['main', 'hub']);
   const LOADER = Object.freeze({ diameter: 15, extent: 1.42, samples: 40, kick: 0.055, kickEveryMs: 1500, kickMoreMs: 1100, dprTop: 2 });
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -64,35 +71,69 @@
     return `<div class="fd-bg ${stateDot(i.state)}"><span class="fd-kind">${esc(kind)}</span>${label ? `<span class="fd-label">${esc(label)}</span>` : ''}${blocksHtml(i.n, i.of)}</div>`;
   }
 
-  function endHtml(i) {
-    const text = str(i.text), meta = str(i.meta);
-    if (!text && !meta) return '';
-    return `<div class="fd-end ${dotOf(i.dot)}">${text ? `<p class="fd-sum">${esc(text)}</p>` : ''}${meta ? `<p class="fd-meta">${esc(meta)}</p>` : ''}</div>`;
+  /**
+   * A link's short name on its button: a page, a picture or a file by its own name, a site by its address.
+   * @param {string} link
+   * @returns {string}
+   */
+  function linkLabel(link) {
+    const s = str(link), name = s.replace(/[?#].*$/, '').split(/[\\/]/).filter(Boolean).pop() || s;
+    return /^https?:/.test(s) && name.includes('.') && !/\.(html?|png|pdf)$/i.test(name) ? s.replace(/^https?:\/\//, '').slice(0, 40) : name;
   }
 
+  function linksHtml(links) {
+    const shown = list(links).filter(l => typeof l === 'string' && l).slice(0, LINKS_MOST);
+    if (!shown.length) return '';
+    const one = l => `<button type="button" class="fd-link" data-link="${esc(l)}" title="${esc(l)}">${esc(WORDS.open)} ${esc(linkLabel(l))}${LINK_ICON}</button>`;
+    return `<div class="fd-links">${shown.map(one).join('')}</div>`;
+  }
+
+  // A turn's end: its summary, or drawn whole (the main orb's answer in full, with its links), and the time it took.
+  function endHtml(i, s) {
+    const text = str(i.text), meta = str(i.meta), whole = isObj(s) && s.whole === true, links = whole ? linksHtml(i.links) : '';
+    if (!text && !meta && !links) return '';
+    return `<div class="fd-end ${dotOf(i.dot)}">${text ? `<p class="fd-sum${whole ? ' fd-whole' : ''}">${esc(text)}</p>` : ''}${links}`
+      + `${meta ? `<p class="fd-meta">${esc(meta)}</p>` : ''}</div>`;
+  }
+
+  // Drawn whole, a message from your phone says so.
+  const whoHtml = (i, s) => (s.whole && i.who === 'phone' ? `<span class="fd-who">${esc(WORDS.phone)}</span>` : '');
+
   const ITEM = Object.freeze({
-    you: (i, s) => (s.mine && str(i.text) ? `<p class="fd-you" title="${esc(i.text)}">${esc(i.text)}</p>` : ''),
+    you: (i, s) => (s.mine && str(i.text) ? `<p class="fd-you" title="${esc(i.text)}">${whoHtml(i, s)}${esc(i.text)}</p>` : ''),
     step: i => (str(i.text) ? `<p class="fd-st ${dotOf(i.dot)}">${esc(i.text)}</p>` : ''),
     plan: i => (num(i.of) ? `<div class="fd-plan"><span class="fd-label">${esc(str(i.title) || WORDS.plan)}</span>${blocksHtml(i.n, i.of)}</div>` : ''),
     bg: i => bgHtml(i),
     ask: (i, s) => (str(i.text) ? askHtml(i, s.mine) : ''),
-    end: i => endHtml(i),
+    end: (i, s) => endHtml(i, s),
   });
+
+  // Earlier: the main orb's older messages ({who, text, links}), yours and its answers, above the feed.
+  function earlierHtml(earlier) {
+    const msgs = list(earlier).filter(m => isObj(m) && str(m.text)).slice(-EARLIER_MOST);
+    if (!msgs.length) return '';
+    const own = { mine: true, whole: true };
+    const one = m => (ANSWER_FROM.includes(m.who) ? endHtml({ dot: 'ok', text: m.text, links: m.links }, own) : ITEM.you({ text: m.text, who: m.who }, own));
+    return `<section class="fd-earlier" aria-label="${esc(WORDS.earlier)}"><p class="fd-head">${esc(WORDS.earlier)}</p>${msgs.map(one).join('')}</section>`;
+  }
 
   /**
    * The feed's HTML.
-   * @param {{items?: object[], mine?: boolean, ended?: boolean, skip?: string, empty?: string}} state items: wire items;
-   *   mine: your own orb, whose lines may show what you typed and how to answer; ended: Claude Code is not running after
-   *   it ran, so Restart shows; skip: the running step the drop at the foot stands for; empty: what an empty feed says
+   * @param {{items?: object[], mine?: boolean, ended?: boolean, skip?: string, empty?: string, whole?: boolean,
+   *   earlier?: Array<{who: string, text: string, links?: string[]}>}} state items: wire items; mine: your own orb,
+   *   whose lines may show what you typed and how to answer; ended: Claude Code is not running after it ran, so Restart
+   *   shows; skip: the running step the drop at the foot stands for; empty: what an empty feed says; whole: the main
+   *   orb's page (answers in full with their links, a message from your phone says so); earlier: drawn at the top
    * @returns {string}
    */
   function render(state) {
     const s = isObj(state) ? state : {};
-    const opts = { mine: s.mine === true };
+    const opts = { mine: s.mine === true, whole: s.whole === true };
     const lines = list(s.items).filter(isItem).filter(i => i.id !== s.skip).map(i => (Object.hasOwn(ITEM, i.k) ? ITEM[i.k](i, opts) : '')).filter(Boolean);
     const again = s.ended === true ? `<p class="fd-again"><button type="button" class="fd-restart" data-act="restart" title="${esc(WORDS.restartSay)}">${esc(WORDS.restart)}</button></p>` : '';
-    if (!lines.length && !again) return str(s.empty) ? `<p class="fd-empty">${esc(s.empty)}</p>` : '';
-    return lines.join('') + again;
+    const before = earlierHtml(s.earlier);
+    if (!lines.length && !again && !before) return str(s.empty) ? `<p class="fd-empty">${esc(s.empty)}</p>` : '';
+    return before + lines.join('') + again;
   }
 
   // ---------- the feed's data ----------
@@ -283,6 +324,17 @@
     '.fd-latest::after{content:"";width:5px;height:5px;margin:-3px 1px 0 0;border:solid #9fb4ac;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}',
     '.fd-latest:hover{border-color:#6f8f80;background:#142019}',
     '.fd-latest[hidden]{display:none}',
+    // The main orb's page: answers in full, their links as buttons, a message from your phone marked, and Earlier.
+    '.fd-whole{white-space:pre-wrap;color:#e3ebe6;line-height:1.45}',
+    '.fd-who{margin-right:7px;color:#9fb4ac;font-weight:400;font-size:calc(11px * var(--k, 1))}',
+    '.fd-links{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 2px}',
+    '.fd-link{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 10px 4px;border-radius:11px;border:1px solid #3b5346;background:rgba(255,255,255,.03);',
+    'color:#d5e0d9;font:inherit;font-size:calc(11.5px * var(--k, 1));cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.fd-link svg{flex:none;width:9px;height:9px}',
+    '.fd-link:hover{border-color:#b9f4cf;color:#eef2ed;background:rgba(255,255,255,.06)}',
+    '.fd-link:focus-visible{outline:2px solid #c2efd0;outline-offset:2px}',
+    '.fd-earlier{margin:0 0 12px;padding-bottom:12px;border-bottom:1px solid #22302a}',
+    '.fd-head{margin:0 0 4px !important;color:#8fa59a;font-size:calc(11px * var(--k, 1))}',
   ].join('');
 
   /**
@@ -320,7 +372,7 @@
     function draw(state) {
       const s = isObj(state) ? state : {};
       const working = s.working === true && turnOpen(items), now = working ? nowOf(items) : null;
-      const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty });
+      const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty, whole: s.whole === true, earlier: s.earlier });
       const keep = follow;
       if (html !== shown) { box.innerHTML = html; shown = html; }
       nowEl.hidden = !working; doing.textContent = now ? now.words : '';
@@ -332,5 +384,5 @@
     return { take: part => { items = merge(items, part); }, set: all => { items = merge([], list(all)); }, draw, items: () => items };
   }
 
-  return Object.freeze({ render, merge, nowOf, turnOpen, fromStatus, atEnd, createLoader, createView, style, esc, STYLE, WORDS, BLOCKS_MOST });
+  return Object.freeze({ render, merge, nowOf, turnOpen, fromStatus, atEnd, createLoader, createView, style, esc, linkLabel, STYLE, WORDS, BLOCKS_MOST });
 }));

@@ -1,40 +1,42 @@
 'use strict';
-// The main orb and the picker, rendered hidden (see tools/render/harness.js):
-//   hub.png            the main orb in the personal space: Needs you with three lines and the chat (the Main board),
-//                      each line's dot its orb's own colour (three Fable orbs, one named by its number)
+// The main orb and the picker, rendered hidden (see tools/render/harness.js). The main orb is a real Claude Code in a
+// terminal (MT, 2026-12-12): its page has three tabs under the head, Needs you with its count, Plain and Terminal.
+//   hub-needs.png      Needs you with three lines, each dot its orb's own colour (the Main board)
+//   hub-plain.png      Plain mid-turn: Earlier at the top, an answer whole with its links, a plan at 4 of 7, the drop
+//                      at the foot beside the step it is on, and a message from the phone marked
+//   hub-terminal.png   Terminal: the real Claude Code's screen from the replay, then a live piece
+//   hub-keys.png       Terminal shown by itself while Claude Code waits for a key, from a Plain the person chose
+//   hub-small.png      the smallest glass, 420 by 380, on Plain
+//   hub-wide.png       a wide rectangle on Plain
 //   hub-answer.png     a question opened in place with its box, and a teammate's suggestion (the NeedsYou board)
-//   hub-workspace.png  a workspace with Everyone or Only mine, a teammate's line and a message waiting (the Workspace board)
+//   hub-workspace.png  a workspace with Everyone or Only mine and a teammate's line (the Workspace board)
 //   hub-rect-drag.png  the main orb while its south east grip is dragged: a rectangle, the grip's corner lit
-//   hub-rect.png       the same rectangle once the grip is let go: the head in one row, the lists and chat filling it
-//   hub-driving.png    the main orb driving the screen: the bar with Stop under the head, and computer use's Approve with
-//                      the whole message in a box that scrolls, its Approve awake after its moment
+//   hub-rect.png       the same rectangle once the grip is let go
+//   hub-driving.png    the main orb driving the screen: the Live bar under the tabs, orange while its Approve is in
+//                      Needs you, with See it and Stop, and the Approve with the whole message, awake after its moment
 //   hub-voice.png      the main orb while someone talks into it: its orange glow spread wider by the voice
 //   picker.png         the picker after a click on a local model that is not on this computer: it asks first
-// The main orb is open, so it is a square by default and a rectangle once a corner is dragged (SQ, 2026-12-11). The
-// rectangle is made the way the app makes it: in-page pointer events drag the grip, the page sends the hub.resize
-// doors, and the window takes the bounds lib/resize.js gives, as hub.js sets them.
-// Its look (Sam, 2026-12-12): an open sub orb's dark glass with no water band and no rim ring, its edge and glow orange,
-// the edge 3 px (twice a sub orb's) and the glow a little stronger. Each view checks the picture itself: the edge's
-// pixels orange, the glow's orange past the glass, the face dark inside it.
-// The main orb's page gets its state through a stand-in window.aidinal that answers the hub doors with lines made by
-// lib/needs.js and shown by lib/hub-chat.js, so the page draws what the shell would give it. Nothing is started,
-// downloaded or shown on screen. The lines the boards draw from the main orb to other orbs are left out on purpose:
-// the main orb holds only Needs you and the chat (spec, "The main orb").
+// Each view checks the picture itself: the edge's pixels orange, the glow's orange past the glass, the face dark inside
+// it; the tab shown and the panes hidden by visibility; nothing wider than its room or outside the face. The page gets
+// its doors through a stand-in window.aidinal (hub.state v2, hub.feed, hub.term.replay), so it draws what the shell
+// would give it. Nothing is started, downloaded or shown on screen.
 const path = require('path');
 const needsLib = require('../../../lib/needs');
 const hubChat = require('../../../lib/hub-chat');
 const modelPick = require('../../../lib/model-pick');
 const resize = require('../../../lib/resize');
+const HT = require('../../../web/hub-term.js');
+const SAMPLE = require('../hub-sample.js');
 const CFG = require('../../../models.json');
 
 const SIDE = 580;                       // hub.js makes the main orb's window this size by default (WINDOW.side)
 const ROOM = 34;                        // and the glass this far inside it (WINDOW.room)
 const MIN = Object.freeze({ w: resize.LIMITS.hub.min.w + 2 * ROOM, h: resize.LIMITS.hub.min.h + 2 * ROOM });
+const WIDE = Object.freeze({ w: 1000, h: 600 });
 const DRAG = Object.freeze({ corner: 'se', dx: 180, dy: -60 });   // the corner drag the rectangle comes from
 const PICKER = Object.freeze({ width: 1180, height: 720 });
 const SETTLE_MS = 700;
-const NOW = Date.UTC(2026, 11, 9, 15, 0, 0);
-// Each orb's own glass colour (lib/orb-identity.js), which its Needs you line's dot shows: three Fable orbs, three colours.
+const NOW = SAMPLE.NOW;
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const COLORS = Object.freeze({ 'sampc-fable-1': PALETTE[0], 'sampc-fable-2': PALETTE[1], 'sampc-fable-3': PALETTE[2], 'sampc-sonnet-2': PALETTE[3], 'sampc-opus-2': PALETTE[4] });
 const OPEN = require('../../../lib/open-glass.js');
@@ -45,104 +47,91 @@ const EDGE_COLOR = 'rgb(255, 138, 31)'; // and orange, #ff8a1f
 const PROBE = Object.freeze({ edge: 1.5, glow: -12, far: -20, face: 9 });
 const BACKGROUND = Object.freeze([1, 1]);
 const VOICE_STEPS = 8;                  // loud steps of the voice meter, enough to spread the glow fully
-
-// Computer use's Approve for the main orb, as its shared ask holds it whole (lib/computer-rules.js sharedAsk): a long
-// message the line itself shows cut.
-const ASK_ID = '0123456789abcdef';
-const SEND_BODY = 'Hi Pat, the drying is done and every room reads dry. The moisture readings are all in range now, and the equipment '
-  + 'comes out tomorrow morning. The kitchen subfloor took two extra days, so the dehumidifier stayed on there until today. I attached '
-  + 'the final readings and the drying log for your file. We will not start the rebuild until you sign the change order.';
-const BOXES = Object.freeze({ [ASK_ID]: `It wants to press "Send" in Outlook.\nTo: pat@example.com\nSubject: Drying is done\nMessage: ${SEND_BODY}\nButton: Send\nWindow: Drying is done - Message` });
+const HINT = 'Hold anywhere or hold Alt to talk';
 
 // A line as the Needs you list keeps it, then as the main orb's page shows it.
 function lineOf(fields, i, me = 'sam') {
   const r = needsLib.validateLine({ id: `line${i}`, at: NOW - i * 60000, ...fields });
   if (!r.ok) throw new Error(`The made-up line ${i} was refused: ${r.why}`);
-  return hubChat.lineView(r.line, { colorOf: orb => COLORS[String(orb)] || '', me, boxOf: id => BOXES[id] || '' });
+  return hubChat.lineView(r.line, { colorOf: orb => COLORS[String(orb)] || '', me, boxOf: id => SAMPLE.BOXES[id] || '' });
 }
+const L = SAMPLE.LINES;
+const TERM = Object.freeze({ running: true, ready: true, startedAt: NOW - 600000, ended: 0, pending: 0 });
 
-const MAIN_LINES = [
-  { kind: 'question', orb: 'sampc-fable-1', orbName: 'Price book: import', text: 'Price book: import has a question for you.', detail: 'Which of the two price columns is the list price?' },
-  { kind: 'finished', orb: 'sampc-fable-2', orbName: 'Fable 2', text: 'Fable 2 is done.', detail: 'The mock is ready.', data: { mock: 'mock.html' } },
-  { kind: 'finished', orb: 'sampc-fable-3', orbName: 'Owner report: email draft', text: 'Owner report: email draft is done.', detail: 'The draft is ready to read.', buttons: ['open-orb'] },
-];
-const ANSWER_LINES = [
-  MAIN_LINES[0], MAIN_LINES[1],
-  { kind: 'suggestion', orb: 'sampc-sonnet-2', orbName: 'Estimates: summary', from: 'Brady', fromColor: '#e3a6ff', text: 'Brady suggests a change to Estimates: summary.', detail: 'Put overhead and profit above tax.', buttons: ['yes', 'no', 'reword'] },
-  { kind: 'overlap', orb: 'sampc-opus-2', orbName: 'Room scan: walls', from: 'Brady', fromColor: '#e3a6ff', text: 'Brady is already on the room scan.', detail: 'Brady is halfway through this, on step 2 of 6: wall fitting.', buttons: ['see-orb'] },
-  { kind: 'failed', orb: 'sampc-fable-3', orbName: 'Owner report: email draft', text: 'The tests are red, and 3 failed.', buttons: ['open-orb'] },
-];
-const WORKSPACE_LINES = [MAIN_LINES[0], ANSWER_LINES[2], MAIN_LINES[1]];
-const DRIVING_LINES = [
-  { kind: 'approval', orb: '', orbName: 'Main orb', text: 'It wants to press "Send" in Outlook, which may send something to a person.',
-    detail: 'To: pat@example.com\nNothing happens until you press Approve.', buttons: ['approve', 'deny'], data: { computer: { ask: ASK_ID } }, dedupe: `approval|computer|${ASK_ID}` },
-  MAIN_LINES[0],
-];
-
-function stateOf({ space, view, lines, chat, busy = false, driving = false, me = 'sam' }) {
+function stateOf({ space = 'personal', view = 'mine', lines, busy = false, driving = false, tab = 'needs', waiting = '', me = 'sam' }) {
   const needs = lines.map((l, i) => lineOf(l, i, me));
   return {
-    v: 1, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space, view, spaces: [{ id: 'personal', label: 'Personal' }, { id: 'restomo', label: 'Restomo' }],
-    busy, driving, paused: false, queued: chat.filter(m => m.queued).length, needs, needsCount: needs.length, chat, glow: needs.length ? 'needs' : busy ? 'working' : '',
+    v: 2, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space, view, spaces: [{ id: 'personal', label: 'Personal' }, { id: 'restomo', label: 'Restomo' }],
+    busy, driving, paused: false, needs, needsCount: needs.length, glow: needs.length ? 'needs' : busy ? 'working' : '', tab, waiting, term: TERM, feedAt: NOW,
     look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' }, talkKey: 'Alt', account: 'Main', orbs: [],
   };
 }
-const msg = (id, who, text, more = {}) => ({ id, who, text, at: NOW - (20 - id) * 60000, queued: false, links: [], ...more });
 const VIEWS = Object.freeze([
-  { file: 'hub.png', state: stateOf({ space: 'personal', view: 'mine', lines: MAIN_LINES,
-    chat: [msg(1, 'person', 'What is left on the estimates tab?'), msg(2, 'main', 'Three steps: quantities, notes, then the summary.')] }) },
-  { file: 'hub-answer.png', open: 'line0', state: stateOf({ space: 'restomo', view: 'everyone', lines: ANSWER_LINES, chat: [] }) },
-  { file: 'hub-workspace.png', state: stateOf({ space: 'restomo', view: 'everyone', lines: WORKSPACE_LINES, busy: true,
-    chat: [msg(1, 'person', 'Is Brady on the room scan?'), msg(2, 'main', 'Yes. He is on step 2 of 6, changing how walls snap to corners.'), msg(3, 'phone', 'Then start the summary.', { queued: true })] }) },
-  { file: 'hub-rect.png', held: 'hub-rect-drag.png', drag: DRAG, state: stateOf({ space: 'restomo', view: 'everyone', lines: WORKSPACE_LINES,
-    chat: [msg(1, 'person', 'What is left on the estimates tab?'), msg(2, 'main', 'Three steps: quantities, notes, then the summary.')] }) },
-  { file: 'hub-driving.png', driving: true, state: stateOf({ space: 'personal', view: 'mine', lines: DRIVING_LINES, busy: true, driving: true,
-    chat: [msg(1, 'phone', 'Send Pat the drying report from Outlook.')] }) },
-  { file: 'hub-voice.png', voice: true, state: stateOf({ space: 'personal', view: 'mine', lines: MAIN_LINES,
-    chat: [msg(1, 'person', 'What is left on the estimates tab?'), msg(2, 'main', 'Three steps: quantities, notes, then the summary.')] }) },
+  { file: 'hub-needs.png', shown: 'needs', send: 'needs', state: stateOf({ lines: L.main }) },
+  { file: 'hub-plain.png', shown: 'plain', send: 'slash', state: stateOf({ lines: L.main, busy: true, tab: 'plain' }), feed: SAMPLE.FEED_MID },
+  { file: 'hub-terminal.png', shown: 'terminal', live: true, state: stateOf({ lines: L.main, tab: 'terminal' }), replay: SAMPLE.REPLAY },
+  { file: 'hub-keys.png', shown: 'terminal', forced: true, state: stateOf({ lines: L.main, busy: true, tab: 'plain', waiting: 'picker' }), replay: SAMPLE.REPLAY_KEYS },
+  { file: 'hub-small.png', shown: 'plain', size: MIN, state: stateOf({ lines: L.main, busy: true, tab: 'plain' }), feed: SAMPLE.FEED_MID },
+  { file: 'hub-wide.png', shown: 'plain', size: WIDE, state: stateOf({ lines: L.main, busy: true, tab: 'plain' }), feed: SAMPLE.FEED_MID },
+  { file: 'hub-answer.png', shown: 'needs', open: 'line0', state: stateOf({ space: 'restomo', view: 'everyone', lines: L.answer }) },
+  { file: 'hub-workspace.png', shown: 'needs', state: stateOf({ space: 'restomo', view: 'everyone', lines: L.workspace, busy: true }) },
+  { file: 'hub-rect.png', shown: 'needs', held: 'hub-rect-drag.png', drag: DRAG, state: stateOf({ space: 'restomo', view: 'everyone', lines: L.workspace }) },
+  { file: 'hub-driving.png', shown: 'needs', driving: true, state: stateOf({ lines: L.driving, busy: true, driving: true }) },
+  { file: 'hub-voice.png', shown: 'plain', voice: true, state: stateOf({ lines: L.main, tab: 'plain' }), feed: SAMPLE.FEED_MID },
 ]);
 
 // A stand-in for preload.js's window.aidinal that answers the main orb's doors and records each call.
-function shellScript(state) {
-  const json = JSON.stringify(state).replace(/</g, '\\u003c');
-  return `(() => { const state = ${json}; const listeners = {}, calls = [];
+function shellScript(spec) {
+  const doors = { 'hub.state': spec.state, 'hub.feed': spec.feed || { v: 1, items: [], earlier: [] }, 'hub.term.replay': spec.replay || SAMPLE.REPLAY,
+    'hub.say': { ok: true, id: 9, queued: true }, 'shortcuts.get': { timings: {}, shortcuts: HT.DEFAULT_KEYS.shortcuts, engine: { talkKey: 'LeftAlt', askKey: '' } } };
+  const json = JSON.stringify(doors).replace(/</g, '\\u003c');
+  return `(() => { const doors = ${json}; const listeners = {}, calls = [];
     window.__hub = { calls, emit(name, payload) { (listeners[name] || []).forEach(cb => cb(payload)); } };
     window.aidinal = {
-      call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(name === 'hub.state' ? state : { ok: true }); },
+      call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(Object.prototype.hasOwnProperty.call(doors, name) ? doors[name] : { ok: true }); },
       on: (name, cb) => { (listeners[name] = listeners[name] || []).push(cb); return () => {}; },
+      copy: () => {}, clip: () => Promise.resolve({}),
     };
   })();`;
 }
 
-const DRAWN = n => `document.querySelectorAll('#needs .line').length === ${n} && document.querySelector('#halo').style.opacity !== ''`;
+const DRAWN = (spec) => `document.querySelector('#halo').style.opacity !== '' && document.querySelectorAll('#needs .line').length === ${spec.state.needs.length}`
+  + ` && (document.querySelector('#tabs [aria-selected="true"]') || {}).dataset.tab === ${JSON.stringify(spec.shown)}`
+  + ` && document.querySelector('.xterm-rows') && document.querySelector('.xterm-rows').textContent.trim().length > 0`
+  + (spec.feed ? " && document.querySelectorAll('#plain .fd-end').length > 0" : '');
 
 // Runs in the page: the elements that must not be there, the parts wider than their room, the glass's box from the
-// page's own layout and where it sits, its edge and its glow as styled, the corners of the face and of Home and Hide,
-// the head's rows, and what the page says.
+// page's own layout and where it sits, its edge and its glow as styled, the tabs and panes, and what the page says.
 function looked() {
   const box = glass, rect = sel => document.querySelector(sel).getBoundingClientRect(), css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
-  const at = rect('#blob'), halo = document.querySelector('#halo');
-  const over = [...document.querySelectorAll('.inner, .lines, .talk, .line, .btns, .head')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className);
-  const face = rect('#face'), inFace = r => (!r.width && !r.height) || (r.left >= face.left - 1 && r.right <= face.right + 1 && r.top >= face.top - 1 && r.bottom <= face.bottom + 1);
-  const outside = ['.title', '.where', '#home', '#hide', '#box', '#needs', '#talk'].filter(s => !inFace(rect(s)));
-  const reply = document.querySelector('.reply input');
-  const list = document.querySelector('#needs'), edge = list.getBoundingClientRect().bottom;
+  const at = rect('#blob'), halo = document.querySelector('#halo'), face = rect('#face');
+  const over = [...document.querySelectorAll('.inner, .lines, .line, .btns, .head, .tabs, .plain, .fd, .fd-links, .live')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.className);
+  const inFace = r => (!r.width && !r.height) || (r.left >= face.left - 1 && r.right <= face.right + 1 && r.top >= face.top - 1 && r.bottom <= face.bottom + 1);
+  const outside = ['.title', '.where', '#home', '#hide', '#tabs', '.panes', '#box', '#nbox', '#live'].filter(s => !inFace(rect(s)));
+  const reply = document.querySelector('.reply input'), list = document.querySelector('#needs'), edge = list.getBoundingClientRect().bottom;
   const boxes = [...list.querySelectorAll('.line')].map(li => li.getBoundingClientRect());
+  const panes = Object.fromEntries([...document.querySelectorAll('.pane')].map(p => [p.id, { off: p.classList.contains('off'), visibility: getComputedStyle(p).visibility, display: getComputedStyle(p).display }]));
+  const shownBox = ['#nbox', '#box'].find(s => !document.querySelector(s).hidden) || '';
+  const tabs = rect('#tabs');
   return {
     whole: boxes.filter(r => r.bottom <= edge + 1).length, cut: boxes.some(r => r.top < edge - 1 && r.bottom > edge + 1), fades: list.classList.contains('fade-bottom'),
-    rows: [...list.querySelectorAll('.btns')].map(b => Math.round(b.getBoundingClientRect().height / 20)).filter(n => n > 1).length,
-    list: !!document.querySelector('#list'), lines: !!document.querySelector('#lines'), canvas: document.querySelectorAll('canvas').length, over,
+    list: !!document.querySelector('#list'), lines: !!document.querySelector('#lines'), canvas: document.querySelectorAll('canvas:not(.fd-drop)').length, over, outside, panes,
     ring: getComputedStyle(document.querySelector('#blob'), '::before').content, edge: { width: css('#face', 'borderTopWidth'), color: css('#face', 'borderTopColor') },
-    halo: { opacity: Number(halo.style.opacity), far: Number(halo.style.getPropertyValue('--far') || 0) },
-    top: [at.left + at.width / 2, at.top], scale: devicePixelRatio,
+    halo: { opacity: Number(halo.style.opacity), far: Number(halo.style.getPropertyValue('--far') || 0) }, top: [at.left + at.width / 2, at.top], scale: devicePixelRatio,
     window: [innerWidth, innerHeight], glass: [box.w, box.h, box.round], blob: [Math.round(at.width), Math.round(at.height)],
     faceRound: css('#face', 'borderTopLeftRadius'), rim: css('#blob', 'borderTopLeftRadius'), buttonRound: [css('#home', 'borderTopLeftRadius'), css('#hide', 'borderTopLeftRadius')],
-    oneRow: Math.abs(rect('.where').top - rect('.title').top) < 12, outside, grips: [...document.querySelectorAll('.grip.on')].map(x => x.dataset.corner),
-    count: document.querySelector('#count').textContent, title: document.querySelector('.title').textContent, views: !document.querySelector('#views').hidden,
-    buttons: [...document.querySelectorAll('#needs .btn')].map(b => b.textContent), box: document.querySelector('#box').placeholder, reply: !!reply, focused: !!reply && document.activeElement === reply,
-    replyHint: reply ? reply.placeholder : '',
-    live: !document.querySelector('#live').hidden, approveAsleep: [...document.querySelectorAll('#needs button[data-b="approve"]')].some(b => b.disabled),
+    oneRow: Math.abs(rect('.where').top - rect('.title').top) < 12, grips: [...document.querySelectorAll('.grip.on')].map(x => x.dataset.corner),
+    tab: (document.querySelector('#tabs [aria-selected="true"]') || {}).dataset.tab, tabsMid: Math.round(tabs.left + tabs.width / 2 - (face.left + face.width / 2)),
+    count: document.querySelector('#count').textContent, countZero: document.querySelector('#count').classList.contains('zero'), title: document.querySelector('.title').textContent,
+    views: !document.querySelector('#views').hidden, buttons: [...document.querySelectorAll('#needs .btn')].map(b => b.textContent), shownBox,
+    hint: reply ? reply.placeholder : shownBox ? document.querySelector(shownBox).placeholder : '', reply: !!reply, focused: !!reply && document.activeElement === reply,
+    live: !document.querySelector('#live').hidden, liveSay: document.querySelector('#lsay').textContent, see: !document.querySelector('#see').hidden,
+    approveAsleep: [...document.querySelectorAll('#needs button[data-b="approve"]')].some(b => b.disabled),
     whole: (() => { const d = document.querySelector('.detail.whole'); return d ? { scrolls: d.scrollHeight > d.clientHeight + 1, text: d.textContent } : null; })(),
+    screen: document.querySelector('.xterm-rows').textContent.replace(/\s+/g, ' ').trim().slice(0, 4000), cols: termView.term.cols,
+    feed: { plan: (document.querySelector('#plain .fd-plan .fd-num') || {}).textContent || '', links: [...document.querySelectorAll('#plain .fd-link')].map(b => b.textContent),
+      earlier: !!document.querySelector('#plain .fd-earlier'), now: !document.querySelector('#plain .fd-now').hidden, doing: document.querySelector('#plain .fd-doing').textContent,
+      phone: [...document.querySelectorAll('#plain .fd-who')].map(w => w.textContent) },
   };
 }
 // The picture's own pixels at the probes (PROBE), from a capture of the page as it is drawn: the bitmap is BGRA at the
@@ -180,12 +169,28 @@ function judgeLook(kit, file, seen) {
   if (Math.max(...p.face) > DARK) kit.fail(`${file}'s face is not dark glass just inside its edge (${p.face.join(',')}).`);
 }
 
-function judge(kit, file, seen, errors) {
+// The tab shown, its pane alone in view, the others hidden by visibility (never display:none), and its box.
+function judgeTabs(kit, file, spec, seen) {
+  if (seen.tab !== spec.shown) kit.fail(`${file} shows the ${seen.tab} tab, not ${spec.shown}.`);
+  const want = { needs: 'pNeeds', plain: 'pPlain', terminal: 'pTerm' }[spec.shown];
+  for (const [id, p] of Object.entries(seen.panes)) {
+    if (p.display === 'none') kit.fail(`${file} hides ${id} with display:none.`);
+    if ((id === want) === p.off || (id === want) !== (p.visibility === 'visible')) kit.fail(`${file} shows ${id} wrongly: ${JSON.stringify(p)}.`);
+  }
+  const box = { needs: '#nbox', plain: '#box', terminal: '' }[spec.shown];
+  if (seen.shownBox !== box) kit.fail(`${file} shows the box ${seen.shownBox || 'none'}, not ${box || 'none'}.`);
+  if (Math.abs(seen.tabsMid) > 2) kit.fail(`${file}'s tabs are ${seen.tabsMid} px off the middle.`);
+  if (seen.count !== String(spec.state.needsCount) || seen.countZero !== (spec.state.needsCount === 0)) kit.fail(`${file}'s Needs you count reads ${seen.count}.`);
+  if (box && seen.hint !== HINT && !(seen.reply && spec.open)) kit.fail(`${file} gives the talk hint where held words land as ${JSON.stringify(seen.hint)}.`);
+}
+
+function judge(kit, file, spec, seen, errors) {
   if (seen.list || seen.lines) kit.fail(`${file} has the old list of orbs or the lines to them.`);
   judgeLook(kit, file, seen);
+  judgeTabs(kit, file, spec, seen);
   if (seen.over.length) kit.fail(`${file} is wider than its room in: ${seen.over.join(', ')}.`);
   if (seen.outside.length) kit.fail(`${file} draws ${seen.outside.join(', ')} outside the face.`);
-  if (seen.cut && !seen.fades) kit.fail(`${file} cuts a line at the edge of Needs you with no fade to say there is more.`);
+  if (spec.shown === 'needs' && seen.cut && !seen.fades) kit.fail(`${file} cuts a line at the edge of Needs you with no fade to say there is more.`);
   if (seen.title !== 'Main orb') kit.fail(`${file} is headed ${JSON.stringify(seen.title)}.`);
   const [w, h] = seen.window;
   if (seen.glass[0] !== w - 2 * ROOM || seen.glass[1] !== h - 2 * ROOM || seen.blob[0] !== seen.glass[0] || seen.blob[1] !== seen.glass[1]) {
@@ -193,6 +198,8 @@ function judge(kit, file, seen, errors) {
   }
   if (seen.rim !== `${seen.glass[2]}px` || seen.faceRound !== seen.rim) kit.fail(`${file} is not a rounded rectangle the face fills: glass ${seen.rim}, face ${seen.faceRound}.`);
   if (seen.buttonRound.some(x => x !== '7px')) kit.fail(`${file} draws Home and Hide with corners ${seen.buttonRound.join(' and ')}, not 7 px.`);
+  if (!seen.views && spec.state.space !== 'personal') kit.fail(`${file} hides Everyone and Only mine in a workspace.`);
+  if (spec.state.space === 'personal' && !seen.oneRow) kit.fail(`${file} does not hold Home, the name, the space and Hide in one row.`);
   if (errors.length) kit.fail(`${file} logged errors: ${errors.join(' ')}`);
 }
 
@@ -215,8 +222,7 @@ async function dragCorner(kit, page, spec) {
   const d = spec.drag;
   await page.js(`(${gripPress.toString()})(${JSON.stringify(d.corner)}, ${d.dx}, ${d.dy})`);
   await page.until(`${resizeCalls}.some(c => c[0] === 'hub.resize.drag')`);
-  const sent = await page.js(resizeCalls);
-  const drag = (sent.find(c => c[0] === 'hub.resize.drag') || [])[1] || {};
+  const drag = ((await page.js(resizeCalls)).find(c => c[0] === 'hub.resize.drag') || [])[1] || {};
   const b = resize.fromCorner({ start: { x: 0, y: 0, width: SIDE, height: SIDE }, corner: d.corner, dx: drag.dx, dy: drag.dy, min: MIN, max: { w: 4000, h: 4000 }, keepSquare: drag.square === true });
   page.win.setContentSize(b.width, b.height);
   await page.until(`innerWidth === ${b.width} && innerHeight === ${b.height} && glass.w === ${b.width - 2 * ROOM}`);
@@ -232,12 +238,38 @@ async function dragCorner(kit, page, spec) {
   return { bounds: b, held: { file: spec.held, glass: held.glass, oneRow: held.oneRow, grips: held.grips }, calls };
 }
 
+// Runs in the page: words typed in the shown box and Enter pressed on it, as a person does.
+function typeAndEnter(sel, words) {
+  const box = document.querySelector(sel);
+  box.focus(); box.value = words;
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+  return true;
+}
+const sayCalls = "window.__hub.calls.filter(c => c[0] === 'hub.say' || c[0] === 'hub.tab')";
+// After the picture: a message from the shown box. From Needs you it goes in (held until Claude Code has started, as the
+// stand-in answers) and Plain shows; from Plain a slash command shows Terminal. Each pick of a tab is kept (hub.tab).
+async function sendFrom(kit, page, spec) {
+  const [sel, words, tab] = spec.send === 'needs' ? ['#nbox', 'Check the estimates.', 'plain'] : ['#box', '/compact', 'terminal'];
+  await page.js(`(${typeAndEnter.toString()})(${JSON.stringify(sel)}, ${JSON.stringify(words)})`);
+  await page.until(`(document.querySelector('#tabs [aria-selected="true"]') || {}).dataset.tab === ${JSON.stringify(tab)}`);
+  const sent = await page.js(sayCalls), say = await page.js("document.querySelector('#say').textContent");
+  const want = JSON.stringify([['hub.say', { text: words }], ['hub.tab', { tab }]]);
+  if (JSON.stringify(sent) !== want) kit.fail(`${spec.file}: Enter in ${sel} sent ${JSON.stringify(sent)}, not ${want}.`);
+  if (say !== HT.WORDS.notYet) kit.fail(`${spec.file}: a message held until Claude Code starts says ${JSON.stringify(say)}.`);
+  return { sent, say };
+}
+
 async function shoot(kit, spec) {
-  const page = await kit.open({ path: '/hub?test', width: SIDE, height: SIDE, transparent: true, inject: [shellScript(spec.state)] });
-  await page.until(DRAWN(spec.state.needs.length));
+  const size = spec.size || { w: SIDE, h: SIDE };
+  const page = await kit.open({ path: '/hub?test', width: size.w, height: size.h, transparent: true, inject: [shellScript(spec)] });
+  await page.until(DRAWN(spec));
   if (spec.open) {
     await page.js(`(() => { const li = [...document.querySelectorAll('.line')].find(x => x.dataset.id === ${JSON.stringify(spec.open)}); li.querySelector('button[data-b="answer"]').click(); return true; })()`);
     await page.until("!!document.querySelector('.reply input')");
+  }
+  if (spec.live) {
+    await page.js(`window.__hub.emit('hub.term', { d: ${JSON.stringify(SAMPLE.LIVE_PIECE)} }); true`);
+    await page.until("document.querySelector('.xterm-rows').textContent.includes('Have Fable 3 finish')");
   }
   const dragged = spec.drag ? await dragCorner(kit, page, spec) : null;
   await page.wait(SETTLE_MS);
@@ -252,22 +284,42 @@ async function shoot(kit, spec) {
   }
   const seen = await measure(page);
   const shot = await page.shot(spec.file);
+  const calls = await page.js('window.__hub.calls.map(c => c[0])');
+  const sent = spec.send ? await sendFrom(kit, page, spec) : null;
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
-  judge(kit, spec.file, seen, errors);
-  if (spec.open && !(seen.reply && seen.focused)) kit.fail(`${spec.file} did not open the question in place with its box focused.`);
-  if (!spec.drag && (seen.window[0] !== seen.window[1] || seen.glass[0] !== seen.glass[1])) kit.fail(`${spec.file} is not square by default: ${seen.glass.join(' by ')}.`);
-  if (dragged && (seen.glass[0] === seen.glass[1] || !seen.oneRow)) kit.fail(`${spec.file} after a corner drag is ${seen.glass.join(' by ')}, its head ${seen.oneRow ? 'in one row' : 'in two rows'}.`);
-  // The talk hint shows once, in the box the held words land in: the open answer's, or else the message box.
-  const HINT = 'Hold anywhere or hold Alt to talk', where = seen.reply ? seen.replyHint : seen.box;
-  if (where !== HINT) kit.fail(`${spec.file} gives the talk hint where held words land as ${JSON.stringify(where)}.`);
-  if (seen.reply && seen.box === HINT) kit.fail(`${spec.file} shows the talk hint twice while an answer is open.`);
-  if (seen.live !== Boolean(spec.driving)) kit.fail(`${spec.file} ${seen.live ? 'shows' : 'does not show'} the driving bar with Stop.`);
-  if (spec.driving && !(seen.whole && seen.whole.text.includes('We will not start the rebuild until you sign the change order.'))) {
-    kit.fail(`${spec.file} does not show computer use's whole message in its Approve line.`);
-  }
-  if (spec.driving && seen.approveAsleep) kit.fail(`${spec.file}: Approve is still asleep after its moment.`);
-  return { file: path.basename(shot.file), width: shot.width, height: shot.height, ...seen, ...(dragged ? { dragged } : {}) };
+  judge(kit, spec.file, spec, seen, errors);
+  judgeView(kit, spec, seen, calls, dragged);
+  return { file: path.basename(shot.file), width: shot.width, height: shot.height, ...seen, calls, ...(sent ? { sent } : {}), ...(dragged ? { dragged } : {}) };
+}
+
+// What each view must show beyond the shared checks.
+function judgeView(kit, spec, seen, calls, dragged) {
+  const f = spec.file;
+  if (!spec.drag && !spec.size && (seen.window[0] !== seen.window[1] || seen.glass[0] !== seen.glass[1])) kit.fail(`${f} is not square by default: ${seen.glass.join(' by ')}.`);
+  if (dragged && (seen.glass[0] === seen.glass[1] || !seen.oneRow)) kit.fail(`${f} after a corner drag is ${seen.glass.join(' by ')}, its head ${seen.oneRow ? 'in one row' : 'in two rows'}.`);
+  if (spec.size && (seen.glass[0] !== spec.size.w - 2 * ROOM || seen.glass[1] !== spec.size.h - 2 * ROOM)) kit.fail(`${f}'s glass is ${seen.glass.join(' by ')}.`);
+  if (spec.open && !(seen.reply && seen.focused)) kit.fail(`${f} did not open the question in place with its box focused.`);
+  if (seen.live !== Boolean(spec.driving)) kit.fail(`${f} ${seen.live ? 'shows' : 'does not show'} the Live bar with Stop.`);
+  if (spec.driving && !(seen.see && seen.liveSay === 'The main orb needs your Approve before it goes on.')) kit.fail(`${f}'s Live bar says ${JSON.stringify(seen.liveSay)} with See it ${seen.see}.`);
+  if (spec.driving && !(seen.whole && seen.whole.text.includes('We will not start the rebuild until you sign the change order.'))) kit.fail(`${f} does not show computer use's whole message.`);
+  if (spec.driving && seen.approveAsleep) kit.fail(`${f}: Approve is still asleep after its moment.`);
+  if (!/Fable 2 sent Pat the drying report/.test(seen.screen)) kit.fail(`${f}: the terminal did not draw the replay.`);
+  if (spec.live && !seen.screen.includes('Have Fable 3 finish the estimate summary')) kit.fail(`${f}: the terminal did not draw the live piece.`);
+  if (spec.forced && !/Which account should the new Sonnet orb use/.test(seen.screen)) kit.fail(`${f}: the picker is not in the terminal.`);
+  if (spec.forced && calls.includes('hub.tab')) kit.fail(`${f} kept a tab it showed by itself.`);
+  if (!calls.includes('hub.term.resize') || calls.includes('hub.term.start')) kit.fail(`${f}: a running terminal should get its size and no start (${calls.join(', ')}).`);
+  if (spec.feed && spec.shown === 'plain') judgePlain(kit, f, seen, spec.state.busy);
+}
+function judgePlain(kit, f, seen, busy) {
+  const p = seen.feed;
+  if (!busy && p.now) kit.fail(`${f}: the drop at the foot shows while the main orb is not working.`);
+  if (!busy) return;
+  if (p.plan !== '4 of 7') kit.fail(`${f}: the plan reads ${JSON.stringify(p.plan)}, not 4 of 7.`);
+  if (JSON.stringify(p.links) !== JSON.stringify(['Open drying', 'Open drying-report.html'])) kit.fail(`${f}: the answer's links are ${JSON.stringify(p.links)}.`);
+  if (!p.earlier) kit.fail(`${f}: Earlier is not at the top of Plain.`);
+  if (!p.now || p.doing !== 'Telling Fable 3') kit.fail(`${f}: the drop at the foot is ${p.now ? 'on' : 'off'} beside ${JSON.stringify(p.doing)}.`);
+  if (JSON.stringify(p.phone) !== '["From your phone"]') kit.fail(`${f}: the phone's message is not marked (${JSON.stringify(p.phone)}).`);
 }
 
 // ---------- the picker ----------
@@ -297,7 +349,7 @@ async function picker(kit) {
   const { state, models } = pickerModels(kit), pulls = [];
   kit.route('GET /api/state', () => state);
   kit.route('GET /api/models', () => ({ models, ollama: { up: true } }));
-  kit.route('POST /api/models/pull', (url, req) => { pulls.push(url.pathname); return { ok: true }; });
+  kit.route('POST /api/models/pull', (url) => { pulls.push(url.pathname); return { ok: true }; });
   kit.route('POST /api/pull', (url) => { pulls.push(url.pathname); return { ok: true }; });
   const page = await kit.open({ path: '/?pick', width: PICKER.width, height: PICKER.height, inject: [kit.shell({})] });
   await page.until("document.querySelectorAll('.orb canvas').length > 0 && [...document.querySelectorAll('.orb')].some(o => o.dataset.connected)");
@@ -333,18 +385,20 @@ async function picker(kit) {
 
 // A voice spreads the glow: the wider glow shows, and the picture is more orange further out than at rest.
 function judgeVoice(kit, views) {
-  const rest = views.find(v => v.file === 'hub.png'), loud = views.find(v => v.file === 'hub-voice.png');
+  const rest = views.find(v => v.file === 'hub-needs.png'), loud = views.find(v => v.file === 'hub-voice.png');
   if (!rest || !loud) return;
   if (!(loud.halo.far > 0.9) || rest.halo.far !== 0) kit.fail(`The voice does not spread the glow: --far ${rest.halo.far} at rest and ${loud.halo.far} while talking.`);
   if (!(loud.pixels.far[0] >= rest.pixels.far[0] + TINT)) kit.fail(`The voice does not show further out: ${rest.pixels.far.join(',')} at rest, ${loud.pixels.far.join(',')} while talking.`);
 }
 
 module.exports = async function hubScreen(kit) {
+  const only = kit.args.length ? new Set(kit.args) : null;
   const views = [];
-  for (const spec of VIEWS) views.push(await shoot(kit, spec));
+  for (const spec of VIEWS) if (!only || only.has(spec.file)) views.push(await shoot(kit, spec));
   judgeVoice(kit, views);
-  const pick = await picker(kit);
+  const pick = only && !only.has('picker.png') ? null : await picker(kit);
   kit.write('hub.json', { views, picker: pick });
-  return { views: views.map(v => ({ file: v.file, window: v.window, glass: v.glass, faceRound: v.faceRound, oneRow: v.oneRow, buttons: v.buttons, over: v.over,
-    edge: v.edge, halo: v.halo, pixels: v.pixels, whole: v.whole, cut: v.cut, fades: v.fades, rows: v.rows, ...(v.dragged ? { dragged: v.dragged.held, calls: v.dragged.calls } : {}) })), picker: pick };
+  return { views: views.map(v => ({ file: v.file, window: v.window, glass: v.glass, tab: v.tab, cols: v.cols, over: v.over, outside: v.outside, oneRow: v.oneRow,
+    count: v.count, feed: v.feed, live: v.live, liveSay: v.liveSay, edge: v.edge, halo: v.halo, pixels: v.pixels, cut: v.cut, fades: v.fades, ...(v.sent ? { sent: v.sent } : {}),
+    ...(v.dragged ? { dragged: v.dragged.held } : {}) })), picker: pick };
 };
