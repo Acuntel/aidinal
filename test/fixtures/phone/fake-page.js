@@ -70,14 +70,15 @@ function fetcher(fetches) {
 
 /**
  * Boots the phone page in a made-up browser.
- * @param {{water?: object}} [opts] water: a stand-in for window.AidinalWater, to count what the page draws
+ * @param {{water?: object, doc?: object, win?: object}} [opts] water: a stand-in for window.AidinalWater, to count what
+ *   the page draws; doc and win: more members for the document and the window (createElement, Terminal)
  * @returns {object} the page's own running parts (p), its parts, and the hands the test moves it with
  */
 function bootPage(opts = {}) {
   const fetches = [], streams = [], frames = new Map(), handlers = {};
   const parts = Object.fromEntries(phonePage.PARTS.map(k => [k, element()]));
   const app = { ...element(), dataset: {}, querySelector: sel => { const m = /^\[data-part="(\w+)"\]$/.exec(sel); return m ? parts[m[1]] : null; } };
-  const doc = { hidden: false, activeElement: null, body: { classList: { toggle() {} } }, getElementById: id => (id === 'app' ? app : null), addEventListener() {} };
+  const doc = { hidden: false, activeElement: null, body: { classList: { toggle() {} } }, getElementById: id => (id === 'app' ? app : null), addEventListener() {}, ...(opts.doc || {}) };
   const time = clock();
   let frameId = 0;
   const win = {
@@ -88,6 +89,8 @@ function bootPage(opts = {}) {
     requestAnimationFrame: fn => { frameId += 1; frames.set(frameId, fn); return frameId; },
     cancelAnimationFrame: id => { frames.delete(id); },
     addEventListener(type, fn) { handlers[type] = [...(handlers[type] || []), fn]; },
+    removeEventListener(type, fn) { handlers[type] = (handlers[type] || []).filter(f => f !== fn); },
+    ...(opts.win || {}),
   };
   const p = phonePage.boot(win);
   const flush = async () => { for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r)); };
@@ -104,6 +107,10 @@ function bootPage(opts = {}) {
       app.fire('submit', { target: { dataset: { act: 'say' }, querySelector: () => parts.composer.querySelector('#say-text') }, preventDefault() {} });
     },
     pending: what => fetches.filter(c => !c.settled && c.url.startsWith(what)),
+    // A tap on a control with these data attributes, as the page's click handler sees it.
+    tap: dataset => app.fire('click', { target: { closest: () => ({ tagName: 'BUTTON', disabled: false, dataset }) } }),
+    // The person types in a sheet's message box and taps Send.
+    tell: (orb, text) => app.fire('submit', { target: { dataset: { act: 'tell', orb }, querySelector: () => ({ value: text, blur() {} }) }, preventDefault() {} }),
   };
 }
 

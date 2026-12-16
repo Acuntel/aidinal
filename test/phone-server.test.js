@@ -69,12 +69,17 @@ test('every path off the list answers 404, and approving goes only through an as
 test('each route on the list answers, the shell files without a cookie and every /api route but pairing only with one', async t => {
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
-  const shell = ['/phone', '/phone.js', '/phone-sw.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/x/copy.js', '/web/plain.js'];
+  const shell = ['/phone', '/phone.js', '/phone-sw.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/x/copy.js', '/web/plain.js',
+    '/web/phone-sheet.js', '/web/phone-term.js', '/x/xterm.js', '/x/xterm.css'];
   for (const at of shell) {
     const r = await ask(port, { path: at });
     assert.equal(r.status, 200, `${at} answered ${r.status}`);
     assert.equal(r.headers['x-content-type-options'], 'nosniff');
   }
+  // The terminal's own files, from node_modules as the computer's copy is served (server.js).
+  assert.match((await ask(port, { path: '/x/xterm.js' })).headers['content-type'], /^text\/javascript/);
+  assert.match((await ask(port, { path: '/x/xterm.css' })).headers['content-type'], /^text\/css/);
+  assert.equal((await ask(port, { path: '/x/xterm.js' })).bytes, fs.statSync(path.join(ROOT, 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js')).size);
   assert.match((await ask(port, { path: '/phone-icon-180.png' })).headers['content-type'], /^image\/png/);
   const sw = await ask(port, { path: '/phone-sw.js' });
   assert.doesNotMatch(sw.text, /__SHELL__/, 'the worker names the shell it caches');
@@ -611,7 +616,7 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline handlers');
   assert.doesNotMatch(html, /javascript:/i);
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
-  assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/phone.js']);
+  assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/phone.js']);
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const r = await ask(port, { path: '/phone' });
@@ -674,7 +679,7 @@ test('the page has no pulsing dot: the main orb at work is a still dot beside it
   const html = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
   assert.doesNotMatch(html, /@keyframes|animation\s*:/, 'nothing on the page pulses');
   const chat = page.render(deepFreeze(onlineUi(madeUpState({ hub: { busy: true, chat: [] } })))).chat;
-  assert.match(chat, /<p class="muted working"><i class="dot" aria-hidden="true"><\/i>The main orb is working on a turn\.<\/p>/);
+  assert.match(chat, /<p class="muted working"><i class="dot" aria-hidden="true"><\/i>The main orb is working\.<\/p>/);
   assert.doesNotMatch(chat, /dots/);
 });
 

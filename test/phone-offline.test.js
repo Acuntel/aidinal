@@ -36,7 +36,7 @@ const UNREAD = 'Covort could not read the list of paired phones just now, so try
 const EXCLUSIVE = 0x10000000;               // libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing, as a program holding it does
 const FRAME_MS = 1000 / 60;
 const SHELL = ['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js',
-  '/web/plain-feed.js'];
+  '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/x/xterm.js', '/x/xterm.css'];
 
 // ---------- what the phone says (lib/phone-view.js) ----------
 
@@ -91,8 +91,8 @@ test('the worker serves the shell cache first and sends every /api request to th
   assert.equal(sw.kindOf(req('/phone', { mode: 'navigate' }), ORIGIN), 'shell', 'navigation is cache first');
   assert.equal(sw.kindOf(req('/phone?from=home', { mode: 'navigate' }), ORIGIN), 'shell');
   for (const at of SHELL.filter(p => p !== '/phone')) assert.equal(sw.kindOf(req(at), ORIGIN), 'shell', at);
-  for (const at of ['/api/phone/state', '/api/phone/state?space=restomo']) assert.equal(sw.kindOf(req(at), ORIGIN), 'api', at);
-  for (const at of ['/api/phone/events', '/api/phone/mock/abc123', '/api/phone/mock/abc123/AAAAAAAAAAAAAAAAAAAAAA/index.html']) {
+  for (const at of ['/api/phone/state', '/api/phone/state?space=restomo', '/api/phone/orb/main/feed', '/api/phone/orb/pc1_x/feed']) assert.equal(sw.kindOf(req(at), ORIGIN), 'api', at);
+  for (const at of ['/api/phone/events', '/api/phone/mock/abc123', '/api/phone/mock/abc123/AAAAAAAAAAAAAAAAAAAAAA/index.html', '/api/phone/orb/main/term', '/api/phone/orb/pc1_x/term']) {
     assert.equal(sw.kindOf(req(at), ORIGIN), 'pass', `${at} streams or is a mock, so the browser has it`);
   }
   assert.equal(sw.kindOf(req('/api/phone/say', { method: 'POST' }), ORIGIN), 'pass', 'only GET is touched');
