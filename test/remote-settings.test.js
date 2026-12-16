@@ -166,6 +166,11 @@ test('a key is masked in place, a text the mask cannot clean is hidden whole, an
   assert.equal(rs.cleanText(HOME.toLowerCase().replace(/\\/g, '/') + '/x', HOME), '~/x', 'the home folder in any case and with either slash');
   assert.equal(rs.cleanText(`${HOME}2\\x`, HOME), 'pat2\\x', 'a folder that only starts like the home folder is not under it');
   assert.equal(rs.cleanText(42, HOME), '');
+  for (const name of ['ann', 'bo', 'cy', 'di', 'ed']) {
+    const home = ['C:', 'Users', name].join('\\');
+    assert.equal(rs.cleanText(`${home}\\x`, home), '~\\x', `the home folder of ${name}`);
+  }
+  assert.equal(rs.shortPaths(`${HOME}\\Claude`, 'not a folder'), 'pat\\Claude', 'a home that is not a full path is never matched');
 });
 
 // ---------- a change (R2) ----------
