@@ -157,19 +157,21 @@ test('Plain sends; a slash or ! command is typed into Claude Code\'s prompt in T
   assert.match(pageFunction('sendNeeds'), /await sendWords\([^)]*\)\) \{[^}]*setTab\(\{ set: 'plain' \}/);
 });
 
-test('the terminal keeps one size on every tab: its pane reaches over the box below the panes when another tab shows', () => {
+test('the terminal keeps one size on every tab and under a one-line message: its pane ends one message line above the foot', () => {
   const rects = { '.inner': { bottom: 500 }, '.panes': { bottom: 448 } };
   const pTerm = { style: {} };
   const sandbox = { rects, pTerm, tab: 'plain' };
   vm.runInNewContext(`${pageFunction('reach')}
-    var $ = s => (s === '#pTerm' ? pTerm : { getBoundingClientRect: () => rects[s] }); this.reach = reach; this.setTab = t => { tab = t; };`, sandbox);
-  sandbox.reach();
-  assert.equal(pTerm.style.bottom, '-52px');
-  sandbox.tab = 'terminal';
-  vm.runInNewContext('reach()', sandbox);
-  assert.equal(pTerm.style.bottom, '0px');
+    var sayGap = () => 25; var $ = s => (s === '#pTerm' ? pTerm : { getBoundingClientRect: () => rects[s] });`, sandbox);
+  const bottom = (tab, panes) => { sandbox.tab = tab; rects['.panes'].bottom = panes; vm.runInNewContext('reach()', sandbox); return pTerm.style.bottom; };
+  assert.equal(bottom('plain', 448), '-27px', 'on Plain it reaches over the box, down to one message line above the foot');
+  assert.equal(bottom('needs', 452), '-23px');
+  assert.equal(bottom('terminal', 500), '25px', 'on Terminal with no message it keeps that line free');
+  assert.equal(bottom('terminal', 475), '0px', 'so a one-line message under it changes nothing');
+  assert.equal(bottom('terminal', 460), '0px', 'a longer message makes room, never covers the terminal');
   assert.match(pageFunction('showTab'), /reach\(\)/);
-  assert.match(SCRIPT, /new ResizeObserver\(reach\)\.observe\(\$\('\.panes'\)\)/, 'a box that grows moves the reach, not the terminal');
+  assert.match(SCRIPT, /const sayGap = \(\) => \{ const s = getComputedStyle\(\$\('#say'\)\); return parseFloat\(s\.marginTop\) \+ parseFloat\(s\.lineHeight\); \};/);
+  assert.match(SCRIPT, /new ResizeObserver\(reach\)\.observe\(\$\('\.panes'\)\)/, 'a box or a message that grows moves the reach, not the terminal');
 });
 
 test('Stop is pressed once at a time, See it hides on Needs you, and a refused start shows in Terminal', () => {

@@ -352,10 +352,11 @@ function showTab(t, asked) {
   if (was !== t) { if (t === 'terminal' && termView) termView.fit(); if (t === 'needs') needs.edges(); drawFeed(); }
   if (asked) focusTab(t);
 }
-// The terminal keeps one size on every tab (a resize redraws Claude Code and each phone): its pane reaches over the box.
+// The terminal keeps one size on every tab and under a one-line message (a resize redraws Claude Code and each phone).
+const sayGap = () => { const s = getComputedStyle($('#say')); return parseFloat(s.marginTop) + parseFloat(s.lineHeight); };
 function reach() {
-  const below = tab === 'terminal' ? 0 : $('.inner').getBoundingClientRect().bottom - $('.panes').getBoundingClientRect().bottom;
-  $('#pTerm').style.bottom = `${-Math.max(0, Math.round(below))}px`;
+  const over = $('.panes').getBoundingClientRect().bottom - ($('.inner').getBoundingClientRect().bottom - sayGap());
+  $('#pTerm').style.bottom = `${Math.round(tab === 'terminal' ? Math.max(0, over) : over)}px`;
 }
 function focusTab(t) { if (t === 'terminal') { if (termView) termView.focus(); } else if (t === 'plain') $('#box').focus(); else (needs.input() || $('#nbox')).focus(); }
 // A start with no session yet shows Terminal once it has waited its 20 s, so the page looks again then.
@@ -489,8 +490,7 @@ $('#views').addEventListener('click', async e => {
   const r = await call('hub.space', { view: b.dataset.view }); if (r && r.error) tell(r.error, true); refresh();
 });
 $('#hide').addEventListener('click', () => call('hub.hide'));
-$('#stop').addEventListener('click', async e => {
-  const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+$('#stop').addEventListener('click', async e => { const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
   const r = await call('hub.stop'); b.disabled = false;
   tell((r && (r.said || r.why || r.error)) || 'That did not work.', !(r && r.ok)); refresh();
 });

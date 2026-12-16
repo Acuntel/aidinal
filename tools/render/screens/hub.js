@@ -15,7 +15,10 @@
 //   hub-driving.png    the main orb driving the screen: the Live bar under the tabs, orange while its Approve is in
 //                      Needs you, with See it and Stop, and the Approve with the whole message, awake after its moment
 //   hub-voice.png      the main orb while someone talks into it: its orange glow spread wider by the voice
-//   picker.png         the picker after a click on a local model that is not on this computer: it asks first
+//   hub-refused.png    its Claude Code could not start: Terminal says why, and that Enter tries again
+// After a picture, a message sent from Needs you goes in and Plain shows; a slash command from Plain is typed into
+// Claude Code's prompt in Terminal; neither tab switch resizes the terminal.
+//   picker.png        the picker after a click on a local model that is not on this computer: it asks first
 // Each view checks the picture itself: the edge's pixels orange, the glow's orange past the glass, the face dark inside
 // it; the tab shown and the panes hidden by visibility; nothing wider than its room or outside the face. The page gets
 // its doors through a stand-in window.aidinal (hub.state v2, hub.feed, hub.term.replay), so it draws what the shell
@@ -58,13 +61,15 @@ function lineOf(fields, i, me = 'sam') {
 const L = SAMPLE.LINES;
 const TERM = Object.freeze({ running: true, ready: true, startedAt: NOW - 600000, ended: 0, pending: 0 });
 const COMMAND_REFUSED = require('../../../lib/main-session.js').SAY.command;
+const REFUSED = 'The start check found a problem, so no orb starts. Open Settings to see it.';
+const NEVER_RAN = Object.freeze({ running: false, ready: false, startedAt: 0, ended: 0, pending: 1 });
 const TYPED_IN = 'Your words are typed in. Press Enter there to send them.';
 
-function stateOf({ space = 'personal', view = 'mine', lines, busy = false, driving = false, tab = 'needs', waiting = '', me = 'sam' }) {
+function stateOf({ space = 'personal', view = 'mine', lines, busy = false, driving = false, tab = 'needs', waiting = '', me = 'sam', term = TERM }) {
   const needs = lines.map((l, i) => lineOf(l, i, me));
   return {
     v: 2, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, space, view, spaces: [{ id: 'personal', label: 'Personal' }, { id: 'restomo', label: 'Restomo' }],
-    busy, driving, paused: false, needs, needsCount: needs.length, glow: needs.length ? 'needs' : busy ? 'working' : '', tab, waiting, term: TERM, feedAt: NOW,
+    busy, driving, paused: false, needs, needsCount: needs.length, glow: needs.length ? 'needs' : busy ? 'working' : '', tab, waiting, term, feedAt: NOW,
     look: { jiggle: 0.4, openDepth: 0.3, view: 'plain', reduceMotion: 'system' }, talkKey: 'Alt', account: 'Main', orbs: [],
   };
 }
@@ -80,11 +85,14 @@ const VIEWS = Object.freeze([
   { file: 'hub-rect.png', shown: 'needs', held: 'hub-rect-drag.png', drag: DRAG, state: stateOf({ space: 'restomo', view: 'everyone', lines: L.workspace }) },
   { file: 'hub-driving.png', shown: 'needs', driving: true, state: stateOf({ lines: L.driving, busy: true, driving: true }) },
   { file: 'hub-voice.png', shown: 'plain', voice: true, state: stateOf({ lines: L.main, tab: 'plain' }), feed: SAMPLE.FEED_MID },
+  // Its Claude Code could not start: the terminal says why, and Enter tries again.
+  { file: 'hub-refused.png', shown: 'terminal', refused: REFUSED, state: stateOf({ lines: L.main, tab: 'terminal', term: { ...NEVER_RAN, refused: REFUSED } }),
+    replay: { data: '', ...NEVER_RAN }, start: { ok: false, error: REFUSED } },
 ]);
 
 // A stand-in for preload.js's window.aidinal that answers the main orb's doors and records each call.
 function shellScript(spec) {
-  const doors = { 'hub.state': spec.state, 'hub.feed': spec.feed || { v: 1, items: [], earlier: [] }, 'hub.term.replay': spec.replay || SAMPLE.REPLAY,
+  const doors = { 'hub.state': spec.state, 'hub.feed': spec.feed || { v: 1, items: [], earlier: [] }, 'hub.term.replay': spec.replay || SAMPLE.REPLAY, 'hub.term.start': spec.start || { ok: true },
     'hub.say': { ok: true, id: 9, queued: true }, 'shortcuts.get': { timings: {}, shortcuts: HT.DEFAULT_KEYS.shortcuts, engine: { talkKey: 'LeftAlt', askKey: '' } } };
   const json = JSON.stringify(doors).replace(/</g, '\\u003c');
   // hub.say refuses a slash or ! command as lib/main-session.js does, so the page's own path to Terminal is what shows.
@@ -251,21 +259,26 @@ function typeAndEnter(sel, words) {
 }
 const sayCalls = "window.__hub.calls.filter(c => c[0] === 'hub.say' || c[0] === 'hub.tab')";
 const typedCalls = "window.__hub.calls.filter(c => c[0] === 'hub.term.write').map(c => c[1].data).join('')";
+const resizesSent = "window.__hub.calls.filter(c => c[0] === 'hub.term.resize').map(c => c[1])";
 // After the picture: a message from the shown box. From Needs you it goes in (held until Claude Code has started, as the
 // stand-in answers) and Plain shows; from Plain a slash command is typed into Claude Code's prompt in Terminal with no
 // Enter, never sent as a message. Each pick of a tab is kept (hub.tab).
 async function sendFrom(kit, page, spec) {
   const slash = spec.send !== 'needs';
   const [sel, words, tab] = slash ? ['#box', '/compact', 'terminal'] : ['#nbox', 'Check the estimates.', 'plain'];
+  const sizes = await page.js(resizesSent);
   await page.js(`(${typeAndEnter.toString()})(${JSON.stringify(sel)}, ${JSON.stringify(words)})`);
   await page.until(`(document.querySelector('#tabs [aria-selected="true"]') || {}).dataset.tab === ${JSON.stringify(tab)}`);
+  await page.wait(SETTLE_MS);                // the terminal's own fit runs 100 ms after its pane changes size
   const sent = await page.js(sayCalls), say = await page.js("document.querySelector('#say').textContent"), typed = await page.js(typedCalls);
+  const resized = (await page.js(resizesSent)).slice(sizes.length);
+  if (resized.length) kit.fail(`${spec.file}: switching to ${tab} resized the terminal ${JSON.stringify(resized)}; it keeps one size on every tab.`);
   const want = JSON.stringify(slash ? [['hub.tab', { tab }]] : [['hub.say', { text: words }], ['hub.tab', { tab }]]);
   if (JSON.stringify(sent) !== want) kit.fail(`${spec.file}: Enter in ${sel} sent ${JSON.stringify(sent)}, not ${want}.`);
   if (slash && typed !== `${words} `) kit.fail(`${spec.file}: the slash command typed ${JSON.stringify(typed)} into Claude Code, not ${JSON.stringify(`${words} `)}.`);
   const said = slash ? TYPED_IN : HT.WORDS.notYet;
   if (say !== said) kit.fail(`${spec.file}: after Enter in ${sel} the page says ${JSON.stringify(say)}, not ${JSON.stringify(said)}.`);
-  return { sent, say, typed };
+  return { sent, say, typed, resized };
 }
 
 async function shoot(kit, spec) {
@@ -310,15 +323,22 @@ function judgeView(kit, spec, seen, calls, dragged) {
   if (spec.size && (seen.glass[0] !== spec.size.w - 2 * ROOM || seen.glass[1] !== spec.size.h - 2 * ROOM)) kit.fail(`${f}'s glass is ${seen.glass.join(' by ')}.`);
   if (spec.open && !(seen.reply && seen.focused)) kit.fail(`${f} did not open the question in place with its box focused.`);
   if (seen.live !== Boolean(spec.driving)) kit.fail(`${f} ${seen.live ? 'shows' : 'does not show'} the Live bar with Stop.`);
-  if (spec.driving && !(seen.see && seen.liveSay === 'The main orb needs your Approve before it goes on.')) kit.fail(`${f}'s Live bar says ${JSON.stringify(seen.liveSay)} with See it ${seen.see}.`);
+  // See it opens Needs you, so it hides while Needs you shows already.
+  if (spec.driving && !(seen.see === (spec.shown !== 'needs') && seen.liveSay === 'The main orb needs your Approve before it goes on.')) kit.fail(`${f}'s Live bar says ${JSON.stringify(seen.liveSay)} with See it ${seen.see}.`);
   if (spec.driving && !(seen.whole && seen.whole.text.includes('We will not start the rebuild until you sign the change order.'))) kit.fail(`${f} does not show computer use's whole message.`);
   if (spec.driving && seen.approveAsleep) kit.fail(`${f}: Approve is still asleep after its moment.`);
+  if (spec.refused) return judgeRefused(kit, f, seen, calls);
   if (!/Fable 2 sent Pat the drying report/.test(seen.screen)) kit.fail(`${f}: the terminal did not draw the replay.`);
   if (spec.live && !seen.screen.includes('Have Fable 3 finish the estimate summary')) kit.fail(`${f}: the terminal did not draw the live piece.`);
   if (spec.forced && !/Which account should the new Sonnet orb use/.test(seen.screen)) kit.fail(`${f}: the picker is not in the terminal.`);
   if (spec.forced && calls.includes('hub.tab')) kit.fail(`${f} kept a tab it showed by itself.`);
   if (!calls.includes('hub.term.resize') || calls.includes('hub.term.start')) kit.fail(`${f}: a running terminal should get its size and no start (${calls.join(', ')}).`);
   if (spec.feed && spec.shown === 'plain') judgePlain(kit, f, seen, spec.state.busy);
+}
+// A terminal that never ran asks for a start once; refused, it says why in the terminal itself, and that Enter tries again.
+function judgeRefused(kit, f, seen, calls) {
+  if (calls.filter(c => c === 'hub.term.start').length !== 1) kit.fail(`${f}: the page should ask for one start (${calls.join(', ')}).`);
+  if (!seen.screen.includes(`${REFUSED} Press Enter to try again.`)) kit.fail(`${f}: the terminal does not say why it did not start: ${JSON.stringify(seen.screen)}.`);
 }
 function judgePlain(kit, f, seen, busy) {
   const p = seen.feed;
