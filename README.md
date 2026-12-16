@@ -180,6 +180,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/phone-file.js` | The file of paired phones, phone.json: each phone as a hash, the pairing code and the setup state, read and written in its own shape. |
 | `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
 | `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes. |
+| `lib/phone-mock.js` | A finished line's mock on the phone: its page and the files beside it, behind a key for that line only. |
+| `lib/phone-orbs.js` | The phone's orb routes: an orb's Plain feed, and its terminal read-only, for your own orbs and the main orb only. |
 | `lib/phone-remote.js` | The phone as a remote: Approve and Deny on an ask, and a message typed into one of your own orbs as its prompt. |
 | `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Covort was last seen. |
 | `lib/qr.js` | A QR code for a short text, such as the phone page's address, drawn as an SVG path. |
@@ -205,6 +207,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/tail.js` | Reads only the new lines of a growing file, and only the end of a long log. |
 | `lib/tailscale.js` | Publishes the phone listener in the person's tailnet with `tailscale serve`, never with funnel. |
 | `lib/task-notes.js` | The task notes Claude Code writes in a session when a background task reports. |
+| `lib/term-mask.js` | Secret-looking text in a terminal's output masked in place, so the phone's Terminal tab shows no key. |
+| `lib/term-taps.js` | Each open orb's terminal output, kept and passed on read-only, for the phone's Terminal tab. |
 | `lib/touching.js` | What an orb touches: a project and paths inside it, the same on every computer. |
 | `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has, the running LocalFlow's warm door first. |
 | `lib/transcript-text.js` | A sub-agent's transcript as read-only terminal lines. |
@@ -247,6 +251,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away. |
+| `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
+| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live and read-only, fitted to the phone's width. |
 | `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
 | `web/phone-icon-180.png` | The phone's home screen icon. |
 | `web/plain.js` | An orb's Plain face, drawn from data. |
@@ -338,6 +344,10 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-offline.test.js` | The phone when the computer cannot be reached. |
 | `test/phone-server.test.js` | The phone's listener, its part and its page. |
 | `test/phone-remote.test.js` | The phone as a remote: Approve and Deny on the phone, and a message to one of your orbs. |
+| `test/phone-orbs.test.js` | The phone's orb routes: the feed, the terminal stream, and every phone, site and teammate they refuse. |
+| `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
+| `test/phone-tabs.test.js` | The phone page with the main orb's row, its tabs and its words. |
+| `test/phone-term.test.js` | The phone's Terminal tab: read only, fitted by font size, and what it says when it cannot show. |
 | `test/place-windows.test.js` | Where windows go, and the window factory. |
 | `test/qr.test.js` | The QR code against the standard's own numbers, read back by a reader of its own. |
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |
@@ -369,6 +379,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/stop-now.test.js` | A helper's Stop never types into an orb that waits. |
 | `test/sync-part.test.js` | The workspace part. |
 | `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
+| `test/term-mask.test.js` | Keys and passwords masked in a terminal's output, even split between two pieces. |
+| `test/term-taps.test.js` | Each orb's terminal output kept and passed on read-only. |
 | `test/touching-name.test.js` | What an orb touches, and its name. |
 | `test/transcribe.test.js` | Holding an orb with the mouse to talk. |
 | `test/transcribe-warm.test.js` | Holding an orb with LocalFlow running: its warm door first, and the next engine when it fails. |
@@ -420,6 +432,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/rename-product.js` | Renames the app to Covort in every text a person reads; running it again changes nothing. |
 | `tools/render/` | Draws the pages in hidden windows, for people to look at. |
 | `tools/render/harness.js` | The render harness: hidden offscreen windows, pictures and numbers. |
+| `tools/render/term-sample.js` | Made-up terminal screens the phone's Terminal tab draws: a sub orb's, the main orb's and a wide one. |
 | `tools/render/feed-sample.js` | A made-up Plain feed the screens draw: a long history, a plan at 4 of 7, a workflow, an agent done and a question. |
 | `tools/render/screens/` | One file per screen: the orb, Plain, the main orb and picker, the viewer, settings and its Context group, the phone, computer use's Approve lines and the listening look. |
 | `tools/render/screens/computer.js` | The main orb with computer use's Approve lines: a send in Outlook with its recipient and message, Enter in a chat, and a spend. |
