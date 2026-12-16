@@ -242,6 +242,7 @@ async function phoneChecks(h, ask) {
 module.exports = {
   timeout: 300000,
   asker,
+  pair,
   chat,
   strictChat,
   mainReady,
