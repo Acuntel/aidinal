@@ -64,7 +64,7 @@ function standIns(model) {
       { key: 'accounts.pool.a_sam_2', label: 'Pool Sam Max 2', kind: 'toggle', value: true, say: 'Your teammates in this workspace can use it once you sign in to it on their computer.' },
     ] });
   const options = (...pairs) => pairs.map(([value, label]) => ({ value, label }));
-  model.addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you and the chat. New orbs join the space it shows.', rows: [
+  model.addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you, Plain and its terminal. New orbs join the space it shows.', rows: [
     { key: 'main.space', label: 'Space', kind: 'choice', value: 'restomo', options: options(['personal', 'Personal'], ['restomo', 'Restomo']) },
   ] });
   model.addSection({ id: 'workspace', title: 'Workspace', group: 'workspace', order: 60,
