@@ -17,7 +17,7 @@ test('the sections the home opens Settings at are account, preferences, devices,
 test('the main orb card: its name, what it does, its Needs you count, its glow and one button', () => {
   const needs = home.mainCard({ needsCount: 3, busy: true, open: true });
   assert.deepEqual(needs, {
-    name: 'Main orb', say: 'It holds Needs you, a Plain view and its own terminal, and runs your other orbs in plain English.', needsCount: 3,
+    name: 'Main orb', say: 'It holds Needs you, Plain and Terminal, and runs your orbs in plain English.', needsCount: 3,
     glow: 'working', status: '3 things need you.', button: 'Bring the main orb forward', open: true, waiting: '',
   });
   assert.equal(home.mainCard({ needsCount: 1 }).status, '1 thing needs you.');
