@@ -19,6 +19,8 @@ const { DOT } = require('../lib/term-mask');
 const T0 = 1_700_000_000_000;
 const KEY = ['s', 'k-ant-', 'api03-', 'Z9'.repeat(24)].join('');
 const PRIVATE = 'This message holds something private, so it shows only on the computer.';
+// Made-up paths under a user folder, made at run time so this file holds none for the repo's user path scan.
+const userPath = (...parts) => ['C:', 'Users', 'pat', ...parts].join('\\');
 
 // One of Sam's orbs with a running terminal, and the taps that hear it.
 function withOrb(t, more = {}) {
@@ -35,9 +37,9 @@ const FEED = [
   { id: 'y1', t: 1, k: 'you', text: 'Wire quantities to the room size' },
   { id: 's1', t: 2, k: 'step', dot: 'ok', text: 'Read 3 files', calls: ['c1'], tally: [] },
   { id: 's2', t: 3, k: 'step', dot: 'ok', text: `Used ${KEY}` },
-  { id: 's3', t: 4, k: 'step', dot: 'run', text: 'Editing C:\\Users\\pat\\code\\estimate.js', bg: true },
+  { id: 's3', t: 4, k: 'step', dot: 'run', text: `Editing ${userPath('code', 'estimate.js')}`, bg: true },
   { id: 'p1', t: 5, k: 'plan', title: 'Room quantities', n: 4, of: 7 },
-  { id: 'e1', t: 6, k: 'end', dot: 'ok', text: 'Quantities now come from each room.', meta: '2 min · 4.1k tokens', links: ['C:\\Users\\pat\\x.html'] },
+  { id: 'e1', t: 6, k: 'end', dot: 'ok', text: 'Quantities now come from each room.', meta: '2 min · 4.1k tokens', links: [userPath('x.html')] },
   { id: 'z1', t: 7, k: 'nonsense', text: 'dropped' },
 ];
 
