@@ -25,6 +25,7 @@ const SAYS_FEED = "(document.querySelector('#sheet-panel.plain') || {}).textCont
 // The rows the phone's terminal shows now, one a line (its newest: an earlier step's turns may have scrolled the top off).
 const SAYS_TERM = "[...document.querySelectorAll('.term-slot .xterm-rows > div')].map(d => d.textContent).join('\\n')";
 const FAKE_SCREEN = /Claude Code|^>/m;           // the fake Claude Code's first line, or its prompt
+const FAKE_REPLAY = /Claude Code|\n> /;           // the same in a replay, whose lines end with CR LF
 const TERM_NOTE = "(document.querySelector('.term-slot .term-note') || {}).textContent || ''";
 const SETTLED = "document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.getTiming().iterations !== Infinity).length === 0";
 const PAINTED = 'new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(false), 1000); })';
@@ -88,10 +89,10 @@ async function routes(h, ask, port, cookie, rec) {
   h.assert(main.status === 200 && Array.isArray(main.json.items) && Array.isArray(main.json.earlier), `The main orb's feed answered ${main.status}: ${main.text.slice(0, 200)}`);
   const orbTerm = await firstReplay(port, `/api/phone/orb/${rec.orbId}/term`, cookie);
   h.assert(orbTerm.status === 200 && orbTerm.replay && orbTerm.replay.running === true && orbTerm.replay.data.length > 0, `The orb's terminal stream began ${JSON.stringify(orbTerm).slice(0, 200)}.`);
-  if (!h.real) h.assert(/Claude Code/.test(orbTerm.replay.data), 'The orb\'s terminal replay does not hold what the fake Claude Code drew.');
+  if (!h.real) h.assert(FAKE_REPLAY.test(orbTerm.replay.data), 'The orb\'s terminal replay does not hold what the fake Claude Code drew.');
   const mainTerm = await firstReplay(port, '/api/phone/orb/main/term', cookie);
   h.assert(mainTerm.status === 200 && mainTerm.replay, `The main orb's terminal stream answered ${mainTerm.status}.`);
-  h.assert(noPrompt(h) ? mainTerm.replay.running === false : /Claude Code/.test(mainTerm.replay.data), `The main orb's terminal replay is ${JSON.stringify(mainTerm.replay).slice(0, 200)}.`);
+  h.assert(noPrompt(h) ? mainTerm.replay.running === false : FAKE_REPLAY.test(mainTerm.replay.data), `The main orb's terminal replay is ${JSON.stringify(mainTerm.replay).slice(0, 200)}.`);
   const theirs = await firstReplay(port, `/api/phone/orb/${rec.orbId}/term?owner=someone-else`, cookie);
   const none = await firstReplay(port, '/api/phone/orb/main/term', 'aidinal_phone=nobody');
   h.assert(theirs.status === 403 && none.status === 401, `A teammate's terminal answered ${theirs.status} and no paired phone ${none.status}.`);
