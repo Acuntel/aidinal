@@ -1,0 +1,88 @@
+'use strict';
+// The phone's Terminal tab keeps secret-looking text off the phone (lib/term-mask.js): a key, a token or a value written
+// after a secret's name is masked in place with dots of the same length, so a terminal line keeps its layout, and a key
+// split between two pieces of output is still seen whole. Every key here is made up at run time, so this file holds none.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { maskSecrets, createMasker, DOT, HOLD_MAX } = require('../lib/term-mask');
+
+const KEY = ['s', 'k-ant-', 'api03-', 'Q7'.repeat(24)].join('');
+const GITHUB = ['g', 'hp_', 'A1b2'.repeat(9)].join('');
+const dots = n => DOT.repeat(n);
+
+// A clock the test moves by hand.
+function clock() {
+  let next = 1, timers = new Map();
+  return {
+    setTimeout: (fn, ms) => { const id = next++; timers = new Map([...timers, [id, { fn, ms }]]); return id; },
+    clearTimeout: id => { timers = new Map([...timers].filter(([k]) => k !== id)); },
+    run: () => { const due = [...timers.values()]; timers = new Map(); due.forEach(t => t.fn()); },
+    count: () => timers.size,
+  };
+}
+
+test('a key is masked in place with dots of its own length, and the words around it stay', () => {
+  const line = `export KEY=${KEY} \x1b[32mdone\x1b[0m`;
+  const out = maskSecrets(line);
+  assert.equal(out.length, line.length, 'the line keeps its length');
+  assert.ok(!out.includes(KEY.slice(8)), 'no part of the key is left');
+  assert.equal(out, `export KEY=${dots(KEY.length)} \x1b[32mdone\x1b[0m`);
+  assert.equal(maskSecrets(`token ${GITHUB}.`), `token ${dots(GITHUB.length)}.`);
+});
+
+test('a value after a secret\'s name is masked and the name stays', () => {
+  assert.equal(maskSecrets('password: hunter2hunter2'), `password: ${dots(14)}`);
+  assert.equal(maskSecrets('DB_PASSWORD=swordfish9'), `DB_PASSWORD=${dots(10)}`);
+  assert.equal(maskSecrets('api_key = "abcd1234efgh"'), `api_key = "${dots(12)}"`);
+});
+
+test('ordinary terminal words are left alone: counts, hashes, paths and the status line', () => {
+  for (const line of ['Read 3 files', 'commit 3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d', '48,210 tokens', 'C:\\work\\estimate.js',
+    'max_tokens=4096 used', '\x1b[2K\x1b[1G> Thinking', 'tokens: 1200']) {
+    assert.equal(maskSecrets(line), line, line);
+  }
+  assert.equal(maskSecrets(''), '');
+  assert.equal(maskSecrets(null), '');
+  assert.equal(maskSecrets(42), '');
+});
+
+test('a key split between two pieces is held back and masked whole', () => {
+  const c = clock(), out = [];
+  const m = createMasker({ onOut: s => out.push(s), setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
+  m.push(`Your key is ${KEY.slice(0, 20)}`);
+  m.push(`${KEY.slice(20)} and that is all.\r\n`);
+  assert.equal(out.join(''), `Your key is ${dots(KEY.length)} and that is all.\r\n`);
+  assert.equal(c.count(), 0, 'nothing waits once a line ended');
+});
+
+test('a held piece goes out by itself after a moment, and flush and close end the wait', () => {
+  const c = clock(), out = [];
+  const m = createMasker({ onOut: s => out.push(s), setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
+  m.push('line one\r\n> typing');
+  assert.deepEqual(out, ['line one\r\n'], 'the end of the line waits');
+  c.run();
+  assert.deepEqual(out, ['line one\r\n', '> typing'], 'and goes after the moment');
+  m.push('half');
+  m.flush();
+  assert.deepEqual(out.slice(-1), ['half']);
+  m.push('dropped');
+  m.drop();
+  c.run();
+  assert.equal(out.includes('dropped'), false, 'dropped, the held words never go');
+  m.push('gone');
+  m.close();
+  c.run();
+  assert.equal(out.includes('gone'), false, 'closed, the held words are dropped');
+  m.push('after');
+  assert.equal(out.includes('after'), false, 'and nothing more goes out');
+});
+
+test('a run longer than the hold goes out at once, masked', () => {
+  const c = clock(), out = [];
+  const m = createMasker({ onOut: s => out.push(s), setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
+  const long = 'x'.repeat(HOLD_MAX + 10);
+  m.push(long);
+  assert.equal(out.join(''), long);
+  assert.equal(c.count(), 0);
+  assert.throws(() => createMasker({}), /needs where its words go/);
+});
