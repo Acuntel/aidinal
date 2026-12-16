@@ -117,9 +117,69 @@ test('words go in at once, or as soon as its Claude Code has started, and never 
   assert.deepEqual(plain(silent.said), [['The main orb did not take that.', true]], 'no answer at all still says so');
 });
 
-test('Enter in Needs you sends and shows Plain; Plain sends, and a message starting with / shows Terminal', () => {
+test('a message while its Claude Code could not start says why, and that the message is kept', async () => {
+  const plain = v => JSON.parse(JSON.stringify(v));
+  const r = sender({ waiting: '' }, { ok: true, id: 6, queued: true, refused: 'The start check found a problem, so no orb starts.' });
+  assert.equal(await r.sendWords('Plan it.'), true);
+  assert.deepEqual(plain(r.said), [[`The start check found a problem, so no orb starts. ${HT.WORDS.kept}`, true]]);
+  assert.match(HT.WORDS.kept, /^[A-Z][^!]*\.$/);
+});
+
+// The page's sendPlain and toTerminal, run here with stand-ins for the box, the terminal, the tabs and sendWords.
+function plainSender(state, typedOk = true) {
+  const sandbox = { HT, H: state, box: { value: '' }, typed: [], said: [], tabs: [], sent: [], LANDED: { term: 'Your words are typed in. Press Enter there to send them.' } };
+  vm.runInNewContext(`${pageFunction('sendPlain')}\n${pageFunction('toTerminal')}
+    var $ = () => box; var fitBox = () => {}; var termView = { type: t => { typed.push(t); return ${typedOk}; } };
+    var tell = (w, bad) => said.push([w, Boolean(bad)]); var setTab = (i, asked) => tabs.push([i, Boolean(asked)]);
+    var sendWords = async t => { sent.push(t); return true; }; this.sendPlain = sendPlain;`, sandbox);
+  return sandbox;
+}
+
+test('Plain sends; a slash or ! command is typed into Claude Code\'s prompt in Terminal with no Enter, never sent as a message', async () => {
+  const plain = v => JSON.parse(JSON.stringify(v));
+  const cmd = plainSender({ waiting: '' });
+  cmd.box.value = '/compact';
+  await cmd.sendPlain();
+  assert.deepEqual(plain([cmd.typed, cmd.sent, cmd.tabs, cmd.said, cmd.box.value]),
+    [['/compact'], [], [[{ set: 'terminal' }, true]], [['Your words are typed in. Press Enter there to send them.', false]], '']);
+  const keys = plainSender({ waiting: 'keys' });
+  keys.box.value = '!git status';
+  await keys.sendPlain();
+  assert.deepEqual(plain([keys.typed, keys.said, keys.box.value]), [[], [[HT.WORDS.keys, true]], '!git status'], 'nothing is typed over a key wait, and the words stay');
+  const off = plainSender({ waiting: '' }, false);
+  off.box.value = '/model';
+  await off.sendPlain();
+  assert.deepEqual(plain([off.said, off.box.value]), [[[HT.WORDS.notRunning, true]], '/model']);
+  const words = plainSender({ waiting: '' });
+  words.box.value = 'Plan the week.';
+  await words.sendPlain();
+  assert.deepEqual(plain([words.sent, words.typed, words.box.value]), [['Plan the week.'], [], '']);
   assert.match(pageFunction('sendNeeds'), /await sendWords\([^)]*\)\) \{[^}]*setTab\(\{ set: 'plain' \}/);
-  assert.match(pageFunction('sendPlain'), /\/\^\\s\*\\\/\/\.test\(text\)[^;]*setTab\(\{ set: 'terminal' \}/);
+});
+
+test('the terminal keeps one size on every tab: its pane reaches over the box below the panes when another tab shows', () => {
+  const rects = { '.inner': { bottom: 500 }, '.panes': { bottom: 448 } };
+  const pTerm = { style: {} };
+  const sandbox = { rects, pTerm, tab: 'plain' };
+  vm.runInNewContext(`${pageFunction('reach')}
+    var $ = s => (s === '#pTerm' ? pTerm : { getBoundingClientRect: () => rects[s] }); this.reach = reach; this.setTab = t => { tab = t; };`, sandbox);
+  sandbox.reach();
+  assert.equal(pTerm.style.bottom, '-52px');
+  sandbox.tab = 'terminal';
+  vm.runInNewContext('reach()', sandbox);
+  assert.equal(pTerm.style.bottom, '0px');
+  assert.match(pageFunction('showTab'), /reach\(\)/);
+  assert.match(SCRIPT, /new ResizeObserver\(reach\)\.observe\(\$\('\.panes'\)\)/, 'a box that grows moves the reach, not the terminal');
+});
+
+test('Stop is pressed once at a time, See it hides on Needs you, and a refused start shows in Terminal', () => {
+  assert.match(SCRIPT, /\$\('#stop'\)\.addEventListener\('click', async e => \{\s*const b = e\.currentTarget; if \(b\.disabled\) return; b\.disabled = true;\s*const r = await call\('hub\.stop'\); b\.disabled = false;/);
+  assert.match(pageFunction('renderLive'), /\$\('#see'\)\.hidden = !v\.needs \|\| tab === 'needs';/);
+  assert.match(pageFunction('showTab'), /renderLive\(\)/);
+  assert.match(pageFunction('render'), /termView\.refused\(H\.term && H\.term\.refused\)/);
+});
+
+test('Enter in Needs you sends and shows Plain; the open reply box takes Enter for its line; Ctrl+Shift+T toggles', () => {
   const act = pageFunction('act');
   assert.match(act, /closest\('\.reply'\)/, 'an open reply box takes Enter for its line');
   assert.match(act, /action === 'toggle-view'\) setTab\(\{ toggle: true \}, true\)/, 'Ctrl+Shift+T toggles Plain and Terminal');

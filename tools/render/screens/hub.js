@@ -57,6 +57,8 @@ function lineOf(fields, i, me = 'sam') {
 }
 const L = SAMPLE.LINES;
 const TERM = Object.freeze({ running: true, ready: true, startedAt: NOW - 600000, ended: 0, pending: 0 });
+const COMMAND_REFUSED = require('../../../lib/main-session.js').SAY.command;
+const TYPED_IN = 'Your words are typed in. Press Enter there to send them.';
 
 function stateOf({ space = 'personal', view = 'mine', lines, busy = false, driving = false, tab = 'needs', waiting = '', me = 'sam' }) {
   const needs = lines.map((l, i) => lineOf(l, i, me));
@@ -85,10 +87,12 @@ function shellScript(spec) {
   const doors = { 'hub.state': spec.state, 'hub.feed': spec.feed || { v: 1, items: [], earlier: [] }, 'hub.term.replay': spec.replay || SAMPLE.REPLAY,
     'hub.say': { ok: true, id: 9, queued: true }, 'shortcuts.get': { timings: {}, shortcuts: HT.DEFAULT_KEYS.shortcuts, engine: { talkKey: 'LeftAlt', askKey: '' } } };
   const json = JSON.stringify(doors).replace(/</g, '\\u003c');
+  // hub.say refuses a slash or ! command as lib/main-session.js does, so the page's own path to Terminal is what shows.
   return `(() => { const doors = ${json}; const listeners = {}, calls = [];
+    const command = (name, p) => name === 'hub.say' && /^\\s*[/!]/.test(String((p || {}).text || '')) ? { ok: false, error: ${JSON.stringify(COMMAND_REFUSED)} } : null;
     window.__hub = { calls, emit(name, payload) { (listeners[name] || []).forEach(cb => cb(payload)); } };
     window.aidinal = {
-      call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(Object.prototype.hasOwnProperty.call(doors, name) ? doors[name] : { ok: true }); },
+      call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(command(name, payload) || (Object.prototype.hasOwnProperty.call(doors, name) ? doors[name] : { ok: true })); },
       on: (name, cb) => { (listeners[name] = listeners[name] || []).push(cb); return () => {}; },
       copy: () => {}, clip: () => Promise.resolve({}),
     };
@@ -246,17 +250,22 @@ function typeAndEnter(sel, words) {
   return true;
 }
 const sayCalls = "window.__hub.calls.filter(c => c[0] === 'hub.say' || c[0] === 'hub.tab')";
+const typedCalls = "window.__hub.calls.filter(c => c[0] === 'hub.term.write').map(c => c[1].data).join('')";
 // After the picture: a message from the shown box. From Needs you it goes in (held until Claude Code has started, as the
-// stand-in answers) and Plain shows; from Plain a slash command shows Terminal. Each pick of a tab is kept (hub.tab).
+// stand-in answers) and Plain shows; from Plain a slash command is typed into Claude Code's prompt in Terminal with no
+// Enter, never sent as a message. Each pick of a tab is kept (hub.tab).
 async function sendFrom(kit, page, spec) {
-  const [sel, words, tab] = spec.send === 'needs' ? ['#nbox', 'Check the estimates.', 'plain'] : ['#box', '/compact', 'terminal'];
+  const slash = spec.send !== 'needs';
+  const [sel, words, tab] = slash ? ['#box', '/compact', 'terminal'] : ['#nbox', 'Check the estimates.', 'plain'];
   await page.js(`(${typeAndEnter.toString()})(${JSON.stringify(sel)}, ${JSON.stringify(words)})`);
   await page.until(`(document.querySelector('#tabs [aria-selected="true"]') || {}).dataset.tab === ${JSON.stringify(tab)}`);
-  const sent = await page.js(sayCalls), say = await page.js("document.querySelector('#say').textContent");
-  const want = JSON.stringify([['hub.say', { text: words }], ['hub.tab', { tab }]]);
+  const sent = await page.js(sayCalls), say = await page.js("document.querySelector('#say').textContent"), typed = await page.js(typedCalls);
+  const want = JSON.stringify(slash ? [['hub.tab', { tab }]] : [['hub.say', { text: words }], ['hub.tab', { tab }]]);
   if (JSON.stringify(sent) !== want) kit.fail(`${spec.file}: Enter in ${sel} sent ${JSON.stringify(sent)}, not ${want}.`);
-  if (say !== HT.WORDS.notYet) kit.fail(`${spec.file}: a message held until Claude Code starts says ${JSON.stringify(say)}.`);
-  return { sent, say };
+  if (slash && typed !== `${words} `) kit.fail(`${spec.file}: the slash command typed ${JSON.stringify(typed)} into Claude Code, not ${JSON.stringify(`${words} `)}.`);
+  const said = slash ? TYPED_IN : HT.WORDS.notYet;
+  if (say !== said) kit.fail(`${spec.file}: after Enter in ${sel} the page says ${JSON.stringify(say)}, not ${JSON.stringify(said)}.`);
+  return { sent, say, typed };
 }
 
 async function shoot(kit, spec) {

@@ -27,7 +27,12 @@
     keys: 'The main orb is waiting for a key in Terminal, so answer it there first.',
     auth: 'The main orb needs you to sign in again in Terminal, so do that there first.',
     ended: 'Claude Code has ended. Press Enter to start it again.',
+    again: 'Press Enter to try again.',
+    kept: 'Your message is kept, and it goes in once Claude Code starts.',
+    notRunning: 'The main orb\'s Claude Code is not running, so start it in Terminal first.',
   });
+  const COMMAND = /^\s*[/!]/;
+  const SEQUENCE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|.)/g;
   const ENDED = `\r\n\x1b[2m${WORDS.ended}\x1b[0m\r\n`;
   // The orb's terminal colours, and its scroll thumb the page's own thin dark one, never xterm's grey.
   const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', selectionBackground: '#3b5346',
@@ -104,6 +109,13 @@
   }
 
   /**
+   * Whether words are one of Claude Code's own commands (a slash command, or ! for its shell), which go to Terminal.
+   * @param {unknown} text
+   * @returns {boolean}
+   */
+  const isCommand = text => COMMAND.test(str(text));
+
+  /**
    * Words cut into pieces of at most PIECE characters, never between the two halves of one character.
    * @param {unknown} data
    * @param {number} [size]
@@ -138,7 +150,7 @@
     const tell = typeof d.tell === 'function' ? d.tell : () => {};
     const now = typeof d.now === 'function' ? d.now : Date.now;
     const changed = () => { if (typeof d.onChange === 'function') d.onChange(facts()); };
-    let state = { running: false, startedAt: 0, ended: 0 }, early = [], asked = false;
+    let state = { running: false, startedAt: 0, ended: 0 }, early = [], asked = false, why = '';
     const facts = () => ({ ...state });
     const openLink = uri => d.call('link.open', { uri }).then(a => { if (a && a.error) tell(a.error, true); });
     const term = new d.Terminal({ fontFamily: 'Consolas, monospace', fontSize: 11.5, lineHeight: 1.12, cursorBlink: true, scrollback: 8000, allowTransparency: true,
@@ -152,13 +164,21 @@
     function start() {
       if (state.running || asked) return;
       asked = true; fit();
-      d.call('hub.term.start', size()).then(a => { asked = false; if (a && a.error) tell(a.error, true); });
+      d.call('hub.term.start', size()).then(a => { asked = false; if (a && a.error) { tell(a.error, true); refused(a.error); } });
+    }
+    // Why its Claude Code could not start, said in the terminal itself once (no control of it reaches xterm), while
+    // nothing runs; Enter then tries again.
+    function refused(words) {
+      const w = str(words).replace(SEQUENCE, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim();
+      if (!w || state.running || w === why) return;
+      why = w;
+      term.write(`\r\n\x1b[2m${w} ${WORDS.again}\x1b[0m\r\n`);
     }
     term.onData(data => { if (state.running) send(data); });
     term.onResize(({ cols, rows }) => { if (state.running) d.call('hub.term.resize', { cols, rows }); });
-    // After Claude Code ended, Enter in the terminal starts it again, and that Enter goes nowhere else.
+    // After Claude Code ended, or its start was refused, Enter in the terminal starts it again, and goes nowhere else.
     term.attachCustomKeyEventHandler(e => {
-      if (e.type !== 'keydown' || e.key !== 'Enter' || e.shiftKey || state.running || !state.ended) return true;
+      if (e.type !== 'keydown' || e.key !== 'Enter' || e.shiftKey || state.running || !(state.ended || why)) return true;
       start();
       return false;
     });
@@ -170,7 +190,7 @@
     d.on('hub.term.started', p => {
       const at = isObj(p) ? count(p.startedAt) : 0;
       if (!at) return;
-      state = { running: true, startedAt: at, ended: 0 }; asked = false; changed();
+      state = { running: true, startedAt: at, ended: 0 }; asked = false; why = ''; changed();
     });
     d.on('hub.term.exit', () => {
       if (!state.running && state.ended) return;
@@ -197,7 +217,7 @@
       send(`${text} `); term.focus();
       return true;
     }
-    return { term, fitAddon, boot, fit, start, facts, openLink, focus: () => term.focus(), paste: text => term.paste(d.plain.pasteText(text)), type };
+    return { term, fitAddon, boot, fit, start, facts, openLink, refused, focus: () => term.focus(), paste: text => term.paste(d.plain.pasteText(text)), type };
   }
 
   // ---------- keys ----------
@@ -229,5 +249,5 @@
     return { onKey, clear: () => down.clear() };
   }
 
-  return Object.freeze({ firstTab, wantsTerminal, chooseTab, holdWords, pieces, createTerm, createKeys, TABS, WORDS, STUCK_MS, PIECE, DEFAULT_KEYS, ENDED });
+  return Object.freeze({ firstTab, wantsTerminal, chooseTab, holdWords, isCommand, pieces, createTerm, createKeys, TABS, WORDS, STUCK_MS, PIECE, DEFAULT_KEYS, ENDED });
 }));

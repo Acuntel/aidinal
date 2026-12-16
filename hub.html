@@ -311,7 +311,7 @@ async function refresh() {
   await refreshing; refreshing = null;
   if (again) { again = false; refresh(); }
 }
-function render() { renderHead(); needs.render(H); renderLive(); setTab(null); drawFeed(); stuckLater(); openGlow(); run(); }
+function render() { renderHead(); needs.render(H); setTab(null); drawFeed(); stuckLater(); openGlow(); run(); if (termView) termView.refused(H.term && H.term.refused); }
 let spaces = '';
 function renderHead() {
   const opts = (Array.isArray(H.spaces) ? H.spaces : []).map(s => `<option value="${FEED.esc(s.id)}"${s.id === H.space ? ' selected' : ''}>${FEED.esc(s.label)}</option>`).join('');
@@ -324,11 +324,11 @@ function renderHead() {
 // The talk hint shows once, in the box held words land in: an open answer's box, or else the tab's own box.
 function boxHint() { $('#nbox').placeholder = needs.replyOpen() ? 'Type here, and Enter sends it' : talkHint(); $('#box').placeholder = talkHint(); }
 // While the main orb drives the screen, the bar with Stop shows under the tabs; while its Approve is in Needs you the
-// bar says so, with See it.
+// bar says so, with See it (not while Needs you shows already).
 function renderLive() {
   const v = NEEDS.liveView(H);
   $('#live').hidden = !v.shown; $('#live').classList.toggle('needs', v.needs);
-  $('#lsay').textContent = v.say || NEEDS.WORDS.driving; $('#see').hidden = !v.needs;
+  $('#lsay').textContent = v.say || NEEDS.WORDS.driving; $('#see').hidden = !v.needs || tab === 'needs';
 }
 
 /* ---------- the tabs: the person's choice, kept through hub.tab; Terminal by itself for a key, a picker, a sign-in, an
@@ -348,9 +348,14 @@ function showTab(t, asked) {
   for (const p of TABS) $(PANE[p]).classList.toggle('off', p !== t);
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
   $('#nbox').hidden = t !== 'needs';
-  $('#box').hidden = t !== 'plain';
+  $('#box').hidden = t !== 'plain'; renderLive(); reach();
   if (was !== t) { if (t === 'terminal' && termView) termView.fit(); if (t === 'needs') needs.edges(); drawFeed(); }
   if (asked) focusTab(t);
+}
+// The terminal keeps one size on every tab (a resize redraws Claude Code and each phone): its pane reaches over the box.
+function reach() {
+  const below = tab === 'terminal' ? 0 : $('.inner').getBoundingClientRect().bottom - $('.panes').getBoundingClientRect().bottom;
+  $('#pTerm').style.bottom = `${-Math.max(0, Math.round(below))}px`;
 }
 function focusTab(t) { if (t === 'terminal') { if (termView) termView.focus(); } else if (t === 'plain') $('#box').focus(); else (needs.input() || $('#nbox')).focus(); }
 // A start with no session yet shows Terminal once it has waited its 20 s, so the page looks again then.
@@ -374,7 +379,7 @@ async function sendWords(text) {
   const hold = HT.holdWords(H);
   if (hold) { tell(hold, true); choice = { ...choice, dismissed: '' }; setTab(null); return false; }
   const r = await call('hub.say', { text });
-  if (r && r.ok) { tell(r.queued ? HT.WORDS.notYet : ''); refresh(); return true; }
+  if (r && r.ok) { tell(r.refused ? `${r.refused} ${HT.WORDS.kept}` : r.queued ? HT.WORDS.notYet : '', Boolean(r.refused)); refresh(); return true; }
   tell((r && r.error) || 'The main orb did not take that.', true);
   return false;
 }
@@ -384,12 +389,17 @@ async function sendNeeds() {
   if (!text.trim()) return;
   if (await sendWords(text)) { box.value = ''; setTab({ set: 'plain' }); }
 }
-// Plain's box: Enter sends and Shift with Enter starts a new line; a slash command answers in Terminal, so it shows.
+// Plain's box: Enter sends and Shift with Enter starts a new line.
 async function sendPlain() {
   const box = $('#box'), text = box.value;
-  if (!text.trim() || !(await sendWords(text))) return;
+  if (!text.trim() || !(HT.isCommand(text) ? toTerminal(text) : await sendWords(text))) return;
   box.value = ''; fitBox();
-  if (/^\s*\//.test(text)) setTab({ set: 'terminal' });
+}
+// A slash or ! command is Claude Code's own: typed into its prompt in Terminal with no Enter, for you to run there.
+function toTerminal(text) {
+  const no = HT.holdWords(H) || (termView.type(text) ? '' : HT.WORDS.notRunning);
+  setTab({ set: 'terminal' }, true); tell(no || LANDED.term, Boolean(no));
+  return !no;
 }
 function fitBox() { const b = $('#box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 2 + 'px'; }
 $('#box').addEventListener('input', fitBox);
@@ -422,6 +432,7 @@ termView = HT.createTerm({ el: $('#screen'), Terminal: window.Terminal, FitAddon
   on: (name, fn) => (shell && shell.on ? shell.on(name, fn) : () => {}), onChange: () => { setTab(null); drawFeed(); stuckLater(); } });
 let fitTimer = 0;
 new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => termView.fit(), 100); }).observe($('#screen'));
+new ResizeObserver(reach).observe($('.panes'));
 // Plain links in the terminal open as an orb's do, when the shell serves the web links addon (hub.state links).
 function linksAddon(src) {
   if (typeof src !== 'string' || !src.startsWith('/vendor/')) return;
@@ -478,8 +489,9 @@ $('#views').addEventListener('click', async e => {
   const r = await call('hub.space', { view: b.dataset.view }); if (r && r.error) tell(r.error, true); refresh();
 });
 $('#hide').addEventListener('click', () => call('hub.hide'));
-$('#stop').addEventListener('click', async () => {
-  const r = await call('hub.stop');
+$('#stop').addEventListener('click', async e => {
+  const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+  const r = await call('hub.stop'); b.disabled = false;
   tell((r && (r.said || r.why || r.error)) || 'That did not work.', !(r && r.ok)); refresh();
 });
 $('#see').addEventListener('click', () => setTab({ set: 'needs' }, true));
