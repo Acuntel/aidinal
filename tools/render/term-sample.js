@@ -1,7 +1,7 @@
 'use strict';
 // Made-up terminal screens for the phone's Terminal tab in the render screens (tools/render/screens/phone.js): a sub
-// orb's Claude Code at 64 columns mid-turn, the main orb's at 72 columns after it told an orb something, and a wide
-// orb's at 110 columns, with the colours Claude Code draws in. stream(screen) is the terminal route's answer: the replay, then the stream ends with a
+// orb's Claude Code at 64 columns mid-turn, the main orb's at 72 columns after it told an orb something and again
+// mid-turn on a message from the phone, and a wide orb's at 110 columns, with the colours Claude Code draws in. stream(screen) is the terminal route's answer: the replay, then the stream ends with a
 // long retry, so the page keeps what it drew. Every path, name and number here is made up.
 const E = '\x1b[';
 const paint = (code, s) => `${E}${code}m${s}${E}0m`;
@@ -53,6 +53,21 @@ const MAIN = Object.freeze({
   ],
 });
 
+// The main orb mid-turn: its last answer, then a message from the phone it is working on, with Claude Code's own
+// spinner line, at 72 columns and the 30 rows of its window on the computer.
+const MAIN_BUSY = Object.freeze({
+  cols: 72, rows: 30,
+  lines: [
+    ...MAIN.lines.slice(0, -prompt(72).length),
+    `${paint(GRAY, '>')} Start a Sonnet orb for the owner report and send me the draft.`,
+    '',
+    tool('Bash', 'node hubctl.js start sonnet "Owner report"'), result('Started Sonnet.'), '',
+    tool('Bash', 'node hubctl.js tell "Owner report" "Write last week\'s report."'), result('Told Owner report.'), '',
+    `${paint(ORANGE, '✶')} Reading the report draft… ${paint(DIM, '(31s · 1.4k tokens · esc to interrupt)')}`,
+    '', ...prompt(72),
+  ],
+});
+
 // An orb opened as a wide rectangle on the computer: 110 columns, more than a phone fits even at the smallest size.
 const WIDE = Object.freeze({
   cols: 110, rows: 20,
@@ -80,4 +95,4 @@ function stream(screen) {
   return `retry: 600000\n\nevent: replay\ndata: ${JSON.stringify(replay)}\n\n`;
 }
 
-module.exports = { SUB, MAIN, WIDE, stream };
+module.exports = { SUB, MAIN, MAIN_BUSY, WIDE, stream };

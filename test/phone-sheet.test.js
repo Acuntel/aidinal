@@ -62,6 +62,27 @@ test('a teammate\'s orb shows Plain only, from its public view, with no tabs, no
   assert.match(html, /Changing how walls snap/);
   assert.match(html, /2 of 6/);
   assert.match(html, /<span class="owner" style="--who:#e3a6ff">Brady<\/span>Opus/);
+  assert.match(html, /<span class="drop-slot" data-drop-slot="bradypc1_scan" data-color="#64748B" role="img" aria-label="It is working\."><\/span>/, 'working, its drop jiggles too');
+});
+
+test('your own orb at work has the drop of its own glass at the foot of Plain, beside the step it is on; a finished turn has none', () => {
+  const html = draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name }, { feed: { key: OWN.id, items: FEED.HISTORY, earlier: [] } });
+  assert.match(html, new RegExp(`<div class="fd-now"><span class="drop-slot" data-drop-slot="pc1_estimates" data-color="#2563eb" role="img" aria-label="It is working\\."></span><span class="fd-doing">${FEED.NOW_WORDS}</span></div></div>`));
+  assert.equal(html.split(FEED.NOW_WORDS).length - 1, 1, 'the step the drop stands for is drawn once, beside it');
+  assert.doesNotMatch(html.replace(/\saria-label="[^"]*"/g, ''), /It is working|It is done|Working\./);
+  const idle = draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name }, { feed: { key: OWN.id, items: FEED.HISTORY, earlier: [] } },
+    state({ orbs: [{ ...OWN, state: 'done' }, THEIRS] }));
+  assert.doesNotMatch(idle, /drop-slot/);
+  assert.doesNotMatch(draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name, tab: 'term' }), /drop-slot/, 'Terminal has no drop');
+});
+
+test('tabsHtml and the panels take a scope, so the home\'s tabs never answer for a sheet\'s', () => {
+  const home = sheet.tabsHtml('term', 'home', 'main-tab');
+  assert.match(home, /id="home-tab-plain" class="tab" data-act="main-tab" data-tab="plain" aria-selected="false" aria-controls="home-panel" tabindex="-1"/);
+  assert.match(sheet.tabsHtml('plain'), /id="sheet-tab-plain" class="tab" data-act="tab"/);
+  assert.equal(sheet.termHtml('main', 'home', 'main-panel'), '<div class="term-panel main-panel" id="home-panel" role="tabpanel" aria-labelledby="home-tab-term"><div class="term-slot" data-term="main"></div></div>');
+  assert.deepEqual(sheet.chatItems([{ id: 1, who: 'you', phone: true, text: 'Hi' }, { id: 2, who: 'main', text: 'Hello.' }, { id: 3, who: 'main', text: '' }, 'junk']),
+    [{ id: 'c1', t: 0, k: 'you', who: 'phone', text: 'Hi' }, { id: 'c2', t: 1, k: 'end', dot: 'ok', text: 'Hello.', meta: '' }]);
 });
 
 test('the main orb\'s sheet: its orange ring, both tabs, Earlier before its feed, whole answers, and its own box', () => {
@@ -81,8 +102,11 @@ test('the main orb\'s sheet: its orange ring, both tabs, Earlier before its feed
   assert.doesNotMatch(own, /fd-whole|fd-earlier/, 'an orb\'s own sheet keeps its summaries');
   assert.match(html, /<form class="composer" data-act="tell" data-orb="main">/);
   assert.match(html, /placeholder="Message the main orb"/);
-  const busy = draw({ kind: 'main', id: 'main', title: 'Main orb' }, {}, state({ busy: true }));
-  assert.match(busy, /<p class="sheet-meta muted working"><i class="dot" aria-hidden="true"><\/i>The main orb is working\.<\/p>/);
+  const busy = draw({ kind: 'main', id: 'main', title: 'Main orb' }, { feed: { key: 'main', items: [{ id: 'y3', t: 5, k: 'you', text: 'Check the scan.' },
+    { id: 's3', t: 6, k: 'step', dot: 'run', text: 'Looking at the orbs' }], earlier: [] } }, state({ busy: true }));
+  assert.match(busy, /<div class="fd-now"><span class="drop-slot" data-drop-slot="main" data-color="#ff8a1f" role="img" aria-label="The main orb is working\."><\/span><span class="fd-doing">Looking at the orbs<\/span><\/div><\/div>/,
+    'working, the drop sits at the foot of its Plain, beside the step it is on');
+  assert.doesNotMatch(busy.replace(/\saria-label="[^"]*"/g, ''), /is working|Working\./, 'and no word says so');
   const stopped = draw({ kind: 'main', id: 'main', title: 'Main orb' }, {}, state({ main: { running: false, say: 'The main orb is not running.' } }));
   assert.match(stopped, /The main orb is not running\./);
   assert.doesNotMatch(stopped, /role="tablist"|data-act="tell"/);

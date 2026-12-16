@@ -7,22 +7,24 @@ const phonePage = require('../../../web/phone.js');
 
 const STREAM_CLOSED = 2;
 
-// A part of the page whose only children are the ones its HTML names: the message box and the drops' canvases.
+// A part of the page whose only children are the ones its HTML names: its message boxes (the main orb's, a sheet's, an
+// open reply's) and the drops' canvases.
+const BOXES = Object.freeze({ '#say-text': /<input id="say-text"[^>]*>/, '#tell-text': /<input id="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
 function element() {
   const handlers = {};
-  let html = '', box = null, canvases = [];
+  let html = '', boxes = {}, canvases = [];
+  const boxOf = tag => ({ value: (/\svalue="([^"]*)"/.exec(tag) || ['', ''])[1], disabled: /\sdisabled(?=[\s>])/.test(tag), blur() {}, focus() {}, matches: sel => /input/.test(sel) });
   return {
     dataset: {},
     get innerHTML() { return html; },
     set innerHTML(next) {
       html = String(next);
-      const tag = /<input id="say-text"[^>]*>/.exec(html);
-      box = tag ? { id: 'say-text', value: '', disabled: /\sdisabled(?=[\s>])/.test(tag[0]), blur() {}, focus() {} } : null;
+      boxes = Object.fromEntries(Object.entries(BOXES).map(([sel, re]) => { const tag = re.exec(html); return [sel, tag ? boxOf(tag[0]) : null]; }));
       canvases = [...html.matchAll(/<canvas data-drop="(\d+)"/g)].map(m => ({ dataset: { drop: m[1] }, getContext: () => ({}) }));
     },
-    querySelector: sel => (sel === '#say-text' ? box : null),
+    querySelector: sel => boxes[sel] || null,
     querySelectorAll: sel => (sel === 'canvas[data-drop]' ? canvases : []),
-    contains: node => Boolean(node) && node === box,
+    contains: node => Boolean(node) && Object.values(boxes).includes(node),
     addEventListener(type, fn) { handlers[type] = [...(handlers[type] || []), fn]; },
     fire(type, event) { (handlers[type] || []).forEach(fn => fn(event)); },
   };
@@ -75,10 +77,12 @@ function fetcher(fetches) {
  * @returns {object} the page's own running parts (p), its parts, and the hands the test moves it with
  */
 function bootPage(opts = {}) {
-  const fetches = [], streams = [], frames = new Map(), handlers = {};
+  const fetches = [], streams = [], frames = new Map(), handlers = {}, docHandlers = {};
   const parts = Object.fromEntries(phonePage.PARTS.map(k => [k, element()]));
   const app = { ...element(), dataset: {}, querySelector: sel => { const m = /^\[data-part="(\w+)"\]$/.exec(sel); return m ? parts[m[1]] : null; } };
-  const doc = { hidden: false, activeElement: null, body: { classList: { toggle() {} } }, getElementById: id => (id === 'app' ? app : null), addEventListener() {}, ...(opts.doc || {}) };
+  const doc = { hidden: false, activeElement: null, body: { classList: { toggle() {} } }, getElementById: id => (id === 'app' ? app : null),
+    addEventListener(type, fn) { docHandlers[type] = [...(docHandlers[type] || []), fn]; }, ...(opts.doc || {}) };
+  const seen = hidden => { doc.hidden = hidden; (docHandlers.visibilitychange || []).forEach(fn => fn({ type: 'visibilitychange' })); };
   const time = clock();
   let frameId = 0;
   const win = {
@@ -95,9 +99,12 @@ function bootPage(opts = {}) {
   const p = phonePage.boot(win);
   const flush = async () => { for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r)); };
   return {
-    p, parts, fetches, streams, flush,
+    p, parts, fetches, streams, flush, doc,
     advance: ms => time.advance(ms),
-    fire: type => (handlers[type] || []).forEach(fn => fn({ type })),
+    fire: (type, more = {}) => (handlers[type] || []).forEach(fn => fn({ type, ...more })),
+    // The page goes to the background, or is seen again.
+    hide: () => seen(true),
+    show: () => seen(false),
     // Every frame the page asked for, at the time given, as the browser's next animation frame.
     frame: at => { const due = [...frames.values()]; frames.clear(); due.forEach(fn => fn(at)); },
     // The person types in the message box and taps Send.
@@ -109,6 +116,10 @@ function bootPage(opts = {}) {
     pending: what => fetches.filter(c => !c.settled && c.url.startsWith(what)),
     // A tap on a control with these data attributes, as the page's click handler sees it.
     tap: dataset => app.fire('click', { target: { closest: () => ({ tagName: 'BUTTON', disabled: false, dataset }) } }),
+    // A tap on any target the test makes (one whose closest() answers as it likes).
+    click: target => app.fire('click', { target }),
+    // The person types in a box, as the page's input handler sees it.
+    input: target => app.fire('input', { target }),
     // The person types in a sheet's message box and taps Send.
     tell: (orb, text) => app.fire('submit', { target: { dataset: { act: 'tell', orb }, querySelector: () => ({ value: text, blur() {} }) }, preventDefault() {} }),
   };

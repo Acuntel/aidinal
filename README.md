@@ -255,7 +255,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away. |
 | `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
-| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live and read-only, fitted to the phone's width. |
+| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live and read-only, fitted to the phone's width and filling its room. |
+| `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
+| `web/phone-update.js` | The phone keeping itself current: it reloads once for a new shell when no words would be lost, and looks for one when it comes back. |
 | `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
 | `web/phone-icon-180.png` | The phone's home screen icon. |
 | `web/plain.js` | An orb's Plain face, drawn from data. |
@@ -358,7 +360,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-orbs.test.js` | The phone's orb routes: the feed, the terminal stream, and every phone, site and teammate they refuse. |
 | `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
 | `test/phone-tabs.test.js` | The phone page with the main orb's row, its tabs and its words. |
-| `test/phone-term.test.js` | The phone's Terminal tab: read only, fitted by font size, and what it says when it cannot show. |
+| `test/phone-term.test.js` | The phone's Terminal tab: read only, fitted by font size, filling its room, and what it says when it cannot show. |
+| `test/phone-main.test.js` | The main orb on the phone's home: its tabs, its Plain mid-turn with the drop and no status words, and the drop itself. |
+| `test/phone-update.test.js` | The phone reloading once for a new shell, never over held words and never in a loop, and what comes back after. |
 | `test/place-windows.test.js` | Where windows go, and the window factory. |
 | `test/qr.test.js` | The QR code against the standard's own numbers, read back by a reader of its own. |
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |

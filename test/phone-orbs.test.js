@@ -82,9 +82,9 @@ test('your own orb\'s feed is the computer\'s Plain feed, its words judged for t
 test('the main orb\'s feed comes from ctx.hub.feed(): whole answers keep their paragraphs, Earlier its older messages, under 56 KB', async t => {
   const answer = `First part of the answer.\n\nSecond part, ${'with more words '.repeat(60).trim()}.`;
   const { ctx } = withOrb(t);
-  ctx.hub = mainHub({ feed: () => ({ v: 1, items: [{ id: 'y1', t: 1, k: 'you', text: '', who: 'phone' }, { id: 'e1', t: 2, k: 'end', dot: 'ok', text: answer, meta: '', links: ['https://example.com/a'] },
+  ctx.hub = mainHub({ feed: () => ({ v: 1, items: [{ id: 'y1', t: 1, k: 'you', text: '', who: 'phone' }, { id: 'e1', t: 2, k: 'end', dot: 'ok', text: answer, meta: '', links: ['https://example.com/a', userPath('x.html'), `https://example.com/?key=${KEY}`, 'javascript:alert(1)'] },
     { id: 'e2', t: 3, k: 'end', dot: 'ok', text: `The key is ${KEY}.` }],
-  earlier: [{ who: 'person', text: 'What changed?', links: [] }, { who: 'main', text: `Use ${KEY}.` }, { who: 'main', text: 'Tax moved.\n\nIt rounds half up.' }, 'junk'] }) });
+  earlier: [{ who: 'person', text: 'What changed?', links: [] }, { who: 'main', text: `Use ${KEY}.` }, { who: 'main', text: 'Tax moved.\n\nIt rounds half up.', links: ['https://example.com/tax', userPath('t.pdf')] }, 'junk'] }) });
   const { port } = await startServer(t, ctx);
   const { cookie } = await pairPhone(ctx, port);
   const r = await ask(port, { path: '/api/phone/orb/main/feed', cookie });
@@ -93,8 +93,9 @@ test('the main orb\'s feed comes from ctx.hub.feed(): whole answers keep their p
   assert.deepEqual(r.json.items[0], { id: 'y1', t: 1, k: 'you', text: '', who: 'phone' });
   assert.equal(r.json.items[1].text, answer, 'a whole answer, paragraphs and all');
   assert.equal(r.json.items[2].text, PRIVATE);
-  assert.deepEqual(r.json.earlier, [{ who: 'you', text: 'What changed?' }, { who: 'main', text: PRIVATE }, { who: 'main', text: 'Tax moved.\n\nIt rounds half up.' }]);
-  assert.ok(!r.text.includes('links'));
+  assert.deepEqual(r.json.items[1].links, ['https://example.com/a'], 'its answers keep their web links; a file on the computer, a secret or a script stays there');
+  assert.deepEqual(r.json.earlier, [{ who: 'you', text: 'What changed?' }, { who: 'main', text: PRIVATE }, { who: 'main', text: 'Tax moved.\n\nIt rounds half up.', links: ['https://example.com/tax'] }]);
+  assert.ok(!r.text.includes('pat') && !r.text.includes(KEY.slice(10)), r.text);
   const many = Array.from({ length: 2000 }, (_, i) => ({ id: `s${i}`, t: i, k: 'step', dot: 'ok', text: `Read file number ${i} of the long list` }));
   const older = Array.from({ length: 40 }, (_, i) => ({ who: 'main', text: `Answer ${i}. ${'More words in this answer. '.repeat(40).trim()}` }));
   ctx.hub = mainHub({ feed: () => ({ v: 1, items: many, earlier: older }) });

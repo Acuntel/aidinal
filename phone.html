@@ -116,24 +116,25 @@
   .reply input { height:48px; padding:0 14px; border-radius:12px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
   input::placeholder { color:var(--muted); opacity:1; }
 
-  /* the main orb's chat, led by its row: its orange ring (the main orb is the one orange orb), its name, and the way into
-     its Plain and Terminal */
+  /* the main orb on the home (web/phone-main.js): its orange ring (the main orb is the one orange orb) and name, which open
+     it full screen, then its Plain and Terminal right there. It takes the rest of the page down to its box, and its
+     panel scrolls on its own; never less than a reading's worth of it. */
+  .app > [data-part="chat"] { display:flex; flex-direction:column; flex:1 0 auto; }
   .chat { padding:18px 0 8px; }
-  .main-open { display:flex; align-items:center; gap:11px; width:calc(100% + 16px); min-height:48px; margin:-6px -8px 8px; padding:0 8px; border:0; border-radius:12px;
+  .main-card { flex:1 0 auto; display:flex; flex-direction:column; }
+  .main-open { display:flex; align-items:center; gap:11px; width:calc(100% + 16px); min-height:48px; margin:-6px -8px 6px; padding:0 8px; border:0; border-radius:12px;
                background:transparent; text-align:left; transition:background-color .2s ease; }
   .main-open:active { background:var(--panel); }
   .main-ring { flex:none; display:inline-block; width:14px; height:14px; border-radius:50%; border:3px solid var(--orange); box-shadow:0 0 9px -1px #ff8a1f8c, inset 0 0 4px #ff8a1f40; }
   .main-name { font:normal 16.5px/1.3 Georgia, serif; letter-spacing:-.01em; color:var(--text); }
-  .main-go { display:flex; align-items:center; gap:5px; margin-left:auto; color:var(--muted); font-size:13.5px; }
-  .main-go .go { width:12px; height:12px; }
-  .msg { margin:0 0 6px; overflow-wrap:anywhere; }
-  .msg.you { color:var(--muted); font-size:14.5px; }
-  .msg.main { margin-bottom:12px; }
-  .msg.main p { margin:0 0 8px; line-height:1.47; }
-  .msg.main p:last-child { margin-bottom:0; }
-  .queued { color:var(--muted); font-size:12px; }
-  .working { display:flex; align-items:center; gap:9px; font-size:13.5px; }
-  .working .dot { --c:var(--mint); }
+  .main-go { display:flex; align-items:center; gap:6px; margin-left:auto; padding:6px 11px 6px 12px; border:1px solid var(--line); border-radius:15px;
+             color:var(--soft); font:500 13px/1 "Segoe UI", system-ui, sans-serif; }
+  .main-open:active .main-go { border-color:var(--edge); color:var(--text); }
+  .main-go .go { width:11px; height:11px; }
+  .main-off { display:flex; align-items:center; gap:11px; min-height:36px; margin:0 0 4px; }
+  .main-card .tabs { margin-bottom:12px; }
+  .main-note { margin:10px 4px 0; color:var(--muted); font-size:13px; }
+  .say-wait { margin:0 4px; }
 
   /* the box for the main orb, kept at the bottom */
   .bottom { position:sticky; bottom:0; z-index:5; margin:auto -4px 0; padding:14px 0 max(16px, env(safe-area-inset-bottom)); background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
@@ -198,10 +199,11 @@
          transition:color .2s ease; }
   .tab[aria-selected="true"] { color:var(--text); }
   .tab:focus-visible { outline-offset:-2px; }
-  /* the terminal, read only: the orb's own columns and rows, fitted by font size; past the smallest size it scrolls sideways */
+  /* the terminal, read only: the orb's own columns fitted by font size (past the smallest size it scrolls sideways), and
+     the whole height between its tabs and the message box, with as many rows as that holds */
   .term-panel, .term-slot, .term-view { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
   .term-panel { min-height:150px; }
-  .term-box { flex:0 1 auto; min-height:0; overflow:auto; padding:10px 9px; border:1px solid var(--line); border-radius:12px; background:#060a09;
+  .term-box { flex:1 1 0; min-height:0; overflow:auto; padding:10px 9px; border:1px solid var(--line); border-radius:12px; background:#060a09;
               box-shadow:inset 0 1px 0 #ffffff08; overscroll-behavior:contain; }
   .term-box:focus-visible { outline-offset:-2px; }
   .term-screen { width:max-content; min-width:100%; }
@@ -218,6 +220,13 @@
   .term-note[hidden] { display:none; }
   /* the main orb's answers keep their paragraphs; its Earlier messages are drawn by web/plain-feed.js (fd-earlier) */
   .plain .fd-sum { white-space:pre-line; }
+  /* the home's panel: a reading's worth at least, more when the page has room */
+  .main-panel { min-height:clamp(240px, 40dvh, 420px); }
+  /* while an orb works, its drop of water jiggles at the foot of its Plain beside the step it is on (the drop is a canvas
+     the page moves into this slot; web/plain-feed.js styles the row) */
+  .plain .fd-now { margin:10px 0 4px; }
+  .drop-slot { flex:none; display:block; width:22px; height:22px; margin-left:-3px; }
+  .drop-slot .fd-drop { display:block; margin:0; }
   @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open { transition:none; } }
 </style>
 </head>
@@ -240,6 +249,8 @@
 <script src="/web/plain-feed.js"></script>
 <script src="/web/phone-sheet.js"></script>
 <script src="/web/phone-term.js"></script>
+<script src="/web/phone-main.js"></script>
+<script src="/web/phone-update.js"></script>
 <script src="/phone.js"></script>
 </body>
 </html>

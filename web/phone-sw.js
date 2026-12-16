@@ -4,14 +4,21 @@
 // fails the page gets a 503, which it shows as Offline. Each state that comes back fine notes the time in IndexedDB,
 // so a cold open can say when Covort was last seen. The event streams (the page's and an orb's terminal) and the mocks
 // pass straight through. The phone listener writes the shell's version in place of __SHELL__, so a changed shell
-// installs a new worker. The terminal's xterm files are in the shell, so its tab opens at once once installed.
+// installs a new worker, which takes over at once; the page then reloads itself when no words would be lost
+// (web/phone-update.js). A page from before that, which cannot, is known by the mark it does not send with its looks
+// (lib/phone-view.js PAGE_HEADERS): the worker reloads it once, at most four pages a worker, so nothing can loop. The
+// terminal's xterm files are in the shell, so its tab opens at once once installed.
 'use strict';
 
 const VERSION = '__SHELL__';
 const CACHE_PREFIX = 'aidinal-phone-';
 const CACHE = CACHE_PREFIX + VERSION;
 const SHELL = Object.freeze(['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js',
-  '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/x/xterm.js', '/x/xterm.css']);
+  '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js',
+  '/x/xterm.js', '/x/xterm.css']);
+const PAGE_HEADER = 'x-aidinal-page';      // a page that reloads itself for a new shell sends this with its looks
+const NUDGE_MOST = 4;                      // old pages one worker reloads, at most
+const nudged = new Set();
 const FETCH_LIMIT_MS = 4000;
 const STATE_PATH = '/api/phone/state';
 const PASS_THROUGH = Object.freeze([/^\/api\/phone\/events$/, /^\/api\/phone\/mock\//, /^\/api\/phone\/orb\/[^/]+\/term$/]);
@@ -32,6 +39,29 @@ function kindOf(request, origin) {
   if (url.pathname.startsWith('/api/')) return PASS_THROUGH.some(re => re.test(url.pathname)) ? 'pass' : 'api';
   if (request.mode === 'navigate') return url.pathname === '/phone' ? 'shell' : 'pass';
   return SHELL.includes(url.pathname) ? 'shell' : 'pass';
+}
+
+/**
+ * Whether a request comes from a phone page too old to reload itself for a new shell: a page's GET to /api (not a
+ * navigation) without the mark a page that can sends.
+ * @param {{method: string, url: string, mode?: string, headers?: {get: Function}}} request
+ * @param {string} origin the worker's own origin
+ * @returns {boolean}
+ */
+function fromOldPage(request, origin) {
+  const h = request && request.headers;
+  if (!h || typeof h.get !== 'function' || request.mode === 'navigate') return false;
+  return kindOf(request, origin) === 'api' && !h.get(PAGE_HEADER);
+}
+
+// The old page is reloaded from this worker's shell, once; navigate() is not on every phone, and then it waits for its
+// next cold open as before.
+function nudge(event) {
+  const id = event.clientId;
+  if (!id || nudged.has(id) || nudged.size >= NUDGE_MOST) return;
+  nudged.add(id);
+  const reload = client => (client && client.type === 'window' && new URL(client.url).pathname === '/phone' && typeof client.navigate === 'function' ? client.navigate(client.url) : null);
+  event.waitUntil(self.clients.get(id).then(reload).catch(() => null));
 }
 
 /** The cache key of a shell request: its path, without the query. */
@@ -101,12 +131,14 @@ function activate(event) {
 
 function onFetch(event) {
   const kind = kindOf(event.request, self.location.origin);
-  if (kind === 'api') event.respondWith(fromNetwork(event));
-  else if (kind === 'shell') event.respondWith(fromShell(event));
+  if (kind === 'api') {
+    if (fromOldPage(event.request, self.location.origin)) nudge(event);
+    event.respondWith(fromNetwork(event));
+  } else if (kind === 'shell') event.respondWith(fromShell(event));
 }
 
 if (typeof module === 'object' && module !== null && typeof module.exports === 'object') {
-  module.exports = { kindOf, shellKey, staleCaches, SHELL, CACHE, CACHE_PREFIX, VERSION, FETCH_LIMIT_MS, PASS_THROUGH, DB };
+  module.exports = { kindOf, fromOldPage, shellKey, staleCaches, SHELL, CACHE, CACHE_PREFIX, VERSION, FETCH_LIMIT_MS, PASS_THROUGH, DB, PAGE_HEADER, NUDGE_MOST };
 } else if (typeof self === 'object' && typeof self.addEventListener === 'function') {
   self.addEventListener('install', install);
   self.addEventListener('activate', activate);
