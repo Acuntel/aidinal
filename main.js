@@ -101,6 +101,7 @@ const ctx = {
   ROOT, SMOKE, cfg, dataDir: DATA, orbs, url, prefs, icon,
   get config() { return config; }, get tools() { return tools; }, get workdir() { return work.dir; }, get generated() { return generated; },
   get configReadOnly() { return configReadOnly; },          // true: the settings file could not be read or copied, so nothing saves it this start
+  get pty() { return pty; },                                // node-pty, for the main orb's terminal (lib/main-session.js through hub.js)
   problems: [], notices: [],
   notice: line => { if (line && !ctx.notices.includes(line)) ctx.notices.push(line); },
   // ok, refusal and results give the last check; recheck checks again now and says whether orbs may start.

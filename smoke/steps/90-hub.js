@@ -2,13 +2,15 @@
 // The main orb, hidden. With the fake Claude Code and a prompt allowed: an orb's words wait for this start's
 // session.json, written by its SessionStart hook (checked at orb-ready, as the wave-2 probe did); a turn that ends with
 // a background shell still running adds no finished line until the shell ends; a question the orb asks is answered
-// through the main orb's own hub.act door, typed into the orb, and its line leaves; and a message posted to the main
-// orb while its turn runs waits, then goes after that turn. With the real Claude Code, or with --no-prompt, nothing is
-// started or typed: the door is pressed on a line for an orb that is not open. Either way the page is drawn to hub.png
-// with its orange glass and without the old list of orbs. As its last step it notes what the shell found while it ran:
-// the start gate, every problem and every notice. A part that could not load or start fails it.
+// through the main orb's own hub.act door, typed into the orb, and its line leaves; and two messages to the main orb's
+// own Claude Code, the second sent while the first one's turn runs, both go in at once and are both answered. With the
+// real Claude Code, or with --no-prompt, nothing is started or typed: the door is pressed on a line for an orb that is
+// not open. Either way the page is drawn to hub.png with its orange glass and without the old list of orbs. As its last
+// step it notes what the shell found while it ran: the start gate, every problem and every notice. A part that could
+// not load or start fails it.
 const fs = require('fs');
 const path = require('path');
+const { mainReady, answeredWith } = require('./60-phone');
 
 const MODEL = 'sonnet';
 const IN_BACKGROUND = 'Start the build in the background. [bgbash 3]';
@@ -16,8 +18,12 @@ const IN_BACKGROUND = 'Start the build in the background. [bgbash 3]';
 // **Questions** list, which its Stop hook reports as the orb's question.
 const ASKS = String.raw`Here is the plan.\n**Questions**\n- Which column is the list price?`;
 const ANSWER = 'The second column.';
-const MAIN_FIRST = 'Plan the week. [bgbash 2]';
-const MAIN_SECOND = 'Then start the tests.';
+const FIRST_WORDS = 'Plan the week.';
+const MAIN_FIRST = `${FIRST_WORDS} [bgbash 2]`;
+// The second message's turn starts right after the first one's Stop; its two tool calls make its answer come seconds
+// later, as a real model's does (the fake answers a turn with no tool call at once).
+const SECOND_WORDS = 'Then start the tests.';
+const MAIN_SECOND = `${SECOND_WORDS} [bash] [bash]`;
 const READY_MS = 30000, JOB_MS = 60000, MAIN_MS = 90000;
 // After the status part folds the Stop, a second of its beats (main.js looks every 300 ms) must bring no finished line
 // while the shell still runs.
@@ -107,25 +113,29 @@ async function pageDrawn(h, rec) {
   h.assert(ctx.kindOf(hw) === 'hub', 'The main orb\'s window was not made by the window factory.');
   await h.until(() => h.js(hw, GLASS_DRAWN).catch(() => false), { what: 'the main orb\'s page to draw its glass and glow' });
   const state = await h.js(hw, "window.aidinal.call('hub.state')");
-  h.assert(state && state.v === 1 && Array.isArray(state.orbs) && state.orbs.some(o => o.key === rec.key), `The hub.state door did not list the orb: ${JSON.stringify(state).slice(0, 200)}.`);
+  h.assert(state && state.v === 2 && Array.isArray(state.orbs) && state.orbs.some(o => o.key === rec.key), `The hub.state door did not list the orb: ${JSON.stringify(state).slice(0, 200)}.`);
   const old = await h.js(hw, "!!(document.querySelector('#list') || document.querySelector('#lines'))");
   h.assert(!old, 'The main orb\'s page still has the list of orbs or the lines to them.');
   return hw;
 }
 
-// A message posted while the main orb's turn runs waits, and goes after that turn.
-async function waitsForTurn(h) {
+// Two messages to the main orb's Claude Code, the second sent while the first one's turn runs: both go in at once
+// (queued false) and both are answered.
+async function bothGoIn(h) {
   const { ctx } = h;
+  await mainReady(h, ctx.hub);
   const first = ctx.hub.say(MAIN_FIRST, { from: 'person' });
-  h.assert(first.ok && first.queued === false, `The first message did not go at once: ${JSON.stringify(first)}.`);
-  await h.until(() => ctx.hub.state().busy, { what: 'the main orb\'s turn' });
+  h.assert(first.ok && first.queued === false, `The first message did not go in at once: ${JSON.stringify(first)}.`);
+  await h.until(() => ctx.hub.state().busy, { timeout: MAIN_MS, what: 'the main orb\'s turn' });
   const second = ctx.hub.say(MAIN_SECOND, { from: 'phone' });
-  h.assert(second.ok && second.queued === true, `A message posted during the turn did not wait: ${JSON.stringify(second)}.`);
-  await h.until(() => !ctx.hub.state().busy && ctx.hub.chat().some(m => m.who === 'main' && m.text.includes(MAIN_SECOND)), { timeout: MAIN_MS, what: 'the waiting message to go after the turn' });
-  const chat = ctx.hub.chat(), at = test => chat.findIndex(test);
-  const order = [at(m => m.id === first.id), at(m => m.who === 'main' && m.text.includes('Plan the week.')), at(m => m.id === second.id), at(m => m.who === 'main' && m.text.includes(MAIN_SECOND))];
-  h.assert(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), `The chat is out of order: ${JSON.stringify(chat.map(m => [m.who, m.text.slice(-30), m.queued]))}.`);
-  h.note(`A message posted while the main orb's turn ran waited, then went after it: ${chat.length} messages in order.`);
+  h.assert(second.ok && second.queued === false, `A message sent while the main orb worked did not go in at once: ${JSON.stringify(second)}.`);
+  const both = () => answeredWith(ctx.hub, first.id, FIRST_WORDS) && answeredWith(ctx.hub, second.id, SECOND_WORDS);
+  await h.until(both, { timeout: MAIN_MS, what: 'both messages to be answered' }).catch(e => {
+    const said = ctx.hub.chat(200).map(m => [m.id, m.who, m.text.slice(0, 40), m.queued]);
+    throw new Error(`${e.message} The chat holds ${JSON.stringify(said)}; the main orb is ${JSON.stringify(ctx.hub.state())}.`);
+  });
+  const chat = ctx.hub.chat(200);
+  h.note(`Two messages went into the main orb's Claude Code at once, the second while the first one's turn ran, and both were answered: ${chat.length} messages in its chat.`);
 }
 
 /** Notes the start gate, as its last check left it, and every problem and notice the shell has. */
@@ -149,7 +159,7 @@ async function mainOrb(h) {
     if (prompt) { await startsAndWaits(h, rec, out); await noEarlyFinish(h, rec); }
     const hw = await pageDrawn(h, rec);
     if (prompt) await answersInPlace(h, rec, hw, out); else await answersNothingOpen(h, hw);
-    if (prompt) await waitsForTurn(h); else h.note('No prompt: the main orb was given no message, so Claude Code was never asked anything.');
+    if (prompt) await bothGoIn(h); else h.note('No prompt: the main orb was given no message, so Claude Code was never asked anything.');
     await h.wait(400);
     h.note(`The main orb's page is drawn to ${path.basename(await h.shot(hw, 'hub'))}.`);
   } finally {
@@ -161,6 +171,7 @@ async function mainOrb(h) {
 
 module.exports = {
   timeout: 240000,
+  bothGoIn,
   async run(h) {
     try {
       await mainOrb(h);

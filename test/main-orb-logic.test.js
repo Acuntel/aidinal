@@ -1,6 +1,6 @@
 'use strict';
-// The main orb's logic without Electron: its chat and the queue that waits for its turn (lib/hub-chat.js), the
-// streamed claude -p and what a failed turn means, the brief, model picking (lib/model-pick.js), models.json's good-at,
+// The main orb's logic without Electron: its chat and the messages that wait for its Claude Code to start
+// (lib/hub-chat.js), what a failed start means, the brief, model picking (lib/model-pick.js), models.json's good-at,
 // cost and limit keys, and the words hub.md gives the main orb.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -125,7 +125,7 @@ test('a saved file keeps only what it understands', () => {
   const doc = chat.normalize({ v: 2, session: 'x', account: 'Bad Id', pos: { cx: 'a' }, space: 'Not Ok', show: 'all',
     chat: [{ id: 1, who: 'you', text: 'a' }, { id: 0, who: 'you', text: 'b' }, { id: 2, who: 'robot', text: 'c' }, 'x'],
     queue: [{ id: 1, from: 'desk', text: 'dupe' }, { id: 3, from: 'phone', text: 'ok', at: 4 }, { id: 4, from: 'desk', text: ' ' }, { id: 5, from: 'mail', text: 'x' }] });
-  assert.deepEqual(doc, { v: 2, session: '', account: '', pos: null, space: '', show: '', chat: [{ id: 1, who: 'you', text: 'a', links: [], at: 0 }], queue: [{ id: 3, from: 'phone', text: 'ok', at: 4 }] });
+  assert.deepEqual(doc, { v: 2, session: '', account: '', pos: null, space: '', show: '', tab: '', term: false, chat: [{ id: 1, who: 'you', text: 'a', links: [], at: 0 }], queue: [{ id: 3, from: 'phone', text: 'ok', at: 4 }] });
   assert.deepEqual(chat.normalize('x'), chat.empty());
 });
 
@@ -174,7 +174,7 @@ test('a message put back is never lost, even with a full queue behind it', t => 
   assert.equal(again.enqueue('person', 'One more.'), null, 'a new message still waits for room');
 });
 
-test('a message a stop with no warning cut, last in the chat with no answer, waits again at the head of the queue at the next start', t => {
+test('a message last in the chat with no answer stays where it is at the next start: Claude Code holds what it was given', t => {
   const dir = tempDir(t);
   const file = path.join(dir, 'hub.json');
   const c = chat.createChat({ file, now: clock() });
@@ -185,132 +185,31 @@ test('a message a stop with no warning cut, last in the chat with no answer, wai
   // Windows ends the app while that turn runs, with no quit: the file stays as it was.
   const again = chat.createChat({ file });
   assert.deepEqual(again.list().map(m => [m.id, m.who, m.text, m.queued]),
-    [[1, 'person', 'Hello.', false], [2, 'main', 'Hi.', false], [went.id, 'phone', 'Plan the week.', true], [went.id + 1, 'person', 'Then the tests.', true]]);
-  assert.equal(again.next().id, went.id, 'it goes again first');
-  // Once it has its answer, nothing goes again at the next start.
-  again.take(went.id);
-  again.add('main', 'Planned.');
-  assert.deepEqual(chat.createChat({ file }).list().map(m => [m.text, m.queued]),
-    [['Hello.', false], ['Hi.', false], ['Plan the week.', false], ['Planned.', false], ['Then the tests.', true]]);
-  // An old file's last message is history, never sent again.
-  const old = path.join(dir, 'old.json');
-  fs.writeFileSync(old, JSON.stringify({ session: SESSION, feed: [{ kind: 'hub', text: 'Hello.' }, { kind: 'you', text: 'An old question.' }] }));
-  assert.deepEqual(chat.createChat({ file: old }).list().map(m => [m.text, m.queued]), [['Hello.', false], ['An old question.', false]]);
+    [[1, 'person', 'Hello.', false], [2, 'main', 'Hi.', false], [went.id, 'phone', 'Plan the week.', false], [went.id + 1, 'person', 'Then the tests.', true]]);
+  assert.equal(again.next().id, went.id + 1, 'only the one never typed waits');
+  assert.equal(typeof chat.streamArgs, 'undefined');
+  for (const gone of ['readStream', 'streamReader', 'runTurn', 'TURN_MS']) assert.equal(gone in chat, false, `${gone} went with claude -p`);
 });
 
-// ---------- claude -p, streamed ----------
-
-test('the main orb streams its answer: --output-format stream-json with --verbose, once', () => {
-  const given = ['-p', '--model', 'claude-fable-5-2', '--output-format', 'json', '--settings', 's.json'];
-  assert.deepEqual(chat.streamArgs(given), ['-p', '--model', 'claude-fable-5-2', '--output-format', 'stream-json', '--settings', 's.json', '--verbose']);
-  assert.deepEqual(given[4], 'json', 'the list given is not changed');
-  assert.deepEqual(chat.streamArgs(['-p', '--verbose']), ['-p', '--verbose', '--output-format', 'stream-json']);
-  assert.deepEqual(chat.streamArgs(null), ['--output-format', 'stream-json', '--verbose']);
-});
-
-test('the stream gives each result, the conversation id and the usage windows at no extra cost', () => {
-  const reset = 1767000000;
-  const lines = [
-    { type: 'system', subtype: 'init', session_id: SESSION },
-    { type: 'assistant', message: { content: [{ type: 'text', text: 'Hello.' }] }, session_id: SESSION },
-    { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { seven_day: { utilization: 0.44, resetsAt: reset }, seven_day_opus: { utilization: 0.2, resetsAt: reset } } } },
-    { type: 'result', is_error: false, result: 'First answer.', session_id: SESSION },
-    { type: 'result', is_error: false, result: 'The build finished.', session_id: SESSION },
-  ];
-  const r = chat.readStream(lines.map(l => JSON.stringify(l)).join('\n') + '\nnot json\n');
-  assert.deepEqual(r.results, [{ text: 'First answer.', isError: false }, { text: 'The build finished.', isError: false }]);
-  assert.equal(r.session, SESSION);
-  assert.equal(r.rejected, false);
-  assert.deepEqual(r.windows.map(w => [w.key, w.used]), [['seven_day', 0.44], ['seven_day_opus', 0.2]]);
-  assert.equal(r.windows[0].resetsAt, reset * 1000);
-  const refused = chat.readStream(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', utilization: 1, resetsAt: reset } }));
-  assert.equal(refused.rejected, true);
-  assert.equal(usage.ranOut(refused.windows, 'fable', MODELS, 0), true);
-  assert.deepEqual(chat.readStream(''), { results: [], session: '', windows: [], rejected: false, last: null });
-});
-
-test('the reader takes the stream in pieces as it comes, and a line split between pieces is read once whole', () => {
-  const reader = chat.streamReader();
-  const result = JSON.stringify({ type: 'result', is_error: false, result: 'Halfway.', session_id: SESSION });
-  assert.deepEqual(reader.push(result.slice(0, 20)), []);
-  const got = reader.push(result.slice(20) + '\n{"type":"system"');
-  assert.deepEqual(got.map(j => j.type), ['result']);
-  assert.deepEqual(reader.seen.results, [{ text: 'Halfway.', isError: false }]);
-  assert.deepEqual(reader.end().map(j => j.type), [], 'a line that never ends whole is not read');
-  assert.equal(reader.seen.session, SESSION);
-  const ended = chat.streamReader();
-  ended.push('{"type":"result","result":"Last.","is_error":false}');
-  assert.deepEqual(ended.end().map(j => j.result), ['Last.'], 'the last line counts without a line break');
-});
-
-// A child process stand-in: stdout and stderr streams, stdin that records what it was given.
-function fakeChild() {
-  const { EventEmitter } = require('events');
-  const { PassThrough } = require('stream');
-  const c = new EventEmitter();
-  Object.assign(c, { stdout: new PassThrough(), stderr: new PassThrough(), input: '', killed: false });
-  c.stdin = { end: text => { c.input += String(text); } };
-  c.kill = () => { c.killed = true; };
-  return c;
-}
-
-test('a turn runs the program it is given, reads each line as it comes, and settles once it ends', async () => {
-  const child = fakeChild();
-  const started = [];
-  const heard = [];
-  const spec = { file: 'claude.exe', args: ['-x'], cwd: os.tmpdir(), env: { A: '1' } };
-  const run = chat.runTurn({ start: (...a) => { started.push(a); return child; }, spec, input: 'Hello.', onLine: j => heard.push(j.type) });
-  assert.equal(run.child, child);
-  assert.equal(child.input, 'Hello.');
-  assert.deepEqual(started[0].slice(0, 2), ['claude.exe', ['-x']]);
-  assert.equal(started[0][2].windowsHide, true);
-  child.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: 'Hi.', session_id: SESSION }) + '\n');
-  child.stderr.write('a warning\n');
-  await new Promise(r => setImmediate(r));
-  assert.deepEqual(heard, ['result'], 'a line is heard before the program ends');
-  child.emit('close', 0);
-  const done = await run.done;
-  assert.deepEqual([done.code, done.error, done.seen.session, done.stderr], [0, '', SESSION, 'a warning\n']);
-});
-
-test('a letter split between two reads of the stream, or of its errors, is read whole', async () => {
-  const child = fakeChild();
-  const heard = [];
-  const run = chat.runTurn({ start: () => child, spec: {}, input: 'x', onLine: j => heard.push(j.result) });
-  const out = Buffer.from(JSON.stringify({ type: 'result', is_error: false, result: 'Łódź is done, señor.', session_id: SESSION }) + '\n');
-  const cut = out.indexOf(Buffer.from('ó')) + 1;
-  child.stdout.write(out.subarray(0, cut));
-  child.stdout.write(out.subarray(cut));
-  const err = Buffer.from('Größe\n');
-  child.stderr.write(err.subarray(0, 3));
-  child.stderr.write(err.subarray(3));
-  await new Promise(r => setImmediate(r));
-  child.emit('close', 0);
-  const done = await run.done;
-  assert.deepEqual(heard, ['Łódź is done, señor.']);
-  assert.deepEqual(done.seen.results, [{ text: 'Łódź is done, señor.', isError: false }]);
-  assert.equal(done.stderr, 'Größe\n');
-});
-
-test('a program that cannot start, fails or runs too long settles with why, and is stopped', async () => {
-  const refused = chat.runTurn({ start: () => { throw Object.assign(new Error('nope'), { code: 'EPERM' }); }, spec: {}, input: '' });
-  assert.deepEqual([refused.child, (await refused.done).error], [null, 'EPERM']);
-  const broken = fakeChild();
-  const failing = chat.runTurn({ start: () => broken, spec: {}, input: 'x' });
-  broken.emit('error', Object.assign(new Error('gone'), { code: 'ENOENT' }));
-  broken.emit('close', 1);
-  assert.deepEqual([(await failing.done).error, (await failing.done).code], ['ENOENT', null]);
-  const slow = fakeChild();
-  const late = chat.runTurn({ start: () => slow, spec: {}, input: 'x', timeoutMs: 5 });
-  // The turn's own timer never keeps a process alive by itself (the app's own loop does), so the test holds it.
-  const hold = setInterval(() => {}, 5);
-  try { assert.deepEqual([(await late.done).error, slow.killed], ['timeout', true]); } finally { clearInterval(hold); }
-  const closed = fakeChild();
-  closed.stdin = { end() { throw new Error('closed'); } };
-  const quiet = chat.runTurn({ start: () => closed, spec: {}, input: 'x', onLine: () => { throw new Error('a listener broke'); } });
-  closed.stdout.write('{"type":"result","result":"Fine.","is_error":false}\n');
-  closed.emit('close', 0);
-  assert.deepEqual((await quiet.done).seen.results, [{ text: 'Fine.', isError: false }]);
+test('the file keeps the tab last used and whether the terminal main orb wrote it; an old queue becomes history, never typed', t => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'hub.json');
+  fs.writeFileSync(file, JSON.stringify({ v: 2, session: SESSION, chat: [{ id: 1, who: 'you', text: 'Hello.', at: 5 }],
+    queue: [{ id: 2, from: 'phone', text: 'Plan the week.', at: 6 }, { id: 3, from: 'desk', text: 'Then the tests.', at: 7 }] }));
+  const c = chat.createChat({ file, now: clock(100) });
+  assert.deepEqual([c.meta().tab, c.meta().term], ['', false]);
+  assert.equal(c.historyFromQueue(), 2);
+  assert.deepEqual(c.list().map(m => [m.id, m.who, m.text, m.queued, m.at]), [[1, 'person', 'Hello.', false, 5], [2, 'phone', 'Plan the week.', false, 6], [3, 'person', 'Then the tests.', false, 7]]);
+  assert.equal(c.queued(), 0);
+  assert.equal(c.historyFromQueue(), 0);
+  c.set({ tab: 'terminal', term: true });
+  c.set({ tab: 'nowhere' });
+  const again = chat.createChat({ file });
+  assert.deepEqual([again.meta().tab, again.meta().term, again.meta().session], ['', true, SESSION], 'an unknown tab is not kept');
+  again.set({ tab: 'plain' });
+  assert.equal(chat.createChat({ file }).meta().tab, 'plain');
+  assert.deepEqual(chat.TABS, ['needs', 'plain', 'terminal']);
+  assert.deepEqual(chat.normalize({ v: 2, term: 'yes', tab: 7 }).term, false);
 });
 
 test('a usage limit keeps the conversation; only a conversation Claude Code lost starts fresh', () => {

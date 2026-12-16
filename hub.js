@@ -1,24 +1,25 @@
-// The main orb (the Updates orb). It holds two things: the Needs you list and the chat with it. Its window is the size
-// of the orb, from the window factory: a square by default, a rectangle once a corner of its glass is dragged, and only
-// the glass (and its corner grips) takes clicks. It runs Claude Code one message at a time
-// (claude -p, streamed), on its own account, and a message sent while its turn runs waits and goes when the turn ends.
-// It runs inside the desktop shell (main.js), which shares its context (ctx) and its orbs with it, and it gives ctx.hub
-// (formats.md "Main orb chat"). Parts start after it, so every ctx member a part adds is looked up when it is used.
+// The main orb (the Updates orb): the Needs you list, and one long-running Claude Code in a terminal (lib/main-session.js,
+// on main.js's node-pty through ctx.pty), with its Plain feed and its chat log. Its window is the size of the orb, from
+// the window factory: a square by default, a rectangle once a corner of its glass is dragged, and only the glass (and
+// its corner grips) takes clicks. Its Claude Code starts when it is shown (in the self-check only through start()), on
+// its own account, and a message goes into its prompt at once. It runs inside the desktop shell (main.js), which shares
+// its context (ctx) and its orbs with it, and it gives ctx.hub (formats.md "Main orb chat"). Parts start after it, so
+// every ctx member a part adds is looked up when it is used.
 'use strict';
 const { BrowserWindow, screen, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const launch = require('./lib/launch');
 const windows = require('./lib/windows');
 const hubChat = require('./lib/hub-chat');
+const mainLimit = require('./lib/main-limit');
+const { createMainSession } = require('./lib/main-session');
 const usageLib = require('./lib/usage');
 const needsLib = require('./lib/needs');
 const suggest = require('./lib/suggest');
 const settingsModel = require('./lib/settings-model');
 const resize = require('./lib/resize');
 const identity = require('./lib/orb-identity');
-const computerTools = require('./lib/computer-tools');
 const { isFullSentence, plain } = require('./lib/copy');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
@@ -31,23 +32,17 @@ const WINDOW = Object.freeze({ side: SIDE, room: ROOM, min: MIN });
 const CORNERS = Object.freeze(['nw', 'ne', 'sw', 'se']);
 const MOVE_MAX = 4000;
 const DRAG_MAX = 16384;                    // px a corner may be dragged since its press
-const CHAT_SHOWN = 40;
+const KEYS_MAX = 16 * 1024;                // characters of keys one hub.term.write carries
 const NEEDS_SHOWN = 60;
 const MODEL = 'claude-fable-5-2';
-const LABEL_MAX = 30;
 const DOING_MAX = 160;
 const NOTE_TYPES = Object.freeze(['user', 'feedback', 'project', 'reference']);
 const COMMAND = /^[a-z][a-z-]{0,30}$/;
 const SPACE = /^[a-z0-9-]{1,40}$/;
-const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VIEWS = Object.freeze(['everyone', 'mine']);
-const DRIVING = new RegExp(computerTools.TOOL_PATTERN);   // a tool call that drives the screen (computer use)
 const COMPUTER_KEY = 'hub';                               // the main orb's key in computer use (parts/82-computer.js HUB_KEY)
 const BRIEF = Object.freeze({ owner: 300, orbs: 1100, peers: 600, usage: 200 });
 const SAY = Object.freeze({
-  noAnswer: 'I did not get an answer. Ask me again.',
-  signIn: 'Claude Code needs a new sign-in on the main orb\'s account. Sign in once in an orb on that account, then ask me again.',
-  tooLong: 'I stopped my turn after 15 minutes. Ask me again.',
   gate: 'The main orb cannot start Claude Code right now.',
   link: 'The main orb opens only the links in its own answers.',
   noNeeds: 'The Needs you list is not running.',
@@ -60,9 +55,9 @@ const SAY = Object.freeze({
   sentence: 'Write one full sentence of at most 140 characters, such as: Sonnet needs your eyes on the login page.',
   hidden: 'The words hold a control or hidden character, so nothing was sent.',
   command: 'Words that start with an exclamation mark or a slash run as a command in Claude Code, so nothing was sent.',
-  stopping: 'Stopping the main orb.',
-  stopped: 'You pressed Stop, so I stopped. Nothing more happens on the screen until you ask me again.',
-  notBusy: 'The main orb is not working on anything, so there was nothing to stop.',
+  tab: 'The tab is Needs you, Plain or Terminal.',
+  keys: 'Keys for the terminal come as text of at most 16 KB.',
+  grid: 'A terminal size needs two numbers.',
 });
 const MAIN_ACCOUNT = Object.freeze({ id: '', label: 'Main', slot: '' });
 
@@ -71,7 +66,6 @@ const str = v => (typeof v === 'string' ? v : '');
 const why = e => String((e && (e.code || e.message)) || e).replace(/[.\s]+$/, '');
 const sentenceOf = e => { const t = String((e && e.message) || e).trim(); return /[.?]$/.test(t) ? t : `${t}.`; };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const clipLabel = s => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 3).trimEnd()}...` : s);
 const titleOf = id => id.split('-').map(w => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
 const callSafe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
@@ -94,10 +88,8 @@ module.exports = function startHub(S) {
   const own = models().find(m => m.model === modelFull) || { id: 'fable', name: 'Fable' };
   const chat = hubChat.createChat({ file: keepFile(S), onProblem: line => tellOnce(S, line) });
   if (chat.problem) tellOnce(S, chat.problem);
-  // paused is null until a saved usage-limit line was looked for; turn is the running turn's message, its space and
-  // account; written is the space each waiting or running message was written in (memory only).
-  const hub = { win: null, busy: false, child: null, ready: false, paused: null, turn: null, quitting: false, written: {}, usage: { at: 0, windows: [] },
-    briefs: [], commands: {}, told: false, needsHeard: false, size: null, resizing: null, driving: false, stopping: null };
+  // ranOn is the account its Claude Code last started on; told and feedTold hold the page's next event.
+  const hub = { win: null, ranOn: null, briefs: [], commands: {}, told: false, feedTold: false, needsHeard: false, size: null, resizing: null };
 
   // ---------- what the shell knows now ----------
   const config = () => (isObj(S.config) ? S.config : {});
@@ -198,15 +190,16 @@ module.exports = function startHub(S) {
     return true;
   }
 
-  // ---------- the brief each message starts with ----------
+  // ---------- the brief its hook gives Claude Code (brief.txt, lib/hook-run.js) ----------
   const peersNow = space => (isObj(S.mail) && typeof S.mail.peers === 'function' ? callSafe(() => S.mail.peers(space), []) : []);
   function spaceLine() {
     const space = spaceNow(), label = (spaces().find(s => s.id === space) || {}).label;
     if (space === 'personal') return `${owner()} is in the personal space, where only ${owner()}'s own orbs are.`;
     return `${owner()} is in the ${label} space, ${viewNow() === 'mine' ? `showing only ${owner()}'s own orbs` : 'showing everyone\'s orbs'}.`;
   }
+  const usageNow = () => session.facts().usage;
   function usageLines(account) {
-    const lines = usageLib.linesFor(hub.usage.windows, models(), {}).windows.map(w => `- ${w.say}`);
+    const lines = usageLib.linesFor(usageNow().windows, models(), {}).windows.map(w => `- ${w.say}`);
     return [`- The main orb runs on the ${account.label} account.`, ...lines];
   }
   function partBriefs() {
@@ -229,192 +222,80 @@ module.exports = function startHub(S) {
     ]);
   }
 
-  // ---------- the chat: one turn at a time, the rest waiting in order ----------
+  // ---------- the session: one Claude Code in a terminal, its chat log, its feed ----------
   function changed(id) {
     if (isObj(S.bus) && typeof S.bus.emit === 'function') callSafe(() => S.bus.emit('hub.chat', { id }));
     told();
   }
-  function answer(text, links = []) { const m = chat.add('main', text, { links }); changed(m.id); return m; }
-  function answerFrom(text) {
-    const split = hubChat.splitLinks(text, f => callSafe(() => fs.existsSync(f), false));
-    return answer(split.text, split.links);
-  }
-  // The space each message was written in, kept while it waits or runs; after a restart it is not known, and a message
-  // whose space is not known counts as personal.
-  const remember = (id, space) => { hub.written = { ...hub.written, [id]: space }; };
-  const forget = id => { hub.written = Object.fromEntries(Object.entries(hub.written).filter(([k]) => k !== String(id))); };
-  // A usage limit met before a restart still holds the main orb: its line in Needs you is saved, and says so.
-  const isMainLimit = l => isObj(l) && isObj(l.data) && l.data.main === true && l.data.limit === true;
-  function pausedNow() {
-    if (hub.paused !== null) return hub.paused;
-    const needs = needsNow();
-    if (!needs) return false;
-    hub.paused = callSafe(() => needs.list(), []).some(isMainLimit);
-    return hub.paused;
-  }
-  const canGo = () => !hub.busy && hub.ready && !hub.quitting && !pausedNow();
-  function say(text, meta) {
-    const checked = hubChat.checkText(text);
-    if (!checked.ok) return { ok: false, error: checked.error };
-    const from = isObj(meta) && meta.from === 'phone' ? 'phone' : 'person';
-    const space = spaceNow();
-    if (!canGo() || chat.queued()) {
-      const q = chat.enqueue(from, checked.text);
-      if (!q) return { ok: false, error: hubChat.SAY.full };
-      remember(q.id, space);
-      changed(q.id);
-      hub.paused = false;                  // a new message tries again after a usage limit
-      drain();
-      return { ok: true, id: q.id, queued: true };
-    }
-    const m = chat.add(from, checked.text);
-    remember(m.id, space);
-    changed(m.id);
-    turn(m.text, m.id);
-    return { ok: true, id: m.id, queued: false };
-  }
-  // The oldest waiting message goes, when nothing runs, nothing holds the main orb and the app is not quitting. True
-  // when it went.
-  function drain() {
-    if (!canGo()) return false;
-    const q = chat.next();
-    if (!q) return false;
-    const m = chat.take(q.id);
-    changed(m.id);
-    turn(m.text, m.id);
-    return true;
-  }
-  function specFor(fresh) {
+  function answer(text) { const m = chat.add('main', text); changed(m.id); return m; }
+  // Claude Code's start, checked by the start gate each time, on the account the main orb keeps, with computer use.
+  function specFor({ resume }) {
     if (S.gate && typeof S.gate.recheck === 'function' && !S.gate.recheck()) return { error: callSafe(() => S.gate.refusal(), '') || SAY.gate };
     const ran = runAccount();
+    hub.ranOn = ran.account;
     const generated = isObj(S.generated) ? S.generated : {};
-    const extraEnv = { ...ran.env, AIDINAL_HUB: '1', AIDINAL_PORT: process.env.AIDINAL_PORT || '', AIDINAL_TOKEN: process.env.AIDINAL_TOKEN || '' };
     const mcp = typeof S.mcpConfigs === 'function' ? callSafe(() => S.mcpConfigs({ hub: true }), []) : [];   // computer use, as every orb has it
-    const spec = launch.mainOrbSpec({ model: modelFull, config: config(), tools: S.tools, workdir: S.workdir, smoke: SMOKE, resume: fresh ? '' : chat.meta().session,
-      files: { settings: generated.settings, rules: generated.hubRules, data: S.dataDir, mcp }, extraEnv });
-    return spec.error ? spec : { spec, account: ran.account };
+    return launch.mainOrbTermSpec({ model: modelFull, config: config(), tools: S.tools, workdir: S.workdir, orbDir: mainDir, smoke: SMOKE, resume,
+      port: str(process.env.AIDINAL_PORT), token: str(process.env.AIDINAL_TOKEN), files: { settings: generated.settings, rules: generated.hubRules, data: S.dataDir, mcp }, extraEnv: ran.env });
   }
-  // One message to Claude Code, on the account it is recorded to run on. A refused start is the answer, and the next
-  // message goes. Nothing starts while the app quits.
-  function turn(text, id, fresh = false) {
-    if (hub.quitting) return;
-    const got = specFor(fresh);
-    if (got.error) { forget(id); answer(got.error); drain(); return; }
-    const t = { id, text, space: hub.written[id] || 'personal', account: got.account, answered: false };
-    Object.assign(hub, { busy: true, turn: t });
-    told();
-    const run = hubChat.runTurn({ start: spawn, spec: { ...got.spec, args: hubChat.streamArgs(got.spec.args) }, input: brief(t.account) + text, onLine: line => heard(line, id) });
-    hub.child = run.child;
-    run.done.then(r => ended(r, t, fresh), e => ended({ code: null, seen: hubChat.readStream(''), stderr: '', error: why(e) }, t, fresh));
-  }
-  const keepSession = s => { if (SESSION.test(str(s)) && s !== chat.meta().session) chat.set({ session: s }); };
-  // What the stream says as it comes: each answer at once, the conversation it is in, and the usage windows. Once the
-  // app quits, nothing more is taken from it.
-  function heard(line, id) {
-    if (hub.quitting) return;
-    if (!hub.driving && drives(line)) startDriving();
-    if (line.type === 'rate_limit_event') { const w = usageLib.parseRateEvent(line); if (w.length) hub.usage = { at: Date.now(), windows: w }; told(); }
-    if (line.type !== 'result' || line.is_error === true || !str(line.result).trim()) return;
-    keepSession(line.session_id);
-    if (hub.turn && hub.turn.id === id) hub.turn = { ...hub.turn, answered: true };
-    answerFrom(str(line.result).trim());
-    if (id) changed(id);
-  }
-  // The turn ended: an answer came, or why not. Only a conversation Claude Code no longer has starts fresh, once; a
-  // usage limit keeps the conversation and offers the next account. A turn a quit cut gets no answer: its message
-  // waits in the queue for the next start.
-  function ended(r, t, fresh) {
-    Object.assign(hub, { busy: false, child: null, turn: null, driving: false });
-    told();
-    if (hub.quitting) return;
-    if (hub.stopping && hub.stopping === t.id) { hub.stopping = null; forget(t.id); answer(SAY.stopped); drain(); return; }
-    const seen = r.seen;
-    if (seen.results.some(x => !x.isError && x.text.trim())) { keepSession(seen.session); forget(t.id); limitOver(); drain(); return; }
-    if (r.error && !seen.results.length && !seen.rejected) { forget(t.id); answer(r.error === 'timeout' ? SAY.tooLong : `I could not start Claude Code (${r.error}).`); drain(); return; }
-    const kind = seen.rejected ? 'limit' : hubChat.classifyFailure(seen.last, r.stderr).kind;
-    if (kind === 'resume' && !fresh) { chat.set({ session: '' }); turn(t.text, t.id, true); return; }
-    if (kind !== 'resume') keepSession(seen.session);
-    if (kind === 'limit') { limited(t); return; }
-    forget(t.id);
-    answer(kind === 'auth' ? SAY.signIn : SAY.noAnswer);
-    drain();
-  }
-  // Live on screen for the main orb: from its turn's first computer-use tool call to the turn's end, its page shows a bar
-  // with Stop, and a hidden main orb comes back (without the keyboard) so the bar can be seen.
-  const drives = line => line.type === 'assistant' && isObj(line.message) && Array.isArray(line.message.content)
-    && line.message.content.some(c => isObj(c) && c.type === 'tool_use' && DRIVING.test(str(c.name)));
-  function startDriving() {
-    hub.driving = true;
+  const mainDir = launch.mainOrbDir(S.dataDir);
+  const session = createMainSession({
+    dir: mainDir, chat, spec: specFor, pty: () => S.pty, model: { id: own.id, name: own.name }, space: () => spaceNow(), onProblem: line => problem(line),
+    send: (name, payload) => sendPage(name, payload), changed, told: () => told(), feedChanged: () => feedTold(), onLimit: () => limited(),
+    onStop: () => limitOver(), onDriving: () => comeBack(), beforeSay: () => writeBrief(), exists: f => callSafe(() => fs.existsSync(f), false),
+  });
+  if (session.carried) tellOnce(S, session.carried);
+  const writeBrief = () => session.writeBrief(callSafe(() => brief(), ''));
+  // A hidden main orb comes back, without taking the keyboard, when it starts to drive the screen.
+  function comeBack() {
     if (live() && !SMOKE && typeof hub.win.isVisible === 'function' && !hub.win.isVisible()) callSafe(() => hub.win.showInactive());
     told();
   }
-  // Stop: what the main orb does on the screen halts at once (its action and its Approve), and its turn ends.
+  // Stop: what the main orb does on the screen halts at once (its action and its Approve), with one Esc to Claude Code.
   function stopTurn() {
-    if (!hub.busy || !hub.turn) return { ok: false, why: SAY.notBusy };
-    hub.stopping = hub.turn.id;
-    if (isObj(S.computer) && typeof S.computer.stop === 'function') callSafe(() => S.computer.stop(COMPUTER_KEY));
-    if (hub.child) callSafe(() => hub.child.kill());
-    return { ok: true, said: SAY.stopping };
+    const r = session.stop();
+    if (r.ok && isObj(S.computer) && typeof S.computer.stop === 'function') callSafe(() => S.computer.stop(COMPUTER_KEY));
+    return r;
   }
-  // A quit cuts the running turn. Its message, when no answer came yet, waits again at the head of the queue, and
-  // nothing more starts, so every waiting message is still in hub.json for the next start.
-  function stopForQuit() {
-    hub.quitting = true;
-    const t = hub.turn;
-    if (t && !t.answered && chat.putBack(t.id)) changed(t.id);
-    if (hub.child) callSafe(() => hub.child.kill());
-  }
+  // A quit, or Windows ending the app: its Claude Code ends, and every word not yet typed stays in hub.json.
+  const stopForQuit = () => session.quit();
 
-  // ---------- a usage limit: the next account, offered in Needs you or taken at once ----------
+  // ---------- a usage limit: the next account, offered in Needs you or taken at once (lib/main-limit.js) ----------
   function nextAccount(from) {
     const a = accountsNow();
     if (!a || typeof a.next !== 'function') return { action: 'wait', account: null };
     return callSafe(() => a.next({ model: own.id, current: from }), { action: 'wait', account: null }) || { action: 'wait', account: null };
   }
-  // A turn was answered, so the main orb's usage limit is over and its line leaves by itself.
+  const pausedNow = () => { const needs = needsNow(); return Boolean(needs) && callSafe(() => needs.list(), []).some(mainLimit.isMainLimit); };
+  // A turn stopped, so the main orb's usage limit is over and its line leaves by itself.
   function limitOver() {
     const needs = needsNow();
     if (!needs) return;
-    for (const l of callSafe(() => needs.list(), []).filter(isMainLimit)) {
-      Promise.resolve().then(() => needs.act(l.id, 'dismiss'))
-        .catch(e => problem(`The main orb could not take its usage-limit line out of Needs you (${why(e)}).`));
+    for (const id of mainLimit.limitOver(callSafe(() => needs.list(), []))) {
+      Promise.resolve().then(() => needs.act(id, 'dismiss')).then(() => told(), e => problem(`The main orb could not take its usage-limit line out of Needs you (${why(e)}).`));
     }
   }
-  // The message that met the limit waits at the head of the queue, in hub.json, until the main orb goes on. The
-  // account the turn ran on is the one marked out.
-  function limited(t) {
-    const a = accountsNow(), from = t.account;
-    hub.paused = true;
-    if (chat.putBack(t.id)) changed(t.id);
-    if (a && from.id && typeof a.markOut === 'function') callSafe(() => a.markOut(from.id, own.id));
-    const choice = nextAccount(from.id);
-    const to = isObj(choice.account) ? { id: str(choice.account.id), label: str(choice.account.label) || str(choice.account.id) } : null;
-    if (choice.action === 'switch' && to && switchTo(to.id)) {
-      answer(`The ${clipLabel(from.label)} account ran out of ${own.name}, so I moved to ${clipLabel(to.label)} with the same model.`);
-      hub.paused = false;
-      drain();
-      return;
-    }
-    limitLine(from, choice.action === 'wait' || !to ? null : to);
-    answer(to ? `The ${clipLabel(from.label)} account ran out of ${own.name}. Press Switch account in Needs you to go on with ${clipLabel(to.label)}, or Wait.`
-      : `No other account has ${own.name} left, so I wait for the ${clipLabel(from.label)} account to reset. Your message goes again with your next one.`);
+  // The account its Claude Code started on is marked out; it moves at once, or the next account is offered.
+  function limited() {
+    const a = accountsNow(), from = hub.ranOn || accountNow();
+    const r = mainLimit.limited({ from, own, choice: nextAccount(from.id), accounts: accountList() });
+    if (r.markOut && a && typeof a.markOut === 'function') callSafe(() => a.markOut(r.markOut.account, r.markOut.model));
+    if (r.switchTo && switchTo(r.switchTo.id)) { answer(r.answer); goOn(); return; }
+    const needs = needsNow(), added = r.line && needs ? callSafe(() => needs.add(r.line), null) : null;
+    if (r.line && (!added || !added.ok)) tellOnce(S, r.line.text);
+    answer(r.answer);
   }
-  function limitLine(from, to) {
-    const text = to ? `The ${clipLabel(from.label)} account ran out of ${own.name} for the main orb, and ${clipLabel(to.label)} still has it.`
-      : `No other account has ${own.name} left for the main orb, so it waits for its own to reset.`;
-    const line = { kind: 'account', orb: '', orbName: 'Main orb', text, buttons: to ? ['switch-account', 'wait'] : ['wait'], dedupe: 'account|main|limit',
-      data: { main: true, from: from.id, account: to ? to.id : '', model: own.id, limit: true } };
-    const needs = needsNow();
-    const r = needs ? callSafe(() => needs.add(line), { ok: false }) : { ok: false };
-    if (!r || !r.ok) tellOnce(S, text);
+  // On the account it moved to, its Claude Code starts again in the same conversation and goes on once ready.
+  function goOn() {
+    if (session.restart().ok) session.own(mainLimit.SAY.continue);
+    told();
   }
-  // Switch account moves the main orb, and says the held message goes again only when drain sends it now.
+  // Switch account on the main orb's own line moves it.
   function mainAccountButton(line, button) {
-    if (button !== 'switch-account' || !switchTo(str(line.data.account))) return;
-    hub.paused = false;
-    const moved = `I moved to ${clipLabel(accountNow().label)}.`;
-    answer(canGo() && chat.queued() > 0 ? `${moved} Your last message goes again now.` : moved);
-    drain();
+    const id = mainLimit.accountButton(line, button);
+    if (!id || !switchTo(id)) return;
+    answer(mainLimit.movedWords(accountNow().label, false));
+    goOn();
   }
 
   // ---------- the Needs you list: each press goes through ctx.needs as it is at that moment ----------
@@ -583,11 +464,17 @@ module.exports = function startHub(S) {
     win.once('ready-to-show', () => { if (!SMOKE && live()) win.showInactive(); });
     win.on('closed', () => { if (hub.win === win) Object.assign(hub, { win: null, resizing: null }); });
     // Windows restarting, shutting down or signing out ends the app without its quit; the main orb stops as it would
-    // for one, so a waiting message never starts then and every message stays in hub.json for the next start.
+    // for one, so every message not yet typed stays in hub.json for the next start.
     win.on('session-end', () => stopForQuit());
-    hub.ready = true;
-    drain();
+    if (!SMOKE) start();
     return win;
+  }
+  // Its Claude Code starts, or is resized when it runs, with the brief written first.
+  function start(p) {
+    writeBrief();
+    const r = session.start(isObj(p) ? p : {});
+    told();
+    return r;
   }
   function move(p) {
     const q = isObj(p) ? p : {};
@@ -657,32 +544,53 @@ module.exports = function startHub(S) {
     if (!SMOKE) Promise.resolve(/^https?:\/\//.test(link) ? shell.openExternal(link) : shell.openPath(link)).catch(() => {});
     return { ok: true };
   }
+  // The page hears that its state or its feed changed, once a turn of the event loop; terminal output at once.
+  const sendPage = (name, payload) => { if (live() && typeof S.send === 'function') callSafe(() => S.send('hub', name, payload)); };
   function told() {
-    if (hub.told || !live() || typeof S.send !== 'function') return;
+    if (hub.told || !live()) return;
     hub.told = true;
-    setImmediate(() => { hub.told = false; if (live()) callSafe(() => S.send('hub', 'hub', { at: Date.now() })); });
+    setImmediate(() => { hub.told = false; sendPage('hub', { at: Date.now() }); });
+  }
+  function feedTold() {
+    if (hub.feedTold || !live()) return;
+    hub.feedTold = true;
+    setImmediate(() => { hub.feedTold = false; sendPage('hub.feed', { at: session.feedAt() }); });
   }
 
   // ---------- what the page and the phone read ----------
   const talkKey = () => { const e = isObj(S.engine) ? S.engine : {}; return str(e.talkKey).replace(/([a-z])([A-Z0-9])/g, '$1 $2'); };
+  // The tab at open: the last used, else the look's view, else Plain.
+  const tabNow = () => chat.meta().tab || (hubChat.TABS.includes(str((config().look || {}).view)) ? config().look.view : 'plain');
   function pageState() {
-    const needs = needsView();
+    const needs = needsView(), f = session.facts();
     return {
-      v: 1, person: { id: str(person().id), name: owner(), color: str(person().color) }, space: spaceNow(), view: viewNow(), spaces: spaces(),
-      busy: hub.busy, driving: hub.driving, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length, chat: chat.list(CHAT_SHOWN, { links: true }),
-      glow: needs.length ? 'needs' : hub.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
+      v: 2, person: { id: str(person().id), name: owner(), color: str(person().color) }, space: spaceNow(), view: viewNow(), spaces: spaces(),
+      busy: f.busy, driving: f.driving, paused: pausedNow(), queued: chat.queued(), needs: needs.slice(-NEEDS_SHOWN), needsCount: needs.length,
+      glow: needs.length ? 'needs' : f.busy ? 'working' : '', look: isObj(config().look) ? config().look : null, talkKey: talkKey(), account: accountNow().label,
       orbs: look().map(o => ({ key: o.key, name: o.name, model: o.model, color: o.color, number: o.number, state: o.state })),
+      tab: tabNow(), waiting: f.waiting, term: session.termState(), feedAt: session.feedAt(),
     };
   }
-  const state = () => ({ busy: hub.busy, space: spaceNow(), view: viewNow(), queued: chat.queued(), paused: pausedNow(), account: chat.meta().account,
-    usage: { account: accountNow().id, at: hub.usage.at, windows: hub.usage.windows.map(w => ({ ...w })) } });
+  function state() {
+    const f = session.facts(), t = session.termState();
+    return { busy: f.busy, space: spaceNow(), view: viewNow(), queued: chat.queued(), paused: pausedNow(), account: chat.meta().account, waiting: f.waiting,
+      running: t.running, ready: t.ready, usage: { account: accountNow().id, at: f.usage.at, windows: f.usage.windows.map(w => ({ ...w })) } };
+  }
+  function setTab(p) {
+    const tab = isObj(p) ? p.tab : '';
+    if (!hubChat.TABS.includes(tab)) return { error: SAY.tab };
+    chat.set({ tab });
+    return { ok: true, tab };
+  }
+  const keysOf = p => (isObj(p) && typeof p.data === 'string' && p.data && p.data.length <= KEYS_MAX ? p.data : '');
+  const gridOf = p => (isObj(p) && [p.cols, p.rows].every(n => typeof n === 'number' && Number.isFinite(n)) ? { cols: p.cols, rows: p.rows } : null);
 
   // ---------- what the main orb is on, only where its message was written ----------
   // A workspace's mailbox hears the words of the message the main orb works on only when that message was written in
   // that workspace. Asked without a space (as 40-sync asks today), only when exactly one workspace is set up and the
   // message was written in it.
   function doingFor(space) {
-    const t = hub.turn;
+    const t = session.current();
     if (!t || t.space === 'personal') return '';
     const ids = workspaces().map(w => w.id);
     const wanted = space === undefined ? (ids.length === 1 ? ids[0] : '') : str(space);
@@ -691,7 +599,7 @@ module.exports = function startHub(S) {
   // The orbs on this computer: a personal orb hears every message, as its context never leaves the computer; a
   // workspace's orb only a message written in its own workspace, as what it writes may reach that workspace.
   function contextFor(q) {
-    const t = hub.turn;
+    const t = session.current();
     if (!t) return null;
     const orbSpace = isObj(q) && isObj(q.orb) && str(q.orb.workspace) ? q.orb.workspace : 'personal';
     return orbSpace === 'personal' || orbSpace === t.space ? { main: hubChat.clip(t.text, DOING_MAX) } : null;
@@ -703,8 +611,15 @@ module.exports = function startHub(S) {
     if (!isObj(S.doors) || typeof S.doors.handle !== 'function') return;
     S.doors.handle(name, ['hub'], (payload, caller) => (mine(caller) ? fn(payload) : { error: `The ${name} door answers only the main orb's own window.` }));
   }
+  const say = (text, meta) => session.say(text, isObj(meta) && meta.from === 'phone' ? 'phone' : 'person');
   door('hub.state', () => pageState());
   door('hub.say', p => say(isObj(p) ? p.text : '', { from: 'person' }));
+  door('hub.feed', () => session.feed());
+  door('hub.tab', p => setTab(p));
+  door('hub.term.start', p => start(gridOf(p) || {}));
+  door('hub.term.write', p => (keysOf(p) ? session.write(keysOf(p)) : { error: SAY.keys }));
+  door('hub.term.resize', p => { const g = gridOf(p); return g ? session.resize(g.cols, g.rows) : { error: SAY.grid }; });
+  door('hub.term.replay', () => session.replay());
   door('hub.act', p => press(p));
   door('hub.space', p => setSpace(p));
   door('hub.link', p => openLink(p));
@@ -726,13 +641,14 @@ module.exports = function startHub(S) {
     ] });
   if (isObj(S.context) && typeof S.context.addSource === 'function') S.context.addSource(q => contextFor(q));
   if (isObj(S.bus) && typeof S.bus.on === 'function') {
-    ['config', 'status', 'orb-open', 'orb-closed', 'models', 'engine'].forEach(event => S.bus.on(event, () => told()));
+    ['config', 'status', 'orb-open', 'orb-closed', 'models', 'engine'].forEach(event => S.bus.on(event, () => { writeBrief(); told(); }));
     S.bus.on('quit', () => stopForQuit());
   }
 
   return {
     show, window: () => hub.win, page: () => fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), look, brief: () => brief(), act, account: () => chat.meta().account,
     state, say, chat: limit => chat.list(limit), tell: (name, words) => tell(name, words), doing: space => doingFor(space),
+    start: () => start(), feed: () => session.feed(), termTap: () => session.tap(),
     addBrief(fn) { if (typeof fn !== 'function') throw new Error('A brief section must come from a function.'); hub.briefs = [...hub.briefs, fn]; },
     addCommand(name, fn) {
       if (typeof name !== 'string' || !COMMAND.test(name) || typeof fn !== 'function') throw new Error('A command needs a short lowercase name and a function.');

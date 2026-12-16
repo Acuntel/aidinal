@@ -78,7 +78,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `preload.js` | The only way a page reaches the shell: call and on for the doors, and the orb's and the picker's own channels. |
 | `server.js` | The loopback server on 127.0.0.1: the pages, their state and events, the routes parts add, and the word feed. |
 | `hook.js` | What Claude Code runs from its hooks inside an orb, one step word at a time; lib/hook-run.js does the work. |
-| `hub.js` | The main orb, Updates: its Needs you list and its chat, run one message at a time on its own account. |
+| `hub.js` | The main orb, Updates: its Needs you list, and one Claude Code in a terminal on its own account, with its Plain feed and its chat log. |
 | `hubctl.js` | The main orb's hands: it lists the orbs, tells or opens one, proposes a model and asks its person first. |
 | `computer-mcp.js` | Computer use's MCP server, as an orb's Claude Code starts it over stdio; lib/computer-mcp.js does the work. |
 | `orb.html` | One orb in its own colour: a small round orb of water at rest, and opened, a square of dark glass with a thin edge and a soft glow in that colour around Plain (a feed of what you asked and what it did) and the real terminal, its state as a chip, a rectangle when a corner is dragged, its size remembered, and the round orb again when minimized. |
@@ -156,11 +156,12 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/hook-prewrite.js` | The gates before a write and before a prompt: Covort's own files wait for the guard, and another orb's work is held. |
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
 | `lib/hook-settings.js` | Claude Code's hook settings for orbs, generated at each start in exec form from where the app is. |
-| `lib/hub-chat.js` | The main orb's chat and its queue in hub.json, and one streamed turn of Claude Code. |
+| `lib/hub-chat.js` | The main orb's chat log in hub.json, the messages waiting for its Claude Code to start, its brief and its Needs you lines as its page shows them. |
 | `lib/launch.js` | The program, arguments, folder and clean environment an orb or the main orb starts with. |
 | `lib/live-panel.js` | Live on screen: when an orb becomes a small panel in a corner while its agent drives the screen. |
 | `lib/mailbox.js` | The mailbox in a workspace's private repo: each computer writes only its own folder and only public keys. |
 | `lib/main-limit.js` | The main orb's usage limit: the account marked out, a switch now or one offered in Needs you, and the line going once a turn stops. |
+| `lib/main-session.js` | The main orb's Claude Code in a terminal joined to its chat log, its brief and its Plain feed: a message typed at once, or once it is ready. |
 | `lib/main-term.js` | The main orb's one long-running Claude Code in a terminal: words typed as a paste once its session starts, its last output kept, a saved conversation resumed once. |
 | `lib/main-watch.js` | What the main orb's Claude Code is doing, read from its own folder: its state, what it waits for, driving, its session, usage, prompts and answers. |
 | `lib/model-pick.js` | Which model a new orb runs, picked from what each model is good at among the connected ones. |
@@ -311,12 +312,15 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/live-panel.test.js` | Live on screen. |
 | `test/mailbox-suggest.test.js` | The mailbox and suggestions between teammates. |
 | `test/main-limit.test.js` | The main orb's usage limit, with the same words as before. |
-| `test/main-orb-logic.test.js` | The main orb's chat, queue, brief and model picking, without Electron. |
+| `test/main-orb-limit.test.js` | The main orb's account and usage limit: the line in Needs you, a switch, and going on where it left off. |
+| `test/main-orb-logic.test.js` | The main orb's chat, the messages waiting for its Claude Code, its brief and model picking, without Electron. |
 | `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
 | `test/main-orb-part.test.js` | The main orb in the shell. |
-| `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat. |
+| `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat: the phone's message goes in at once. |
 | `test/main-orb-screen.test.js` | The main orb driving the screen: its bar with Stop and its Approve shown whole. |
 | `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
+| `test/main-orb-term.test.js` | The main orb's Claude Code in a terminal: messages typed at once, its brief, Stop, driving, its Terminal and Plain doors, and a quit. |
+| `test/main-session.test.js` | The main orb's session on a fake terminal: typing, waiting for a key, answers and who sent each into its chat and feed, and nothing lost. |
 | `test/main-term-start.test.js` | The main orb's terminal starting, resuming once, ending, stopping and restarting, on a fake terminal. |
 | `test/main-term.test.js` | The main orb's terminal: words typed as a paste with Enter, keys, size and the output kept, on a fake terminal. |
 | `test/main-watch.test.js` | What the main orb is doing, read from its hook lines, its transcript, session.json and meter.json. |
@@ -341,6 +345,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/place-windows.test.js` | Where windows go, and the window factory. |
 | `test/qr.test.js` | The QR code against the standard's own numbers, read back by a reader of its own. |
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |
+| `test/plain-feed-main.test.js` | The main orb's Plain feed: who sent each message, whole answers with their links, its own steps' words, and Earlier. |
 | `test/plain-feed.test.js` | An orb's Plain feed folded from its event lines, and rebuilt from them. |
 | `test/plain-feed-page.test.js` | The Plain feed drawn, merged, made from a teammate's public view, and its drop. |
 | `test/plain-model.test.js` | An orb's Plain face. |
@@ -359,6 +364,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/settings.test.js` | The settings page and its part. |
 | `test/short-reply.test.js` | Which prompts are short replies that keep an orb's task. |
 | `test/shortcuts-keys.test.js` | The shortcuts file and the orb's keys. |
+| `test/smoke-main-chat.test.js` | The self-check's checks that the main orb takes a message at once, against stand-in main orbs. |
 | `test/smoke-runner.test.js` | The hidden self-check's runner and launcher, without Electron. |
 | `test/sources.test.js` | New lines of a file, task notes, and satellites from a session's files. |
 | `test/status-part.test.js` | The status part. |

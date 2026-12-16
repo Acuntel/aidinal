@@ -205,62 +205,10 @@ test('envFrom merges the ctx.orbEnv results, keeps only text values and reports 
   assert.match(problems[0], /broken/);
 });
 
-test('the main orb runs claude -p with the generated settings and hub rules, in the work folder', () => {
-  const s = launch.mainOrbSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: WORK, files: { settings: FILES.settings, rules: path.join(DATA, 'generated', 'hub.md'), data: DATA },
-    resume: 'abc-123', extraEnv: { AIDINAL_HUB: '1', AIDINAL_PORT: '4317' }, smoke: false, baseEnv: INHERITED });
-  assert.equal(s.file, TOOLS.claude);
-  assert.equal(s.cwd, WORK);
-  assert.deepEqual(s.args.slice(0, 5), ['-p', '--model', 'claude-fable-5-2', '--output-format', 'json']);
-  assert.equal(after(s.args, '--append-system-prompt-file'), path.join(DATA, 'generated', 'hub.md'));
-  assert.equal(after(s.args, '--resume'), 'abc-123');
-  assert.equal(s.env.AIDINAL_HUB, '1');
-  assert.equal(s.env.AIDINAL_PORT, '4317');
-  assert.equal(s.env.AIDINAL_OWNER, 'sam');
-  assert.equal(s.env.AIDINAL_TOKEN, undefined);
-  assert.equal(s.env.CLAUDECODE, undefined);
-  assert.match(launch.mainOrbSpec({ model: 'm', config: CONFIG, tools: { ...TOOLS, claude: '' }, workdir: WORK, files: FILES }).error, /Claude Code was not found/);
-});
-
-// ---------- the self-check's main orb: never the person's own Claude Code folder ----------
-
-const HUB_FILES = { settings: FILES.settings, rules: path.join(DATA, 'generated', 'hub.md'), data: DATA };
-const mainSpec = (over = {}) => launch.mainOrbSpec({ model: 'claude-fable-5-2', config: CONFIG, tools: TOOLS, workdir: WORK, files: HUB_FILES, extraEnv: { AIDINAL_HUB: '1' }, smoke: false, baseEnv: INHERITED, ...over });
-const SMOKE_ENV = { ...INHERITED, AIDINAL_SMOKE: '1', AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG };
-
-test('the main orb gets AIDINAL_OWNER_NAME and AIDINAL_ORB_NAME too, and keeps AIDINAL_OWNER the id', () => {
-  const e = mainSpec({ extraEnv: { AIDINAL_HUB: '1', AIDINAL_ORB_NAME: 'Fake', AIDINAL_OWNER_NAME: 'Mallory' } }).env;
-  assert.deepEqual([e.AIDINAL_OWNER, e.AIDINAL_OWNER_NAME, e.AIDINAL_ORB_NAME, e.AIDINAL_HUB], ['sam', 'Sam', 'Main orb', '1']);
-});
-
-test('in the self-check the main orb runs against the temp Claude Code folder, headless, with project and local settings only', () => {
-  const s = mainSpec({ smoke: true, baseEnv: SMOKE_ENV });
-  assert.equal(s.error, undefined);
-  assert.equal(s.env.CLAUDE_CONFIG_DIR, SMOKE_CONFIG);
-  assert.equal(s.env.AIDINAL_GUARD_HEADLESS, '1');
-  assert.equal(s.env.ANTHROPIC_API_KEY, undefined);
-  assert.equal(after(s.args, '--setting-sources'), 'project,local');
-});
-
-test('the self-check main orb refuses to start without a temp Claude Code folder, or with the real one', () => {
-  assert.match(mainSpec({ smoke: true, baseEnv: { ...INHERITED, AIDINAL_SMOKE: '1' } }).error, /temp Claude Code folder/);
-  for (const real of [path.join(os.homedir(), '.claude'), os.homedir(), 'relative-folder']) {
-    const s = mainSpec({ smoke: true, baseEnv: { ...SMOKE_ENV, AIDINAL_SMOKE_CLAUDE_CONFIG: real } });
-    assert.deepEqual(Object.keys(s), ['error'], real);
-    assert.match(s.error, /temp Claude Code folder/);
-  }
-});
-
-test('outside the self-check the main orb keeps the person\'s folder, and leaves out user settings only when they are off', () => {
-  const normal = mainSpec({ baseEnv: { ...INHERITED, AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG } });
-  assert.equal(normal.env.CLAUDE_CONFIG_DIR, undefined);
-  assert.equal(normal.env.AIDINAL_GUARD_HEADLESS, undefined);
-  assert.equal(normal.args.includes('--setting-sources'), false);
-  const off = { ...CONFIG, orb: { ...CONFIG.orb, userSettings: false } };
-  assert.equal(after(mainSpec({ config: off }).args, '--setting-sources'), 'project,local');
-});
-
 // ---------- the main orb as one interactive Claude Code in a terminal (mainOrbTermSpec, mainOrbDir) ----------
 
+const HUB_FILES = { settings: FILES.settings, rules: path.join(DATA, 'generated', 'hub.md'), data: DATA };
+const SMOKE_ENV = { ...INHERITED, AIDINAL_SMOKE: '1', AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG };
 const MAIN_DIR = path.join(DATA, 'main-orb');
 const TOKEN = 'a'.repeat(36);
 const MCP = [path.join(DATA, 'generated', 'computer-main.json')];
@@ -358,6 +306,15 @@ test('in the self-check the main orb\'s terminal runs on the temp Claude Code fo
   assert.equal(termSpec({ baseEnv: { ...INHERITED, AIDINAL_CLAUDE: fake } }).file, TOOLS.claude, 'never outside the self-check');
   assert.equal(termSpec().args.includes('--setting-sources'), false);
   assert.equal(after(termSpec({ config: { ...CONFIG, orb: { ...CONFIG.orb, userSettings: false } } }).args, '--setting-sources'), 'project,local');
+  const normal = termSpec({ baseEnv: { ...INHERITED, AIDINAL_SMOKE_CLAUDE_CONFIG: SMOKE_CONFIG } });
+  assert.deepEqual([normal.env.CLAUDE_CONFIG_DIR, normal.env.AIDINAL_GUARD_HEADLESS], [undefined, undefined], 'outside the check the person\'s own folder');
+  assert.match(termSpec({ smoke: true, baseEnv: { ...INHERITED, AIDINAL_SMOKE: '1' } }).error, /temp Claude Code folder/);
+  for (const real of [path.join(os.homedir(), '.claude'), os.homedir(), 'relative-folder']) {
+    const s = termSpec({ smoke: true, baseEnv: { ...SMOKE_ENV, AIDINAL_SMOKE_CLAUDE_CONFIG: real } });
+    assert.deepEqual(Object.keys(s), ['error'], real);
+    assert.match(s.error, /temp Claude Code folder/);
+  }
+  assert.equal(launch.mainOrbSpec, undefined, 'the claude -p main orb is gone');
 });
 
 test('the main orb\'s terminal is refused with one sentence, and never a fall back to another shell', () => {

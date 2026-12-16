@@ -335,6 +335,7 @@ test('main.js starts the parts after the hub, and writes the hook settings, styl
     for (const name of ['claude-settings.json', 'style.md', 'hub.md']) assert.ok(fs.existsSync(path.join(app.dirs.userData, 'generated', name)), `${name} was not written`);
     assert.ok(ctx.gate.ok(), ctx.gate.refusal());
     assert.equal(app.state.partsAsked, BOOT_PARTS, 'the self-check did not take its parts folder from AIDINAL_PARTS_DIR');
+    assert.equal(ctx.pty, app.pty, 'the main orb reaches main.js\'s node-pty through ctx.pty');
   });
 });
 
@@ -674,8 +675,9 @@ test('the main orb types into orbs through typeWhenReady, never on a timer, and 
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
   const written = [];
   const term = { pid: 1, write: d => written.push(d) };
+  const pty = require('./fixtures/main-term/pty').create();
   const S = { ...hubFake.fakeCtx({ dir, tools: {}, config: require('../lib/config').validate({}).config, notices: [] }),
-    doors: createDoors({ kindOf: sender => sender.kind }), orbs: new Map() };
+    doors: createDoors({ kindOf: sender => sender.kind }), orbs: new Map(), pty };
   const running = hubRec('sonnet', term);
   S.orbs.set(running.key, running);
   const typed = [], started = [];
@@ -710,6 +712,9 @@ test('the main orb types into orbs through typeWhenReady, never on a timer, and 
   const state = await S.doors.run('hub.state', null, { kind: 'hub' });
   assert.deepEqual(state.orbs.map(o => o.key), ['sonnet#1']);
   assert.equal(state.busy, false);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(pty.spawned, [], 'with no Claude Code found, the main orb\'s terminal started nothing');
+  assert.deepEqual(written, [], 'and typed nothing on a timer');
 });
 
 // A checkout with Git for Windows' default settings has CRLF line endings, so the scan must not depend on them.
