@@ -126,6 +126,18 @@ test('a Stop read a beat before the next turn still takes only words from before
   assert.deepEqual(t.watch.read(T + 80).answers, [{ text: 'Words of the second turn.', at: T + 50, turnAt: T + 40 }]);
 });
 
+test('a Stop takes the words written before it, not those of a task note\'s turn that follows within the second', () => {
+  const t = rig();
+  const { T, tr } = t;
+  t.lines({ t: T, e: 'session', source: 'startup', tp: tr.tp }, { t: T + 10, e: 'prompt', task: 'Then start the tests.' });
+  tr.reply('The tests are started.', T + 20);
+  t.lines({ t: T + 30, e: 'stop' });
+  tr.reply('The build in the background is done.', T + 40);
+  assert.deepEqual(t.watch.read(T + 45).answers, [{ text: 'The tests are started.', at: T + 20, turnAt: T + 10 }]);
+  t.lines({ t: T + 50, e: 'stop' });
+  assert.deepEqual(t.watch.read(T + 60).answers, [{ text: 'The build in the background is done.', at: T + 40, turnAt: T + 10 }]);
+});
+
 test('answers and prompts that come in one read are given in the order they were written', () => {
   const t = rig();
   const { T, tr } = t;
