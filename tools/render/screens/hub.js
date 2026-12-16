@@ -18,6 +18,8 @@
 //   hub-refused.png    its Claude Code could not start: Terminal says why, and that Enter tries again
 //   hub-model.png      the model chip beside Main orb with its menu open: Claude models, the local ones dimmed because
 //                      the main orb runs only Claude models (MS, 2026-12-16). Every view shows the chip.
+//   hub-small-workspace.png the smallest main orb in a workspace: the chip gives up its word before Everyone or Only
+//                      mine would wrap
 // After a picture, a message sent from Needs you goes in and Plain shows; a slash command from Plain is typed into
 // Claude Code's prompt in Terminal; neither tab switch resizes the terminal.
 //   picker.png        the picker after a click on a local model that is not on this computer: it asks first
@@ -92,6 +94,8 @@ const VIEWS = Object.freeze([
   { file: 'hub-refused.png', shown: 'terminal', refused: REFUSED, state: stateOf({ lines: L.main, tab: 'terminal', term: { ...NEVER_RAN, refused: REFUSED } }),
     replay: { data: '', ...NEVER_RAN }, start: { ok: false, error: REFUSED } },
   { file: 'hub-model.png', shown: 'plain', menu: true, state: stateOf({ lines: L.main, tab: 'plain' }), feed: SAMPLE.FEED_MID },
+  // The smallest main orb in a workspace: the space, Everyone and Only mine beside the model chip, each on one line.
+  { file: 'hub-small-workspace.png', shown: 'needs', size: MIN, state: stateOf({ space: 'restomo', view: 'everyone', lines: L.workspace }) },
 ]);
 
 // A stand-in for preload.js's window.aidinal that answers the main orb's doors and records each call.
@@ -139,6 +143,8 @@ function looked() {
     oneRow: Math.abs(rect('.where').top - rect('.title').top) < 12, grips: [...document.querySelectorAll('.grip.on')].map(x => x.dataset.corner),
     tab: (document.querySelector('#tabs [aria-selected="true"]') || {}).dataset.tab, tabsMid: Math.round(tabs.left + tabs.width / 2 - (face.left + face.width / 2)),
     count: document.querySelector('#count').textContent, countZero: document.querySelector('#count').classList.contains('zero'), title: document.querySelector('.title').textContent,
+    viewsTall: [...document.querySelectorAll('#views button')].filter(b => b.offsetParent).map(b => [b, getComputedStyle(b)])
+      .some(([b, cs]) => b.getBoundingClientRect().height > parseFloat(cs.lineHeight) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 4),
     views: !document.querySelector('#views').hidden, buttons: [...document.querySelectorAll('#needs .btn')].map(b => b.textContent), shownBox,
     hint: reply ? reply.placeholder : shownBox ? document.querySelector(shownBox).placeholder : '', reply: !!reply, focused: !!reply && document.activeElement === reply,
     live: !document.querySelector('#live').hidden, liveSay: document.querySelector('#lsay').textContent, see: !document.querySelector('#see').hidden,
@@ -215,6 +221,7 @@ function judge(kit, file, spec, seen, errors) {
   if (seen.rim !== `${seen.glass[2]}px` || seen.faceRound !== seen.rim) kit.fail(`${file} is not a rounded rectangle the face fills: glass ${seen.rim}, face ${seen.faceRound}.`);
   if (seen.buttonRound.some(x => x !== '7px')) kit.fail(`${file} draws Home and Hide with corners ${seen.buttonRound.join(' and ')}, not 7 px.`);
   if (!seen.views && spec.state.space !== 'personal') kit.fail(`${file} hides Everyone and Only mine in a workspace.`);
+  if (seen.viewsTall) kit.fail(`${file} wraps Everyone or Only mine onto two lines.`);
   if (spec.state.space === 'personal' && !seen.oneRow) kit.fail(`${file} does not hold Home, the name, the space and Hide in one row.`);
   if (errors.length) kit.fail(`${file} logged errors: ${errors.join(' ')}`);
 }

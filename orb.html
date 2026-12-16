@@ -218,7 +218,7 @@
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), shell = window.aidinal;
 const $ = s => document.querySelector(s), blob = $('#blob'), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 let ID = Q.get('id'), M = null, models = [], index = 0, isOpen = false, press = null, term = null, fit = null, state = 'idle', topic = '', hint = '';
-let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false;
+let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false, waitLine = '';   // waitLine: a held model switch's sentence
 let live = null;   // while its agent drives the screen, the orb is the Live on screen panel: { tool }
 if (Q.has('test')) document.body.classList.add('test');
 const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -263,8 +263,8 @@ function openGlow() {
   const s = OPEN.styleOf(OPEN.glowOf({ look: LOOKS.lookOf(state, listening), seconds: phase, paused: still(), voice: heard.k, swell: heard.swell })), h = $('#halo');
   h.style.opacity = s.opacity; h.style.setProperty('--far', s.far);
 }
-// The name and the title stay whole: Plain and Terminal take a row of their own when the title does not fit beside them.
-function fitHead() { const t = $('#otitle'); document.body.classList.remove('crowded'); if (pane && !pane.narrow) document.body.classList.toggle('crowded', t.scrollWidth > t.clientWidth + 1); }
+// The name, its model chip and the title stay whole: Plain and Terminal take a row of their own when they do not fit beside them.
+function fitHead() { const t = $('#otitle'), l = $('.lead'); document.body.classList.remove('crowded'); if (pane && !pane.narrow) document.body.classList.toggle('crowded', t.scrollWidth > t.clientWidth + 1 || l.scrollWidth > l.clientWidth + 1); }
 function draw() {
   if (!M || live) return;   // as the Live panel only the panel's glass is drawn (liveGlass)
   if (pane) { openGlow(); satLayer.style.transform = ''; return; }
@@ -356,17 +356,17 @@ function nameTag() {
   const own = OPEN.headOf({ model: M, number: NUM }).name, quiet = isOpen && shownView === 'plain', tag = LOOKS.tagOf({ status: orbStatus, topic: topic || own, model: M, state, listening, quiet }), line = $('#state');
   if (shell && shell.title) shell.title(tag.window);
   $('#title').textContent = tag.title; line.textContent = tag.line; $('.tag span').title = tag.full; document.body.dataset.look = LOOKS.lookOf(state, listening);
+  const chip = OPEN.chipFor(state, listening, quiet), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');   // Plain names no working or done
   const head = OPEN.headOf({ model: M, number: NUM, title: tag.title });   // the head row: "Fable 2", then the title when it says more
-  $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();
+  $('#full').textContent = head.name; $('#otitle').textContent = head.title; $('#otitle').title = tag.title; fitHead();   // after the state chip, which takes room too
   blob.setAttribute('aria-label', tag.full + ' Tap to open it, hold to talk, drag to move.');
   $('.tag').classList.remove('told'); line.removeAttribute('title');
-  const chip = OPEN.chipFor(state, listening, quiet), c = $('#chip'); c.hidden = !chip; c.textContent = chip ? chip.word : ''; c.className = 'state-chip ' + (chip ? chip.tone : '');   // Plain names no working or done
 }
 function paintTag() {
   if (!M) return;
   document.body.classList.remove('working', 'done', 'waiting'); if (state !== 'idle') document.body.classList.add(state);
   nameTag();
-  if (isOpen) say(listening ? letGo() : hint, listening ? 'on' : '');
+  if (isOpen) say(listening ? letGo() : waitLine || hint, listening || waitLine ? 'on' : '');
 }
 // A state word comes from the hooks or the status (setState). Only opening the orb or its result puts a finished one out
 // (opened): a tap that opens it, the double tap that opens its mock, or the result opened from the Needs list ('seen').
@@ -729,11 +729,11 @@ if (shell && shell.on) shell.on('account', () => ACCOUNT.load());
 /* ---------- the model: the chip after its name and its menu (web/orb-model.js). A switch is the model part's to make; the
    page follows it in place, keeping its colour, its terminal and its chat ---------- */
 function remodel(p) {
-  const i = models.findIndex(m => m.id === p.id); if (i < 0 || !M) return;
+  waitLine = String(p.heldSay || ''); const i = models.findIndex(m => m.id === p.id); if (i < 0 || !M) return;
   const was = ID; ID = p.id; index = i; M = { ...models[i], rgb: M.rgb }; NUM = Number(p.number) || NUM;
   $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do'; nameTag(); if (was !== ID) ACCOUNT.load();
 }
-const MODEL = window.AidinalOrbModel.createModelChip({ doc: document, call, after: $('#full'), host: blob, tell, changed: remodel, unsent: () => Boolean(prompt && prompt.unsent), beforeOpen: () => ACCOUNT.close() });
+const MODEL = window.AidinalOrbModel.createModelChip({ doc: document, call, after: $('#full'), host: blob, tell, changed: remodel, unsent: () => Boolean(prompt && prompt.unsent), beforeOpen: () => ACCOUNT.close(), painted: fitHead });
 if (shell && shell.on) shell.on('model', MODEL.model);
 
 /* ---------- Live on screen: the shell's layout event makes the orb a panel in a corner while its agent drives the
