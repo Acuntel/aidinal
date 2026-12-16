@@ -3,8 +3,10 @@
 // "as if you're switching the model inside the terminal when Claude Code is already running". The orb keeps its colour,
 // its key and id, its window, its helpers, its Needs you lines and its chat. Two Claude models on an account that has
 // the new one: /model and the model are typed into the running Claude Code as one paste and Enter, as a person would;
-// nothing restarts. While a turn runs, while it waits for a key, a picker or a sign-in, or while words wait unsent in
-// its prompt, the switch is held and typed once it may go, and a second pick replaces it. The status line's meter or
+// nothing restarts. While its turn is open (however quiet), while a message goes in, while it waits for a key, a picker
+// or a sign-in, or while words wait unsent in its prompt (the page's word, and ctx.unsentIn, the viewer part's count of
+// words this app typed there), the switch is held, decided again each time it might go (words sent start a turn, which
+// it waits out), and a second pick replaces it. The status line's meter or
 // Claude Code's own "Set model to" confirms it; with neither in 15 s the chip goes back. Anything else (a local model
 // and a Claude model, or an account without the new model): a restart on the new model with --resume of its chat, on
 // an account that has it, and a fresh start from its summary when no conversation is found. Once switched, the orb's
@@ -68,25 +70,35 @@ function offerFor(state, rec) {
   return m => (m.kind !== 'claude' || accountHas(state, rec, m, usage) || nextAccount(state, rec, m) ? '' : ms.SAY.noneLeft(ms.shortOf(m)));
 }
 
+// A switch held: why it waits, and the orb's own line for it ({} when nothing is held).
+function heldOf(state, entry) {
+  const hold = entry && entry.step === 'held' ? str(entry.hold) : '';
+  return hold ? { held: hold, heldSay: ms.heldSay(hold, nameOfModel(state, entry.to)) } : {};
+}
+
 function menuFor(state, rec) {
   const entry = state.entries.get(rec.key);
-  return ms.menuOf({ models: modelsOf(state), current: str(rec.id), pending: entry ? entry.to : '', facts: factsNow(state), offer: offerFor(state, rec) });
+  const menu = ms.menuOf({ models: modelsOf(state), current: str(rec.id), pending: entry ? entry.to : '', facts: factsNow(state), offer: offerFor(state, rec) });
+  return { ...menu, ...heldOf(state, entry) };
 }
 
 // ---------- the page, the records and Ollama ----------
 
-// The orb's page hears its model, the one a switch is on its way to, and a sentence for its own line.
+// The orb's page hears its model, the one a switch is held for or on its way to, and a sentence for its own line.
 function tell(state, rec, extra = {}) {
   const entry = state.entries.get(rec.key), pending = entry ? entry.to : '';
-  const payload = { id: str(rec.id), short: nameOfModel(state, rec.id), number: Number(rec.number) || 0, pending, pendingShort: pending ? nameOfModel(state, pending) : '', ...extra };
+  const payload = { id: str(rec.id), short: nameOfModel(state, rec.id), number: Number(rec.number) || 0, pending, pendingShort: pending ? nameOfModel(state, pending) : '',
+    ...heldOf(state, entry), ...extra };
   safe(() => state.ctx.send(rec, 'model', payload), 0);
 }
 
 // The records follow the model: its id, its number among the orbs of that model, and its numbered name. Its colour,
-// key, id, window and chat stay. The home, the main orb and the phone read again on the bus's status.
+// key, id, window and chat stay. The home, the main orb and the phone read again on the bus's status. A meter written
+// before this moment names the model it left, so a /model the person types is followed only from here (follow).
 function applyModel(state, rec, m) {
   if (rec.id === m.id) return;
   const number = ms.numberIn(state.ctx.orbs.values(), rec, m.id), was = modelOf(state, rec.id);
+  state.since.set(rec.key, state.d.now());
   Object.assign(rec, { id: m.id, number, boardName: nameFor({ model: m, number }) });
   safe(() => state.ctx.bus.emit('status', rec, str(rec.stateSeen).split(' ')[0]), null);
   if ((was && was.kind === 'local') || m.kind === 'local') unloadIdle(state);
@@ -136,17 +148,31 @@ function restartNow(state, rec, entry, announce) {
   return { ok: true, did: 'restarted', say: ms.SAY.restarted(n) };
 }
 
-const holdNow = (rec, entry) => ms.holdOf({ status: readIn(rec, FILES.status), ready: rec.ready === true, unsent: entry.unsent === true });
+// What could go into its prompt ahead of /model: words the page says wait there, words this app put there with no
+// Enter (the viewer part's count, ctx.unsentIn), or a message this app is typing in or has queued, which starts a turn.
+function flightOf(state, rec, entry) {
+  const told = typeof state.ctx.unsentIn === 'function' && safe(() => state.ctx.unsentIn(rec), false) === true;
+  return { words: entry.unsent === true || told, typing: rec.typing === true || (Array.isArray(rec.queued) && rec.queued.length > 0) };
+}
 
-// A switch goes now, or waits for what holds it.
+// The orb looked at now: the entry with what is on its way into the prompt, and why the switch waits ('' when it may
+// go). Words that just left the prompt (sent, or cleared) may have started a turn status.json does not show yet, so
+// the switch waits for the status to move past the turn it showed then (lib/model-switch.js holdOf).
+function lookAt(state, rec, entry) {
+  const status = readIn(rec, FILES.status), now = state.d.now(), f = flightOf(state, rec, entry), busy = f.words || f.typing;
+  const left = entry.busy === true && !busy;
+  const next = { ...entry, busy, ...(left ? { sent: { at: now, turnAt: ms.turnAtOf(status) } } : {}) };
+  return { entry: next, hold: ms.holdOf({ status, ready: rec.ready === true, unsent: f.words, typing: f.typing, sent: next.sent || null, now }) };
+}
+
+// A switch goes now, or waits for what holds it; the page hears a hold only when it is new or its reason changed.
 function go(state, rec, entry, announce = false) {
-  const hold = holdNow(rec, entry);
-  if (hold) {
-    state.entries.set(rec.key, { ...entry, step: 'held', hold });
-    tell(state, rec);
-    return { ok: true, did: 'held', say: ms.heldSay(hold, nameOfModel(state, entry.to)) };
-  }
-  return entry.how === 'type' ? typeNow(state, rec, entry, announce) : restartNow(state, rec, entry, announce);
+  const seen = lookAt(state, rec, entry);
+  if (!seen.hold) return entry.how === 'type' ? typeNow(state, rec, seen.entry, announce) : restartNow(state, rec, seen.entry, announce);
+  const was = state.entries.get(rec.key);
+  state.entries.set(rec.key, { ...seen.entry, step: 'held', hold: seen.hold });
+  if (!was || was.step !== 'held' || was.hold !== seen.hold || was.to !== entry.to) tell(state, rec);
+  return { ok: true, did: 'held', say: ms.heldSay(seen.hold, nameOfModel(state, entry.to)) };
 }
 
 // An orb whose Claude Code is not running takes the model (and the account that has it) for its next start.
@@ -165,16 +191,21 @@ function stay(state, rec) {
   return { ok: true, did: 'same', say: had ? ms.SAY.kept(n) : ms.SAY.same(n) };
 }
 
+// A pick: the model a switch is on its way to again changes nothing; the model one is held for hears whether words
+// still wait in the prompt (the page tells each change); anything else replaces what was held, keeping what was seen
+// of the prompt.
 function pickModel(state, rec, to, unsent) {
   if (to.id === rec.id) return stay(state, rec);
   const had = state.entries.get(rec.key), n = ms.shortOf(to);
   if (had && had.to === to.id && had.step !== 'held') return { ok: true, did: had.step === 'typed' ? 'typed' : 'restarted', say: had.step === 'typed' ? ms.SAY.typed(n) : ms.SAY.restarted(n) };
+  if (had && had.to === to.id && rec.term) return go(state, rec, { ...had, unsent });
   const s = pick.status(to, factsNow(state));
   if (!s.connected) return { ok: false, error: s.why };
   const plan = planFor(state, rec, to);
   if (plan.error) return { ok: false, error: plan.error };
   if (!rec.term) return setForNext(state, rec, to, plan);
-  return go(state, rec, { to: to.id, from: str(rec.id), how: plan.how, account: plan.account, unsent, step: 'held', at: 0, out: '' });
+  const seen = had ? { busy: had.busy, sent: had.sent } : {};
+  return go(state, rec, { to: to.id, from: str(rec.id), how: plan.how, account: plan.account, unsent, step: 'held', at: 0, out: '', ...seen });
 }
 
 /** The orb.switchModel door: {model, unsent?}, checked against the models this computer knows. */
@@ -197,10 +228,12 @@ function confirmed(state, rec, entry, fresh) {
   tell(state, rec, { say: (fresh ? ms.SAY.fresh : ms.SAY.done)(nameOfModel(state, rec.id)), tone: 'on' });
 }
 
-// A /model the person typed: the status line names a model Covort knows, written since this start.
+// A /model the person typed: the status line names a model Covort knows, written since this start and since the orb
+// last moved to a model (a meter from before then names the model it left).
 function follow(state, rec) {
   if (!rec.term) return;
-  const m = ms.fromMeter(readIn(rec, FILES.meter), modelsOf(state), Number(rec.startedAt) || 0);
+  const since = Math.max(Number(rec.startedAt) || 0, state.since.get(rec.key) || 0);
+  const m = ms.fromMeter(readIn(rec, FILES.meter), modelsOf(state), since);
   if (!m || m.id === rec.id) return;
   applyModel(state, rec, m);
   tell(state, rec, { say: ms.SAY.done(ms.shortOf(m)), tone: 'on' });
@@ -223,9 +256,7 @@ function tickOrb(state, rec) {
 function release(state, rec) {
   const entry = state.entries.get(rec.key);
   if (!entry || entry.step !== 'held') return;
-  const to = modelOf(state, entry.to);
-  if (!rec.term) { setForNext(state, rec, to, entry); return; }
-  if (holdNow(rec, entry)) return;
+  if (!rec.term) { setForNext(state, rec, modelOf(state, entry.to), entry); return; }
   const r = go(state, rec, entry, true);
   if (r.ok === false) tell(state, rec, { say: r.error, tone: 'bad' });
 }
@@ -278,7 +309,7 @@ function listen(state) {
   bus.on('term-data', (rec, data) => onTermData(state, rec, data));
   bus.on('term-exit', rec => onTermExit(state, rec));
   bus.on('orb-ready', rec => onReady(state, rec));
-  bus.on('orb-closed', rec => { if (isObj(rec)) state.entries.delete(rec.key); });
+  bus.on('orb-closed', rec => { if (isObj(rec)) { state.entries.delete(rec.key); state.since.delete(rec.key); } });
   bus.on('quit', () => { if (state.timer) clearInterval(state.timer); state.timer = null; });
 }
 
@@ -292,7 +323,7 @@ function listen(state) {
 function start(ctx, deps = {}) {
   const given = isObj(deps) ? deps : {};
   const d = { now: typeof given.now === 'function' ? given.now : Date.now, fetch: typeof given.fetch === 'function' ? given.fetch : globalThis.fetch };
-  const state = { ctx, d, entries: new Map(), timer: null };
+  const state = { ctx, d, entries: new Map(), since: new Map(), timer: null };
   ctx.doors.handle('orb.models', ['orb'], (payload, caller) => (isObj(caller) && isObj(caller.rec) ? menuFor(state, caller.rec) : { error: ms.SAY.noOrb }));
   ctx.doors.handle('orb.switchModel', ['orb'], (payload, caller) => switchDoor(state, payload, caller));
   listen(state);

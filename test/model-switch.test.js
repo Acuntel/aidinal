@@ -66,6 +66,26 @@ test('a switch waits for the turn to end, for a key, a picker or a sign-in, and 
   assert.equal(ms.holdOf(), 'wait');
 });
 
+test('a turn that is still open holds the switch however long it has been quiet, and so does a message being typed in', () => {
+  const quiet = status('idle', { local: { turn: 'running', turnAt: 100, exited: false } });
+  assert.equal(ms.holdOf({ status: quiet, ready: true }), 'turn', '90 quiet seconds read as idle, but the turn has not ended');
+  assert.equal(ms.holdOf({ status: status('idle', { local: { turn: 'running', turnAt: 100, exited: true } }), ready: true }), '', 'a Claude Code that ended took its turn with it');
+  assert.equal(ms.holdOf({ status: status('done', { local: { turn: 'ended', turnAt: 100 } }), ready: true }), '');
+  assert.equal(ms.holdOf({ status: status('idle'), ready: true, typing: true }), 'turn', 'a message going in starts a turn');
+});
+
+test('words that just went in hold the switch until the status shows their turn, or for a few seconds when they were cleared', () => {
+  const before = status('done', { local: { turn: 'ended', turnAt: 100 } });
+  const sent = { at: 5000, turnAt: 100 };
+  assert.equal(ms.turnAtOf(before), 100);
+  assert.equal(ms.turnAtOf(null), 0);
+  assert.equal(ms.holdOf({ status: before, ready: true, sent, now: 5000 + ms.SENT_WAIT_MS - 1 }), 'turn', 'no new turn shows yet');
+  assert.equal(ms.holdOf({ status: status('working', { local: { turn: 'running', turnAt: 5100 } }), ready: true, sent, now: 5200 }), 'turn');
+  assert.equal(ms.holdOf({ status: status('done', { local: { turn: 'ended', turnAt: 5100 } }), ready: true, sent, now: 5300 }), '', 'the turn they started has ended');
+  assert.equal(ms.holdOf({ status: before, ready: true, sent, now: 5000 + ms.SENT_WAIT_MS }), '', 'cleared, not sent: no turn came');
+  assert.equal(ms.holdOf({ status: before, ready: true, sent: null, now: 5001 }), '');
+});
+
 test('every sentence is a plain full sentence that names the model', () => {
   for (const hold of ['turn', 'wait', 'prompt']) {
     const s = ms.heldSay(hold, 'Opus');
@@ -77,7 +97,7 @@ test('every sentence is a plain full sentence that names the model', () => {
     assert.ok(isFullSentence(s) && !/[—!]/.test(s), `${k}: ${s}`);
   }
   assert.equal(ms.SAY.restarted('Opus'), 'Starting again on Opus with the same chat.');
-  assert.equal(ms.SAY.missed('Opus'), 'The switch to Opus did not take. Try again from the chip.');
+  assert.equal(ms.SAY.missed('Opus'), 'The switch to Opus did not take. Try again from the model menu beside its name.');
 });
 
 test('the words typed are /model and the model as Claude Code\'s --model takes it, and nothing else', () => {

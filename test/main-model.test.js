@@ -81,7 +81,70 @@ test('"Set model to" in its terminal confirms it too, and with neither in 15 s t
   assert.equal(h.mm.view().pending, 'opus');
   t.mock.timers.tick(600);
   assert.deepEqual([h.mm.id(), h.mm.view().pending], ['sonnet', '']);
-  assert.deepEqual(h.s.sent.at(-1)[1].say, 'The switch to Opus did not take. Try again from the chip.');
+  assert.deepEqual(h.s.sent.at(-1)[1].say, 'The switch to Opus did not take. Try again from the model menu beside its name.');
+});
+
+test('a meter from before a confirmed switch never takes it back, nor writes the old model to model.json', t => {
+  const h = setup(t);
+  h.meter('claude-fable-5-2', T0 - 500);   // its status line ran at this start, before the switch
+  h.mm.pick({ model: 'opus' });
+  t.mock.timers.tick(300);
+  h.out('Set model to claude-opus-5-5\r\n');
+  assert.equal(h.mm.id(), 'opus');
+  t.mock.timers.tick(600);
+  h.mm.look();
+  assert.deepEqual([h.mm.id(), h.saved().id], ['opus', 'opus']);
+  assert.equal(h.s.sent.at(-1)[1].say, 'Now on Opus, in the same chat.');
+  h.meter('claude-sonnet-5-5', Date.now() + 5);
+  h.mm.look();
+  assert.equal(h.mm.id(), 'sonnet', 'a /model the person types afterwards is followed');
+});
+
+test('a turn that is open but quiet, or a message still going in, holds the switch; the hold is said in its view', t => {
+  const h = setup(t);
+  h.s.facts = { busy: false, running: true, waiting: '', turnAt: T0 - 100000 };
+  assert.deepEqual(h.mm.pick({ model: 'opus' }), { ok: true, did: 'held', say: 'Switches to Opus when this turn ends.' });
+  assert.deepEqual(h.mm.view(), { id: 'fable', short: 'Fable', pending: 'opus', pendingShort: 'Opus', held: 'turn', heldSay: 'Switches to Opus when this turn ends.' });
+  const menu = h.mm.menu();
+  assert.deepEqual([menu.pending, menu.held], ['opus', 'turn']);
+  const told = h.s.sent.length;
+  h.mm.look();
+  assert.equal(h.s.sent.length, told, 'the same hold is not said again');
+  assert.deepEqual(h.s.typed, []);
+  h.s.facts = { busy: false, running: false, waiting: '', turnAt: T0 - 100000 };
+  h.s.term = { ...h.s.term, pending: 1 };
+  h.mm.look();
+  assert.deepEqual(h.s.typed, [], 'a message of its own still going in starts a turn');
+  h.s.term = { ...h.s.term, pending: 0 };
+  h.mm.look();
+  assert.deepEqual(h.s.typed, [], 'and once it went, the turn it starts is waited for');
+  h.s.facts = { busy: false, running: false, waiting: '', turnAt: T0 + 50 };
+  h.mm.look();
+  assert.deepEqual(h.s.typed, ['/model claude-opus-5-5']);
+});
+
+test('words typed into its Terminal tab and not sent hold the switch; sent, it waits for their turn to end', t => {
+  const h = setup(t);
+  h.s.facts = { busy: false, running: false, waiting: '', turnAt: T0 - 9000 };
+  h.mm.keys('also fix the tests');
+  assert.deepEqual(h.mm.pick({ model: 'opus' }), { ok: true, did: 'held', say: 'Switches to Opus once the words in its prompt are sent or cleared.' });
+  h.mm.keys('\x7f');
+  assert.deepEqual(h.s.typed, [], 'erasing one letter leaves the rest');
+  h.mm.keys('\r');
+  assert.deepEqual(h.s.typed, [], 'its Enter starts a turn the watch does not show yet');
+  assert.equal(h.mm.view().held, 'turn');
+  h.s.facts = { busy: true, running: true, waiting: '', turnAt: T0 + 100 };
+  t.mock.timers.tick(600);
+  assert.deepEqual(h.s.typed, []);
+  h.s.facts = { busy: false, running: false, waiting: '', turnAt: T0 + 100 };
+  t.mock.timers.tick(600);
+  assert.deepEqual(h.s.typed, ['/model claude-opus-5-5']);
+  h.mm.keys('');
+  h.mm.keys(7);
+  h.s.term = { ...h.s.term, startedAt: T0 + 9000 };
+  h.mm.keys('half');
+  h.s.term = { ...h.s.term, startedAt: T0 + 9500 };
+  assert.equal(h.mm.pick({ model: 'sonnet' }).did, 'typed', 'a new start of Claude Code has an empty prompt');
 });
 
 test('while it works or waits for a key the switch is held, and goes in once the turn ends', t => {

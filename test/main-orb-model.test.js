@@ -59,6 +59,16 @@ test('while it works the switch is held, and goes in once the turn ends', async 
   assert.equal(m.cc.text(), `${paste('/model claude-sonnet-5-5')}\r`);
 });
 
+test('words typed into its Terminal tab and not sent hold the switch, as hub.term.write hands the keys on', async t => {
+  const m = readyMain(t);
+  assert.deepEqual(await hubDoor(m.S, 'hub.term.write', { data: 'also fix the tests' }), { ok: true });
+  assert.deepEqual(await hubDoor(m.S, 'hub.switchModel', { model: 'opus' }), { ok: true, did: 'held', say: 'Switches to Opus once the words in its prompt are sent or cleared.' });
+  const state = (await hubDoor(m.S, 'hub.state')).model;
+  assert.deepEqual([state.pending, state.held], ['opus', 'prompt']);
+  m.cc.enter();
+  assert.equal(m.cc.text(), 'also fix the tests', '/model never joins the half-typed line');
+});
+
 test('an account without the model moves to one that has it and starts again in the same conversation on it', async t => {
   const m = readyMain(t);
   fs.writeFileSync(path.join(m.dir, 'usage.json'), JSON.stringify({ v: 1, accounts: { 'pat-main': { at: T0, windows: [{ key: 'seven_day_opus', used: 1, resetsAt: T0 + 3600000 }] } } }));

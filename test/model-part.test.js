@@ -16,6 +16,7 @@ const { fakeCtx } = require('../test-support/fake-ctx.js');
 const { createDoors } = require('../lib/doors');
 const statusPart = require('../parts/20-status.js');
 const part = require('../parts/77-model.js');
+const ms = require('../lib/model-switch.js');
 const { isFullSentence } = require('../lib/copy.js');
 
 const T0 = 1767000000000;
@@ -143,7 +144,106 @@ test('with no confirmation in 15 s the chip goes back and the line says the swit
   t.clock.now = T0 + 15000;
   t.api.tick();
   assert.equal(rec.id, 'fable');
-  assert.deepEqual(lastEvent(t, rec), { id: 'fable', short: 'Fable', number: 1, pending: '', pendingShort: '', say: 'The switch to Opus did not take. Try again from the chip.', tone: 'bad' });
+  assert.deepEqual(lastEvent(t, rec), { id: 'fable', short: 'Fable', number: 1, pending: '', pendingShort: '', say: 'The switch to Opus did not take. Try again from the model menu beside its name.', tone: 'bad' });
+});
+
+test('a meter the status line wrote before a confirmed switch never takes the orb back; a /model typed later still moves it', async () => {
+  const t = setup();
+  const rec = openOrb(t);
+  statusFile(rec, 'idle');
+  meter(rec, 'claude-fable-5-2', T0 - 30000);   // written at this start, before the switch
+  await door(t, 'orb.switchModel', rec, { model: 'opus' });
+  t.clock.now = T0 + 300;
+  t.ctx.bus.emit('term-data', rec, 'Set model to claude-opus-5-5\r\n');
+  assert.equal(rec.id, 'opus');
+  const said = events(t, rec).length;
+  t.clock.now = T0 + 1300;
+  t.api.tick();
+  t.api.tick();
+  assert.deepEqual([rec.id, rec.boardName], ['opus', 'Opus 1'], 'the old meter says nothing after the switch');
+  assert.equal(events(t, rec).length, said, 'and nothing more is said');
+  meter(rec, 'claude-sonnet-5-5', T0 + 2000);
+  t.api.tick();
+  assert.equal(rec.id, 'sonnet', 'the person\'s own /model afterwards is followed');
+});
+
+test('a held switch says it is held, not on its way, in its event and in its menu', async () => {
+  const t = setup();
+  const rec = openOrb(t);
+  statusFile(rec, 'working');
+  await door(t, 'orb.switchModel', rec, { model: 'opus' });
+  assert.deepEqual(lastEvent(t, rec), { id: 'fable', short: 'Fable', number: 1, pending: 'opus', pendingShort: 'Opus', held: 'turn', heldSay: 'Switches to Opus when this turn ends.' });
+  const menu = await door(t, 'orb.models', rec);
+  assert.deepEqual([menu.pending, menu.held, menu.heldSay], ['opus', 'turn', 'Switches to Opus when this turn ends.']);
+  const n = events(t, rec).length;
+  t.api.tick();
+  t.api.tick();
+  assert.equal(events(t, rec).length, n, 'a hold that has not changed is not said again on every beat');
+});
+
+test('a turn quiet for 100 s is still open: the switch waits for it, typed or restarted, as the status part writes it', async () => {
+  const t = setup({ status: true });
+  const rec = openOrb(t);
+  const now = Date.now();
+  const lines = [{ t: now - 200000, e: 'session', session: SESSION, source: 'startup' }, { t: now - 100000, e: 'prompt', task: 'Think the estimate through.' }];
+  fs.writeFileSync(path.join(rec.dir, 'events.jsonl'), lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+  t.ctx.seams.shownState.at(-1)(rec);
+  const s = JSON.parse(fs.readFileSync(path.join(rec.dir, 'status.json'), 'utf8'));
+  assert.deepEqual([s.state, s.local.turn], ['idle', 'running'], 'quiet long enough to read as idle, with its turn still open');
+  assert.equal((await door(t, 'orb.switchModel', rec, { model: 'opus' })).did, 'held');
+  assert.equal((await door(t, 'orb.switchModel', rec, { model: 'qwen27' })).did, 'held', 'a restart never kills the open turn');
+  assert.deepEqual([t.calls.typed.length, t.calls.restart.length], [0, 0]);
+});
+
+test('words typed into its prompt while a switch waits for the turn hold it at the turn\'s end, as the viewer part counts them', async () => {
+  const t = setup();
+  const rec = openOrb(t);
+  let unsent = false;
+  t.ctx.unsentIn = r => r === rec && unsent;
+  statusFile(rec, 'working', { local: { turn: 'running', turnAt: T0 - 5000 } });
+  assert.equal((await door(t, 'orb.switchModel', rec, { model: 'opus' })).did, 'held');
+  unsent = true;
+  statusFile(rec, 'done', { local: { turn: 'ended', turnAt: T0 - 5000 } });
+  t.ctx.bus.emit('status', rec, 'done');
+  assert.deepEqual(t.calls.typed, [], '/model never joins words someone typed and did not send');
+  assert.equal(lastEvent(t, rec).heldSay, 'Switches to Opus once the words in its prompt are sent or cleared.');
+  unsent = false;
+  t.clock.now = T0 + 1000;
+  t.api.tick();
+  assert.equal(t.calls.typed.length, 0, 'words that just went may have started a turn the status does not show yet');
+  t.clock.now = T0 + 1000 + ms.SENT_WAIT_MS;
+  t.api.tick();
+  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-5')], 'cleared, with no turn after them, it goes');
+});
+
+test('words sent from a held prompt start a turn: the switch waits for that turn to end, and a message being typed holds it too', async () => {
+  const t = setup();
+  const rec = openOrb(t);
+  statusFile(rec, 'done', { local: { turn: 'ended', turnAt: T0 - 9000 } });
+  assert.equal((await door(t, 'orb.switchModel', rec, { model: 'opus', unsent: true })).did, 'held');
+  assert.deepEqual(await door(t, 'orb.switchModel', rec, { model: 'opus', unsent: false }), { ok: true, did: 'held', say: 'Switches to Opus when this turn ends.' });
+  assert.equal(t.calls.typed.length, 0, 'status.json does not show the turn its Enter started yet');
+  t.clock.now = T0 + 800;
+  statusFile(rec, 'working', { local: { turn: 'running', turnAt: T0 + 300 } });
+  t.api.tick();
+  assert.equal(t.calls.typed.length, 0);
+  t.clock.now = T0 + 30000;
+  statusFile(rec, 'done', { local: { turn: 'ended', turnAt: T0 + 300 } });
+  rec.typing = true;
+  t.ctx.bus.emit('status', rec, 'done');
+  assert.equal(t.calls.typed.length, 0, 'a message this app is typing in starts a turn of its own');
+  rec.typing = false;
+  rec.queued = [{ words: 'Next.', enter: true }];
+  t.api.tick();
+  assert.equal(t.calls.typed.length, 0, 'and so does one still waiting to go');
+  rec.queued = [];
+  t.clock.now = T0 + 31000;
+  t.api.tick();
+  assert.equal(t.calls.typed.length, 0, 'the message just went in, and its turn is on its way');
+  statusFile(rec, 'done', { local: { turn: 'ended', turnAt: T0 + 31200 } });
+  t.clock.now = T0 + 32000;
+  t.api.tick();
+  assert.equal(t.calls.typed.length, 1, 'once that turn has ended, it goes');
 });
 
 test('a running turn holds the switch, and it is typed once the turn ends; a key or a picker holds it too', async () => {
@@ -152,7 +252,7 @@ test('a running turn holds the switch, and it is typed once the turn ends; a key
   statusFile(rec, 'working');
   assert.deepEqual(await door(t, 'orb.switchModel', rec, { model: 'opus' }), { ok: true, did: 'held', say: 'Switches to Opus when this turn ends.' });
   assert.equal(t.calls.typed.length, 0);
-  assert.equal(lastEvent(t, rec).pending, 'opus');
+  assert.deepEqual([lastEvent(t, rec).pending, lastEvent(t, rec).held], ['opus', 'turn']);
   t.api.tick();
   assert.equal(t.calls.typed.length, 0, 'still working');
   statusFile(rec, 'idle', { waiting: 'keys' });
@@ -177,9 +277,10 @@ test('words waiting unsent in its prompt hold it until the page says they went; 
   assert.deepEqual(await door(t, 'orb.switchModel', rec, { model: 'fable' }), { ok: true, did: 'same', say: 'It stays on Fable.' });
   assert.equal(lastEvent(t, rec).pending, '');
   await door(t, 'orb.switchModel', rec, { model: 'opus', unsent: true });
-  const r = await door(t, 'orb.switchModel', rec, { model: 'opus', unsent: false });
-  assert.equal(r.did, 'typed');
-  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-5')]);
+  assert.equal((await door(t, 'orb.switchModel', rec, { model: 'opus', unsent: false })).did, 'held', 'words that went may have started a turn');
+  t.clock.now = T0 + ms.SENT_WAIT_MS;
+  t.api.tick();
+  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-5')], 'no turn came after them, so they were cleared');
   assert.deepEqual(await door(t, 'orb.switchModel', rec, { model: 'opus' }), { ok: true, did: 'typed', say: 'Switching to Opus in the same chat.' }, 'a pick of the model on its way types nothing more');
   assert.equal(t.calls.typed.length, 1);
 });

@@ -645,7 +645,7 @@ module.exports = function startHub(S) {
   door('hub.feed', () => session.feed());
   door('hub.tab', p => setTab(p));
   door('hub.term.start', p => pageStart(p));
-  door('hub.term.write', p => (keysOf(p) ? session.write(keysOf(p)) : { error: SAY.keys }));
+  door('hub.term.write', p => { const k = keysOf(p); if (!k) return { error: SAY.keys }; const r = session.write(k); if (r && r.ok) mainModel.keys(k); return r; });   // keys its model switch counts (MS)
   door('hub.term.resize', p => { const g = gridOf(p); return g ? session.resize(g.cols, g.rows) : { error: SAY.grid }; });
   door('hub.term.replay', () => session.replay());
   door('hub.act', p => press(p));
@@ -667,7 +667,7 @@ module.exports = function startHub(S) {
       { key: 'main.space', label: 'Space', kind: 'choice', value: spaceNow(), options: spaces().map(s => ({ value: s.id, label: s.label })), apply: (c, v) => ({ ...c, space: v }),
         say: 'The space the main orb shows. Orbs opened from now on join it.' },
       { key: 'main.account', label: 'Account', kind: 'shown', value: accountNow().label, say: 'A usage limit offers the next account in Needs you.' },
-      { key: 'main.model', label: 'Model', kind: 'shown', value: own().name, say: 'Switch it from the chip beside Main orb. It keeps its chat.' },
+      { key: 'main.model', label: 'Model', kind: 'shown', value: own().name, say: 'Switch it from the model menu beside Main orb. It keeps its chat.' },
     ] });
   if (isObj(S.context) && typeof S.context.addSource === 'function') S.context.addSource(q => contextFor(q));
   if (isObj(S.bus) && typeof S.bus.on === 'function') {

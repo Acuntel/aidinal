@@ -472,8 +472,11 @@ test('words this app typed into the orb with no Enter count too: routed by voice
   r.ctx.bus.emit('orb-ready', r.rec);
   r.rec.queued = [];
   assert.equal(await stopHow(), 'unsent', 'typed as its session started, they wait in the prompt');
+  assert.equal(r.ctx.unsentIn(r.rec), true, 'the model part asks the same count before it types /model (MS)');
   r.ctx.bus.emit('term-exit', r.rec, 0);
   assert.equal(await stopHow(), 'ask-orb', 'a Claude Code that ended took its prompt with it');
+  assert.equal(r.ctx.unsentIn(r.rec), false);
+  assert.equal(r.ctx.unsentIn(null), false);
   assert.equal(r.typed.length, 4);
 });
 
