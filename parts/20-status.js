@@ -482,15 +482,15 @@ function askSource(state, fn, t) {
   }
 }
 
-// What parts add through ctx.context.addSource: {main, orbs, notes, inbox}, each optional.
+// What parts add through ctx.context.addSource: {main, changed (the workspace context changed line), orbs, notes, inbox}.
 function sourceFacts(state, t) {
   const all = state.ctx.context && typeof state.ctx.context.sources === 'function' ? list(state.ctx.context.sources()) : [];
   return all.reduce((acc, fn) => {
     const got = askSource(state, fn, t);
     if (!isObj(got)) return acc;
     const more = key => [...acc[key], ...list(got[key]).filter(isObj)];
-    return { main: acc.main || plain(got.main, DETAIL_MAX), orbs: more('orbs'), notes: more('notes'), inbox: more('inbox') };
-  }, { main: '', orbs: [], notes: [], inbox: [] });
+    return { main: acc.main || plain(got.main, DETAIL_MAX), changed: acc.changed || plain(got.changed, DETAIL_MAX), orbs: more('orbs'), notes: more('notes'), inbox: more('inbox') };
+  }, { main: '', changed: '', orbs: [], notes: [], inbox: [] });
 }
 
 const othersOf = (state, t) => [...state.trackers.values()].filter(o => o !== t && o.status.at);
@@ -514,7 +514,7 @@ function writeContext(state, t, facts, now) {
   const board = state.board.now();
   const inbox = [...boardLib.inboxFor(board, t.rec.key), ...facts.inbox];
   const orbs = [...othersOf(state, t).map(o => ({ ...o.shown, name: nameOf(o) })), ...facts.orbs];
-  const block = contextBlock.build({ ...alone, main: facts.main, orbs, notes: [...board.notes, ...facts.notes], inbox });
+  const block = contextBlock.build({ ...alone, main: facts.main, changed: facts.changed, orbs, notes: [...board.notes, ...facts.notes], inbox });
   const text = block === contextBlock.build(alone) ? '' : block;
   if (text === t.written.context) return;
   try {
