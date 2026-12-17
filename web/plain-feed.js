@@ -33,6 +33,8 @@
     earlier: 'Earlier', phone: 'From your phone', open: 'Open',
   });
   const LINKS_MOST = 8;                   // links drawn under one answer
+  // A claude.ai artifact link (lib/artifact-links.js), named on its button by where it opens, never by its id.
+  const ARTIFACT_PAGE = /^https:\/\/(?:claude\.ai|claude\.site)\/(?:artifact|artifacts|public\/artifacts)\/[A-Za-z0-9-]{22,36}\/?$/i;
   const EARLIER_MOST = 40;                // older messages drawn under Earlier
   const LINK_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
   const ANSWER_FROM = Object.freeze(['main', 'hub']);
@@ -77,6 +79,7 @@
    * @returns {string}
    */
   function linkLabel(link) {
+    if (ARTIFACT_PAGE.test(str(link))) return `${str(link).split('/')[2].toLowerCase()} page`;   // a page an orb made on claude.ai
     const s = str(link), name = s.replace(/[?#].*$/, '').split(/[\\/]/).filter(Boolean).pop() || s;
     return /^https?:/.test(s) && name.includes('.') && !/\.(html?|png|pdf)$/i.test(name) ? s.replace(/^https?:\/\//, '').slice(0, 40) : name;
   }

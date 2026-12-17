@@ -27,3 +27,12 @@ test('a sub orb\'s feed on the computer carries no links, so its Plain draws non
   assert.ok(items.some(i => i.k === 'end') && items.every(i => i.links === undefined), JSON.stringify(items));
   assert.deepEqual(linksIn(FEED.render({ items, mine: true })), []);
 });
+
+test('an artifact link\'s button names the page by where it opens, never by its id', () => {
+  assert.equal(FEED.linkLabel(PUBLIC), 'claude.ai page');
+  assert.equal(FEED.linkLabel('https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReM'), 'claude.ai page');
+  assert.equal(FEED.linkLabel('https://claude.site/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c'), 'claude.site page');
+  assert.equal(FEED.linkLabel('https://claude.ai/chat/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c'), '00000000-0000-4e8a-9b1c-2d3e4f5a6b7c', 'other claude.ai pages as before');
+  assert.equal(FEED.linkLabel('https://claude.ai.example.com/artifact/XWVaU5EF6df1Z3nTMJAReM'), 'XWVaU5EF6df1Z3nTMJAReM', 'another host is not a claude.ai page');
+  assert.match(FEED.render({ items: [end({ links: [PUBLIC] })], mine: true }), />Open claude\.ai page<svg/);
+});
