@@ -539,3 +539,32 @@ test('the one-line box can be read and is given back the words kept across a rel
   await settle();
   assert.equal(v.busy(), false);
 });
+
+// Security review fix 2: the computer's hold for a phone is a lease of a minute, so the phone renews it.
+test('while the phone holds the size it asks for it again every 20 s; once the computer took it back, or the view stops, it does not', async () => {
+  const { b, v, posts } = await running();
+  b.run(150);
+  await settle();
+  sizePosts(posts)[0].answer(200, { ok: true, cols: 50, rows: 37 });
+  b.sources[0].fire('resize', { cols: 50, rows: 37 });
+  await settle();
+  assert.deepEqual([...b.timers.values()].map(x => x.ms), [20000], 'the next ask waits 20 s');
+  b.run(20000);
+  await settle();
+  assert.deepEqual(sizePosts(posts).map(p => p.body), [{ cols: 50, rows: 37 }, { cols: 50, rows: 37 }], 'the same grid, asked again');
+  sizePosts(posts)[1].answer(200, { ok: true, cols: 50, rows: 37 });
+  await settle();
+  b.sources[0].fire('resize', { cols: 120, rows: 40 });
+  b.run(20000);
+  await settle();
+  assert.equal(sizePosts(posts).length, 2, 'the computer used it again: the phone does not take it back by itself');
+  const again = await running();
+  again.b.run(150);
+  await settle();
+  sizePosts(again.posts)[0].answer(200);
+  again.b.sources[0].fire('resize', { cols: 50, rows: 37 });
+  await settle();
+  again.v.stop();
+  assert.equal([...again.b.timers.values()].filter(x => x.ms === 20000).length, 0, 'stopped: nothing is asked again');
+  v.stop();
+});

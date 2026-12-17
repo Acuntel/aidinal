@@ -235,3 +235,43 @@ test('the main orb\'s door is its session\'s write and resize, and keys it took 
   const real = sizes.createTermSize();
   assert.equal(sizes.sizesIn({ termSize: real }), real);
 });
+
+// Security review fix 2: a phone's hold is a lease of LEASE_MS, kept by each size or keys post.
+test('a phone that posts no size or keys for 60 s lets go, and the computer gets its own grid back; each post keeps the lease', () => {
+  let now = 1000;
+  const s = sizes.createTermSize({ now: () => now });
+  const { d, door } = fakeDoor();
+  s.attach('orb:k', door);
+  s.attach('main', fakeDoor({ cols: 90, rows: 30 }).door);
+  s.phone('orb:k', 'phone-a', PHONE);
+  s.phone('main', 'phone-a', OTHER);
+  now += sizes.LEASE_MS;
+  assert.deepEqual(s.expire(), [], 'not past 60 s yet');
+  assert.equal(s.typed('orb:k', 'phone-a', 'x').ok, true, 'keys keep the lease');
+  now += 1;
+  assert.deepEqual(s.expire(), [{ key: 'main', device: 'phone-a' }], 'the main orb\'s hold, with no post since, ran out');
+  assert.equal(s.holder('main'), '');
+  assert.equal(s.holder('orb:k'), 'phone-a');
+  now += sizes.LEASE_MS - 1;
+  s.phone('orb:k', 'phone-a', PHONE);
+  now += sizes.LEASE_MS + 1;
+  assert.deepEqual(s.expire(), [{ key: 'orb:k', device: 'phone-a' }]);
+  assert.equal(s.holder('orb:k'), '');
+  assert.deepEqual(d.resizes.at(-1), [120, 40], 'the computer\'s own grid, exactly');
+  assert.deepEqual(s.expire(), [], 'nothing left to let go');
+  assert.equal(sizes.LEASE_MS, 60000);
+});
+
+test('when the holding phone\'s lease runs out, another phone still on screen and posting keeps the size', () => {
+  let now = 0;
+  const s = sizes.createTermSize({ now: () => now });
+  const { d, door } = fakeDoor();
+  s.attach('orb:k', door);
+  s.phone('orb:k', 'phone-a', OTHER);
+  now += 30000;
+  s.phone('orb:k', 'phone-b', PHONE);
+  now += 31000;
+  assert.deepEqual(s.expire(), [{ key: 'orb:k', device: 'phone-a' }]);
+  assert.equal(s.holder('orb:k'), 'phone-b');
+  assert.deepEqual(d.resizes.at(-1), [44, 52]);
+});

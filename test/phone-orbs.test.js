@@ -243,6 +243,21 @@ test('the phone part hears every orb\'s terminal from its start, so a phone that
   await s.ended;
 });
 
+// Security review fix 2: a phone that went away without closing is found at the next write, and its stream ends.
+test('a write that fails, or throws, tells the stream once per write, so it ends', () => {
+  let errors = 0, fail = null;
+  const res = { writableLength: 0, writableEnded: false, once() {}, write: (chunk, done) => { if (fail === 'throw') throw new Error('gone'); done(fail); return true; } };
+  const w = orbs.streamWriter(res, { onError: () => { errors += 1; } });
+  w.comment('ping');
+  assert.equal(errors, 0, 'written');
+  fail = new Error('EPIPE');
+  w.comment('ping');
+  fail = 'throw';
+  w.send('data', { d: 'x' });
+  assert.equal(errors, 2);
+  assert.doesNotThrow(() => orbs.streamWriter(res, {}).comment('ping'), 'without onError a failed write is only dropped');
+});
+
 test('a slow phone is not queued without end: past the mark its pieces are dropped, and once it drains it gets a fresh replay', () => {
   const written = [], once = {};
   const res = { writableLength: 0, writableEnded: false, write: chunk => { written.push(chunk); return true; }, once: (name, fn) => { once[name] = fn; } };

@@ -6,9 +6,10 @@
 // You see the whole terminal: while the view is on screen and Claude Code runs, the phone takes the terminal's size, the
 // columns and rows that fit its box at 12 px (POST .../size, lib/term-size.js), so Claude Code draws at the phone's own
 // width and its prompt and status line are always in view; the computer takes its size back when it is used again, and
-// gets it back when the view stops (the tab changes, the page hides) or its stream closes. While the computer holds
-// another size, that grid is drawn fitted to the width by font size, down to 9 px, with sideways scroll only past
-// that, and as many rows as the room holds. It fits again when the phone turns, the keyboard opens (the visual viewport,
+// gets it back when the view stops (the tab changes, the page hides) or its stream closes. The computer's hold for a
+// phone is a lease of a minute (lib/term-size.js), so while the phone holds the size its view asks for it again every
+// 20 s. While the computer holds another size, that grid is drawn fitted to the width by font size, down to 9 px, with
+// sideways scroll only past that, and as many rows as the room holds. It fits again when the phone turns, the keyboard opens (the visual viewport,
 // whose height and top it also gives the page as --vvh and --vvtop) or its box changes size, and follows the newest line
 // unless the person scrolled up.
 // You type into it like a terminal: xterm takes keys (the phone's keyboard, or a real one in a desktop browser), and the
@@ -44,6 +45,7 @@
   const FOLLOW_PX = 12;                    // this close to the foot still follows the newest line
   const ASK_MS = 150;                      // a new room is asked for once it settles (the keyboard sliding up)
   const ASK_AGAIN = Object.freeze({ ms: 1000, most: 15000 });   // a size post not heard is asked again, later each time
+  const RENEW_MS = 20000;                  // the size held is asked for again this often, well inside its 60 s lease
   const KEYBOARD = 0.8;                    // a visual viewport this much of the window or less: the keyboard is open
   const SCROLLBACK = 2000;
   const RETRY_MS = 5000, RETRY_MOST_MS = 30000;
@@ -238,7 +240,7 @@
     const p = parts(doc, main);
     // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its way
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
-      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false };
+      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0 };
     const say = text => { p.note.textContent = text; p.note.hidden = !text; };
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
@@ -269,10 +271,20 @@
         v.asked = false;
         const unheard = r.status === 0 || r.status === 429 || r.status >= 500;
         v.askFails = unheard ? v.askFails + 1 : 0;
+        if (r.status >= 200 && r.status < 300) renew();
         if (!unheard || v.stopped) return;
         v.claim = null;
         v.askTimer = win.setTimeout(() => { v.askTimer = 0; fit(); }, Math.min(ASK_AGAIN.ms * 2 ** (v.askFails - 1), ASK_AGAIN.most));
       });
+    }
+    // A size the computer took is asked for again RENEW_MS later while the phone still holds it, so its lease on the
+    // computer never runs out; each answer that took it waits for the next.
+    function renew() {
+      if (v.renewTimer || v.stopped) return;
+      v.renewTimer = win.setTimeout(() => {
+        v.renewTimer = 0;
+        if (!v.stopped && v.wants && holds() && !v.asked && !v.askTimer) ask();
+      }, RENEW_MS);
     }
     // The grid the room holds now: asked for when the phone holds the size or is asking for it (or never asked yet);
     // while the computer holds it, kept to send with the next keys.
@@ -396,6 +408,7 @@
         v.stopped = true;
         if (v.timer) win.clearTimeout(v.timer);
         if (v.askTimer) win.clearTimeout(v.askTimer);
+        if (v.renewTimer) win.clearTimeout(v.renewTimer);
         if (v.events) v.events.close();
         if (sender) sender.stop();
         if (v.claim && canPost) keys.leave(win, routeOf(o.orb, 'size'));

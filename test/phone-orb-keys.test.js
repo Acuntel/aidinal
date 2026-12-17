@@ -43,7 +43,7 @@ function fakeDoor(grid = { cols: 120, rows: 40 }) {
 }
 
 // One of Sam's orbs with a running terminal and its door, the main orb with its door, and the taps.
-async function setUp(t, { termSize = true } = {}) {
+async function setUp(t, { termSize = true, leaseNow, pingMs } = {}) {
   const ctx = phoneCtx(t);
   const made = addOrb(ctx, { model: 'fable', orbId: ORB, status: { name: 'Estimates', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', sats: sats(0, 0, 0, 0), at: 1 } });
   const rec = { ...made, term: {}, startedAt: T0, grid: { cols: 120, rows: 40 } };
@@ -51,14 +51,14 @@ async function setUp(t, { termSize = true } = {}) {
   ctx.hub = mainHub({ tap: fakeTap({ data: '> ', startedAt: T0 }) });
   const sub = fakeDoor(), main = fakeDoor({ cols: 90, rows: 30 });
   if (termSize) {
-    ctx.termSize = sizes.createTermSize();
+    ctx.termSize = sizes.createTermSize(leaseNow ? { now: leaseNow } : {});
     ctx.termSize.attach(sizes.keyOf(rec), sub.door);
     ctx.termSize.attach(sizes.MAIN, main.door);
   }
   const taps = createTermTaps({ bus: ctx.bus });
   t.after(() => taps.close());
   const frozen = Date.now();   // the clock stands still, so the rate limit's second never ends mid-test
-  const { port } = await startServer(t, ctx, { taps, now: () => frozen });
+  const { port } = await startServer(t, ctx, { taps, now: () => frozen, ...(pingMs ? { pingMs } : {}) });
   const { cookie } = await pairPhone(ctx, port);
   const post = (at, body, more = {}) => ask(port, { method: 'POST', path: `/api/phone/orb/${at}`, cookie, body, origin: `http://127.0.0.1:${port}`, headers: { 'sec-fetch-site': 'same-origin' }, ...more });
   // The phone's Terminal tab on screen: its stream of that terminal, open until the test ends.
@@ -193,6 +193,23 @@ test('a phone that leaves is heard at most 5 times a second, apart from the keys
   for (let i = 0; i < 6; i++) answers.push((await post(`${ORB}/size`, { leave: true })).status);
   assert.deepEqual(answers, [200, 200, 200, 200, 200, 429]);
   assert.equal((await post(`${ORB}/keys`, { d: 'a' })).status, 200, 'keys still go');
+});
+
+// Security review fix 2: a phone that went quiet loses the size within a ping of its lease running out.
+test('a phone that posts no size or keys for a minute lets go at the next ping, and the computer gets its own grid back', async t => {
+  let lease = 0;
+  const { ctx, sub, post, key, watch } = await setUp(t, { leaseNow: () => lease, pingMs: 40 });
+  await watch(ORB);
+  assert.equal((await post(`${ORB}/size`, PHONE)).status, 200);
+  await new Promise(r => setTimeout(r, 120));
+  assert.notEqual(ctx.termSize.holder(key), '', 'held while its lease runs');
+  lease += sizes.LEASE_MS + 1;
+  const until = Date.now() + 3000;
+  while (ctx.termSize.holder(key) !== '' && Date.now() < until) await new Promise(r => setTimeout(r, 20));
+  assert.equal(ctx.termSize.holder(key), '');
+  assert.deepEqual(sub.resizes.at(-1), [120, 40], 'the computer\'s own grid, exactly');
+  assert.equal((await post(`${ORB}/size`, PHONE)).status, 200, 'its stream still open: asking again takes it again');
+  assert.notEqual(ctx.termSize.holder(key), '');
 });
 
 test('without the terminal doors, or with no main orb, the routes say so', async t => {
