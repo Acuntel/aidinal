@@ -181,3 +181,29 @@ test('save writes the board whole, as one line of JSON, with the last 40 notes',
   assert.deepEqual(back.orbs, twoOrbs().orbs);
   assert.throws(() => board.save('', b), /file/);
 });
+
+test('a written picture or PDF becomes the orb\'s mock too, so the phone can open it', () => {
+  for (const name of ['shot.png', 'photo.jpg', 'photo.jpeg', 'art.webp', 'icon.svg', 'plan.pdf']) {
+    const file = path.join('D:', 'work', 'shop', name);
+    assert.equal(board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 5, e: 'post', tool: 'Write', files: [file] }).orbs.k1.mock, file, name);
+  }
+  const notes = path.join('D:', 'work', 'shop', 'notes.txt');
+  assert.equal(board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 5, e: 'post', tool: 'Write', files: [notes] }).orbs.k1.mock, undefined);
+});
+
+test('a Stop keeps the web links of its answer with the Stop\'s time, for the phone, newest 10 answers', () => {
+  const artifact = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
+  const before = twoOrbs();
+  const one = board.apply(before, 'k1', status('Shop'), { t: T + 5, e: 'stop', reply: `Here: http://www.claude.ai/public/artifacts/00000000-0000-4E8A-9B1C-2D3E4F5A6B7C, and https://example.com/a.\n\n**For the team**\n- Note.` });
+  assert.deepEqual(one.orbs.k1.answers, [{ at: T + 5, links: [artifact, 'https://example.com/a'] }]);
+  assert.equal(before.orbs.k1.answers, undefined, 'the board given is not changed');
+  const none = board.apply(one, 'k1', status('Shop'), { t: T + 6, e: 'stop', reply: 'No links this time.' });
+  assert.deepEqual(none.orbs.k1.answers, one.orbs.k1.answers, 'an answer without links keeps the ones before');
+  assert.equal(board.apply(twoOrbs(), 'k1', status('Shop'), { t: T + 6, e: 'stop', reply: 'None.' }).orbs.k1.answers, undefined, 'no field until there is a link');
+  let b = twoOrbs();
+  for (let i = 0; i < 12; i += 1) b = board.apply(b, 'k1', status('Shop'), { t: T + 10 + i, e: 'stop', reply: `See https://example.com/${i}` });
+  assert.equal(b.orbs.k1.answers.length, 10);
+  assert.equal(b.orbs.k1.answers[0].at, T + 12, 'the oldest go first');
+  const prompted = board.apply(b, 'k1', status('Shop'), { t: T + 30, e: 'prompt', task: 'More.' });
+  assert.equal(prompted.orbs.k1.answers.length, 10, 'a prompt keeps them');
+});

@@ -3,7 +3,13 @@
 // changed, Deny then Approve, Approve asleep for a moment after it first shows and only where the phone may approve
 // it), then the lines, each with what it is, its detail, a picker's options, a note when it is answered on the
 // computer, and only the buttons the phone has. See his orb and Open orb open that orb's sheet here (on Terminal for a
-// key wait) and send nothing. An open reply keeps its draft; a reword starts from the line's words.
+// key wait) and send nothing. An open reply keeps its draft; a reword starts from the line's words. An artifact line
+// (PT 6b) opens its claude.ai link in a new tab with no opener, which Safari hands to the Claude app when it is
+// installed, even while the computer is away, and Done clears it; a picture or a PDF mock opens as its own page in a new
+// tab (PT 6c), while a page mock opens in the sandboxed viewer as before. A new tab from the iPhone's home-screen app is
+// Safari's and does not carry the app's pairing cookie, so openFile asks for the file with the app's own cookie, takes
+// the keyed address it is sent on to (lib/phone-mock.js, which needs no cookie), and opens that in the tab it opened at
+// the tap.
 // needsHtml is pure: the same state and page give the same HTML, every word escaped and the words a model wrote put
 // through the copy rules. In a page this is window.AidinalPhoneNeeds; Node loads it with require, for tests.
 (function expose(root, build) {
@@ -25,6 +31,7 @@
   const WORDS = Object.freeze({
     needs: 'Needs you', none: 'Nothing needs you right now.',
     answer: 'Answer', yes: 'Yes', no: 'No', reword: 'Reword', dismiss: 'Dismiss', openMock: 'Open mock', send: 'Send', cancel: 'Cancel',
+    open: 'Open', done: 'Done', openPicture: 'Open picture', openPdf: 'Open PDF', fileClosed: 'This file could not be opened, so try again.',
     switchAccount: 'Switch account', wait: 'Wait', suggest: 'Suggest', goAhead: 'Go ahead anyway', openOrb: 'Open orb', seeFailed: 'See what failed',
     seeThat: 'See that orb', seeHis: 'See his orb',
     answerHint: 'Type or dictate your answer', rewordHint: 'Change the words, then send them', yourAnswer: 'Your answer', yourWords: 'Your words',
@@ -33,6 +40,14 @@
     unreachable: 'Covort cannot be reached right now.', error: 'Something went wrong in Covort. Try again.',
   });
   const CHECK = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // Opens in a page of its own: the arrow out of a box, as the computer's Needs you draws it.
+  const OUT = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3H3v10h10V9.5M9.5 3H13v3.5M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // An artifact link as the state gives it (lib/artifact-links.js): https on claude.ai or claude.site, letters only.
+  const ARTIFACT = /^https:\/\/(claude\.ai|claude\.site)\/[A-Za-z0-9/_-]{1,200}$/;
+  const FILE_WORDS = Object.freeze({ picture: 'openPicture', pdf: 'openPdf' });
+  const NEW_TAB = 'target="_blank" rel="noopener noreferrer" style="text-decoration:none"';
+  // The keyed address of a mock's file: its line, a key of 22 characters, the file's own name.
+  const KEYED = /^\/api\/phone\/mock\/([A-Za-z0-9_%-]{1,240})\/[A-Za-z0-9_-]{22}\/[^/?#]+$/;
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = v => (typeof v === 'string' ? v : '');
@@ -57,9 +72,27 @@
     }).join('');
   }
 
+  const linkOf = line => (ARTIFACT.test(str(line.link)) ? line.link : '');
+
+  // An artifact line's Open: its own link in a new tab, which needs no computer.
+  function linkHtml(line) {
+    const link = linkOf(line);
+    return link ? `<a class="btn primary" href="${esc(link)}" ${NEW_TAB}>${WORDS.open}${OUT}</a>` : '';
+  }
+
+  // A mock: a page opens in the sandboxed viewer (a sheet); a picture or a PDF as its own page in a new tab (openFile),
+  // which only a computer that answers can give, so while it is away the button waits.
+  function mockHtml(line) {
+    if (line.mock !== true) return '';
+    const words = Object.hasOwn(FILE_WORDS, str(line.mockKind)) ? WORDS[FILE_WORDS[line.mockKind]] : '';
+    if (!words) return button('mock', line, '', WORDS.openMock, false);
+    return `<button type="button" class="btn" data-act="mock-file" data-id="${esc(line.id)}" data-button="">${words}${OUT}</button>`;
+  }
+
   function buttonsHtml(line, off, orbs) {
     const b = list(line.buttons);
     const all = [
+      linkHtml(line),
       opensHtml(line, orbs),
       b.includes('answer') ? button('open', line, 'answer', WORDS.answer, true) : '',
       b.includes('yes') ? button('send', line, 'yes', WORDS.yes, true, CHECK) : '',
@@ -69,8 +102,8 @@
       b.includes('suggest') ? button('send', line, 'suggest', WORDS.suggest, false) : '',
       b.includes('wait') ? button('send', line, 'wait', WORDS.wait, false) : '',
       b.includes('reword') ? button('open', line, 'reword', WORDS.reword, false) : '',
-      line.mock === true ? button('mock', line, '', WORDS.openMock, false) : '',
-      b.includes('dismiss') ? button('send', line, 'dismiss', WORDS.dismiss, false) : '',
+      mockHtml(line),
+      b.includes('dismiss') ? button('send', line, 'dismiss', line.kind === 'artifact' ? WORDS.done : WORDS.dismiss, false) : '',
     ].filter(Boolean);
     if (!all.length) return '';
     const html = all.join('');
@@ -107,6 +140,7 @@
     return `<li class="line" data-id="${esc(line.id)}"><p class="line-head${tone}" style="--c:${colorOf(line.color)}"><i class="dot" aria-hidden="true"></i>`
       + `<b>${esc(plain(line.title))}</b></p><p class="line-text">${esc(plain(line.text))}</p>`
       + (str(line.detail) ? `<p class="line-detail">${esc(plain(line.detail))}</p>` : '')
+      + (linkOf(line) ? `<p class="line-detail">It opens on ${esc(linkOf(line).split('/')[2])}.</p>` : '')
       + (options.length ? `<ol class="opts">${options.map(o => `<li>${esc(plain(o))}</li>`).join('')}</ol>` : '')
       + (str(line.note) ? `<p class="line-note">${esc(line.note)}</p>` : '')
       + (str(errors[line.id]) ? `<p class="bad" role="alert">${esc(errors[line.id])}</p>` : '')
@@ -202,5 +236,42 @@
     page.load();
   }
 
-  return Object.freeze({ needsHtml, lineHtml, askHtml, press, answerAsk, WORDS, CHECK });
+  // The keyed address the mock's start sent the ask on to, on this page's own origin and for this line, or ''.
+  function keyedOf(win, id, res) {
+    let u = null;
+    try { u = new URL(str(res && res.url)); } catch { return ''; }
+    const m = KEYED.exec(u.pathname);
+    return m && u.origin === str(win.location && win.location.origin) && m[1] === encodeURIComponent(id) ? u.href : '';
+  }
+
+  /**
+   * Open picture or Open PDF: a tab opens at the tap (so no blocker stops it), the page asks for the file with its own
+   * cookie and is sent on to its keyed address, which needs none, and the tab goes there with no way back to this page.
+   * The file is not downloaded here. A start that sends nowhere keyed, or a failed ask, closes the tab and says so.
+   * @param {{win: Window, ui: object, setUi: Function}} page
+   * @param {string} id the line's id
+   * @returns {Promise<void>}
+   */
+  async function openFile(page, id) {
+    const win = page.win;
+    const tab = win.open('about:blank', '_blank');
+    const ctrl = typeof win.AbortController === 'function' ? new win.AbortController() : null;
+    let res = null;
+    try {
+      res = await win.fetch(`/api/phone/mock/${encodeURIComponent(id)}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'follow', ...(ctrl ? { signal: ctrl.signal } : {}) });
+    } catch { res = null; }
+    if (ctrl) ctrl.abort();
+    const keyed = res && res.ok ? keyedOf(win, id, res) : '';
+    if (!keyed) {
+      if (tab) tab.close();
+      page.setUi(withLine(page.ui, id, { error: res ? WORDS.fileClosed : WORDS.unreachable }));
+      return;
+    }
+    page.setUi(withLine(page.ui, id, {}));
+    if (!tab) { win.open(keyed, '_blank', 'noopener,noreferrer'); return; }
+    try { tab.opener = null; } catch { /* a tab that will not let go of its opener still opens the file */ }
+    tab.location.replace(keyed);
+  }
+
+  return Object.freeze({ needsHtml, lineHtml, askHtml, press, answerAsk, openFile, WORDS, CHECK });
 }));

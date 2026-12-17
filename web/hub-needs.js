@@ -4,7 +4,8 @@
 // meant for something else never lands on it (as the guard's window and the phone do). Also the count on the Needs you
 // tab (orange above 0, muted at 0, one pulse when a line arrives) and the Live bar's words while the main orb drives
 // the screen. lineHtml, listHtml, countOf and liveView are pure, so tests run them under Node; createNeeds keeps the
-// list in the page and sends each press through hub.act. In a page this is window.AidinalHubNeeds.
+// list in the page and sends each press through hub.act, but an artifact line's Open, which goes through the link door
+// (link.open: checked, then shell.openExternal) with the line's own link. In a page this is window.AidinalHubNeeds.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -68,7 +69,7 @@
     const options = list(l.options);
     const opts = options.length ? `<ul class="opts" aria-label="Its choices, which you pick in the orb">${options.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
     const btns = list(l.buttons).filter(isObj).map(b => `<button type="button" class="btn${go.has(b.id) ? ' go' : ''}" data-b="${esc(b.id)}" data-words="${b.words ? 1 : ''}"`
-      + `${o && o.asleep && b.id === 'approve' ? ' disabled' : ''}>${esc(b.label)}${b.id === 'open-mock' ? LINK_ICON : ''}</button>`).join('');
+      + `${o && o.asleep && b.id === 'approve' ? ' disabled' : ''}>${esc(b.label)}${b.id === 'open-mock' || b.id === 'open-link' ? LINK_ICON : ''}</button>`).join('');
     const dot = l.color ? ` style="background:${esc(l.color)}"` : '';
     const nameStyle = l.from && l.color ? ` style="color:${esc(l.color)}"` : '';
     return `<li class="line k-${esc(l.kind)}" data-id="${esc(l.id)}" title="${esc(l.text)}"><i class="dot"${dot}></i><div class="words"><b class="name"${nameStyle}>${esc(l.name)}</b>`
@@ -170,6 +171,13 @@
       if (focus) box.focus();
       edges(); changed();
     }
+    // An artifact line's page opens on this computer through the link door, which checks the link again.
+    async function openLink(id) {
+      const line = list(H && H.needs).find(l => isObj(l) && l.id === id);
+      if (!line || !str(line.link)) return;
+      const r = await d.call('link.open', { uri: line.link });
+      if (r && r.error) d.tell(r.error, true);
+    }
     async function press(id, button, words) {
       const r = await d.call('hub.act', { id, button, ...(words !== undefined ? { words } : {}) });
       if (r && r.ok) { if (open && open.id === id) open = null; d.tell(''); } else d.tell((r && (r.why || r.error)) || WORDS.failed, true);
@@ -178,7 +186,8 @@
     el.addEventListener('click', e => {
       const b = e.target.closest('button[data-b]'), li = e.target.closest('.line');
       if (!b || !li) return;
-      if (b.dataset.words) openReply(li.dataset.id, b.dataset.b); else press(li.dataset.id, b.dataset.b);
+      if (b.dataset.b === 'open-link') openLink(li.dataset.id);
+      else if (b.dataset.words) openReply(li.dataset.id, b.dataset.b); else press(li.dataset.id, b.dataset.b);
     });
     el.addEventListener('scroll', edges, { passive: true });
     // Coming to the front puts Approve to sleep again for its moment.
