@@ -4,7 +4,9 @@
 // orb's starts with its Earlier messages, and its answers stay whole. While the orb works, the slot for the small
 // jiggling drop (web/phone-main.js createDrop) sits at the foot of Plain beside the step it is on; no word says it
 // works. Terminal is a slot the page puts the live terminal in (web/phone-term.js). Under either tab the message box
-// texts that orb. A teammate's orb shows Plain only, its feed made from its public view, never their words, and has no
+// texts that orb, and what is sent shows in its Plain at once, marked while it is on its way, with the drop under it,
+// until its real line comes in the feed; one that failed keeps its words and offers to go again (PT decision 4:
+// pendingLine, settlePending). A teammate's orb shows Plain only, its feed made from its public view, never their words, and has no
 // box. The tabs and panels take a scope, so the home's main orb (web/phone-main.js) draws the same ones. sheetHtml is
 // pure; createFeedLoader runs in a page: it asks the feed route for the open feed, then every 3 s while the page is
 // seen, with the ETag it got, so an unchanged feed costs a 304. The remote's own sheets (settings, new, helpers) have
@@ -46,7 +48,14 @@
     keysWait: 'This orb is waiting for a key on the computer, so press it there.', pickWait: 'This orb is waiting for a choice in a menu, so pick it on the computer.',
     mainKeys: 'The main orb is waiting for a key on the computer, so press it there.', mainPick: 'The main orb is waiting for a choice in a menu, so pick it on the computer.',
     mainAuth: 'The main orb needs you to sign in again on the computer.', keptMain: 'Your message goes in once the main orb starts.',
+    notSent: 'Not sent. Tap to try again.', shell: 'Words that start with ! run as a shell command, so type them in the Terminal.',
   });
+  const PENDING_MOST = 20;          // lines on their way a page holds at most
+  const PENDING_STATES = Object.freeze(['sending', 'sent', 'failed']);
+  const MATCH_MIN = 24;             // a feed's line cut short matches what was sent by its start, from this many characters
+  const SENT_KEEP_MS = 2 * 60 * 1000;   // a line the computer took shows this long at most while its real line has not come
+  const SHELL_LINE = /^\s*!/, SLASH_LINE = /^\s*\//;
+  const CID = /^[A-Za-z0-9_-]{8,64}$/;   // a message's id, as the say route takes it (lib/phone-server.js SAY_ID)
   const SEND_ICON = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -117,26 +126,129 @@
   const dropRowHtml = (key, color, now, said) => `<div class="fd-now"><span class="drop-slot" data-drop-slot="${esc(key)}" data-color="${colorOf(color)}" role="img" `
     + `aria-label="${esc(said)}"></span><span class="fd-doing">${esc(now ? now.words : '')}</span></div>`;
 
+  // ---------- a message on its way (PT decision 4) ----------
+
   /**
-   * An orb's Plain: its feed and, while it works on an open turn, the drop's slot at its foot beside the step it is on
-   * (that step is not drawn twice). The main orb's is drawn whole: its answers in full with their links, who sent each
-   * message, and Earlier first.
+   * Which of Claude Code's own commands words are: 'shell' (!, never sent from a phone's box), 'slash' (it runs, and
+   * Terminal shows its answer) or '' for words for the model.
+   * @param {unknown} text
+   * @returns {''|'shell'|'slash'}
+   */
+  const commandOf = text => (SHELL_LINE.test(str(text)) ? 'shell' : SLASH_LINE.test(str(text)) ? 'slash' : '');
+
+  /**
+   * A message's line, the moment it is sent: its words, the orb it goes to, the box it came from, the ids of the "you"
+   * lines its Plain showed then, so an older line with the same words is never taken for it, and the id it goes to the
+   * computer with (cid, a short safe token or ''), the same on Try again, so the computer types it once.
+   * @param {{id: string, key: string, text: string, box: 'say'|'tell', seen?: string[], cid?: string}} o
+   * @returns {{id: string, key: string, text: string, box: string, slash: boolean, seen: string[], cid: string, state: 'sending'}}
+   */
+  function pendingLine(o) {
+    const x = isObj(o) ? o : {};
+    const text = str(x.text).trim();
+    return { id: str(x.id), key: str(x.key), text, box: x.box === 'tell' ? 'tell' : 'say', slash: commandOf(text) === 'slash',
+      seen: list(x.seen).filter(id => typeof id === 'string'), cid: CID.test(str(x.cid)) ? x.cid : '', state: 'sending' };
+  }
+  const isPending = l => isObj(l) && str(l.id) !== '' && str(l.text) !== '' && PENDING_STATES.includes(l.state);
+
+  /** The lines with one more at the end, the oldest let go past PENDING_MOST. @param {object[]} lines @param {object} one @returns {object[]} */
+  const addPending = (lines, one) => [...list(lines).filter(isPending), one].slice(-PENDING_MOST);
+  /**
+   * The lines with one in another state ('sending', 'sent' or 'failed'); a line marked sent keeps when (at, ms).
+   * @param {object[]} lines @param {string} id @param {string} state @param {number} [at] @returns {object[]}
+   */
+  const markPending = (lines, id, state, at) => list(lines).map(l => (isObj(l) && l.id === id && PENDING_STATES.includes(state)
+    ? { ...l, state, ...(state === 'sent' && Number.isFinite(at) ? { sentAt: at } : {}) } : l));
+  /** The lines without one. @param {object[]} lines @param {string} id @returns {object[]} */
+  const dropPending = (lines, id) => list(lines).filter(l => !(isObj(l) && l.id === id));
+
+  // Words as a feed's line and a sent message are compared: one line, lower case. A feed's line cut short (it ends in an
+  // ellipsis) matches by its start.
+  const CUT = /(?:\.\.\.|\u2026)$/;
+  const wordsKey = t => str(t).replace(/\s+/g, ' ').trim().toLowerCase();
+  function sameWords(shown, sent) {
+    const a = wordsKey(shown), b = wordsKey(sent);
+    if (a === '' || a === b) return a !== '';
+    const head = a.replace(CUT, '').trimEnd();
+    return CUT.test(a) && head.length >= MATCH_MIN && b.startsWith(head);
+  }
+
+  /**
+   * The items an orb's Plain shows now: the main orb's feed from its route (the state's chat until it answers), or
+   * your own orb's from its route (the state's newest part until it answers).
+   * @param {object|null} s the state
+   * @param {object} u what the page holds
+   * @param {string} key the orb's id, or main
+   * @returns {object[]}
+   */
+  function shownItems(s, u, key) {
+    const ui = isObj(u) ? u : {};
+    if (key === MAIN) {
+      const feed = isObj(ui.mainFeed) && ui.mainFeed.key === MAIN ? ui.mainFeed : routed(ui, MAIN);
+      return feed ? list(feed.items) : chatItems(isObj(s) ? s.chat : []);
+    }
+    const feed = routed(ui, key);
+    if (feed) return list(feed.items);
+    const orb = isObj(s) ? list(s.orbs).find(x => isObj(x) && x.id === key && x.own === true) : null;
+    return orb ? list(orb.feed) : [];
+  }
+
+  /** The ids of the "you" lines an orb's Plain shows now. @param {object|null} s @param {object} u @param {string} key @returns {string[]} */
+  const youIdsOf = (s, u, key) => shownItems(s, u, key).filter(i => isObj(i) && i.k === 'you' && typeof i.id === 'string').map(i => i.id);
+
+  /**
+   * The lines still on their way: each one whose real "you" item now shows in its orb's Plain (a new one, with its
+   * words) is gone, one item for one line, the oldest first, so nothing shows twice. A line the computer took more than
+   * SENT_KEEP_MS before now is gone too, so a line whose feed item never matches does not stay with its drop.
+   * @param {object|null} s the state
+   * @param {{pending?: object[]}} u what the page holds
+   * @param {number} [now] ms, on the clock sentAt was taken on; without it nothing expires
+   * @returns {object[]}
+   */
+  function settlePending(s, u, now) {
+    const expired = l => l.state === 'sent' && Number.isFinite(now) && Number.isFinite(l.sentAt) && now - l.sentAt > SENT_KEEP_MS;
+    const lines = list(isObj(u) ? u.pending : []).filter(l => isPending(l) && !expired(l));
+    const used = new Set();
+    return lines.filter(l => {
+      const real = shownItems(s, u, l.key).find(i => isObj(i) && i.k === 'you' && !l.seen.includes(i.id) && !used.has(`${l.key}|${i.id}`) && sameWords(i.text, l.text));
+      if (real) used.add(`${l.key}|${real.id}`);
+      return !real;
+    });
+  }
+
+  // A line on its way, marked while it goes; one that failed keeps its words and offers to go again.
+  function pendingHtml(lines, whole) {
+    const who = whole ? `<span class="fd-who">${esc(feedPage.WORDS.phone)}</span>` : '';
+    return list(lines).filter(isPending).map(l => (l.state === 'failed'
+      ? `<div class="fd-pending is-failed" data-pending="${esc(l.id)}"><p class="fd-you">${who}${esc(l.text)}</p>`
+        + `<button type="button" class="fd-retry" data-act="resend" data-pending="${esc(l.id)}">${WORDS.notSent}</button></div>`
+      : `<p class="fd-you fd-pending${l.state === 'sending' ? ' is-sending' : ''}" data-pending="${esc(l.id)}">${who}${esc(l.text)}</p>`)).join('');
+  }
+  const pendingFor = (u, key) => list(isObj(u) ? u.pending : []).filter(l => isPending(l) && l.key === key);
+
+  /**
+   * An orb's Plain: its feed, then the lines on their way to it, and, while it works on an open turn or a line is on
+   * its way, the drop's slot at its foot beside the step it is on (that step is not drawn twice). The main orb's is
+   * drawn whole: its answers in full with their links, who sent each message, and Earlier first.
    * @param {{key: string, items: object[], earlier?: object[], whole?: boolean, mine?: boolean, working?: boolean,
-   *   turns?: boolean, color?: string, scope?: string, cls?: string, tabbed?: boolean}} o turns: false for a feed made
-   *   from a public view, which has no turns; tabbed: false for a teammate's, which has no tabs
+   *   turns?: boolean, color?: string, scope?: string, cls?: string, tabbed?: boolean, pending?: object[]}} o turns:
+   *   false for a feed made from a public view, which has no turns; tabbed: false for a teammate's, which has no tabs;
+   *   pending: the lines on their way to this orb
    * @returns {string}
    */
   function plainHtml(o) {
     const x = isObj(o) ? o : {};
-    const items = list(x.items);
+    const items = list(x.items), lines = list(x.pending).filter(isPending);
+    const going = lines.some(l => l.state !== 'failed');
     const working = x.working === true && (x.turns === false || feedPage.turnOpen(items));
-    const now = working ? feedPage.nowOf(items) : null;
-    const feed = feedPage.render({ items, mine: x.mine !== false, empty: WORDS.feedEmpty, whole: x.whole === true, earlier: x.whole === true ? list(x.earlier) : [], skip: now ? now.id : '' });
+    const now = working && !going ? feedPage.nowOf(items) : null;
+    const feed = feedPage.render({ items, mine: x.mine !== false, empty: lines.length ? '' : WORDS.feedEmpty, whole: x.whole === true,
+      earlier: x.whole === true ? list(x.earlier) : [], skip: now ? now.id : '' });
     const said = str(x.key) === MAIN ? WORDS.mainWorking : WORDS.working;
-    const foot = working ? dropRowHtml(str(x.key), x.color, now, said) : '';
+    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '');
     const at = scopeOf(x.scope), cls = `plain${x.cls ? ` ${esc(x.cls)}` : ''}`;
-    if (x.tabbed === false) return `<div class="${cls}">${feed}${foot}</div>`;
-    return `<div class="${cls}" id="${at}-panel" role="tabpanel" aria-labelledby="${at}-tab-plain" tabindex="0">${feed}${foot}</div>`;
+    if (x.tabbed === false) return `<div class="${cls}">${body}</div>`;
+    return `<div class="${cls}" id="${at}-panel" role="tabpanel" aria-labelledby="${at}-tab-plain" tabindex="0">${body}</div>`;
   }
 
   /**
@@ -183,7 +295,7 @@
       return meta + plainHtml({ key: orb.id, items: feedPage.fromStatus(orb), mine: false, working, turns: false, color: glassOf(orb), tabbed: false });
     }
     const view = viewOf(s, sh), feed = routed(u, orb.id);
-    const panel = view.tab === 'term' ? termHtml(orb.id) : plainHtml({ key: orb.id, items: feed ? feed.items : list(orb.feed), working, color: glassOf(orb) });
+    const panel = view.tab === 'term' ? termHtml(orb.id) : plainHtml({ key: orb.id, items: feed ? feed.items : list(orb.feed), working, color: glassOf(orb), pending: pendingFor(u, orb.id) });
     return meta + tabsHtml(view.tab) + panel + tellHtml(orb.id, orb.name, waitsOf(orb), u, live);
   }
 
@@ -207,7 +319,7 @@
   function mainPlainHtml(s, u, o = {}) {
     const feed = isObj(u.mainFeed) && u.mainFeed.key === MAIN ? u.mainFeed : routed(u, MAIN);
     return plainHtml({ key: MAIN, items: feed ? feed.items : chatItems(s.chat), earlier: feed ? feed.earlier : [], whole: true, working: s.busy === true,
-      color: MAIN_COLOR, scope: o.scope, cls: o.cls });
+      color: MAIN_COLOR, scope: o.scope, cls: o.cls, pending: pendingFor(u, MAIN) });
   }
 
   function mainSheet(s, sh, u, live) {
@@ -308,5 +420,6 @@
   }
 
   return Object.freeze({ sheetHtml, frameHtml, viewOf, feedUrl, createFeedLoader, tabsHtml, termHtml, plainHtml, mainPlainHtml, chatItems, mainWaits, mainRuns, esc,
-    WORDS, MAIN, MAIN_COLOR, FEED_MS, REMOTE_KINDS });
+    commandOf, pendingLine, addPending, markPending, dropPending, settlePending, youIdsOf, WORDS, MAIN, MAIN_COLOR, FEED_MS, REMOTE_KINDS, PENDING_MOST,
+    SENT_KEEP_MS });
 }));

@@ -20,8 +20,9 @@
 //                      the main orb runs only Claude models (MS, 2026-12-16). Every view shows the chip.
 //   hub-small-workspace.png the smallest main orb in a workspace: the chip gives up its word before Everyone or Only
 //                      mine would wrap
-// After a picture, a message sent from Needs you goes in and Plain shows; a slash command from Plain is typed into
-// Claude Code's prompt in Terminal; neither tab switch resizes the terminal.
+// After a picture, a message sent from Needs you goes in and Plain shows; a slash command from Plain goes in at once,
+// with Enter, and Terminal shows its answer (PT decision 5); neither tab switch resizes the terminal.
+//   hub-slash.png     Terminal, shown by itself after /compact was sent from Plain
 //   picker.png        the picker after a click on a local model that is not on this computer: it asks first
 // Each view checks the picture itself: the edge's pixels orange, the glow's orange past the glass, the face dark inside
 // it; the tab shown and the panes hidden by visibility; nothing wider than its room or outside the face. The page gets
@@ -68,7 +69,8 @@ const TERM = Object.freeze({ running: true, ready: true, startedAt: NOW - 600000
 const COMMAND_REFUSED = require('../../../lib/main-session.js').SAY.command;
 const REFUSED = 'The start check found a problem, so no orb starts. Open Settings to see it.';
 const NEVER_RAN = Object.freeze({ running: false, ready: false, startedAt: 0, ended: 0, pending: 1 });
-const TYPED_IN = 'Your words are typed in. Press Enter there to send them.';
+// What Claude Code draws after /compact runs: the command at its prompt and its answer (made up, as the replay is).
+const SLASH_PIECE = '\r\n\x1b[38;5;246m> /compact\x1b[0m\r\n\x1b[2m  Compacted the conversation. It keeps the open estimate.\x1b[0m\r\n';
 
 function stateOf({ space = 'personal', view = 'mine', lines, busy = false, driving = false, tab = 'needs', waiting = '', me = 'sam', term = TERM }) {
   const needs = lines.map((l, i) => lineOf(l, i, me));
@@ -103,9 +105,12 @@ function shellScript(spec) {
   const doors = { 'hub.state': spec.state, 'hub.feed': spec.feed || { v: 1, items: [], earlier: [] }, 'hub.term.replay': spec.replay || SAMPLE.REPLAY, 'hub.term.start': spec.start || { ok: true },
     'hub.say': { ok: true, id: 9, queued: true }, 'hub.models': MODELS.menuFor({ main: true }), 'hub.switchModel': MODELS.SAYS.typed, 'shortcuts.get': { timings: {}, shortcuts: HT.DEFAULT_KEYS.shortcuts, engine: { talkKey: 'LeftAlt', askKey: '' } } };
   const json = JSON.stringify(doors).replace(/</g, '\\u003c');
-  // hub.say refuses a slash or ! command as lib/main-session.js does, so the page's own path to Terminal is what shows.
+  // hub.say refuses a ! command as lib/main-session.js does, and takes a slash command at once, as a running Claude Code
+  // does (PT decision 5).
   return `(() => { const doors = ${json}; const listeners = {}, calls = [];
-    const command = (name, p) => name === 'hub.say' && /^\\s*[/!]/.test(String((p || {}).text || '')) ? { ok: false, error: ${JSON.stringify(COMMAND_REFUSED)} } : null;
+    const text = p => String((p || {}).text || '');
+    const command = (name, p) => (name !== 'hub.say' ? null : /^\\s*!/.test(text(p)) ? { ok: false, error: ${JSON.stringify(COMMAND_REFUSED)} }
+      : /^\\s*\\//.test(text(p)) ? { ok: true, id: 10, queued: false } : null);
     window.__hub = { calls, emit(name, payload) { (listeners[name] || []).forEach(cb => cb(payload)); } };
     window.aidinal = {
       call: (name, payload) => { calls.push([name, payload]); return Promise.resolve(command(name, payload) || (Object.prototype.hasOwnProperty.call(doors, name) ? doors[name] : { ok: true })); },
@@ -272,8 +277,9 @@ const sayCalls = "window.__hub.calls.filter(c => c[0] === 'hub.say' || c[0] === 
 const typedCalls = "window.__hub.calls.filter(c => c[0] === 'hub.term.write').map(c => c[1].data).join('')";
 const resizesSent = "window.__hub.calls.filter(c => c[0] === 'hub.term.resize').map(c => c[1])";
 // After the picture: a message from the shown box. From Needs you it goes in (held until Claude Code has started, as the
-// stand-in answers) and Plain shows; from Plain a slash command is typed into Claude Code's prompt in Terminal with no
-// Enter, never sent as a message. Each pick of a tab is kept (hub.tab).
+// stand-in answers) and Plain shows; from Plain a slash command goes in at once as a message, with Enter, as if typed in
+// Terminal, and Terminal shows, where its picker or panel answers (hub-slash.png); the page types nothing into Claude
+// Code itself. Each pick of a tab is kept (hub.tab).
 async function sendFrom(kit, page, spec) {
   const slash = spec.send !== 'needs';
   const [sel, words, tab] = slash ? ['#box', '/compact', 'terminal'] : ['#nbox', 'Check the estimates.', 'plain'];
@@ -284,12 +290,22 @@ async function sendFrom(kit, page, spec) {
   const sent = await page.js(sayCalls), say = await page.js("document.querySelector('#say').textContent"), typed = await page.js(typedCalls);
   const resized = (await page.js(resizesSent)).slice(sizes.length);
   if (resized.length) kit.fail(`${spec.file}: switching to ${tab} resized the terminal ${JSON.stringify(resized)}; it keeps one size on every tab.`);
-  const want = JSON.stringify(slash ? [['hub.tab', { tab }]] : [['hub.say', { text: words }], ['hub.tab', { tab }]]);
+  const want = JSON.stringify([['hub.say', { text: words }], ['hub.tab', { tab }]]);
   if (JSON.stringify(sent) !== want) kit.fail(`${spec.file}: Enter in ${sel} sent ${JSON.stringify(sent)}, not ${want}.`);
-  if (slash && typed !== `${words} `) kit.fail(`${spec.file}: the slash command typed ${JSON.stringify(typed)} into Claude Code, not ${JSON.stringify(`${words} `)}.`);
-  const said = slash ? TYPED_IN : HT.WORDS.notYet;
+  if (typed !== '') kit.fail(`${spec.file}: Enter in ${sel} typed ${JSON.stringify(typed)} into Claude Code itself; the main orb types it, with Enter.`);
+  const said = slash ? '' : HT.WORDS.notYet;
   if (say !== said) kit.fail(`${spec.file}: after Enter in ${sel} the page says ${JSON.stringify(say)}, not ${JSON.stringify(said)}.`);
-  return { sent, say, typed, resized };
+  return slash ? { sent, say, typed, resized, slash: await slashShot(kit, page) } : { sent, say, typed, resized };
+}
+
+// Terminal after /compact ran: what Claude Code draws (the command at its prompt and its answer), with the keys there.
+async function slashShot(kit, page) {
+  await page.js(`window.__hub.emit('hub.term', { d: ${JSON.stringify(SLASH_PIECE)} }); true`);
+  await page.until("document.querySelector('.xterm-rows').textContent.includes('Compacted the conversation')");
+  const shot = await page.shot('hub-slash.png');
+  const shown = await page.js("[(document.querySelector('#tabs [aria-selected=\"true\"]') || {}).dataset.tab, document.activeElement && document.activeElement.closest('#pTerm') ? 'terminal' : 'elsewhere']");
+  if (JSON.stringify(shown) !== '["terminal","terminal"]') kit.fail(`hub-slash.png: after /compact the page shows ${JSON.stringify(shown)}, not Terminal with the keys there.`);
+  return { file: path.basename(shot.file), shown };
 }
 
 async function shoot(kit, spec) {

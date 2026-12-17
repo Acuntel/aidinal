@@ -383,19 +383,19 @@ async function sendWords(text) {
   tell((r && r.error) || 'The main orb did not take that.', true);
   return false;
 }
-// Needs you's box: Enter sends, then Plain shows what it does with it.
+// Needs you's box: Enter sends, then Plain shows what it does with it (Terminal, for a slash command's answer).
 async function sendNeeds() {
   const box = $('#nbox'), text = box.value;
   if (!text.trim()) return;
-  if (await sendWords(text)) { box.value = ''; setTab({ set: 'plain' }); }
+  if (await sendWords(text)) { box.value = ''; setTab({ set: HT.commandOf(text) === 'slash' ? 'terminal' : 'plain' }); }
 }
-// Plain's box: Enter sends and Shift with Enter starts a new line.
+// Plain's box: Enter sends, Shift with Enter starts a new line; a slash command runs, then Terminal shows its answer.
 async function sendPlain() {
-  const box = $('#box'), text = box.value;
-  if (!text.trim() || !(HT.isCommand(text) ? toTerminal(text) : await sendWords(text))) return;
-  box.value = ''; fitBox();
+  const box = $('#box'), text = box.value, how = HT.commandOf(text);
+  if (!text.trim() || !(how === 'shell' ? toTerminal(text) : await sendWords(text))) return;
+  box.value = ''; fitBox(); if (how === 'slash') setTab({ set: 'terminal' }, true);
 }
-// A slash or ! command is Claude Code's own: typed into its prompt in Terminal with no Enter, for you to run there.
+// A ! command runs Claude Code's shell: typed into its prompt in Terminal with no Enter, for you to run there.
 function toTerminal(text) {
   const no = HT.holdWords(H) || (termView.type(text) ? '' : HT.WORDS.notRunning);
   setTab({ set: 'terminal' }, true); tell(no || LANDED.term, Boolean(no));

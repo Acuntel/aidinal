@@ -167,6 +167,13 @@ test('a suggestion is plain words only: no code, no key, at most 600 characters,
   assert.equal(suggest.makeSuggestion({ from: 'sam', to: 'sam', orb: R.ORB.brady, orbName: 'Romo', text: 'Fine words.', now: T0 }).ok, false, 'not to yourself');
 });
 
+test('your own Plain box may run a slash command but never a shell command; a teammate\'s words may run neither (PT decision 5)', () => {
+  const words = ['Lead with the money.', '/clear', '  /model opus', ' !ls', '!git status', 'Use a/b.', '', '   ', null, 7];
+  assert.deepEqual(words.map(suggest.commandOf), ['', 'slash', 'slash', 'shell', 'shell', '', '', '', '', '']);
+  assert.deepEqual(words.map(suggest.isSayable), [true, true, true, false, false, true, false, false, false, false]);
+  assert.deepEqual(words.map(suggest.isTypable), [true, false, false, false, false, true, false, false, false, false], 'a suggestion still holds no command of either kind');
+});
+
 // Hidden characters, built from code points so this file holds none: the tag block spelling words, zero-width and
 // format characters, a run of variation selectors, private use, a byte order mark and an Arabic letter mark.
 const cp = (...codes) => String.fromCodePoint(...codes);

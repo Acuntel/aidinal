@@ -8,9 +8,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const asks = require('../lib/asks');
 const remote = require('../lib/phone-remote');
+const phoneServer = require('../lib/phone-server');
 const { phoneCtx, addOrb, addTeammates, standInHub, ask, startServer, pairPhone, listenEvents, sats } = require('./fixtures/phone/stand-ins');
 
-const COMMAND = 'Words that start with ! or / run as a command, so type them on the computer.';
+const SHELL = 'Words that start with ! run as a shell command, so type them in the Terminal.';
 const SEND_BOX = "Send-MailMessage -To 'pat@example.com' -Subject 'Weekly report' -Body 'Four jobs closed this week.'";
 
 function askFields(over = {}) {
@@ -159,7 +160,7 @@ test('a message waits when the orb\'s Claude Code is not ready yet, and is refus
   assert.deepEqual([r.status, r.json.error], [404, 'That orb is not open any more.']);
 });
 
-test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, and commands stay on the computer', async t => {
+test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, and a shell command stays in the Terminal', async t => {
   const { ctx, calls } = remoteCtx(t);
   const { post } = await paired(t, ctx);
   const refused = async (body, status, error) => {
@@ -167,15 +168,95 @@ test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, a
     assert.deepEqual([r.status, r.json.error], [status, error], JSON.stringify(body));
   };
   await refused({ text: 'Stop that.', to: 'bradypc1_room_scan' }, 404, 'That orb is not open any more.');
+  await refused({ text: '/clear', to: 'bradypc1_room_scan' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Stop that.', to: 'nowhere_orb' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Stop that.', to: '../../config' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Yes.', to: 'pc1_orb_keys' }, 409, 'This orb is waiting for a key on the computer, so press it there.');
   await refused({ text: 'Keep it', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it on the computer.');
-  await refused({ text: '!rm -rf build', to: 'pc1_orb_estimates' }, 400, COMMAND);
-  await refused({ text: '/clear', to: 'pc1_orb_estimates' }, 400, COMMAND);
+  await refused({ text: '!rm -rf build', to: 'pc1_orb_estimates' }, 400, SHELL);
+  await refused({ text: '  !ls', to: 'pc1_orb_estimates' }, 400, SHELL);
+  await refused({ text: '/model', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it on the computer.');
   await refused({ text: `two${String.fromCharCode(27)}[201~ lines`, to: 'pc1_orb_estimates' }, 400, 'This message holds a control or hidden character, so it was not sent.');
   await refused({ text: '', to: 'pc1_orb_estimates' }, 400, 'Type a message first.');
   assert.deepEqual(calls, [], 'nothing was typed');
+});
+
+test('a slash command to one of your orbs is typed into it as one paste with Enter, as if typed in its terminal (PT decision 5)', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const r = await post('/api/phone/say', { text: '  /compact keep the price book notes', to: 'pc1_orb_estimates' });
+  assert.deepEqual([r.status, r.json], [200, { ok: true, queued: false }]);
+  assert.deepEqual(calls, [{ orb: 'pc1_orb_estimates', words: `${remote.PASTE_START}/compact keep the price book notes${remote.PASTE_END}`, enter: true }]);
+  assert.equal(ctx.hub.calls.length, 0, 'the main orb was not told');
+});
+
+// ---------- the same message twice: a phone that gave up and tapped Try again ----------
+
+const ID_ONE = '3f2b8c1e-9a4d-4e7b-8f10-2c6d5e4a1b90';
+const ID_TWO = '7a1c2d3e-4b5f-4a6b-9c7d-8e9f0a1b2c3d';
+
+test('a message sent again with the id it went with is typed once and answered as the first time, to your orb and to the main orb', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const own = { text: 'Use the second price column.', to: 'pc1_orb_estimates', id: ID_ONE };
+  const first = await post('/api/phone/say', own);
+  const again = await post('/api/phone/say', own);
+  assert.deepEqual([first.status, first.json], [200, { ok: true, queued: false }]);
+  assert.deepEqual([again.status, again.json], [first.status, first.json], 'the same success, so the phone shows it went');
+  assert.equal(calls.length, 1, 'typed once');
+  const main = { text: '/compact', id: ID_TWO };
+  const m1 = await post('/api/phone/say', main);
+  const m2 = await post('/api/phone/say', main);
+  assert.deepEqual([m2.status, m2.json], [m1.status, m1.json]);
+  assert.equal(ctx.hub.calls.length, 1, 'the main orb took it once');
+  assert.equal((await post('/api/phone/say', { ...own, id: ID_TWO })).status, 200, 'an id the main orb\'s message used is its own: another message with it to an orb is typed');
+  assert.equal(calls.length, 2);
+  await post('/api/phone/say', { ...own, id: '0c0c0c0c-1d1d-4e4e-8f8f-a0a0a0a0a0a0' });
+  assert.equal(calls.length, 3, 'a fresh id is a new message');
+});
+
+test('a message with a bad or missing id is still typed, each time, as a new message', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const bad = [undefined, '', 'short', '../../config', 'has a space in it', 'x'.repeat(65), 'tab\tinside-the-id', 42, null, { id: 'x' }];
+  for (const id of bad) {
+    for (let i = 0; i < 2; i += 1) {
+      const r = await post('/api/phone/say', { text: 'Go on.', to: 'pc1_orb_estimates', ...(id === undefined ? {} : { id }) });
+      assert.equal(r.status, 200, JSON.stringify(id));
+    }
+  }
+  assert.equal(calls.length, bad.length * 2, 'none was taken for a repeat');
+});
+
+test('a message the computer refused leaves its id free, so Try again types it once it can go', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const r = await post('/api/phone/say', { text: 'Yes.', to: 'pc1_orb_keys', id: ID_ONE });
+  assert.equal(r.status, 409);
+  assert.equal((await post('/api/phone/say', { text: 'Yes.', to: 'pc1_orb_estimates', id: ID_ONE })).status, 200);
+  assert.equal(calls.length, 1);
+});
+
+test('the ids the say route took are kept for two minutes and at most 200 at a time', () => {
+  let now = 1000;
+  const seen = phoneServer.createSayMemory({ now: () => now });
+  const answer = { ok: true, queued: false };
+  seen.add('dev1', ID_ONE, answer);
+  answer.queued = true;
+  assert.deepEqual(seen.get('dev1', ID_ONE), { ok: true, queued: false }, 'a copy, so nothing changes what was kept');
+  assert.equal(seen.get('dev2', ID_ONE), null, 'one device\'s id is its own');
+  assert.equal(seen.get('dev1', 'not a token'), null);
+  seen.add('dev1', 'not a token', answer);
+  assert.equal(seen.size(), 1, 'a bad id is never kept');
+  now += phoneServer.SAY_IDS.keepMs;
+  assert.notEqual(seen.get('dev1', ID_ONE), null, 'still kept at two minutes');
+  now += 1;
+  assert.equal(seen.get('dev1', ID_ONE), null, 'gone after');
+  for (let i = 0; i <= phoneServer.SAY_IDS.most; i += 1) seen.add('dev1', `msg-${String(i).padStart(6, '0')}`, answer);
+  assert.equal(seen.size(), phoneServer.SAY_IDS.most);
+  assert.equal(seen.get('dev1', 'msg-000000'), null, 'the oldest goes first');
+  assert.notEqual(seen.get('dev1', `msg-${String(phoneServer.SAY_IDS.most).padStart(6, '0')}`), null);
+  assert.deepEqual(phoneServer.SAY_IDS, { keepMs: 120000, most: 200 });
 });
 
 test('a message waits for the computer while words wait unsent in the orb\'s prompt there, so they are never sent with it', async t => {
