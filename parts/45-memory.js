@@ -19,8 +19,8 @@ const mw = require('../lib/memory-watch');
 const settingsModel = require('../lib/settings-model');
 
 const BYTES_PER_MB = 1024 * 1024;
-const LOCK_WAIT_MS = 200;
-const QUEUE_ID_MAX = 120;               // the gate takes ids of 1 to 128 letters, digits, _ and -               // the app's own wait for the gate's lock: this runs on the main process
+const LOCK_WAIT_MS = 200;               // the app's own wait for the gate's lock: this runs on the main process
+const QUEUE_ID_MAX = 120;               // the gate takes ids of 1 to 128 letters, digits, _ and -
 const SECTION = Object.freeze({ id: 'memory', title: 'Memory', group: 'preferences', order: 35 });
 // Until lib/hook-ram.js is here, the part runs with nothing held: no keep line, no tickets, no waiters, no override.
 const PASSIVE = Object.freeze({

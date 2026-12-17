@@ -88,7 +88,7 @@ test('Everyone in Restomo: shared rules, the repo\'s own files, each person\'s w
   assert.equal(by.Bad.tag, 'Left out');
   assert.match(by.Bad.say, /name/);
   const mine = by['Restomo know-how'];
-  assert.deepEqual([mine.tag, mine.person, mine.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'restomo', name: 'restomo-know-how.md', where: 'repo' }]);
+  assert.deepEqual([mine.tag, mine.person, mine.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'restomo', name: 'restomo-know-how.md', id: 'people/sam/workspace-context/restomo-know-how.md', where: 'repo' }]);
   assert.equal(mine.say, 'Every Restomo orb reads it.');
   assert.deepEqual([by.Field.tag, by.Field.person, by.Field.own], ['Added by Brady', { name: 'Brady', color: '#e3a6ff' }, undefined], 'only your own files can be removed');
   assert.equal(by.Creds.tag, 'Left out');
@@ -103,7 +103,7 @@ test('a workspace not connected keeps your files on this computer, tagged so, wi
   assert.equal(pricing.file, path.join(data, 'context', 'pending', 'shop', 'pricing.md'));
   assert.equal(pricing.say, 'Only on this computer until Shop\'s private repo is connected.');
   assert.equal(pricing.note, pricing.say, 'the phone shows it as the note');
-  assert.deepEqual([pricing.tag, pricing.person, pricing.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'shop', name: 'pricing.md', where: 'pending' }]);
+  assert.deepEqual([pricing.tag, pricing.person, pricing.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'shop', name: 'pricing.md', id: 'pending/pricing.md', where: 'pending' }]);
   assert.deepEqual(g.adds, { scope: 'shop', name: 'Shop', connected: false });
   assert.match(g.empty, /^This computer is not connected to Shop's private repo yet/);
   const none = groupOf(F.gather({ ...facts, adds: { personal: true, spaces: false } }), 'workspace-shop');

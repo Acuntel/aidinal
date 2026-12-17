@@ -13,8 +13,9 @@
 //                   pieces of at most 24,000 characters ({id, at, of}) since a door carries at most 64 KB
 //   context.remove  {id} one of your own files, and nothing else
 //   context.folder  {scope} your own folder in Explorer, made when missing
-// scope is 'personal' or one of your workspaces. Anything that looks like a key or an email address is refused before
-// it is kept. The same look and read are ctx.contextView {list(), read({id, part})}, for the remote's own routes (RM,
+// scope is 'personal' or one of your workspaces. Your own files refuse anything that looks like a key or an email
+// address; a workspace's take what its own check takes (lib/context-pack.js: a key, a token or a password is refused,
+// an email address or the word password in a sentence is not), and Remove names a workspace file by its repo path. The same look and read are ctx.contextView {list(), read({id, part})}, for the remote's own routes (RM,
 // D5), which give them only to the person's own paired devices, read-only: nothing a paired device sends reaches the
 // doors that add, remove or open. Nothing read goes into a notice, a problem, a log or any message but the answer to
 // the settings page or to that route. Your own files are in the .claude folder of your home folder, or where
@@ -121,10 +122,22 @@ function meOf(ctx) {
   return { id: str(p.id), name: str(p.name).trim(), color: str(p.color) };
 }
 
+// Each workspace with CTW's own list of its context files, as its orbs get them, when the workspace part is there.
+function spacesFor(ctx) {
+  const wc = workspacePart(ctx, 'list');
+  return spaceIds(ctx).map(id => {
+    if (!wc) return { id };
+    try {
+      const files = wc.list(id);
+      return Array.isArray(files) ? { id, files } : { id };
+    } catch { return { id }; }
+  });
+}
+
 function factsOf(ctx, d) {
   return {
     home: str(d.home), claudeDir: claudeDirOf(ctx, d), workdir: str(ctx.workdir), dataDir: str(ctx.dataDir), now: d.now(),
-    ceiling: isAbs(d.ceiling) ? d.ceiling : ctx.SMOKE ? d.tmpdir() : '', orbs: orbsOf(ctx), spaces: spaceIds(ctx).map(id => ({ id })), generated: generatedOf(ctx),
+    ceiling: isAbs(d.ceiling) ? d.ceiling : ctx.SMOKE ? d.tmpdir() : '', orbs: orbsOf(ctx), spaces: spacesFor(ctx), generated: generatedOf(ctx),
     me: meOf(ctx), adds: { personal: true, spaces: Boolean(workspacePart(ctx, 'add')) },
   };
 }
@@ -221,12 +234,11 @@ async function keep(state, scope, entry) {
     return { ok: true, say: r.replaced ? SAY.replacedHere : SAY.savedHere };
   }
   const { name } = scope.space;
-  const checked = personalPack.checkEntry(entry);
-  if (!checked.ok) return { error: checked.why };
+  if (!isObj(entry) || typeof entry.title !== 'string' || typeof entry.text !== 'string') return { error: personalPack.SAY.shape };
   const wc = workspacePart(state.ctx, 'add');
   if (!wc) return { error: `${SAY.noPart(name)} Connect it under Workspace first.` };
   try {
-    const r = partAnswer(await wc.add(scope.space.id, { title: checked.title, text: checked.text }), `Covort could not keep it in the ${name} context.`);
+    const r = partAnswer(await wc.add(scope.space.id, { title: entry.title.trim(), text: entry.text }), `Covort could not keep it in the ${name} context.`);
     return r.error ? r : { ok: true, say: scope.space.connected ? SAY.saved(name) : SAY.savedPending(name) };
   } catch (e) { return { error: `Covort could not keep it in the ${name} context (${why(e)}).` }; }
 }
@@ -296,7 +308,8 @@ async function remove(state, payload) {
   const wc = workspacePart(state.ctx, 'remove');
   if (!wc) return { error: SAY.noPart(scope.space.name) };
   try {
-    const r = partAnswer(await wc.remove(scope.space.id, own.name), `Covort could not remove it from the ${scope.space.name} context.`);
+    const fileId = str(own.id) || `${own.where === 'pending' ? 'pending' : `people/${meOf(state.ctx).id}/workspace-context`}/${own.name}`;
+    const r = partAnswer(await wc.remove(scope.space.id, fileId), `Covort could not remove it from the ${scope.space.name} context.`);
     return r.error ? r : { ok: true, say: own.where === 'pending' ? SAY.removedHere : SAY.removedRepo(scope.space.name) };
   } catch (e) { return { error: `Covort could not remove it from the ${scope.space.name} context (${why(e)}).` }; }
 }

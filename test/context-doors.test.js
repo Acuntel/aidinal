@@ -149,8 +149,9 @@ test('Paste text to a workspace goes to its part with the title and the text, an
   const r = await door(ctx, 'context.paste', { scope: 'restomo', title: 'Restomo know-how', text: 'Land only with the land script.' });
   assert.deepEqual(r, { ok: true, say: 'Saved. Everyone in Restomo has it after the next sync, within about a minute.' });
   assert.deepEqual(wc.asked, [['add', 'restomo', { title: 'Restomo know-how', text: 'Land only with the land script.' }]]);
-  assert.match((await door(ctx, 'context.paste', { scope: 'restomo', title: 'x', text: `password: ${KEY}` })).error, /looks like it holds a key/);
-  assert.equal(wc.asked.length, 1, 'a secret never reaches the workspace part');
+  const mail = await door(ctx, 'context.paste', { scope: 'restomo', title: 'Accounts', text: `Brady is ${MAIL}.` });
+  assert.equal(mail.ok, true, 'a workspace takes what its own check takes: an email address is fine there');
+  assert.equal(wc.asked.length, 2, 'the workspace part judges what goes into the workspace');
 });
 
 test('a workspace not connected keeps it on this computer, and says so', async t => {
@@ -226,7 +227,7 @@ test('Remove takes away only your own files: yours here, yours in the workspace;
   assert.deepEqual(changes, ['personal', 'personal']);
   const mine = await byLabel(ctx, 'Know-how');
   assert.deepEqual(await door(ctx, 'context.remove', { id: mine.id }), { ok: true, say: 'Removed. It leaves everyone\'s Restomo context at the next sync.' });
-  assert.deepEqual(wc.asked.at(-1), ['remove', 'restomo', 'know-how.md']);
+  assert.deepEqual(wc.asked.at(-1), ['remove', 'restomo', 'people/pat/workspace-context/know-how.md'], 'the workspace part takes the repo path');
   for (const label of ['Field', 'This computer', 'Your Covort preferences']) {
     const item = await byLabel(ctx, label);
     assert.match((await door(ctx, 'context.remove', { id: item.id })).error, /Only your own files can be removed/, label);

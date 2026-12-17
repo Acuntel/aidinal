@@ -46,7 +46,7 @@ test('a paired device shows both layers read only: the new rows, Added by with t
   }
   assert.match(html, /<span class="rc-label"><i class="rc-who" style="--who:#8ccbff" aria-hidden="true"><\/i>Restomo know-how<span class="rc-tag">Added by Sam<\/span><\/span>/);
   assert.match(html, /Keys<span class="rc-tag is-out">Left out<\/span>/);
-  assert.match(html, /<span class="rc-note">Covort leaves this file out because it looks like it holds a key, a password or an email address\.<\/span>/);
+  assert.match(html, /<span class="rc-note">Covort leaves this file out because a line in it looks like a key, a token or a password\.<\/span>/);
   assert.doesNotMatch(html, /data-ctx=|ctx-adds|Add a file|Paste text|Open your folder|Remove|<input|<textarea/);
   assert.doesNotMatch(html, /[A-Za-z]:\\/, 'no full path');
   assert.ok(!html.includes(KEY));

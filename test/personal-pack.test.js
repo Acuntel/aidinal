@@ -44,7 +44,8 @@ test('a title comes from the first heading, else from the name', () => {
 test('a name is made from a title: lower case letters, digits and dashes, accents dropped, at most 61 before .md', () => {
   assert.equal(P.nameFor('How I like to work'), 'how-i-like-to-work.md');
   assert.equal(P.nameFor('Cómo trabajamos, 2026'), 'como-trabajamos-2026.md');
-  assert.equal(P.nameFor('  --  '), '');
+  assert.match(P.nameFor('  --  '), /^note-[0-9a-f]{8}\.md$/, 'only a title with no letters at all becomes note-<hash>');
+  assert.equal(P.nameFor('   '), '');
   assert.equal(P.nameFor('ab'.repeat(50)).length, 61 + '.md'.length);
   assert.match(P.nameFor('x'.repeat(200)), /^[a-z0-9][a-z0-9-]{0,60}\.md$/);
 });
@@ -55,7 +56,7 @@ test('an entry is refused for a wrong type, an empty or long title, an empty or 
   const refused = [
     [null, /title and the text/], [{ title: 7, text: 'x' }, /title and the text/], [{ title: 'x', text: ['x'] }, /title and the text/],
     [{ title: '   ', text: 'x' }, /needs a title/], [{ title: 'x'.repeat(81), text: 'x' }, /80 characters/],
-    [{ title: 'Bad\u0007title', text: 'x' }, /letters/], [{ title: '!!!', text: 'x' }, /letters or digits/],
+    [{ title: 'Bad\u0007title', text: 'x' }, /letters/],
     [{ title: 'x', text: '  \n ' }, /empty/], [{ title: 'x', text: 'a\u0000b' }, /not plain text/],
     [{ title: 'x', text: 'é'.repeat(P.LIMITS.FILE_BYTES / 2 + 1) }, /256 KB/],
     [{ title: 'x', text: `The key is ${KEY}.` }, /looks like it holds a key/], [{ title: `Mail ${MAIL}`, text: 'x' }, /looks like it holds a key/],
@@ -208,10 +209,15 @@ test('a missing owner still gives a heading, and nonsense input gives a pack of 
   assert.doesNotMatch(odd, /undefined|null|\[object/);
 });
 
-test('a title in another script still makes a name, and Polish letters become plain ones', () => {
-  assert.match(P.nameFor('Заметки'), /^note-[0-9a-f]{8}\.md$/);
-  assert.equal(P.nameFor('Заметки'), P.nameFor(' Заметки '), 'the same title gives the same name');
+test('a title in Spanish, Polish or another script keeps a readable name; only one with no letters becomes note-<hash>', () => {
   assert.equal(P.nameFor('Zasady łódzkie, Straße'), 'zasady-lodzkie-strasse.md');
+  assert.equal(P.nameFor('Cómo trabajamos: niño, año, señal'), 'como-trabajamos-nino-ano-senal.md');
+  assert.equal(P.nameFor('Łączenie gałęzi, ręczne'), 'laczenie-galezi-reczne.md');
+  assert.equal(P.nameFor('Заметки о работе'), 'заметки-о-работе.md', 'letters with no plain form are kept as they are');
+  assert.equal(P.nameFor('Заметки'), P.nameFor(' Заметки '), 'the same title gives the same name');
+  assert.match(P.nameFor('?!  ...'), /^note-[0-9a-f]{8}\.md$/);
+  assert.equal(P.nameFor('?!  ...'), P.nameFor(' ?!  ... '));
+  assert.deepEqual(P.checkEntry({ title: '!!!', text: 'Words.' }), { ok: true, title: '!!!', text: 'Words.' }, 'a title of signs alone is kept under note-<hash>');
   assert.deepEqual(P.checkEntry({ title: '日本語', text: 'Words.' }), { ok: true, title: '日本語', text: 'Words.' });
 });
 
@@ -219,6 +225,17 @@ test('forty files left out never block a new one; forty used ones do', t => {
   const dir = data(t);
   for (let i = 0; i < P.LIMITS.FILES; i += 1) put(dir, `bin${String(i).padStart(2, '0')}.md`, Buffer.from([0, 1, 0]));
   assert.equal(P.add(dir, { title: 'Habits', text: 'Small pieces.' }).ok, true);
+});
+
+test('when room runs short the workspace digests win over the lines naming each of your files, which are counted instead', () => {
+  const digests = Array.from({ length: 5 }, (_, i) => ({ space: `w${i}`, name: `Space ${i}`, text: `#### Space ${i}\n${'- A line about how this space builds.\n'.repeat(36)}`, pack: path.join('D:', 'g', `context-w${i}.md`) }));
+  const files = Array.from({ length: 40 }, (_, i) => ({ title: `Habit file number ${i}`, text: `# Habit ${i}\n${'Words. '.repeat(300)}`, file: path.join('D:', 'personal', `habit-${i}.md`) }));
+  const text = P.render({ owner: 'Sam', computer: 'C.', files, digests, outside: true });
+  assert.ok(text.length <= P.LIMITS.CAP, `${text.length} characters`);
+  for (let i = 0; i < digests.length; i += 1) assert.match(text, new RegExp(`#### Space ${i}\\n`), `digest ${i} is whole`);
+  assert.doesNotMatch(text, /more workspaces? keeps? a context/);
+  assert.match(text, /### Sam's context files/);
+  assert.match(text, /- \d+ more of Sam's context files are left out here\. Read them in .* before work they cover\./);
 });
 
 test('with very many workspaces and files the cap still holds, every part keeps its heading, and what is left out is counted', () => {
@@ -236,4 +253,11 @@ test('with very many workspaces and files the cap still holds, every part keeps 
   assert.ok(tight.length <= 3000, `${tight.length}`);
   assert.match(tight, /- \d+ more of Sam's context files are left out here\. Read them in .* before work they cover\./);
   assert.ok(text.endsWith('\n'));
+});
+
+test('pasted text that starts below its title keeps the title it was given on top', t => {
+  const dir = data(t);
+  const r = P.add(dir, { title: 'How I work', text: '## Landing\nSmall pieces.' });
+  assert.equal(fs.readFileSync(r.file, 'utf8'), '# How I work\n\n## Landing\nSmall pieces.\n');
+  assert.equal(P.list(dir)[0].title, 'How I work');
 });

@@ -484,18 +484,26 @@ function envFor(state, rec) {
   return { AIDINAL_SHIP_GATE: workspace.gateFor(ws, me(state)), AIDINAL_CHECKS: JSON.stringify(c.checks), AIDINAL_SHIP_SELF_CHECKING: JSON.stringify(c.selfChecking) };
 }
 
-// The workspace's section (parts/42-workspace-context.js) and the person's own context for this workspace (the
-// personal part), or null when the workspace part is not there or fails, so the shared rules are appended as before.
-// Each value is '' or starts and ends with a line break, as style.md's last line {{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}}
-// expects.
+// The person's own context for this workspace (the personal part): never another workspace's digest, so '' when the
+// personal part is not there or fails.
+function personalFor(state, space) {
+  const personal = state.ctx.personal;
+  if (!isObj(personal) || typeof personal.packFor !== 'function') return '';
+  try { return str(personal.packFor(space)); } catch (e) {
+    report(state, `Covort could not give a ${titleOf(state, space)} orb your own context (${why(e)}).`);
+    return '';
+  }
+}
+
+// The workspace's section (parts/42-workspace-context.js), or null when the workspace part is not there or fails, so
+// the shared rules are appended as before. Each value is '' or starts and ends with a line break, as style.md's last
+// line {{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}} expects.
 function contextVars(state, space, rec) {
   const wc = state.ctx.workspaceContext;
   if (!isObj(wc) || typeof wc.section !== 'function') return null;
-  const personal = state.ctx.personal;
   try {
-    const own = isObj(personal) && typeof personal.packFor === 'function' ? str(personal.packFor(space)) : '';
     const section = str(wc.section(space, rec)).trim();
-    return { WORKSPACE_CONTEXT: section ? `\n${section}\n` : '', PERSONAL_CONTEXT: own };
+    return { WORKSPACE_CONTEXT: section ? `\n${section}\n` : '' };
   } catch (e) {
     report(state, `Covort could not give a ${titleOf(state, space)} orb its workspace context (${why(e)}).`);
     return null;
@@ -511,7 +519,8 @@ function rulesFor(state, rec) {
   const owner = myName(state);
   const ship = workspace.shipRule({ gate: workspace.gateFor(ws, me(state)), owner, name: ws ? ws.name : titleOf(state, space), ...workspace.checksFor(ws, projectNow(state)) });
   const context = contextVars(state, space, rec);
-  const vars = { ...state.ctx.rulesVars.all(), ...rulesFile.baseVars({ owner, root: state.ctx.ROOT }), SHIP_RULE: ship, ...(context || {}) };
+  const vars = { ...state.ctx.rulesVars.all(), ...rulesFile.baseVars({ owner, root: state.ctx.ROOT }), SHIP_RULE: ship, WORKSPACE_CONTEXT: '',
+    ...(context || {}), PERSONAL_CONTEXT: personalFor(state, space) };
   const template = fs.readFileSync(path.join(state.ctx.ROOT, 'style.md'), 'utf8');
   const shared = !context && ws ? workspace.rules(spaceOf(state, space).main, rulesFile.SHARED_CAP) : '';
   const text = rulesFile.build({ template, vars, sharedRules: shared });

@@ -325,3 +325,11 @@ test('refused lists the files in a folder the check refuses, by name, and a file
   assert.deepEqual(P.refused(path.join(dir, 'missing')), []);
   assert.deepEqual(P.refused('relative'), []);
 });
+
+test('a pasted text that starts below its title keeps the title it was given on top; one that starts with its own title keeps it', () => {
+  const below = P.checkAdd({ title: 'Restomo know-how', text: '## Landing\nLand only with the land script.' });
+  assert.equal(below.body, '# Restomo know-how\n\n## Landing\nLand only with the land script.\n');
+  assert.equal(P.titleOf(below.body, below.name), 'Restomo know-how');
+  const own = P.checkAdd({ title: 'Ignored', text: '# Our own title\n\nWords.' });
+  assert.equal(own.body, '# Our own title\n\nWords.\n');
+});

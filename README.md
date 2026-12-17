@@ -337,6 +337,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/context-layers.test.js` | The two layers of context in the list: This computer, your own files and digests, each person's workspace files with their dot, files kept until the repo is connected, and what Covort adds. |
 | `test/context-page-add.test.js` | Settings, Context adding: the three buttons, the Paste box kept through redraws and sent in pieces, and Remove asked once more. |
 | `test/context-text.test.js` | Keys hidden from a line, long files in parts, times and sizes in words, and the settings in words. |
+| `test/ctx-integration.test.js` | Both layers of context and the memory gate end to end in one temp data folder: Settings adding through the real workspace part, the rules files a Restomo orb, a personal orb and the main orb are given, and an Agent call held by the generated precheck. |
 | `test/copy.test.js` | Every string the app shows keeps the copy rule. |
 | `test/doctor.test.js` | The start gate and npm run doctor. |
 | `test/fake-claude.test.js` | The fake Claude Code: its hooks, tool calls, files and terminal titles. |
@@ -524,6 +525,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `smoke/steps/00-picker-orb.js` | The picker, a picked orb with Claude Code running, its name, pin, fold and close. |
 | `smoke/steps/05-doors.js` | The doors from a real page. |
 | `smoke/steps/15-hooks.js` | The hook settings orbs start with. |
+| `smoke/steps/16-memory.js` | The memory gate with made-up free memory: a heavy command waits in its hook while memory is low, the app counts it, a light one never waits, and it runs once memory frees. |
 | `smoke/steps/20-status.js` | The status part with the fake Claude Code. |
 | `smoke/steps/22-satellites.js` | Satellites from what the fake Claude Code wrote. |
 | `smoke/steps/30-plain.js` | The orb's Plain face, its terminal and its links. |

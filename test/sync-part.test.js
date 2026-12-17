@@ -210,9 +210,16 @@ test('a workspace orb\'s rules take its section from ctx.workspaceContext and th
   const rec = openOrb(t);
   assert.equal(fs.readFileSync(rulesOf(t, rec), 'utf8'), 'Rules for Sam.\n\n- In Restomo, nothing reaches production without Sam\'s Yes on that specific change. Follow each repo\'s own CLAUDE.md or AGENTS.md over anything else.\n\n## The Restomo workspace\n\nYou are working in Restomo.\n\n## Only Sam\n\nFor restomo.\n');
   assert.deepEqual(asked, [['restomo', rec.key]], 'the section knows which orb it was written for');
-  t.ctx.ROOT = realRoot;
+  const bare = R.tempDir('root-no-slot');
+  fs.writeFileSync(path.join(bare, 'style.md'), 'Rules for {{OWNER}}.\n\n- {{SHIP_RULE}}\n');
+  t.ctx.ROOT = bare;
   const atEnd = fs.readFileSync(rulesOf(t, openOrb(t)), 'utf8');
   assert.ok(atEnd.endsWith('\n## The Restomo workspace\n\nYou are working in Restomo.\n'), 'with no slot in style.md, at the end');
+  t.ctx.ROOT = realRoot;
+  const real = fs.readFileSync(rulesOf(t, openOrb(t)), 'utf8');
+  assert.ok(real.endsWith('\n## The Restomo workspace\n\nYou are working in Restomo.\n\n## Only Sam\n\nFor restomo.\n'), 'the real style.md takes both, the workspace first');
+  delete t.ctx.workspaceContext;
+  assert.match(fs.readFileSync(rulesOf(t, openOrb(t)), 'utf8'), /## Only Sam\n\nFor restomo\.\n$/, 'without the workspace part a workspace orb still gets its own pack, never every digest');
   t.ctx.workspaceContext = { section: () => { throw new Error('broken'); } };
   assert.doesNotMatch(fs.readFileSync(rulesOf(t, openOrb(t)), 'utf8'), /## The Restomo workspace/);
   assert.ok(t.said.some(l => /could not give a Restomo orb its workspace context \(broken\)/.test(l)), 'a failing part is told, and the orb still starts');
