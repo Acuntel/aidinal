@@ -3,7 +3,8 @@
 // tabs, an open reply, asks (one asleep, one for the screen, one the phone may not approve), each kind of sheet, and the
 // boxes' said and refused lines. test/fixtures/phone/render-digests.json holds the digest of each part of each, taken
 // from the page before RM0 moved its Needs you and drops into their own files; test/phone-plugin.test.js compares. RM9
-// changed one part on purpose: the pairing form's title, "Pair this device" (briefs/RM.md D11).
+// changed one part on purpose: the pairing form's title, "Pair this device" (briefs/RM.md D11), and its review fix the
+// pairing form's sentence, which no longer names a row the computer calls Pair another phone once one is paired.
 const { onlineUi, madeUpState, sats } = require('./stand-ins');
 
 const ASK = Object.freeze({

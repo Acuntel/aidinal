@@ -135,6 +135,26 @@ test('only ready accounts are offered for a Claude model, and a model on this co
   assert.equal(form(page).account, '', 'a local model drops the account');
 });
 
+test('the accounts offered are those the space it joins offers, when the computer names them per space', async () => {
+  const withSpaces = { ...MODELS, accounts: [
+    { id: 'sam-max', label: 'Sam Max', tag: 'Yours', group: 'yours', ready: true, spaces: ['personal', 'restomo'] },
+    { id: 'brady-max', label: 'Brady Max', tag: 'Pooled, from Brady', group: 'pooled', ready: false, spaces: ['restomo'] },
+  ] };
+  const page = pageAt({ models: withSpaces, model: 'fable' });
+  const shown = () => [...newPage.html(null, page.ui).matchAll(/data-account="([a-z-]+)"/g)].map(m => m[1]);
+  assert.deepEqual(shown(), ['sam-max'], 'Personal, the space shown: no pooled account');
+  await newPage.run(page, button('rm-new-account', { account: 'brady-max' }));
+  assert.equal(form(page).account, undefined, 'one the space does not offer is never picked');
+  await newPage.run(page, button('rm-new-space', { space: 'restomo' }));
+  assert.deepEqual(shown(), ['sam-max', 'brady-max'], 'Restomo offers the pooled one');
+  await newPage.run(page, button('rm-new-account', { account: 'brady-max' }));
+  assert.equal(form(page).account, 'brady-max');
+  const answers = { 'POST /api/phone/orbs': { status: 409, json: { error: 'x' } } };
+  const sent = pageAt({ models: withSpaces, model: 'fable', space: 'restomo', account: 'brady-max' }, answers);
+  await newPage.run(sent, button('rm-new-start'));
+  assert.deepEqual(sent.calls[0].body, { model: 'fable', account: 'brady-max', space: 'restomo' });
+});
+
 test('Start is off until a model is picked, and names the model with its cost in view', async () => {
   assert.match(draw(), /<p class="rmn-costline muted">Pick a model to start it\.<\/p><button type="button" class="btn primary rmn-start" data-act="rm-new-start" disabled>Start<\/button>/);
   const html = draw({ model: 'sonnet' });

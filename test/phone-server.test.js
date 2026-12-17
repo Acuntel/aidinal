@@ -72,7 +72,7 @@ test('each route on the list answers, the shell files without a cookie and every
   const { port } = await startServer(t, ctx);
   const shell = ['/phone', '/phone.js', '/phone-sw.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/x/copy.js', '/web/plain.js',
     '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/x/xterm.js', '/x/xterm.css',
-    '/web/phone-context.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js'];
+    '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js'];
   for (const at of shell) {
     const r = await ask(port, { path: at });
     assert.equal(r.status, 200, `${at} answered ${r.status}`);
@@ -614,8 +614,8 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.doesNotMatch(html, /javascript:/i);
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
   assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js',
-    '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/web/phone-context.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js',
-    '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/phone.js']);
+    '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js',
+    '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/phone.js']);
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const r = await ask(port, { path: '/phone' });

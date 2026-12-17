@@ -66,6 +66,14 @@ test('a plug-in\'s head, tile after the orbs and empty-row button land in place'
   assert.equal(page.render({ mode: 'pair', state: null }).orbs, '', 'no state, no tile');
 });
 
+test('a plug-in\'s first tile leads the orbs row, so it shows however many orbs are open', t => {
+  const s = madeUpState();
+  const before = page.render(onlineUi(s));
+  withPlugin(t, { orbsLeadHtml: () => '<li class="orb rm-new">New</li>' });
+  assert.equal(page.render(onlineUi(s)).orbs, before.orbs.replace(/^<ul class="orbs">/, '<ul class="orbs"><li class="orb rm-new">New</li>'));
+  assert.equal(page.render(onlineUi(madeUpState({ own: [], peers: [] }))).orbs, '<p class="empty">No orbs are open in this space.</p>', 'no row, no tile');
+});
+
 test('a plug-in\'s sheet is drawn for its kinds; one it does not draw still has its title and Close', t => {
   const { rm } = stubPlugin();
   withPlugin(t, rm);

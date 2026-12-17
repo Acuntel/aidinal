@@ -60,7 +60,10 @@
   const itemsOf = m => list(m && m.items).filter(i => isObj(i) && ID.test(str(i.id)));
   const spacesOf = m => list(m && m.spaces).filter(s => isObj(s) && SPACE.test(str(s.id)));
   const nowSpace = m => (isObj(m) && isObj(m.space) && SPACE.test(str(m.space.id)) ? m.space.id : '');
-  const readyOf = m => list(m && m.accounts).filter(a => isObj(a) && ID.test(str(a.id)) && a.ready === true && a.on !== false);
+  const joinsOf = (m, f) => (spacesOf(m).some(s => s.id === f.space) ? f.space : nowSpace(m));
+  // The accounts a new orb may start on in the space it joins: as the computer names them per space, else the ready ones.
+  const readyOf = (m, f) => list(m && m.accounts).filter(a => isObj(a) && ID.test(str(a.id)) && a.on !== false
+    && (Array.isArray(a.spaces) ? a.spaces.includes(joinsOf(m, f)) : a.ready === true));
   const canPick = i => i.connected === true && i.pulling !== true;
   const canPull = i => i.download === true && i.connected !== true && i.pulling !== true;
   const isNew = ui => isObj(ui) && isObj(ui.sheet) && ui.sheet.kind === 'new';
@@ -135,7 +138,7 @@
     + `<i class="rmn-tick" aria-hidden="true"></i>${inner}</button>`;
 
   function joinsHtml(m, f) {
-    const spaces = spacesOf(m), now = nowSpace(m), pick = spaces.some(s => s.id === f.space) ? f.space : now;
+    const spaces = spacesOf(m), now = nowSpace(m), pick = joinsOf(m, f);
     if (!pick) return '';
     const name = id => str((spaces.find(s => s.id === id) || {}).name) || id;
     const open = f.joins === true ? `<div class="rmn-choices" role="radiogroup" aria-label="${WORDS.joins}">`
@@ -148,7 +151,7 @@
   function accountHtml(m, f, item) {
     if (!item) return '';
     if (item.kind !== 'claude') return `<div class="rmn-block"><span class="rmn-label">${WORDS.account}</span><p class="rmn-note">${WORDS.noAccount}</p></div>`;
-    const ready = readyOf(m), pick = ready.some(a => a.id === f.account) ? f.account : '';
+    const ready = readyOf(m, f), pick = ready.some(a => a.id === f.account) ? f.account : '';
     const one = a => choice('rm-new-account', 'account', a.id, a.id === pick, `<span class="rmn-aname">${esc(a.label || a.id)}</span>${str(a.tag) ? `<span class="rmn-tag">${esc(a.tag)}</span>` : ''}`);
     return `<div class="rmn-block"><span class="rmn-label">${WORDS.account}</span><div class="rmn-choices rmn-accts" role="radiogroup" aria-label="${WORDS.account}">`
       + `${choice('rm-new-account', 'account', '', pick === '', `<span class="rmn-aname">${WORDS.anyAccount}</span>`)}${ready.map(one).join('')}</div></div>`;
@@ -197,7 +200,7 @@
 
   function bodyOf(f, item, text) {
     const m = f.models, space = spacesOf(m).some(s => s.id === f.space) && f.space !== nowSpace(m) ? f.space : '';
-    const account = item.kind === 'claude' && readyOf(m).some(a => a.id === f.account) ? f.account : '';
+    const account = item.kind === 'claude' && readyOf(m, f).some(a => a.id === f.account) ? f.account : '';
     const from = isObj(f.from) ? { owner: f.from.owner, orb: f.from.orb, space: f.from.space } : null;
     return { model: item.id, ...(text ? { text } : {}), ...(account ? { account } : {}), ...(space ? { space } : {}), ...(from ? { from } : {}) };
   }
@@ -297,7 +300,7 @@
       'rm-new-model': (page, d) => pickModel(page, str(d.model)), 'rm-new-pull': (page, d) => pull(page, str(d.model)),
       'rm-new-cancel': page => setForm(page, { confirm: '' }), 'rm-new-joins': page => setForm(page, { joins: formOf(page.ui).joins !== true }),
       'rm-new-space': (page, d) => (spacesOf(formOf(page.ui).models).some(s => s.id === d.space) ? setForm(page, { space: d.space, joins: false, account: '' }) : undefined),
-      'rm-new-account': (page, d) => (str(d.account) === '' || readyOf(formOf(page.ui).models).some(a => a.id === d.account) ? setForm(page, { account: str(d.account) }) : undefined),
+      'rm-new-account': (page, d) => (str(d.account) === '' || readyOf(formOf(page.ui).models, formOf(page.ui)).some(a => a.id === d.account) ? setForm(page, { account: str(d.account) }) : undefined),
     });
     const owns = el => isObj(el) && isObj(el.dataset) && Object.hasOwn(HANDLERS, str(el.dataset.act));
 

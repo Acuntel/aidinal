@@ -121,7 +121,7 @@
     if (str(a.ask)) return `<div class="hp-confirm" role="alertdialog" aria-label="${WORDS.yes}"><p>${esc(a.ask)}</p><div class="hp-acts">${keep}${btn(' hp-danger', 'rm-hp-yes', at(sat), WORDS.yes)}</div></div>`;
     if (str(a.said)) return `<p class="hp-said" role="status">${esc(a.said)}</p>`;
     const offers = list(a.offer).filter(o => isObj(o) && OFFERS.includes(o.kind) && (o.kind === 'orb' || SAT.test(str(o.id))));
-    return `<div class="hp-answer" role="status"><p class="hp-why">${esc(a.why)}</p><div class="hp-acts">${offers.map(o => offerHtml(sat, o)).join('')}${keep}</div></div>`;
+    return `<div class="hp-answer" role="status"><p class="hp-why">${esc(a.why)}</p><div class="hp-acts">${keep}${offers.map(o => offerHtml(sat, o)).join('')}</div></div>`;
   }
 
   // A helper's buttons: its output, and Stop while it runs with its own words, or what its last Stop said.
@@ -365,10 +365,10 @@
     `  color:var(--text,#eef2ed);font:500 14px/1 ${FONT};transition:border-color .2s ${EASE},background-color .2s ${EASE}}`,
     '.hp-btn:active{border-color:#6f8f80;background:rgba(255,255,255,.075)}.hp-btn:disabled{opacity:.45;cursor:default}.hp-icon{flex:none;width:15px;height:15px}',
     '.hp-stop{border-color:#6b3a34;background:#ffa9a00f;color:#ffd9d4}.hp-stop .hp-icon{color:var(--bad,#ffa9a0)}.hp-stop:active{background:#ffa9a01f}',
-    '.hp-danger{background:var(--bad,#ffa9a0);border-color:var(--bad,#ffa9a0);color:#2b0f0b;font-weight:600}.hp-go{background:var(--mint,#c2efd0);border-color:var(--mint,#c2efd0);color:var(--ink,#13221a);font-weight:600}',
+    '.hp-danger{border-color:#8a5140;background:#2a1713;color:#ffc4b6;font-weight:600}.hp-danger:active{background:#361d17}.hp-go{background:var(--mint,#c2efd0);border-color:var(--mint,#c2efd0);color:var(--ink,#13221a);font-weight:600}',
     '.hp-say,.hp-note,.hp-more{margin:9px 2px 0;color:var(--muted,#8fa59a);font-size:13px;line-height:1.45}.hp-more{margin-top:14px}.hp-said{margin:11px 2px 0;color:#9fc7ae;font-size:13.5px;line-height:1.45}',
     `.hp-answer,.hp-confirm,.hp-whole{margin:12px 0 0;padding:14px;border:1px solid var(--edge,#3b5346);border-radius:16px;background:linear-gradient(180deg,#121d19,#0e1714);box-shadow:0 14px 28px -20px #000;animation:hp-in .24s ${EASE}}`,
-    '.hp-answer .hp-acts,.hp-confirm .hp-acts{margin-top:12px}.hp-why{margin:0;color:var(--orange,#ff8a1f);font-size:14.5px;line-height:1.45}.hp-confirm p{margin:0;font-size:15px;line-height:1.45}',
+    '.hp-answer .hp-acts,.hp-confirm .hp-acts{justify-content:flex-end;margin-top:12px}.hp-why{margin:0;color:var(--orange,#ff8a1f);font-size:14.5px;line-height:1.45}.hp-confirm p{margin:0;font-size:15px;line-height:1.45}',
     // under a helper the box takes the row's whole width, so its choices sit side by side on a phone
     '.hp-item>.hp-answer,.hp-item>.hp-confirm{margin-left:-28px}.is-helpers{scrollbar-color:auto}.is-helpers::-webkit-scrollbar{width:5px}.is-helpers::-webkit-scrollbar-button{display:none;height:0}.is-helpers::-webkit-scrollbar-thumb{border-radius:3px;background:#2f4239}',
     '.hp-whole{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin:0 0 6px;border-color:#3e5a4b}.hp-whole p{margin:0;font-size:15px;line-height:1.45}',

@@ -173,7 +173,10 @@
                 font-variant-numeric:tabular-nums; letter-spacing:.18em; text-align:center; }
 
   /* a sheet over the page: an orb's Plain face, or a finished line's mock */
-  .sheet { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; padding:max(10px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); background:var(--bg); overflow-y:auto; }
+  /* --sheet-pt, --sheet-px and --sheet-cover are its top and side padding and its ground, which a header that stays put
+     while the sheet scrolls (Settings, web/phone-settings-look.js) follows over the status bar's safe area */
+  .sheet { --sheet-pt:max(10px, env(safe-area-inset-top)); --sheet-px:16px; --sheet-cover:var(--bg); position:fixed; inset:0; z-index:20; display:flex; flex-direction:column;
+           padding:var(--sheet-pt) var(--sheet-px) max(12px, env(safe-area-inset-bottom)); background:var(--bg); overflow-y:auto; }
   .sheet-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:56px; }
   .sheet-bar h2 { margin:0; min-width:0; font:normal 21px/1.2 Georgia, serif; font-variant-numeric:lining-nums; letter-spacing:-.02em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sheet-meta { margin:0 0 14px; color:var(--muted); font-size:13px; }
@@ -259,6 +262,7 @@
 <script src="/web/phone-needs.js"></script>
 <script src="/web/phone-drops.js"></script>
 <script src="/web/phone-context.js"></script>
+<script src="/web/phone-settings-look.js"></script>
 <script src="/web/phone-settings.js"></script>
 <script src="/web/phone-new.js"></script>
 <script src="/web/phone-orb-tools.js"></script>

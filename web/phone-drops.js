@@ -70,15 +70,15 @@
   /**
    * The orbs part: a drop for each orb, or one sentence when none is open. Pure.
    * @param {object} s the state from /api/phone/state
-   * @param {{tail?: string, empty?: string}} [more] HTML from the page's plug-in: a last tile inside the row, and what
-   *   follows the sentence when no orb is open
+   * @param {{lead?: string, tail?: string, empty?: string}} [more] HTML from the page's plug-in: a first and a last tile
+   *   inside the row, and what follows the sentence when no orb is open
    * @returns {string}
    */
   function orbsHtml(s, more = {}) {
     const x = isObj(more) ? more : {};
     const orbs = list(isObj(s) ? s.orbs : null).filter(isObj);
     if (!orbs.length) return `<p class="empty">${WORDS.noOrbs}</p>${str(x.empty)}`;
-    return `<ul class="orbs">${orbs.map(orbHtml).join('')}${str(x.tail)}</ul>`;
+    return `<ul class="orbs">${str(x.lead)}${orbs.map(orbHtml).join('')}${str(x.tail)}</ul>`;
   }
 
   /**

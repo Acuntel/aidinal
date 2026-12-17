@@ -85,15 +85,16 @@
   }
 
   /**
-   * One look or post through the page, as {status, json}; a throw or an answer of another shape is {status: 0}.
-   * @param {() => Promise<{status: number, json: *}>} run
-   * @returns {Promise<{status: number, json: object|null}>}
+   * One look or post through the page, as {status, json, etag}; a throw or an answer of another shape is {status: 0}.
+   * @param {() => Promise<{status: number, json: *, etag?: string}>} run
+   * @returns {Promise<{status: number, json: object|null, etag: string}>}
    */
   async function ask(run) {
+    const none = { status: 0, json: null, etag: '' };
     try {
       const got = await run();
-      return isObj(got) && Number.isInteger(got.status) ? { status: got.status, json: isObj(got.json) ? got.json : null } : { status: 0, json: null };
-    } catch { return { status: 0, json: null }; }
+      return isObj(got) && Number.isInteger(got.status) ? { status: got.status, json: isObj(got.json) ? got.json : null, etag: typeof got.etag === 'string' ? got.etag : '' } : none;
+    } catch { return none; }
   }
 
   /**

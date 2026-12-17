@@ -142,7 +142,7 @@ test('a Stop that cannot go now says why and offers what can be stopped instead,
   assert.ok(out.includes(why));
   assert.match(out, /data-act="rm-hp-offer" data-sat="toolu_a2" data-kind="workflow" data-id="wf1"[^>]*>Stop its workflow</);
   assert.match(out, /data-act="rm-hp-offer" data-sat="toolu_a2" data-kind="orb"[^>]*>Stop the whole orb</);
-  assert.match(out, /data-act="rm-hp-keep"[^>]*>Keep it running</);
+  assert.match(out, /data-act="rm-hp-keep"[^>]*>Keep it running<\/button><button[^>]*data-act="rm-hp-offer"/, 'as every confirm on the remote: the safe choice first');
   await page.run(p, el('rm-hp-offer', { sat: 'toolu_a2', kind: 'workflow', id: 'wf1' }));
   assert.deepEqual(p.posted.map(x => x.url), ['/api/phone/orb/o1/helpers/toolu_a2/stop', '/api/phone/orb/o1/helpers/wf1/stop']);
   await page.run(p, el('rm-hp-stop', { sat: 'toolu_a2' }));
@@ -160,7 +160,7 @@ test('the whole orb is asked first by the computer\'s own words, stops only on i
   assert.deepEqual(p.posted, [{ url, body: { whole: true } }], 'nothing stops before the person says so');
   let out = page.html(VIEW, p.ui);
   assert.ok(out.includes(ask));
-  assert.match(out, /data-act="rm-hp-yes" data-sat="toolu_a2"[^>]*>Stop the whole orb</);
+  assert.match(out, /data-act="rm-hp-keep"[^>]*>Keep it running<\/button><button type="button" class="hp-btn hp-danger" data-act="rm-hp-yes" data-sat="toolu_a2"[^>]*>Stop the whole orb</);
   p.post = async (u, body) => { p.posted.push({ url: u, body }); return u === url ? { status: 200, json: { ok: true, stopped: true, said: stopped, offer: [{ kind: 'resume' }] } } : { status: 200, json: { ok: true, said: 'Started again with the same chat.' } }; };
   await page.run(p, el('rm-hp-yes', { sat: 'toolu_a2' }));
   assert.deepEqual(p.posted[1], { url, body: { whole: true, confirm: true } });

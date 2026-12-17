@@ -64,7 +64,7 @@ function madeUpPage(ui, answer = () => ({ status: 200, json: {} })) {
   const page = {
     ui,
     setUi(patch) { page.ui = { ...page.ui, ...patch }; calls.push(['setUi']); },
-    get: async url => { calls.push(['get', url]); return answer('GET', url); },
+    get: async (url, o) => { calls.push(['get', url, o]); return answer('GET', url, undefined, o); },
     post: async (url, body) => { calls.push(['post', url, body]); return answer('POST', url, body); },
     load: () => { calls.push(['load']); },
     sending: async run => { calls.push(['sending']); await run(); },
@@ -77,7 +77,8 @@ const rs = page => page.ui.rm.settings;
 
 test('the group row: five tabs, the open one aria-selected and the only one in the tab order', () => {
   const html = draw(PREFS);
-  assert.match(html, /<div class="rs-seg" role="tablist" aria-label="Settings groups">/);
+  // the sticky block holds still with a solid ground; only the row inside it scrolls sideways, with its edges faded
+  assert.match(html, /<nav class="rs-groups"><div class="rs-scroll"><div class="rs-seg" role="tablist" aria-label="Settings groups">/);
   for (const g of ['account', 'preferences', 'devices', 'workspace', 'context']) assert.match(html, new RegExp(`id="rs-tab-${g}"[^>]*data-act="rm-set-group" data-group="${g}"`));
   assert.match(html, /id="rs-tab-preferences" class="rs-tab" data-act="rm-set-group" data-group="preferences" aria-selected="true" aria-controls="rs-pane" tabindex="0"/);
   assert.match(html, /id="rs-tab-account" class="rs-tab" data-act="rm-set-group" data-group="account" aria-selected="false" aria-controls="rs-pane" tabindex="-1"/);
@@ -300,6 +301,37 @@ test('a slow write says "Saving on the computer." under its row until the settin
   assert.equal(rs(page).said['workspace.restomo.gate'], undefined, 'the new look ends the wait');
 });
 
+test('a slow write that then did not take comes back in the next look, and says why under its row', async () => {
+  const failed = { ...WORKSPACE, failed: { 'workspace.restomo.gate': 'The workspace could not be written.', 'no.such': 'x' } };
+  const { page } = madeUpPage(uiOf(WORKSPACE), method => (method === 'POST' ? { status: 202, json: { ok: true, pending: true, say: 'Saving on the computer.' } } : { status: 200, json: failed }));
+  settings.act(page, el('rm-set-pick', { key: 'workspace.restomo.gate', index: '1' }));
+  await settle();
+  await settings.load(page);
+  assert.deepEqual(rs(page).said, { 'workspace.restomo.gate': { tone: 'error', text: 'The workspace could not be written.' } }, 'only for a row it shows');
+  assert.match(rowHtml(settings.html(null, page.ui), 'workspace.restomo.gate'), /data-tone="error" role="alert"[^>]*>The workspace could not be written\.<\/p>/);
+});
+
+test('a look again sends the ETag of the answer it holds, and a row changed in place from an answer drops it', async () => {
+  const tags = [];
+  let look = { status: 200, json: PREFS, etag: '"p1"' };
+  const changed = { ...PREFS.sections[1].rows[1], value: false };
+  const { page } = madeUpPage(uiOf(null, { group: 'preferences' }), (method, url, body, o) => {
+    if (method === 'POST') return { status: 200, json: { ok: true, row: changed, at: 2 } };
+    tags.push(o && o.etag);
+    return look;
+  });
+  await settings.load(page);
+  assert.equal(rs(page).etag, '"p1"');
+  look = { status: 304, json: null };
+  await settings.load(page);
+  assert.deepEqual(tags, ['', '"p1"'], 'an unchanged group costs a 304');
+  settings.act(page, el('rm-set-flip', { key: 'orb.userSettings' }));
+  await settle();
+  assert.equal(rs(page).etag, '', 'the view changed here, so its old tag could hide the same row turned back at the computer');
+  await settings.load(page);
+  assert.deepEqual(tags, ['', '"p1"', '']);
+});
+
 test('a refusal (403) shows its sentence under the row; no answer says nothing changed; 401 hands back to the page', async () => {
   let answer = { status: 403, json: { error: 'Change it on the computer for now.' } };
   const { page, calls } = madeUpPage(uiOf(PREFS), () => answer);
@@ -420,6 +452,10 @@ test('style adds its styles and the Context view\'s once, and only to a document
   assert.match(css, /\.rs-switch/);
   assert.match(css, /@container rs \(min-width:620px\)/, 'wide (the docked pane of a window 1,100 px wide), the groups are a list down the left');
   assert.match(css, /prefers-reduced-motion/);
+  // Scrolled, the title and Close stay, over the status bar's safe area, and nothing shows above or under the groups.
+  assert.match(css, /\.sheet:has\(> \.rs\) > \.sheet-bar\{position:sticky;top:calc\(-1 \* var\(--sheet-pt,10px\)\)/);
+  assert.match(css, /\.rs-groups\{position:sticky;top:calc\(var\(--rs-bar,56px\) - 1px\)/);
+  assert.doesNotMatch(css, /\.rs-groups\{[^}]*mask-image/, 'the fade is on the row inside, never on the block that covers the rows');
   settings.style(null);
   settings.style({});
 });

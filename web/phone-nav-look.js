@@ -36,7 +36,7 @@
       html:has(${W}) body.has-sheet { overflow:auto; }`,
     `${W} .sheet, ${OPEN} > [data-part="chat"] { position:fixed; z-index:20; top:16px; bottom:16px; left:var(--rm-pane); right:calc(var(--rm-edge) + 16px); border:1px solid var(--line);
       border-radius:22px; background:linear-gradient(180deg, #101a17, #0b1110 42%); box-shadow:0 28px 60px -34px #000, 0 10px 24px -18px #000c, inset 0 1px 0 #ffffff0c; }
-      ${W} .sheet { padding:6px 24px 18px; overflow-y:auto; } ${W} .rm-groups { margin:0 -24px 14px; padding:3px 24px 10px; background:linear-gradient(#0f1816 80%, #0f181600); }`,
+      ${W} .sheet { --sheet-pt:6px; --sheet-px:24px; --sheet-cover:#0f1816; padding:var(--sheet-pt) var(--sheet-px) 18px; overflow-y:auto; } ${W} .rm-groups { margin:0 -24px 14px; padding:3px 24px 10px; background:linear-gradient(#0f1816 80%, #0f181600); }`,
     `${OPEN} > [data-part="chat"] { display:flex; flex-direction:column; padding:6px 24px 96px; overflow:hidden; } ${OPEN} .main-card { flex:1 1 auto; min-height:0; }
       ${OPEN} .main-panel { flex:1 1 0; min-height:0; } ${OPEN} > [data-part="composer"] { position:fixed; z-index:21; left:calc(var(--rm-pane) + 1px); right:calc(var(--rm-edge) + 17px);
       bottom:17px; margin:0; padding:14px 24px 18px; border-radius:0 0 21px 21px; background:linear-gradient(to bottom, #0b111000, #0b1110 22px); }`,

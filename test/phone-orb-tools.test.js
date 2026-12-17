@@ -168,7 +168,8 @@ test('Stop shows only while the orb works, and says Stopped or why not', async (
 test('Start again shows only once the orb\'s Claude Code ended, and goes through the start route', async () => {
   assert.doesNotMatch(draw(IDLE), /rm-tool-again/);
   const ended = stateWith({}, o => (o.id === 'o3' ? { ...o, ended: true } : o));
-  assert.match(draw(IDLE, {}, ended), /data-act="rm-tool-again"[^>]*>.*Start again<\/button>/);
+  // its words may fold away in a tight row, so the button keeps its name
+  assert.match(draw(IDLE, {}, ended), /class="rmt-btn rmt-push rmt-again" data-act="rm-tool-again" aria-label="Start again"><svg[^>]*>.*<\/svg><span class="rmt-word">Start again<\/span><\/button>/);
   assert.match(draw(IDLE, { ended: true }), /data-act="rm-tool-again"/, 'a whole stop from here offers it too');
   const page = pageFor(IDLE, {}, { 'POST /api/phone/orb/o3/start': ok({ ok: true, said: 'Started again with the same chat.' }) }, ended);
   await tools.run(page, button('rm-tool-again'));
@@ -186,7 +187,8 @@ test('Close is behind More and asks first, then closes the orb and its sheet', a
   await tools.run(page, button('rm-tool-close'));
   assert.equal(page.calls.length, 0, 'nothing closes before the confirm');
   const asked = tools.html(viewOf(page.ui.state, OWN), page.ui);
-  assert.match(asked, /<div class="rmt-confirm" role="group" aria-label="Close this orb"><p>Close Estimates\? Its Claude Code ends, and anything still running in it stops\.<\/p><div class="rmt-acts"><button type="button" class="btn rmt-danger" data-act="rm-tool-closeyes">Close the orb<\/button><button type="button" class="btn" data-act="rm-tool-keep">Cancel<\/button><\/div><\/div>/);
+  // as every confirm on the remote: the safe choice first, the action that ends something last, in the one danger style
+  assert.match(asked, /<div class="rmt-confirm" role="group" aria-label="Close this orb"><p>Close Estimates\? Its Claude Code ends, and anything still running in it stops\.<\/p><div class="rmt-acts"><button type="button" class="btn" data-act="rm-tool-keep">Cancel<\/button><button type="button" class="btn rmt-danger" data-act="rm-tool-closeyes">Close the orb<\/button><\/div><\/div>/);
   await tools.run(page, button('rm-tool-keep'));
   assert.equal(T(page).confirm, '');
   await tools.run(page, button('rm-tool-close'));
@@ -372,5 +374,15 @@ test('style adds its sheet once', () => {
   tools.style(doc);
   assert.equal(added.length, 1);
   assert.equal(added[0].id, 'rmt-style');
-  assert.match(added[0].textContent, /\.rmt-pop/);
+  const css = added[0].textContent;
+  assert.match(css, /\.rmt-pop/);
+  // The row is measured by its own width, never the window's, so a pane docked on an iPad upright is tight too: what is
+  // left of the week folds away, then Start again's words; the pill clips and cuts its name with an ellipsis.
+  assert.match(css, /\.rmt-row\{[^}]*container:rmt\/inline-size/);
+  assert.match(css, /@container rmt \(max-width:460px\)\{\.rmt-pill \.rmt-left\{display:none\}\}/);
+  assert.match(css, /@container rmt \(max-width:400px\)\{\.rmt-again\{width:44px;padding:0\}\.rmt-again \.rmt-word\{display:none\}\}/);
+  assert.match(css, /\.rmt-pill\{[^}]*overflow:hidden/);
+  assert.match(css, /\.rmt-aname\{[^}]*text-overflow:ellipsis/);
+  assert.doesNotMatch(css, /max-width: 759px|min-width:4\.5em/);
+  assert.match(css, /\.rmt-danger\{border-color:#8a5140;background:#2a1713;color:#ffc4b6;font-weight:600\}/, 'the danger style Settings uses');
 });

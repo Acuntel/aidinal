@@ -106,7 +106,7 @@
     if (c.kind === 'theirs') return `<div class="rmt-row">${button('rm-tool-suggest', WORDS.suggest, '', '', ` aria-expanded="${t.suggest === true}"`)}${button('rm-tool-mine', WORDS.startMine, ' rmt-mine', ICON.plus)}</div>`;
     const working = c.kind === MAIN ? c.busy === true : c.orb.state === 'working', stop = working ? button('rm-tool-stop', WORDS.stop, ' rmt-stop rmt-push', ICON.stop) : '';
     if (c.kind === MAIN) return `<div class="rmt-row">${chipHtml(c, t)}${spacePill(t, ui)}${stop}</div>`;
-    const again = !working && endedOf(c, t) ? button('rm-tool-again', WORDS.again, ' rmt-push', ICON.again) : '';
+    const again = !working && endedOf(c, t) ? button('rm-tool-again', '', ' rmt-push rmt-again', `${ICON.again}<span class="rmt-word">${WORDS.again}</span>`, ` aria-label="${WORDS.again}"`) : '';
     const more = `<button type="button" class="rmt-btn rmt-more${stop || again ? '' : ' rmt-push'}" data-act="rm-tool-more" ${expanded(t, 'more')} aria-label="${WORDS.more}">${ICON.more}</button>`;
     return `<div class="rmt-row">${chipHtml(c, t)}${accountPill(t, ui)}${stop}${again}${more}</div>`;
   }
@@ -171,7 +171,7 @@
   function confirmHtml(c, t) {
     if (c.kind !== 'own' || t.confirm !== 'close') return '';
     return `<div class="rmt-confirm" role="group" aria-label="${WORDS.closeOrb}"><p>${esc(str(t.ask) || WORDS.confirm(shortName(c.orb.name) || WORDS.closeOrb))}</p><div class="rmt-acts">`
-      + `<button type="button" class="btn rmt-danger" data-act="rm-tool-closeyes">${WORDS.close}</button><button type="button" class="btn" data-act="rm-tool-keep">${WORDS.cancel}</button></div></div>`;
+      + `<button type="button" class="btn" data-act="rm-tool-keep">${WORDS.cancel}</button><button type="button" class="btn rmt-danger" data-act="rm-tool-closeyes">${WORDS.close}</button></div></div>`;
   }
   function suggestHtml(c, t, ui) {
     if (c.kind !== 'theirs') return '';
@@ -339,20 +339,21 @@
   const STYLE_ID = 'rmt-style';
   const EASE = 'cubic-bezier(.16,1,.3,1)', FONT = '"Segoe UI",system-ui,sans-serif', SOFT = 'var(--soft,#b4c9bc)', MUTE = 'var(--muted,#8fa59a)', TEXT = 'var(--text,#eef2ed)';
   const STYLE = [
-    '.rmt{position:relative;z-index:6;margin:-2px 0 14px}.rmt-row{position:relative;z-index:3;display:flex;align-items:center;gap:7px;min-width:0}',
+    '.rmt{position:relative;z-index:6;margin:-2px 0 14px}.rmt-row{position:relative;z-index:3;display:flex;align-items:center;gap:7px;min-width:0;container:rmt/inline-size}',
     `.rmt-chip,.rmt-pill,.rmt-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;height:44px;padding:0 14px;border:1px solid var(--edge,#3b5346);border-radius:22px;background:rgba(255,255,255,.035);`,
     `  color:${TEXT};font:500 14px/1 ${FONT};white-space:nowrap;transition:border-color .2s ${EASE},background-color .2s ${EASE}}`,
     '.rmt-chip:active,.rmt-pill:active,.rmt-btn:active,.rmt-chip[aria-expanded="true"],.rmt-pill[aria-expanded="true"],.rmt-btn[aria-expanded="true"]{border-color:#6f8f80;background:rgba(255,255,255,.075)}',
     '.rmt-cname{font:normal 15.5px/1 Georgia,serif;letter-spacing:-.01em;font-variant-numeric:lining-nums}.rmt-chip.held .rmt-cname,.rmt-chip.pending .rmt-cname{color:#9fc7ae}',
     '.rmt-chip.held{background:rgba(194,239,208,.05)}.rmt-chip.pending{border-style:dashed;border-color:#4f7a62}',
     '.rmt-chip.pending .rmt-cname{animation:rmt-breathe 1.6s cubic-bezier(.45,0,.55,1) infinite alternate}@keyframes rmt-breathe{to{opacity:.4}}',
-    '.rmt-pill{flex:0 1 auto;min-width:0;max-width:210px;justify-content:flex-start}.rmt-aname{min-width:0;overflow:hidden;text-overflow:ellipsis}',
+    '.rmt-pill{flex:0 1 auto;min-width:0;max-width:210px;justify-content:flex-start;overflow:hidden}.rmt-aname{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
     `.rmt-left{flex:none;font:12px/1 Consolas,monospace;color:${SOFT}}.rmt-who{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #00000073}`,
     `.rmt-chev{flex:none;width:6px;height:6px;margin:-3px 1px 0 0;border:solid #9fb4ac;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .22s ${EASE}}[aria-expanded="true"]>.rmt-chev{transform:translateY(3px) rotate(225deg)}`,
     '.rmt-push{margin-left:auto}.rmt-icon{flex:none;width:15px;height:15px}.rmt-more{width:44px;padding:0}.rmt-more .rmt-icon{width:17px;height:17px}',
     '.rmt-stop{border-color:var(--mint,#c2efd0)}.rmt-stop .rmt-icon{color:var(--mint,#c2efd0)}.rmt-stop:active{background:rgba(194,239,208,.12)}',
-    // at phone width the pill keeps the account's name whole and leaves what is left of its week to its menu and its label
-    '@media (max-width: 759px){.rmt-pill .rmt-left{display:none}}.rmt-pill .rmt-aname{min-width:4.5em}',
+    // by the row's own width (a phone, or a pane docked on an iPad upright): what is left of the week goes to the pill's
+    // menu and label, then Start again keeps only its icon and name, as More does, so nothing is drawn over its neighbour
+    '@container rmt (max-width:460px){.rmt-pill .rmt-left{display:none}}@container rmt (max-width:400px){.rmt-again{width:44px;padding:0}.rmt-again .rmt-word{display:none}}',
     '.rmt-mine,.rmt-send{background:var(--mint,#c2efd0);border-color:var(--mint,#c2efd0);color:var(--ink,#13221a);font-weight:600}.rmt-send{padding:0 22px}',
     '.rmt-scrim{position:fixed;inset:0;z-index:1;padding:0;border:0;background:rgba(4,7,6,.46);cursor:default;animation:rmt-fade .2s ease}@keyframes rmt-fade{from{opacity:0}}',
     '.rmt-pop{position:absolute;z-index:2;left:0;right:0;top:52px;max-height:min(62vh,500px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border:1px solid #2f4239;border-radius:18px;',
@@ -379,7 +380,8 @@
     '.rmt-wait-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--mint,#c2efd0);box-shadow:0 0 8px 1px #c2efd080}',
     `.rmt-said{margin:10px 2px 0;font-size:13.5px;line-height:1.45;color:${SOFT}}.rmt-said.bad{color:var(--bad,#ffa9a0)}`,
     `.rmt-confirm{margin:12px 0 0;padding:14px;border:1px solid var(--edge,#3b5346);border-radius:16px;background:#0f1a16;animation:rmt-in .22s ${EASE}}`,
-    '.rmt-confirm p{margin:0 0 12px;font-size:15px;line-height:1.45}.rmt-acts{display:flex;flex-wrap:wrap;gap:9px}.rmt-danger{background:var(--bad,#ffa9a0);border-color:var(--bad,#ffa9a0);color:#2b0f0b;font-weight:600}',
+    '.rmt-confirm p{margin:0 0 12px;font-size:15px;line-height:1.45}.rmt-acts{display:flex;flex-wrap:wrap;gap:9px}.rmt-confirm .rmt-acts{justify-content:flex-end}',
+    '.rmt-danger{border-color:#8a5140;background:#2a1713;color:#ffc4b6;font-weight:600}.rmt-danger:active{background:#361d17}',
     `.rmt-suggest{display:flex;flex-direction:column;gap:10px;margin:14px 0 0}.rmt-label{font:normal 15px/1.3 Georgia,serif;color:${SOFT}}`,
     `.rmt-suggest input{width:100%;height:48px;padding:0 15px;border:1px solid var(--edge,#3b5346);border-radius:14px;background:var(--panel,#0d1413);color:${TEXT};font-size:16px}`,
     `.rmt-foot{margin:0 2px;font-size:13px;line-height:1.45;color:${MUTE}}.rmt-sent{margin:14px 0 0}.rmt-sent h4{margin:0 0 6px 2px;font:600 11.5px/1.3 ${FONT};color:${MUTE}}`,

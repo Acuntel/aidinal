@@ -28,6 +28,7 @@ function madeUpHistory(startHash = '') {
   h.pushState = (state, title, url) => { h.entries = [...h.entries.slice(0, h.at + 1), { state, hash: hashOf(url) }]; h.at += 1; h.pushes += 1; };
   h.replaceState = (state, title, url) => { h.entries = h.entries.map((e, i) => (i === h.at ? { state, hash: hashOf(url) } : e)); };
   h.back = () => { h.backs += 1; if (h.at > 0) h.at -= 1; };
+  h.go = n => { h.gos = [...(h.gos || []), n]; h.at = Math.max(0, Math.min(h.entries.length - 1, h.at + n)); };
   Object.defineProperty(h, 'state', { get: () => h.entries[h.at].state });
   const location = { pathname: '/phone', search: '' };
   Object.defineProperty(location, 'hash', { get: () => h.entries[h.at].hash });
@@ -55,11 +56,13 @@ test('the layout: one column below 760 px, two panes at 760 px and wider', () =>
   assert.equal(nav.WIDE_PX, 760);
 });
 
-test('the head gets a round Settings button, the orbs row a New tile, and an empty row a button to start one', () => {
+test('the head gets a round Settings button, the orbs row a New tile first, and an empty row a button to start one', () => {
   const s = madeUpState();
   assert.match(nav.headHtml(s, {}), /^<button type="button" class="rm-gear" data-act="rm-settings" aria-label="Settings"><svg/);
-  assert.match(nav.orbsTailHtml(s, {}), /^<li class="orb rm-new-orb"><button type="button" class="drop rm-new" data-act="rm-new" aria-label="Start a new orb">/);
-  assert.match(nav.orbsTailHtml(s, {}), /<span class="name">New<\/span><\/li>$/);
+  // first in the row, so it shows however many orbs are open: four fill a phone's width
+  assert.match(nav.orbsLeadHtml(s, {}), /^<li class="orb rm-new-orb"><button type="button" class="drop rm-new" data-act="rm-new" aria-label="Start a new orb">/);
+  assert.match(nav.orbsLeadHtml(s, {}), /<span class="name">New<\/span><\/li>$/);
+  assert.equal(nav.orbsTailHtml, undefined, 'nothing after the orbs');
   assert.equal(nav.emptyHtml(s, {}), '<button type="button" class="btn rm-start" data-act="rm-new">Start a new orb</button>');
   const all = Object.values(nav.WORDS).join(' ');
   assert.doesNotMatch(all, /—|!/, 'no em dash and no exclamation mark');
@@ -168,6 +171,30 @@ test('Close on a sheet goes back one entry itself, and the Back that follows reo
   b.tap({ act: 'close' });
   assert.equal(b.history.backs, 2);
   assert.equal(b.p.app.dataset.rmOrb, undefined);
+});
+
+test('Helpers, opened from an orb\'s sheet, has its own entry: Back goes to that orb, and Close leaves both behind', async t => {
+  const helpers = { html: () => '<p>H</p>', style() {},
+    act: (pg, el) => { if (el.dataset.act !== 'rm-helpers') return false; pg.openSheet({ kind: 'helpers', id: 'o1', title: 'Helpers' }, ''); return true; } };
+  const b = await onlinePage(t, { modules: { AidinalPhoneHelpers: helpers } });
+  b.tap({ act: 'orb', orb: '0' });
+  b.tap({ act: 'rm-helpers' });
+  assert.deepEqual([b.p.ui.sheet.kind, b.history.entries.map(e => e.hash)], ['helpers', ['', '#orb/o1', '#helpers/o1']]);
+  b.history.back();
+  b.fire('popstate');
+  assert.deepEqual([b.p.ui.sheet.kind, b.p.ui.sheet.id], ['orb', 'o1'], 'Back goes to the orb it came from');
+  b.tap({ act: 'close' });
+  assert.deepEqual([b.p.ui.sheet, b.history.at], [null, 0]);
+  b.fire('popstate');
+  b.tap({ act: 'orb', orb: '0' });
+  b.tap({ act: 'rm-helpers' });
+  b.tap({ act: 'close' });
+  assert.deepEqual([b.p.ui.sheet, b.history.at, b.history.gos], [null, 0, [-2]], 'Close leaves the orb\'s entry behind too');
+  b.fire('popstate');
+  assert.equal(b.p.ui.sheet, null, 'and the Back that follows reopens nothing');
+  b.tap({ act: 'rm-new' });
+  b.tap({ act: 'orb', orb: '0' });
+  assert.deepEqual(b.history.entries.slice(0, b.history.at + 1).map(e => e.hash), ['', '#orb/o1'], 'one sheet in place of another replaces its entry');
 });
 
 test('a reload with #settings/devices opens Devices, with one entry to go back from', async t => {

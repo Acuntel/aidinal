@@ -43,10 +43,9 @@
     ...needsPage.WORDS, ...dropsPage.WORDS, title: 'Updates', space: 'Space', close: 'Close', composer: 'Message the main orb',
     offline: 'Offline', cold: 'Covort cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
     notSent: 'Covort cannot be reached right now, so the message was not sent.', fault: 'Something went wrong in Covort.',
-    sixDigits: 'Type the six digits of the code.',
     loading: 'Looking for Covort.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.', pairTitle: 'Pair this device',
-    pairSay: 'On the computer, open Covort settings, then Devices, and under Pair your phone choose Make a code. Type its six digits here.',
-    pairCode: 'Pairing code', pair: 'Pair',
+    pairSay: 'On the computer, open Covort settings, then Devices, and choose Make a code. Type its six digits here.',
+    pairCode: 'Pairing code', pair: 'Pair', sixDigits: 'Type the six digits of the code.',
   });
   const ICON = Object.freeze({
     send: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -137,7 +136,7 @@
     const live = mode === 'online';
     return {
       head: headHtml(s) + (s ? plug('headHtml', s, u) : ''), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
-      orbs: s ? dropsPage.orbsHtml(s, { tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u) }) : '',
+      orbs: s ? dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u) }) : '',
       needs: s ? needsPage.needsHtml(s, u, live) : '', chat: s ? mainPage.mainHtml(s, u) : '',
       composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetOf(s, u, live) : '',
     };
@@ -501,7 +500,8 @@
     const code = input.value.replace(/\D/g, '');
     if (code.length !== 6) { setUi(p, { pair: { error: WORDS.sixDigits, busy: false } }); return; }
     setUi(p, { pair: { error: '', busy: true } });
-    const got = await post(p.win, '/api/phone/pair', { code });   // the computer names this device by its browser's kind
+    // the computer names this device by its browser's kind; an iPad says it is a Mac, and only its touch screen tells
+    const got = await post(p.win, '/api/phone/pair', { code, touch: Number(isObj(p.win.navigator) ? p.win.navigator.maxTouchPoints : 0) > 1 });
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
     setUi(p, { pair: { error: ok ? '' : errorOf(got, WORDS.unreachable), busy: false }, ...(ok ? { mode: 'loading' } : {}) });
     if (ok) load(p);

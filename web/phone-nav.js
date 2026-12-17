@@ -1,8 +1,8 @@
 // The remote's navigation (briefs/RM.md D8, D9), the phone page's plug-in (web/phone.js): a round Settings button in
-// the head, a New tile ending the orbs row (and a button when none is open), and the remote's own sheets. Each sheet
+// the head, a New tile leading the orbs row (and a button when none is open), and the remote's own sheets. Each sheet
 // has an address (#settings/<group>, #new, #orb/<id>, #orb/<owner>/<id>, #mock/<id>, #helpers/<id>): opening one
 // pushes a history entry, so Back or an iPhone's edge swipe closes it, Close goes back that entry itself, a reload opens
-// it again, and a Settings group replaces it. A sheet's views are asked for with an ETag, again on the settings event and
+// it again, and a Settings group replaces it. An orb's helpers push on top of the orb, so Back goes to the orb. A sheet's views are asked for with an ETag, again on the settings event and
 // every 15 s while Settings is open and seen. From 760 px the page is two panes: the head, the orbs as a list, Needs
 // you and the main orb's card on the left; on the right the open sheet docked, or the main orb's Plain and Terminal.
 // What a sheet holds is drawn by the Settings, Context, New orb, orb tools and helpers modules (window.AidinalPhoneSettings
@@ -69,8 +69,8 @@
   /** The head's round Settings button. */
   const headHtml = () => `<button type="button" class="rm-gear" data-act="rm-settings" aria-label="${WORDS.settings}">${GEAR}</button>`;
 
-  /** The New tile at the end of the orbs row: a hollow ring with a plus where a drop would be. */
-  const orbsTailHtml = () => `<li class="orb rm-new-orb"><button type="button" class="drop rm-new" data-act="rm-new" aria-label="${WORDS.start}">`
+  /** The New tile leading the orbs row, so it shows however many orbs are open: a hollow ring with a plus where a drop would be. */
+  const orbsLeadHtml = () => `<li class="orb rm-new-orb"><button type="button" class="drop rm-new" data-act="rm-new" aria-label="${WORDS.start}">`
     + `<span class="rm-ring" aria-hidden="true">${PLUS}</span></button><span class="name">${WORDS.newTile}</span></li>`;
 
   /** The button under the empty orbs line. */
@@ -185,24 +185,31 @@
 
   const pages = new WeakMap();
   function navOf(page) {
-    if (!pages.has(page)) pages.set(page, { pending: '', fromPop: false, expectPop: false, cache: new Map(), timer: 0, ticks: 0, group: GROUPS[0] });
+    if (!pages.has(page)) pages.set(page, { pending: '', fromPop: false, expectPop: false, cache: new Map(), timer: 0, ticks: 0, group: GROUPS[0], depth: 0 });
     return pages.get(page);
   }
   const historyOf = page => (isObj(page.win) && isObj(page.win.history) && typeof page.win.history.pushState === 'function' ? page.win.history : null);
   const baseOf = win => `${str(win.location && win.location.pathname)}${str(win.location && win.location.search)}`;
+  // A sheet opened from within another, whose Back goes to the one it came from: an orb's helpers.
+  const drilled = (sheet, was) => isObj(sheet) && sheet.kind === 'helpers' && isObj(was) && was.kind === 'orb';
 
-  // A sheet that opens pushes its address; one that takes another's place replaces it.
+  // A sheet that opens pushes its address; one that takes another's place replaces it, and one drilled into pushes on top.
   function pushFor(page, sheet, was) {
-    const h = historyOf(page), hash = hashOf(sheet, page.ui);
+    const h = historyOf(page), hash = hashOf(sheet, page.ui), n = navOf(page);
     if (!h || !hash) return;
-    if (was) h.replaceState({ rm: true }, '', hash); else h.pushState({ rm: true }, '', hash);
+    if (was && !drilled(sheet, was)) { h.replaceState({ rm: true }, '', hash); return; }
+    h.pushState({ rm: true }, '', hash);
+    n.depth = was ? n.depth + 1 : 1;
   }
 
-  // A sheet closed on the page goes back its own entry, and the Back that follows is not taken for another.
+  // A sheet closed on the page goes back past its own entries, and the Back that follows is not taken for another.
   function popFor(page) {
-    const h = historyOf(page);
+    const h = historyOf(page), n = navOf(page), depth = Math.max(1, n.depth);
+    n.depth = 0;
     if (!h) return;
-    if (isObj(h.state) && h.state.rm === true) { navOf(page).expectPop = true; h.back(); } else h.replaceState(null, '', baseOf(page.win));
+    if (!isObj(h.state) || h.state.rm !== true) { h.replaceState(null, '', baseOf(page.win)); return; }
+    n.expectPop = true;
+    if (depth > 1 && typeof h.go === 'function') h.go(-depth); else h.back();
   }
 
   // ---------- in a page: the views the remote's sheets show ----------
@@ -297,6 +304,7 @@
     if (n.expectPop) { n.expectPop = false; return; }
     const want = sheetOfHash(hash, page.ui), open = page.ui.sheet;
     n.fromPop = true;
+    n.depth = want ? Math.max(1, n.depth - 1) : 0;   // Back went one entry down the sheets pushed
     try {
       if (want && !want.pending && hashOf(want, page.ui) !== hashOf(open, page.ui)) page.openSheet(want);
       else if (!want && open) page.closeSheet();
@@ -379,7 +387,7 @@
   const style = doc => { try { look.style(doc); } catch { /* the page draws unstyled */ } };
 
   return Object.freeze({
-    headHtml, orbsTailHtml, emptyHtml, sheetHtml, orbToolsHtml, onClick, onSubmit, onChange, onInput, onEvent, layout,
+    headHtml, orbsLeadHtml, emptyHtml, sheetHtml, orbToolsHtml, onClick, onSubmit, onChange, onInput, onEvent, layout,
     showGroup, reload, hashOf, sheetOfHash, style, WORDS, GROUPS, WIDE_PX,
   });
 }));
