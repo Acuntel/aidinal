@@ -1,13 +1,16 @@
 'use strict';
 // The remote's navigation (web/phone-nav.js) on the phone page, rendered hidden (see tools/render/harness.js):
-//   remote-home.png        390 by 844: the head's round Settings button beside the space switch, and the New tile, a
-//                          hollow ring with a plus, at the end of the orbs row
+//   remote-home.png        390 by 844 with four orbs: the head's round Settings button beside the space switch, and the
+//                          New tile, a hollow ring with a plus, leading the orbs row, so it is on screen however many
+//                          orbs are open
 //   remote-empty.png       390 by 844 with no orb open: the empty line and its Start a new orb button
 //   remote-settings-narrow.png  390 by 844: Settings open full screen on Devices, its groups in a row
 //   remote-wide-home.png   1024 by 768: two panes, the orbs as a list, Needs you, and the main orb's Plain docked right
 //   remote-wide-orb.png    1024 by 768: an orb's sheet docked on the right, the main orb a card on the left
 //   remote-wide-settings.png  1440 by 900: Settings open on the right pane at Preferences
 //   remote-wide-new.png    1024 by 768: New orb docked on the right, its models in their colours
+//   remote-ipad-orb.png    810 by 1000 (an iPad upright): an orb docked in the narrow right pane, its chip, account
+//                          pill, Stop and More side by side with nothing drawn over another
 // The page is phone.html as it ships, with the navigation, Settings, Context, New orb, the orb tools and helpers. Every
 // fact here is made up: the state is lib/phone-state.js phoneState of made-up orbs, and the views are made-up answers of
 // the remote's routes.
@@ -22,10 +25,11 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
 const TABLET = Object.freeze({ width: 1024, height: 768 });
 const DESK = Object.freeze({ width: 1440, height: 900 });
+const IPAD = Object.freeze({ width: 810, height: 1000 });   // an iPad held upright (its width; this PC's screen caps the height)
 const SETTLE_MS = 700;
 const MINUTE = 60 * 1000;
 const WIDE = Object.freeze({ min: 360, max: 420 });     // the left pane (D9)
-const NEVER = /\bis working\b|\bIt is done\b|\bWorking\.|\bFinished\b|—/;
+const NEVER = /\bis working\b|\bis not working\b|\bIt is done\b|\bWorking\.|\bFinished\b|—/;
 
 const sats = (ar, ad, sr, sd) => ({ agents: { running: ar, done: ad }, shells: { running: sr, done: sd } });
 const models = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
@@ -110,7 +114,10 @@ const modeIs = "document.getElementById('app').dataset.mode === 'online'";
 const MEASURE = `(() => {
   const box = sel => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
   const shown = sel => { const e = document.querySelector(sel); return Boolean(e) && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; };
-  return { overflow: document.documentElement.scrollWidth > innerWidth, text: document.body.innerText, layout: document.getElementById('app').dataset.layout || '',
+  const over = [...document.querySelectorAll('.rmt-row')].flatMap(row => { const k = [...row.children].filter(e => e.offsetParent);
+    return k.slice(1).map((e, i) => [k[i], e]).filter(([a, b]) => a.getBoundingClientRect().right > b.getBoundingClientRect().left + 0.5).map(([a, b]) => a.dataset.act + ' over ' + b.dataset.act); })
+    .concat([...document.querySelectorAll('.rmt-pill')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => 'the pill runs past its edge: ' + e.textContent));
+  return { overflow: document.documentElement.scrollWidth > innerWidth, text: document.body.innerText, layout: document.getElementById('app').dataset.layout || '', over,
     gear: box('.rm-gear'), tile: box('.rm-new .rm-ring'), app: box('#app'), sheet: box('.sheet'), chat: box('[data-part="chat"]'), panel: shown('[data-part="chat"] .main-panel'),
     composer: shown('[data-part="composer"] .composer'), fonts: { title: getComputedStyle(document.querySelector('.title')).fontFamily, body: getComputedStyle(document.body).fontFamily } };
 })()`;
@@ -121,6 +128,7 @@ async function shoot(kit, page, file, words) {
   const shot = await page.shot(file);
   const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker/i.test(l.message)).map(l => l.message);
   if (seen.overflow) kit.fail(`${file}: the page is wider than the window.`);
+  if (seen.over.length) kit.fail(`${file}: the orb's controls overlap: ${seen.over.join(' | ')}.`);
   if (NEVER.test(seen.text)) kit.fail(`${file}: the page says ${JSON.stringify((NEVER.exec(seen.text) || [''])[0])}.`);
   words.forEach(w => { if (!seen.text.includes(w)) kit.fail(`${file}: the page does not say ${JSON.stringify(w)}.`); });
   if (!/Georgia/.test(seen.fonts.title) || !/Segoe UI/.test(seen.fonts.body)) kit.fail(`${file}: the fonts are ${JSON.stringify(seen.fonts)}.`);
@@ -135,11 +143,11 @@ async function open(kit, size, how) {
 }
 
 async function phoneShots(kit, how) {
-  how.empty = false; how.mineOnly = true;
+  how.empty = false; how.mineOnly = false;   // four orbs: as many as a phone's width shows
   const page = await open(kit, PHONE, how);
-  const home = await shoot(kit, page, 'remote-home.png', ['Updates', 'Restomo', 'New', 'Needs you', 'Main orb']);
+  const home = await shoot(kit, page, 'remote-home.png', ['Updates', 'Restomo', 'New', 'Owner report', 'Needs you', 'Main orb']);
   if (!home.seen.gear || home.seen.gear.w !== 44 || home.seen.gear.h !== 44) kit.fail(`remote-home.png: the Settings button is ${JSON.stringify(home.seen.gear)}, not 44 by 44.`);
-  if (!home.seen.tile || home.seen.tile.x + home.seen.tile.w > PHONE.width) kit.fail(`remote-home.png: the New tile is not on screen: ${JSON.stringify(home.seen.tile)}.`);
+  if (!home.seen.tile || home.seen.tile.x < 0 || home.seen.tile.x + home.seen.tile.w > PHONE.width) kit.fail(`remote-home.png: the New tile is not on screen: ${JSON.stringify(home.seen.tile)}.`);
   if (home.seen.layout !== 'narrow') kit.fail(`remote-home.png: the layout is ${home.seen.layout}.`);
   await page.js(`document.querySelector('[data-act="rm-settings"]').click(); true`);
   await page.until("!!document.querySelector('.sheet .rs-row')");
@@ -189,7 +197,18 @@ async function wideShots(kit, how) {
   const settings = await shoot(kit, desk, 'remote-wide-settings.png', ['Settings', 'Preferences', 'Jiggle', '0.65', 'Folders are picked at the computer.', 'Main orb']);
   judgePanes(kit, settings, 'sheet');
   desk.close();
-  return [home, orb, fresh, settings];
+  return [home, orb, fresh, settings, await ipadShot(kit, how)];
+}
+
+// An iPad held upright is two panes with a narrow right one: the orb's controls are measured by their own row's width.
+async function ipadShot(kit, how) {
+  const page = await open(kit, IPAD, how);
+  await page.js(`document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
+  await page.until("location.hash === '#orb/o1' && !!document.querySelector('.sheet [data-act=\"rm-tool-account\"] .rmt-aname') && !!document.querySelector('.sheet [data-act=\"rm-tool-stop\"]')", 20000);
+  const r = await shoot(kit, page, 'remote-ipad-orb.png', ['Estimates: room quantities', 'Fable', 'Main', 'Stop', 'Close']);
+  judgePanes(kit, r, 'sheet');
+  page.close();
+  return r;
 }
 
 module.exports = async function remoteWideScreen(kit) {

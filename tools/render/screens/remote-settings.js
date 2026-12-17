@@ -10,6 +10,8 @@
 //                                    confirm open under its row
 //   remote-settings-workspace.png    Workspace: the space, the ship gate as a segmented choice that may only go to Always
 //                                    ask, the private repo read only and Connect as computer only
+//   remote-settings-scrolled.png     Preferences scrolled: the title, Close and the groups stay at the top on a solid
+//                                    ground, and no row shows over them
 //   remote-context-list.png          Context: what every orb is told, in its groups, no full path anywhere
 //   remote-context-reader.png        a file opened: its first part with a key hidden and said in words, its links and
 //                                    markup as plain text, Previous and Next
@@ -159,7 +161,8 @@ function hostPage() {
   const css = (phone.match(/<style>[\s\S]*?<\/style>/) || [''])[0];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${csp}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
     + `<meta name="color-scheme" content="dark"><title>Covort</title>${css}</head><body class="has-sheet"><main id="host"></main>`
-    + '<script src="/web/phone-context.js"></script><script src="/web/phone-settings.js"></script><script src="/render/remote-host.js"></script></body></html>';
+    + '<script src="/web/phone-context.js"></script><script src="/web/phone-settings-look.js"></script><script src="/web/phone-settings.js"></script>'
+    + '<script src="/web/phone-nav-look.js"></script><script src="/render/remote-host.js"></script></body></html>';
 }
 
 // The plug-in host, as page script: a page object with ui, setUi, get, post, load and sending; the sheet drawn again on
@@ -176,12 +179,12 @@ function hostScript() {
   };
   function draw() {
     const was = host.querySelector('.sheet'), top = was ? was.scrollTop : 0;
-    host.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">Settings</h2>'
+    host.innerHTML = '<div class="sheet is-remote is-settings" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">Settings</h2>'
       + `<button type="button" class="btn" data-act="close">Close</button></div>${S.html(null, page.ui)}</div>`;
     host.querySelector('.sheet').scrollTop = top;
     page.drawn += 1;
   }
-  S.style(document);
+  S.style(document); window.AidinalPhoneNavLook.style(document);
   host.addEventListener('click', e => { const t = e.target.closest('[data-act^="rm-"]'); if (t) S.act(page, t); });
   host.addEventListener('change', e => S.change(page, e.target));
   host.addEventListener('input', e => S.input(page, e.target));
@@ -278,9 +281,35 @@ async function phoneShots(kit) {
   if (pair !== true) kit.fail('remote-settings-devices.png: Make a code is not drawn disabled, as computer only.');
   shots.push(await group(kit, page, 'workspace', 'remote-settings-workspace.png', ['Ship gate', 'After its checks pass', 'Always ask', 'Loosen it at the computer.', 'Connect again',
     'Change it on the computer: it opens a GitHub sign-in there.'], () => page.js(scrollTo('[data-row="workspace.restomo.gate"]'))));
+  shots.push(await scrolledShot(kit, page));
   shots.push(...await contextShots(kit, page));
   page.close();
   return shots;
+}
+
+// Runs in the page: scrolled, the title and Close stay at the very top on a solid ground, the groups right under them,
+// and no row shows over either, at either edge.
+const STAYS = `(() => {
+  const at = s => document.querySelector(s).getBoundingClientRect(), bar = at('.sheet-bar'), tabs = at('.rs-groups'), close = at('[data-act="close"]');
+  const inside = (x, y, sel) => { const e = document.elementFromPoint(x, y); return Boolean(e && e.closest(sel)); };
+  const sheet = document.querySelector('.sheet'), mid = sheet.clientWidth / 2, edge = sheet.getBoundingClientRect().left + sheet.clientWidth - 3;   // the sheet's own scroll bar is not a row
+  if (document.querySelector('.sheet').scrollTop < 200) return { ok: false, why: 'the sheet did not scroll' };
+  if (Math.round(bar.top) !== 0 || close.top < 0) return { ok: false, why: 'the title bar is at ' + bar.top + ' and Close at ' + close.top };
+  if (Math.abs(tabs.top - bar.bottom) > 1.5) return { ok: false, why: 'the groups are at ' + tabs.top + ', not under the title bar at ' + bar.bottom };
+  for (const y of [1, 6, bar.bottom - 2]) if (!inside(mid, y, '.sheet-bar')) return { ok: false, why: 'something shows over the title bar at ' + y };
+  for (const x of [2, mid, edge]) if (!inside(x, tabs.bottom - 3, '.rs-groups')) return { ok: false, why: 'a row shows in the groups at ' + x };
+  return { ok: true };
+})()`;
+
+async function scrolledShot(kit, page) {
+  await page.js("window.__rm.open('preferences'); true");
+  await page.until(drawnGroup('preferences'));
+  await page.js("document.querySelector('.sheet').scrollTop = 420; true");
+  const r = await shoot(kit, page, 'remote-settings-scrolled.png');
+  judge(kit, r, ['Settings', 'Close', 'Preferences'], 'narrow');
+  const stay = await page.js(STAYS);
+  if (!stay.ok) kit.fail(`remote-settings-scrolled.png: ${stay.why}.`);
+  return r;
 }
 
 async function contextShots(kit, page) {

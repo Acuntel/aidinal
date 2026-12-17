@@ -1,8 +1,9 @@
 'use strict';
 // New orb and an orb's controls on the remote (RM6), rendered hidden (see tools/render/harness.js) at an iPhone's 390 by
-// 844. The page is a stand-in for the phone page with the RM7 plug-in: phone.html's own styles, web/phone-sheet.js
-// drawing each sheet, web/phone-new.js and web/phone-orb-tools.js placed the way the plug-in places them, and the
-// remote's routes answered here with made-up data, so every press below goes through the modules' own code:
+// 844. The page is a stand-in for the phone page with the RM7 plug-in: phone.html's own styles and the navigation's
+// (web/phone-nav-look.js), web/phone-sheet.js drawing each sheet in the frame the plug-in gives it, web/phone-new.js and
+// web/phone-orb-tools.js placed the way the plug-in places them, and the remote's routes answered here with made-up
+// data, so every press below goes through the modules' own code:
 //   new-top.png        New orb: the Claude models with their words and cost words, Opus dimmed with its reason
 //   new-local.png      the models on this computer: the memory line, In memory, Downloading 42%, GPT OSS dimmed with its
 //                      reason, and Download, 6 GB
@@ -15,8 +16,10 @@
 //   orb-held.png       Opus picked mid-turn: the chip shows it quiet, with the switch's own line
 //   orb-account.png    the account menu: Yours, then Pooled with its owner's dot, and the usage lines
 //   orb-stop.png       Stop pressed: Stopped.
-//   orb-close.png      More, then Close this orb: the confirm under the row
-//   orb-again.png      an orb whose Claude Code ended: Start again
+//   orb-close.png      More, then Close this orb: Cancel, then the action that ends it, under the row
+//   orb-again.png      an orb on this computer whose Claude Code ended: Start again
+//   orb-again-claude.png  a Claude orb whose Claude Code ended: its chip, its account pill, Start again folded to its icon
+//                      and More, side by side with nothing drawn over another
 //   main-chip.png      the main orb's sheet: its chip, its space and view, and Stop while it works
 //   main-space.png     the main orb's space and view menu
 //   theirs-suggest.png Brady's orb: Suggest open with words typed, Start my own, and nothing that acts on his orb
@@ -34,7 +37,7 @@ const SETTLE_MS = 600;
 const FIELD_MIN_PX = 16;      // a smaller box makes an iPhone zoom the page in when it is tapped
 const MODELS = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
 const SCRIPTS = ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-main.js',
-  '/web/phone-new.js', '/web/phone-orb-tools.js', '/rm6-stand.js'];
+  '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-nav-look.js', '/rm6-stand.js'];
 const WHOLE = '.rmn-why, .rmn-good, .rmn-cost, .rmn-say, .rmn-note, .rmn-from, .rmn-costline, .rmn-ask p, .rmt-said, .rmt-held, .rmt-isay, .rmt-confirm p, .rmt-foot, '
   + '.rmt-use li, .rmt-btn, .btn, .rmt-sent li';
 const NO_COPY = /\u2014|!/;   // the copy rules: no em dash, no exclamation mark
@@ -51,13 +54,14 @@ function state(how) {
         step: { n: 3, of: 7 }, doing: 'Reading the room sizes', sats: sats(1, 0, 1, 1), at: Date.now(), feed: FEED.HISTORY },
       { id: 'o3', name: 'Price book: import', model: { id: 'qwen27', name: 'Qwen 27B' }, color: PALETTE[2], number: 1, workspace: 'restomo', state: 'idle', at: Date.now() },
       ...(how.started ? [{ id: 'pc1_fable_ab12', name: 'Fable 2', model: { id: 'fable', name: 'Fable' }, color: PALETTE[3], number: 2, workspace: 'restomo', state: 'working', at: Date.now() }] : []),
+      { id: 'o4', name: 'Owner report draft', model: { id: 'sonnet', name: 'Sonnet' }, color: PALETTE[5], number: 1, workspace: 'restomo', state: 'idle', at: Date.now() },
     ],
     peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' },
       color: PALETTE[4], step: { n: 2, of: 6 }, doing: 'Writing the owner report', done: ['Pulled last week\'s jobs and payments.'], at: Date.now() }],
     hub: { busy: true, chat: [{ id: 1, who: 'person', text: 'How far is the estimate?', at: Date.now() - 60000 }, { id: 2, who: 'main', text: 'It is on step 3 of 7.', at: Date.now() - 50000 }] },
   });
   // An orb whose Claude Code ended carries ended (the integrator adds it to the state's orb view from the record).
-  return { ...s, orbs: s.orbs.map(o => (o.id === 'o3' ? { ...o, ended: true } : o)) };
+  return { ...s, orbs: s.orbs.map(o => (o.id === 'o3' || o.id === 'o4' ? { ...o, ended: true } : o)) };
 }
 
 const item = (m, over) => ({ id: m.id, name: m.name, short: m.name, color: m.color.toLowerCase(), kind: m.kind, goodAt: m.goodAt, cost: m.cost, size: m.size || 0,
@@ -105,8 +109,7 @@ function stand() {
     const sh = ui.sheet;
     if (!sh) { part.innerHTML = ''; document.body.classList.remove('has-sheet'); return; }
     if (sh.kind === 'new') {
-      part.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">${New.WORDS.title}</h2>`
-        + `<button type="button" class="btn" data-act="close">Close</button></div>${New.html(null, ui)}</div>`;
+      part.innerHTML = Sheet.frameHtml({ title: New.WORDS.title, cls: 'is-remote is-new', body: New.html(null, ui) });   // the frame the plug-in gives it
     } else {
       const html = Sheet.sheetHtml(ui.state, ui, true, glassOf), at = html.indexOf('</div>', html.indexOf('class="sheet-bar"')) + 6;
       part.innerHTML = html.slice(0, at) + Tools.html(Sheet.viewOf(ui.state, sh), ui) + html.slice(at);
@@ -132,7 +135,7 @@ function stand() {
     else if (!New.act(page, el)) Tools.act(page, el);
   });
   document.addEventListener('change', e => { if (e.target.dataset && /^rm-/.test(e.target.dataset.act || '') && !New.act(page, e.target)) Tools.act(page, e.target); });
-  New.style(document); Tools.style(document); window.AidinalPlainFeed.style(document);
+  New.style(document); Tools.style(document); window.AidinalPlainFeed.style(document); window.AidinalPhoneNavLook.style(document);
   window.__rm = { page, New, Tools, open: sheet => page.openSheet(sheet) };
   page.load();
 }
@@ -159,6 +162,8 @@ function routes(kit, how) {
   kit.route('GET /api/phone/orb/pc1_fable_ab12/account', () => ACCOUNTS);
   kit.route('GET /api/phone/orb/o3/model', () => ({ ...modelMenu('qwen27', false) }));
   kit.route('GET /api/phone/orb/o3/account', () => ({ current: '', items: [], usage: null }));
+  kit.route('GET /api/phone/orb/o4/model', () => modelMenu('sonnet', false));
+  kit.route('GET /api/phone/orb/o4/account', () => ACCOUNTS);
   kit.route('GET /api/phone/orb/main/model', () => modelMenu('opus', false));
   kit.route('POST /api/phone/main/space', () => ok({ ok: true, space: 'restomo', view: 'everyone' }));
   kit.route('POST /api/phone/peer/brady/b1/suggest', () => ok({ ok: true, said: 'Sent to Brady.' }));
@@ -173,7 +178,11 @@ function measureScript() {
     const small = [...document.querySelectorAll('input')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX}).map(e => e.id);
     const tight = [...document.querySelectorAll('.rmt-row button, .rmn-pick, .rmn-choice, .rmt-item, .rmn-chip')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.textContent.trim() || e.dataset.act);
     const wide = sheet ? sheet.scrollWidth > sheet.clientWidth + 1 : false;
-    return { text, clipped, small, tight, wide, overflow: document.documentElement.scrollWidth > innerWidth,
+    // the orb's control row: no control drawn over the next, and no pill whose own content runs past its edge
+    const over = [...document.querySelectorAll('.rmt-row')].flatMap(row => { const k = [...row.children].filter(e => e.offsetParent);
+      return k.slice(1).map((e, i) => [k[i], e]).filter(([a, b]) => a.getBoundingClientRect().right > b.getBoundingClientRect().left + 0.5).map(([a, b]) => a.dataset.act + ' over ' + b.dataset.act); })
+      .concat([...document.querySelectorAll('.rmt-pill')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => 'the pill runs past its edge: ' + e.textContent));
+    return { text, clipped, small, tight, wide, over, overflow: document.documentElement.scrollWidth > innerWidth,
       fonts: { name: font('.rmn-name') || font('.rmt-cname') || font('.rmt-label'), body: getComputedStyle(document.body).fontFamily } };
   })()`;
 }
@@ -187,6 +196,7 @@ async function shoot(kit, page, file, words) {
   if (seen.clipped.length) kit.fail(`${file}: words are cut off: ${seen.clipped.join(' | ')}.`);
   if (seen.small.length) kit.fail(`${file}: these boxes are under ${FIELD_MIN_PX} px: ${seen.small.join(', ')}.`);
   if (seen.tight.length) kit.fail(`${file}: these controls are under 44 px tall: ${seen.tight.join(' | ')}.`);
+  if (seen.over.length) kit.fail(`${file}: the orb's controls overlap: ${seen.over.join(' | ')}.`);
   if (NO_COPY.test(seen.text)) kit.fail(`${file}: the copy has an em dash or an exclamation mark.`);
   if (!/Georgia/.test(seen.fonts.name) || !/Segoe UI/.test(seen.fonts.body)) kit.fail(`${file}: the fonts are ${JSON.stringify(seen.fonts)}.`);
   words.forEach(w => { if (!seen.text.includes(w)) kit.fail(`${file}: the sheet does not say ${JSON.stringify(w)}.`); });
@@ -250,7 +260,13 @@ async function ownOrb(kit, page) {
   await press(page, '[data-act="rm-tool-keep"]', "!document.querySelector('.rmt-confirm')");
   await page.js(`window.__rm.open(${JSON.stringify({ kind: 'orb', id: 'o3', owner: 'sam', title: 'Price book: import', tab: 'plain' })}); true`);
   await until(page, "!!document.querySelector('[data-act=\"rm-tool-again\"]') && !document.querySelector('[data-act=\"rm-tool-account\"]')");
-  shots.push(await shoot(kit, page, 'orb-again.png', ['Price book: import', 'Qwen 27B', 'Start again']));
+  shots.push(await shoot(kit, page, 'orb-again.png', ['Price book: import', 'Qwen 27B']));
+  // A Claude orb that ended has its account pill too, so the row is at its fullest: Start again folds to its icon.
+  await page.js(`window.__rm.open(${JSON.stringify({ kind: 'orb', id: 'o4', owner: 'sam', title: 'Owner report draft', tab: 'plain' })}); true`);
+  await until(page, "!!document.querySelector('[data-act=\"rm-tool-again\"]') && !!document.querySelector('[data-act=\"rm-tool-account\"] .rmt-aname')");
+  shots.push(await shoot(kit, page, 'orb-again-claude.png', ['Owner report draft', 'Sonnet', 'Sam Max']));
+  const again = await page.js("(() => { const b = document.querySelector('[data-act=\"rm-tool-again\"]'); return { w: b.getBoundingClientRect().width, label: b.getAttribute('aria-label') }; })()");
+  if (again.w > 45 || again.label !== 'Start again') kit.fail(`orb-again-claude.png: Start again is ${JSON.stringify(again)} in a tight row, not a 44 px button named Start again.`);
   return shots;
 }
 
