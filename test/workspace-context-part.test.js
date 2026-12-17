@@ -396,3 +396,20 @@ test('a file of yours the check refuses stays on this computer, out of the priva
   assert.match(R.showFile(origin, 'main', 'people/sam/workspace-context/keys.md'), /password manager/);
   assert.equal(t.ctx.mail.stuck(), '');
 });
+
+test('a refused file whose name looks like a glob is kept out by its own name only, and the file it looks like still goes out', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await connect(t);
+  const own = ws(t, 'main', 'people', 'sam', 'workspace-context');
+  fs.mkdirSync(own, { recursive: true });
+  fs.writeFileSync(path.join(own, '[k]eys.md'), `# Keys\n\n${TOKEN_LINE()}\n`);
+  fs.writeFileSync(path.join(own, 'keys.md'), '# Keys\n\nThe token is in the password manager.\n');
+  await t.handle.tick();
+  await mainSync(t);
+  assert.match(R.showFile(origin, 'main', 'people/sam/workspace-context/keys.md'), /password manager/, 'the plain file is not caught by the other name read as a glob');
+  const tree = R.gitRaw(origin, 'ls-tree', '-r', '--name-only', 'refs/heads/main').split('\n');
+  assert.deepEqual(tree.filter(f => f.startsWith('people/sam/')), ['people/sam/workspace-context/keys.md'], 'the refused one never goes out');
+  const exclude = fs.readFileSync(ws(t, 'main', '.git', 'info', 'exclude'), 'utf8');
+  assert.match(exclude, /^\/people\/sam\/workspace-context\/\\\[k\\\]eys\.md$/m);
+});

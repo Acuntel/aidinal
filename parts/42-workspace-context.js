@@ -386,7 +386,8 @@ function writeExclude(main, paths) {
   const file = path.join(main, '.git', 'info', 'exclude');
   const old = readOrNull(file) || '';
   const rest = old.replace(EXCLUDE_BLOCK, '').replace(/\n*$/, '');
-  const block = paths.length ? `${EXCLUDE_BEGIN}\n${paths.map(p => `/${p}`).join('\n')}\n${EXCLUDE_END}\n` : '';
+  const lines = paths.map(pack.excludeLine).filter(Boolean);       // one file each, never a glob or an extra line (S7)
+  const block = lines.length ? `${EXCLUDE_BEGIN}\n${lines.join('\n')}\n${EXCLUDE_END}\n` : '';
   const next = [rest, block].filter(Boolean).join('\n') + (block || !rest ? '' : '\n');
   if (next !== old) writeFile(path.dirname(file), path.basename(file), next);
 }

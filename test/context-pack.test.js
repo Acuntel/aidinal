@@ -398,3 +398,15 @@ test('a workspace file cannot imitate the rules file: its headings sit under the
   assert.deepEqual(pack.split('\n').filter(l => /^#{1,2} /.test(l)), ['# The Restomo context', '## Shared rules', '## Evil']);
   assert.equal(pack.split('\n').filter(l => /^\s*(```|~~~)/.test(l)).length % 2, 0);
 });
+
+// S7 (security review): a file name planted in your folder cannot add lines or globs to the copy's .git/info/exclude.
+test('an exclude line names exactly one file: globs escaped, control characters refused', () => {
+  const own = 'people/sam/workspace-context';
+  assert.equal(P.excludeLine(`${own}/keys.md`), `/${own}/keys.md`, 'a plain name is written as it is');
+  assert.equal(P.excludeLine(`${own}/[k]eys.md`), `/${own}/\\[k\\]eys.md`);
+  assert.equal(P.excludeLine(`${own}/a?b.md`), `/${own}/a\\?b.md`);
+  assert.equal(P.excludeLine(`${own}/back\\slash.md`), `/${own}/back\\\\slash.md`);
+  assert.equal(P.excludeLine(`${own}/#note.md`), `/${own}/#note.md`, 'a # or ! only counts at a line\'s start, and the line starts with /');
+  assert.equal(P.excludeLine(`${own}/trailing .md `), `/${own}/trailing .md\\ `, 'a trailing space is kept');
+  for (const bad of [`${own}/two\nlines.md`, `${own}/cr\r.md`, `${own}/nul\u0000.md`, '', 'notes.md', `${own}/../escape.md`]) assert.equal(P.excludeLine(bad), '', JSON.stringify(bad));
+});
