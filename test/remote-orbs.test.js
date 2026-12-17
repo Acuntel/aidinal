@@ -253,7 +253,7 @@ test('the models view lists every model in order with its words, cost, state, me
   const r = await orbs.modelsView(ctx, deps);
   assert.equal(r.status, 200);
   const v = r.body;
-  assert.deepEqual([v.v, v.space, v.memory], [1, { id: 'restomo', name: 'Restomo' }, { used: 18, total: 32 }]);
+  assert.deepEqual([v.v, v.space, v.memory], [1, { id: 'restomo', name: 'Restomo', view: 'everyone' }, { used: 18, total: 32 }], 'the space with whose orbs it shows');
   assert.deepEqual(v.spaces, [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }, { id: 'side-work', name: 'Side Work' }]);
   assert.deepEqual(v.items.map(i => i.id), ['fable', 'opus', 'gemma', 'qwen']);
   assert.deepEqual(v.items[0], { id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', goodAt: 'Planning a large change.',
@@ -341,8 +341,9 @@ test('an orb\'s account menu is its own space\'s menu with its usage; the main o
   const r = await orbs.accountMenu(ctx, 'pc1_orb_estimates');
   assert.equal(r.status, 200);
   assert.equal(r.body.current, 'main');
-  assert.deepEqual(r.body.items[2], { id: 'brady-max', label: 'Brady Max', tag: 'Pooled, from Brady', group: 'pooled', on: true, say: '' });
-  assert.ok(r.body.items.every(i => !('slot' in i) && !('owner' in i)), 'no slot folder or owner id');
+  assert.deepEqual(r.body.items[2], { id: 'brady-max', label: 'Brady Max', tag: 'Pooled, from Brady', group: 'pooled', owner: 'brady', on: true, say: '' });
+  assert.ok(r.body.items.every(i => !('slot' in i)), 'no slot folder');
+  assert.deepEqual(r.body.items.map(i => i.owner), ['sam', 'sam', 'brady', 'brady'], 'whose each is, for the person\'s dot (a person id the phone\'s state already carries)');
   assert.deepEqual(r.body.usage.orb, { tokens: 10 });
   assert.deepEqual(ctx.calls.filter(c => ['menuFor', 'accountOf', 'usage', 'menu'].includes(c[0])), [['menuFor', 'pc1_orb_estimates'], ['accountOf', 'pc1_orb_estimates'], ['usage', { orb: 'pc1_orb_estimates' }]]);
   const main = await orbs.accountMenu(ctx, 'main');

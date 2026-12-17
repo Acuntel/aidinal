@@ -36,7 +36,8 @@ const UNREAD = 'Covort could not read the list of paired phones just now, so try
 const EXCLUSIVE = 0x10000000;               // libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing, as a program holding it does
 const FRAME_MS = 1000 / 60;
 const SHELL = ['/phone', '/phone.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js',
-  '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/x/xterm.js', '/x/xterm.css'];
+  '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js',
+  '/web/phone-context.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/x/xterm.js', '/x/xterm.css'];
 
 // ---------- what the phone says (lib/phone-view.js) ----------
 

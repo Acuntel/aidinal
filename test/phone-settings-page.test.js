@@ -418,7 +418,7 @@ test('style adds its styles and the Context view\'s once, and only to a document
   assert.deepEqual(added.map(e => e.id), ['rc-style', 'rs-style']);
   const css = added[1].textContent;
   assert.match(css, /\.rs-switch/);
-  assert.match(css, /@container rs \(min-width:560px\)/, 'wide, the groups are a list down the left');
+  assert.match(css, /@container rs \(min-width:620px\)/, 'wide (the docked pane of a window 1,100 px wide), the groups are a list down the left');
   assert.match(css, /prefers-reduced-motion/);
   settings.style(null);
   settings.style({});

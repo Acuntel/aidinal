@@ -298,7 +298,7 @@ test('the words typed are kept on any press in the sheet and on a change of the 
   assert.equal(form(page).text, 'Half a thought');
   await newPage.run(page, { tagName: 'INPUT', dataset: { act: 'rm-new-text' }, value: 'A whole thought', closest: () => null });
   assert.equal(form(page).text, 'A whole thought');
-  assert.match(newPage.html(null, page.ui), /id="rmn-text" name="text" type="text" data-act="rm-new-text" value="A whole thought"/);
+  assert.match(newPage.html(null, page.ui), /id="rmn-text" name="text" type="text" data-act="rm-new-text" data-keep value="A whole thought"/);
 });
 
 test('a press that throws says so on the sheet instead of going quiet', async () => {

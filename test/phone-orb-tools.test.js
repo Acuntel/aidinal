@@ -251,7 +251,7 @@ test('a teammate\'s orb gets Suggest and Start my own, never a chip, Stop, Start
   assert.match(html, /data-act="rm-tool-mine">.*Start my own<\/button>/);
   assert.doesNotMatch(html, /rm-tool-model|rm-tool-stop|rm-tool-again|rm-tool-more|rm-tool-close|rm-tool-account|rm-tool-space/);
   const open = draw(THEIRS, { suggest: true, words: 'Put tax <last>' });
-  assert.match(open, /<label class="rmt-label" for="rmt-words">What should change<\/label><input id="rmt-words" name="words" type="text" data-act="rm-tool-words" value="Put tax &lt;last&gt;"/);
+  assert.match(open, /<label class="rmt-label" for="rmt-words">What should change<\/label><input id="rmt-words" name="words" type="text" data-keep data-act="rm-tool-words" value="Put tax &lt;last&gt;"/);
   assert.match(open, /maxlength="600"/);
   assert.match(open, /<p class="rmt-foot">Brady sees it as From Sam and says yes or no\. Nothing changes in the orb until then\.<\/p>/);
 });

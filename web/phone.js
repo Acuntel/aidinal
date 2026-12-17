@@ -6,7 +6,7 @@
 // and the main orb's have the same tabs (web/phone-sheet.js; web/phone-term.js is the live, read-only terminal) and a
 // box that texts it. Nothing says an orb is working: its drop jiggles at the foot of its Plain. A plug-in
 // (window.AidinalPhoneRemote, web/phone-nav.js) may add to the head, the orbs row and an orb's sheet, draw its own
-// sheets, and take taps, forms and changes whose data-act starts rm-; without one the page is exactly as it was. boot()
+// sheets, and take taps, forms, changes and inputs whose data-act starts rm-; without one the page is as it was. boot()
 // runs only in a page: it registers the service worker and reloads for a new shell when no words would be lost
 // (web/phone-update.js), keeps the state fresh through the event stream, keeps the Plain or terminal that shows live,
 // answers taps, draws the water and says Offline, with when Covort was last seen, whenever the computer cannot be
@@ -44,7 +44,7 @@
     offline: 'Offline', cold: 'Covort cannot be reached right now. The page tries again by itself.', tryAgain: 'Try again',
     notSent: 'Covort cannot be reached right now, so the message was not sent.', fault: 'Something went wrong in Covort.',
     sixDigits: 'Type the six digits of the code.',
-    loading: 'Looking for Covort.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.', pairTitle: 'Pair this phone',
+    loading: 'Looking for Covort.', wait: 'Too many tries with a wrong phone key, so wait a minute and try again.', pairTitle: 'Pair this device',
     pairSay: 'On the computer, open Covort settings, then Devices, and under Pair your phone choose Make a code. Type its six digits here.',
     pairCode: 'Pairing code', pair: 'Pair',
   });
@@ -248,8 +248,8 @@
     });
   }
 
-  // The plug-in hears of boot, state, sheet, settings, popstate and resize. A tap, a form or a change whose data-act
-  // starts rm- goes to its onClick, onSubmit or onChange, and to nothing else.
+  // The plug-in hears of boot, state, sheet, settings, popstate and resize. A tap, a form, a change or an input whose
+  // data-act starts rm- goes to its onClick, onSubmit, onChange or onInput, and to nothing else.
   const emit = (p, name, data = {}) => { call('onEvent', p.page, name, data); };
   const ownsIt = el => Boolean(el && el.dataset && str(el.dataset.act).startsWith('rm-'));
 
@@ -501,9 +501,7 @@
     const code = input.value.replace(/\D/g, '');
     if (code.length !== 6) { setUi(p, { pair: { error: WORDS.sixDigits, busy: false } }); return; }
     setUi(p, { pair: { error: '', busy: true } });
-    const ua = str(p.win.navigator && p.win.navigator.userAgent);
-    const name = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : 'Phone';
-    const got = await post(p.win, '/api/phone/pair', { code, name });
+    const got = await post(p.win, '/api/phone/pair', { code });   // the computer names this device by its browser's kind
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
     setUi(p, { pair: { error: ok ? '' : errorOf(got, WORDS.unreachable), busy: false }, ...(ok ? { mode: 'loading' } : {}) });
     if (ok) load(p);
@@ -580,8 +578,9 @@
       return;
     }
     if (what === 'orb') {
-      const at = Number(t.dataset.orb), orb = list(p.ui.state && p.ui.state.orbs)[at];
-      if (orb) openSheet(p, { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name, tab: p.tab }, `[data-act="orb"][data-orb="${at}"]`);
+      // An orb in the row, or a Needs you line's See his orb or Open orb, which may name its tab (Terminal for a key wait).
+      const at = Number(t.dataset.orb), orb = list(p.ui.state && p.ui.state.orbs)[at], tab = ['plain', 'term'].includes(t.dataset.tab) ? t.dataset.tab : p.tab;
+      if (orb) openSheet(p, { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name, tab }, `[data-act="orb"][data-orb="${at}"]`);
     }
   }
 
@@ -607,6 +606,7 @@
   }
 
   function onInput(p, e) {
+    if (ownsIt(e.target)) call('onInput', p.page, e.target, e);   // a slider moving shows its number, and sends nothing
     const form = e.target.form;
     if (form && form.dataset.act === 'reply') p.ui = { ...p.ui, drafts: { ...p.ui.drafts, [form.dataset.id]: e.target.value } };
     if (p.updater) p.updater.check();   // a box emptied lets a new shell that waits come in

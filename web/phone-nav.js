@@ -6,19 +6,21 @@
 // every 15 s while Settings is open and seen. From 760 px the page is two panes: the head, the orbs as a list, Needs
 // you and the main orb's card on the left; on the right the open sheet docked, or the main orb's Plain and Terminal.
 // What a sheet holds is drawn by the Settings, Context, New orb, orb tools and helpers modules (window.AidinalPhoneSettings
-// and the rest, {html, act, style}), each optional. In a page this is window.AidinalPhoneRemote; Node loads it too.
+// and the rest, {html, act, style}), each optional. One with load keeps its own view: Settings (with Context's), New orb,
+// and the orb tools, asked when their sheet opens; a change, form or slider goes to its change, submit or input first.
+// An own orb's sheet also shows the way to its helpers. In a page this is window.AidinalPhoneRemote; Node loads it too.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
-  const deps = { sheetPage: need('AidinalPhoneSheet', './phone-sheet.js'), root };
-  if (!deps.sheetPage) throw new Error('The remote\'s navigation needs /web/phone-sheet.js, so load it first.');
+  const deps = { sheetPage: need('AidinalPhoneSheet', './phone-sheet.js'), look: need('AidinalPhoneNavLook', './phone-nav-look.js'), root };
+  if (!deps.sheetPage || !deps.look) throw new Error('The remote\'s navigation needs /web/phone-sheet.js and /web/phone-nav-look.js, so load them first.');
   const api = build(deps);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneRemote = api;
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { sheetPage, root } = deps;
+  const { sheetPage, look, root } = deps;
 
   const WIDE_PX = 760;                 // two panes from this window width (D9)
   const TICK_MS = 5000;                // the open sheet's clock
@@ -46,11 +48,13 @@
   const esc = v => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, c => ESC[c]);
   const rmOf = ui => (isObj(ui) && isObj(ui.rm) ? ui.rm : {});
   const mod = key => { const m = root ? root[MODULES[key]] : null; return isObj(m) ? m : null; };
-  // A module's part, called safely: a string, else nothing.
-  function drawn(key, ...args) {
+  const loads = key => { const m = mod(key); return Boolean(m && typeof m.load === 'function'); };   // it asks for its own view
+  // A module's drawing part (html by default), called safely: a string, else nothing.
+  function drawn(key, ...args) { return drawnBy(key, 'html', ...args); }
+  function drawnBy(key, part, ...args) {
     const m = mod(key);
-    if (!m || typeof m.html !== 'function') return '';
-    try { const out = m.html(...args); return typeof out === 'string' ? out : ''; } catch { return ''; }
+    if (!m || typeof m[part] !== 'function') return '';
+    try { const out = m[part](...args); return typeof out === 'string' ? out : ''; } catch { return ''; }
   }
 
   /** One column below 760 px, two panes at 760 px and wider.
@@ -99,6 +103,7 @@
 
   function settingsBody(ui) {
     const sh = ui.sheet, rm = rmOf(ui);
+    if (loads('settings')) return drawn('settings', { group: sh.group }, ui);   // its own groups, view and Context
     const view = isObj(rm.settings) && rm.settings.group === sh.group ? rm.settings : null;
     const ctx = sh.group === 'context' && isObj(rm.context) ? drawn('context', rm.context, ui) : '';
     if (!view) return (mod('settings') ? '' : groupsHtml(null, sh.group)) + waitHtml(ui);
@@ -116,7 +121,7 @@
     const sh = isObj(ui) && isObj(ui.sheet) ? ui.sheet : {};
     const frame = (title, cls, body) => sheetPage.frameHtml({ title: esc(title), cls: `is-remote ${cls}`, body });
     if (sh.kind === 'settings') return frame(WORDS.settings, 'is-settings', settingsBody(ui));
-    if (sh.kind === 'new') return frame(WORDS.newOrb, 'is-new', moduleBody('new', rmOf(ui).models, ui, WORDS.newLater));
+    if (sh.kind === 'new') return frame(WORDS.newOrb, 'is-new', loads('new') ? drawn('new', null, ui) : moduleBody('new', rmOf(ui).models, ui, WORDS.newLater));
     if (sh.kind === 'helpers') return frame(WORDS.helpers, 'is-helpers', moduleBody('helpers', rmOf(ui).helpers, ui, WORDS.helpersLater));
     return null;
   }
@@ -124,11 +129,11 @@
   /** The orb tools under an orb's name (the orb tools module), given the sheet's view (web/phone-sheet.js viewOf) and its orb.
    * @param {object} s the state @param {object} ui @param {{kind: string, key: string, tab: string}} view @returns {string} */
   function orbToolsHtml(s, ui, view) {
-    if (!mod('tools') || !isObj(view)) return '';
+    if (!isObj(view)) return '';
     const sh = isObj(ui) && isObj(ui.sheet) ? ui.sheet : {};
     const orb = view.kind === 'main' ? { id: 'main', name: WORDS.mainOrb, main: true }
       : list(isObj(s) ? s.orbs : null).find(o => isObj(o) && o.id === sh.id && (!sh.owner || o.owner === sh.owner)) || null;
-    return drawn('tools', { ...view, orb }, ui);
+    return drawn('tools', { ...view, orb }, ui) + (view.kind === 'own' ? drawnBy('helpers', 'entryHtml', orb) : '');
   }
 
   // ---------- addresses ----------
@@ -206,10 +211,20 @@
     settings: sh => `/api/phone/settings?group=${encodeURIComponent(sh.group)}`, context: () => '/api/phone/context', models: () => '/api/phone/models',
     helpers: sh => `/api/phone/orb/${encodeURIComponent(sh.id)}/helpers`,
   });
+  // The views asked for here; a module that loads its own (Settings with Context, New orb) is asked to instead.
   function viewsOf(sh) {
     if (!isObj(sh)) return [];
-    if (sh.kind === 'settings') return sh.group === 'context' ? ['settings', 'context'] : ['settings'];
-    return sh.kind === 'new' ? ['models'] : sh.kind === 'helpers' && ID.test(str(sh.id)) ? ['helpers'] : [];
+    if (sh.kind === 'settings') return loads('settings') ? [] : sh.group === 'context' ? ['settings', 'context'] : ['settings'];
+    if (sh.kind === 'new') return loads('new') ? [] : ['models'];
+    return sh.kind === 'helpers' && ID.test(str(sh.id)) ? ['helpers'] : [];
+  }
+  const OWN_LOADS = Object.freeze({ settings: 'settings', new: 'new', orb: 'tools', main: 'tools' });
+  const ownerOf = sh => (isObj(sh) && Object.hasOwn(OWN_LOADS, sh.kind) && loads(OWN_LOADS[sh.kind]) ? OWN_LOADS[sh.kind] : '');
+  // The open sheet's module asked for its own view, unless that module is opening the sheet itself and asks already.
+  function ownLoad(page) {
+    const sh = page.ui.sheet, key = ownerOf(sh);
+    if (!key || navOf(page).opening === key) return [];
+    try { return [Promise.resolve(mod(key).load(page, ...(key === 'settings' ? [sh.group] : []))).catch(() => undefined)]; } catch { return []; }
   }
 
   // One view asked for: kept in ui.rm under its name, unless the sheet moved on before it came. An unchanged one (304)
@@ -225,30 +240,30 @@
   }
 
   /** Asks again for every view the open sheet shows. @param {object} page web/phone.js pageOf @returns {Promise<void>} */
-  const reload = page => Promise.all(viewsOf(page.ui.sheet).map(name => ask(page, name))).then(() => undefined);
+  const reload = page => Promise.all([...viewsOf(page.ui.sheet).map(name => ask(page, name)), ...ownLoad(page)]).then(() => undefined);
 
-  // While one of the remote's sheets is open: Settings again every 15 s, and New orb every 5 s while a model downloads.
+  // While one of the remote's sheets is open: Settings again every 15 s, helpers every 5 s, and New orb every 5 s while a
+  // model downloads (New orb's own module follows its downloads itself).
   function tick(page) {
     const n = navOf(page), sh = page.ui.sheet;
     if (!isObj(sh) || (isObj(page.doc) && page.doc.hidden === true)) return;
     n.ticks += 1;
-    const pulling = list(rmOf(page.ui).models && rmOf(page.ui).models.items).some(m => isObj(m) && m.pulling === true);
-    if ((sh.kind === 'settings' && n.ticks % SETTINGS_TICKS === 0) || (sh.kind === 'new' && pulling)) reload(page);
+    const pulling = !loads('new') && list(rmOf(page.ui).models && rmOf(page.ui).models.items).some(m => isObj(m) && m.pulling === true);
+    if ((sh.kind === 'settings' && n.ticks % SETTINGS_TICKS === 0) || (sh.kind === 'new' && pulling) || sh.kind === 'helpers') reload(page);
   }
 
   function follow(page, sheet) {
     const n = navOf(page), win = page.win;
     if (n.timer) win.clearInterval(n.timer);
     n.timer = 0; n.ticks = 0;
-    if (!viewsOf(sheet).length) return;
+    if (!viewsOf(sheet).length && !ownerOf(sheet)) return;
     if (str(rmOf(page.ui).error)) page.setUi({ rm: { ...rmOf(page.ui), error: '' } });
     reload(page);
-    if (typeof win.setInterval === 'function') n.timer = win.setInterval(() => tick(page), TICK_MS);
+    if (typeof win.setInterval === 'function' && isObj(sheet) && sheet.kind !== 'orb' && sheet.kind !== 'main') n.timer = win.setInterval(() => tick(page), TICK_MS);
   }
 
-  /** Shows another Settings group: its address replaces the open one's, and its view is asked for.
-   * @param {object} page @param {string} group @returns {boolean} whether it moved */
-  function showGroup(page, group) {
+  // Another Settings group's address in place of the open one's, remembered for the next time Settings opens.
+  function moveGroup(page, group) {
     const sh = page.ui.sheet;
     if (!isObj(sh) || sh.kind !== 'settings' || !GROUPS.includes(group) || sh.group === group) return false;
     const next = { ...sh, group };
@@ -256,9 +271,12 @@
     page.setUi({ sheet: next });
     const h = historyOf(page);
     if (h) h.replaceState({ rm: true }, '', hashOf(next, page.ui));
-    reload(page);
     return true;
   }
+
+  /** Shows another Settings group: its address replaces the open one's, and its view is asked for.
+   * @param {object} page @param {string} group @returns {boolean} whether it moved */
+  const showGroup = (page, group) => moveGroup(page, group) && (reload(page), true);
 
   // ---------- in a page: what the page tells the plug-in ----------
 
@@ -318,17 +336,34 @@
     if (name === 'sheet' || name === 'state') markOpen(page);
   }
 
-  // A tap, form or change of the modules': the open sheet's own modules first, then the rest; the first that owns it.
-  function toModules(page, el) {
+  // A module opens its own sheet and asks for its view itself, so the sheet's opening asks for nothing more.
+  function opened(page, key, open) {
+    const n = navOf(page);
+    n.opening = key;
+    try { Promise.resolve(open()).catch(() => undefined); } finally { n.opening = ''; }
+    return true;
+  }
+
+  // A tap, form or change of the modules' (their act, or the part named): the open sheet's own modules first, then the
+  // rest; the first that owns it.
+  function toModules(page, el, part = 'act') {
     const sh = isObj(page.ui.sheet) ? page.ui.sheet : {};
     const order = [...new Set([...(FIRST[sh.kind] || []), ...Object.keys(MODULES)])];
-    return order.some(key => { const m = mod(key); try { return Boolean(m && typeof m.act === 'function' && m.act(page, el) === true); } catch { return false; } });
+    return order.some(key => { const m = mod(key); try { return Boolean(m && typeof m[part] === 'function' && m[part](page, el) === true); } catch { return false; } });
   }
+  /** A change (a slider let go, a box left), a form sent, or a slider moving: a module's change, submit or input, else its act.
+   * @param {object} page @param {HTMLElement} el @returns {boolean} */
+  const onChange = (page, el) => toModules(page, el, 'change') || toModules(page, el);
+  const onSubmit = (page, form) => toModules(page, form, 'submit') || toModules(page, form);
+  const onInput = (page, el) => toModules(page, el, 'input');
 
   /** A tap on an rm- control: Settings, New orb, a Settings group and Try again here, the rest to the modules.
    * @param {object} page @param {HTMLElement} el @returns {boolean} whether something took it */
   function onClick(page, el) {
     const act = isObj(el) && isObj(el.dataset) ? str(el.dataset.act) : '';
+    if (act === 'rm-set-group') moveGroup(page, str(el.dataset.group));   // the Settings page's own tabs move the address too
+    const fresh = act === 'rm-new' && mod('new') && typeof mod('new').open === 'function' ? mod('new') : null;
+    if (fresh) return opened(page, 'new', () => fresh.open(page, { opener: `[data-act="${act}"]` }));   // a fresh New orb, which asks for its models
     if (!OWN_ACTS.includes(act)) return toModules(page, el);
     if (act === 'rm-group') return showGroup(page, str(el.dataset.group));
     if (act === 'rm-retry') { page.setUi({ rm: { ...rmOf(page.ui), error: '' } }); reload(page); return true; }
@@ -337,59 +372,14 @@
     return true;
   }
 
-  // ---------- the look: the phone's dark glass, Georgia names, the system face for words, Consolas for numbers ----------
-
-  const W = '.app[data-layout="wide"]', OPEN = `body:not(.has-sheet) ${W}`, SHUT = `body.has-sheet ${W}`, EASE = 'cubic-bezier(.2,.9,.25,1)';
-  const CSS = [
-    `.top .space { margin-left:auto; } .orbs-wrap > .empty { margin:14px var(--side-r) 10px var(--side-l); } .orbs-wrap > .rm-start { margin:0 0 16px var(--side-l); }`,
-    `.rm-gear { flex:none; display:grid; place-items:center; width:44px; height:44px; padding:0; border-radius:50%; border:1px solid var(--edge); color:var(--soft);
-      background:radial-gradient(120% 120% at 30% 18%, #1c2a25, var(--panel) 62%); box-shadow:0 6px 14px -9px #000, inset 0 1px 0 #ffffff10; transition:color .2s ease, transform .25s ${EASE}; }`,
-    `.rm-gear svg { width:21px; height:21px; } .rm-gear:active { transform:scale(.93); color:var(--text); } body.has-sheet .rm-gear { color:var(--mint); border-color:#4d6b5b; }`,
-    `.drop.rm-new { display:grid; place-items:center; } .rm-ring { display:grid; place-items:center; width:56px; height:56px; border-radius:50%; border:1.5px solid #3e5a4b; color:var(--mint);
-      background:radial-gradient(70% 70% at 34% 28%, #c2efd01c, #c2efd005 58%, transparent 72%); box-shadow:inset 0 1px 0 #ffffff14, inset 0 -6px 12px -8px #000, 0 7px 8px -6px #040e17cc;
-      transition:border-color .2s ease, transform .25s ${EASE}; } .rm-ring svg { width:20px; height:20px; } .rm-new:active .rm-ring { transform:scale(.94); border-color:var(--mint); }`,
-    `.rm-new-orb .name { color:var(--muted); } .is-remote .rm-said { margin:14px 2px 0; font-size:14px; } .is-remote .rm-said + .btn { margin-top:12px; align-self:flex-start; }`,
-    `.rm-groups { position:sticky; top:0; z-index:2; display:flex; gap:4px; margin:0 -16px 14px; padding:3px 16px 10px; overflow-x:auto; scrollbar-width:none;
-      background:linear-gradient(var(--bg) 80%, #0a0f0e00); } .rm-groups::-webkit-scrollbar { display:none; }`,
-    `.rm-group { flex:none; min-height:40px; padding:0 15px; border:1px solid var(--line); border-radius:20px; background:var(--panel); color:var(--muted); font:600 14px/1 "Segoe UI", system-ui, sans-serif; }
-      .rm-group[aria-selected="true"] { color:var(--text); background:#1b2923; border-color:#34493f; box-shadow:0 2px 6px -1px #00000099; }`,
-    `.rm-section { margin:0 0 22px; } .rm-section h3 { margin:0 0 4px; font:normal 18px/1.3 Georgia, serif; letter-spacing:-.01em; } .rm-section > .muted { margin:0 0 8px; font-size:13.5px; }
-      .rm-section dl { margin:0; } .rm-row { display:grid; grid-template-columns:1fr auto; gap:2px 14px; align-items:center; min-height:48px; padding:10px 0; border-bottom:1px solid var(--line); }
-      .rm-row dt { color:var(--text); } .rm-row dd { margin:0; color:var(--soft); text-align:right; overflow-wrap:anywhere; } .rm-row .muted { grid-column:1 / -1; margin:0; font-size:13px; }`,
-    // two panes: the column on the left; the open sheet, or with none the main orb, docked on the right (D9)
-    `${W} { --rm-max:1280px; --rm-left:clamp(360px, 31vw, 420px); --rm-gut:24px; --rm-edge:max(0px, calc((100vw - var(--rm-max)) / 2));
-      --rm-pane:calc(var(--rm-edge) + var(--rm-left) + 2 * var(--rm-gut)); width:calc(var(--rm-left) + 2 * var(--rm-gut)); margin-left:var(--rm-edge); padding:20px var(--rm-gut) 24px; }
-      html:has(${W}) body.has-sheet { overflow:auto; }`,
-    `${W} .sheet, ${OPEN} > [data-part="chat"] { position:fixed; z-index:20; top:16px; bottom:16px; left:var(--rm-pane); right:calc(var(--rm-edge) + 16px); border:1px solid var(--line);
-      border-radius:22px; background:linear-gradient(180deg, #101a17, #0b1110 42%); box-shadow:0 28px 60px -34px #000, 0 10px 24px -18px #000c, inset 0 1px 0 #ffffff0c; }
-      ${W} .sheet { padding:6px 24px 18px; overflow-y:auto; } ${W} .rm-groups { margin:0 -24px 14px; padding:3px 24px 10px; background:linear-gradient(#0f1816 80%, #0f181600); }`,
-    `${OPEN} > [data-part="chat"] { display:flex; flex-direction:column; padding:6px 24px 96px; overflow:hidden; } ${OPEN} .main-card { flex:1 1 auto; min-height:0; }
-      ${OPEN} .main-panel { flex:1 1 0; min-height:0; } ${OPEN} > [data-part="composer"] { position:fixed; z-index:21; left:calc(var(--rm-pane) + 1px); right:calc(var(--rm-edge) + 17px);
-      bottom:17px; margin:0; padding:14px 24px 18px; border-radius:0 0 21px 21px; background:linear-gradient(to bottom, #0b111000, #0b1110 22px); }`,
-    `${SHUT} > [data-part="composer"], ${SHUT} [data-part="chat"] :is(.tabs, .main-panel, .main-note) { display:none; } ${SHUT} > [data-part="chat"] { flex:none; }`,
-    // the orbs as a list down the left: drop, name, count; the one docked on the right marked
-    `${W} .orbs-wrap { --side-l:0px; --side-r:0px; margin:12px 0 0; } ${W} .orbs { flex-direction:column; gap:2px; padding:6px 0 12px; overflow:visible; scroll-snap-type:none; }
-      ${W} .orb { position:relative; display:grid; grid-template-columns:56px minmax(0, 1fr) auto; align-items:center; column-gap:14px; padding:2px 10px 2px 6px; border-radius:16px;
-      transition:background-color .2s ease; } ${W} .orb:hover { background:#ffffff07; } ${W} .orb .drop { margin:4px 0; } ${W} .orb .count { margin:0; } ${W} .owner { top:40px; left:34px; }
-      ${W} .orb .name { max-width:none; padding:0; font-size:15.5px; text-align:left; color:var(--text); } ${W} .rm-new-orb .name { color:var(--muted); }`,
-    `${Array.from({ length: 24 }, (_, i) => `${W}[data-rm-orb="${i}"] .orb:has(> .drop[data-orb="${i}"])`).join(', ')} { background:#c2efd00c; box-shadow:inset 0 0 0 1px #c2efd026; }`,
-    `@media (prefers-reduced-motion: reduce) { .rm-gear, .rm-ring, ${W} .orb { transition:none; } }`,
-  ].join('\n');
-
   /**
-   * The navigation's styles, put in the page once.
+   * The navigation's styles (web/phone-nav-look.js), put in the page once.
    * @param {Document} doc
    */
-  function style(doc) {
-    if (!isObj(doc) || typeof doc.createElement !== 'function' || !doc.head || doc.getElementById('aidinal-phone-nav')) return;
-    const el = doc.createElement('style');
-    el.id = 'aidinal-phone-nav';
-    el.textContent = CSS;
-    doc.head.append(el);
-  }
+  const style = doc => { try { look.style(doc); } catch { /* the page draws unstyled */ } };
 
   return Object.freeze({
-    headHtml, orbsTailHtml, emptyHtml, sheetHtml, orbToolsHtml, onClick, onSubmit: toModules, onChange: toModules, onEvent, layout,
+    headHtml, orbsTailHtml, emptyHtml, sheetHtml, orbToolsHtml, onClick, onSubmit, onChange, onInput, onEvent, layout,
     showGroup, reload, hashOf, sheetOfHash, style, WORDS, GROUPS, WIDE_PX,
   });
 }));

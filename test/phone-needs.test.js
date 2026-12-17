@@ -127,6 +127,24 @@ test('Approve or Deny: its buttons stay off once answered until the computer tak
   assert.equal(unpaired.loads, 0);
 });
 
+test('a line on the remote (RM9): Switch account and Wait, Suggest and Go ahead anyway post; See and Open orb open a sheet by the orb\'s place', () => {
+  const orbs = [{ id: 'o1', owner: 'sam', own: true }, { id: 'b1', owner: 'brady', own: false }];
+  const line = (kind, buttons, opens = []) => ({ id: 'x1', kind, title: 'Estimates', tone: '', color: '#8fa59a', text: 'Words.', detail: '', options: [], buttons, opens, mock: false, note: '' });
+  const account = needsPage.lineHtml(line('account', ['switch-account', 'wait']), {}, LIVE, orbs);
+  assert.match(account, /data-act="send" data-id="x1" data-button="switch-account">Switch account<\/button><button type="button" class="btn" data-act="send" data-id="x1" data-button="wait">Wait</);
+  const overlap = needsPage.lineHtml(line('overlap', ['suggest', 'go-ahead'], [{ button: 'see-orb', orb: 'b1', owner: 'brady', tab: 'plain' }]), {}, LIVE, orbs);
+  assert.match(overlap, /<div class="acts"><button type="button" class="btn" data-act="orb" data-orb="1" data-tab="plain">See his orb<\/button><button type="button" class="btn primary" data-act="send" data-id="x1" data-button="go-ahead">Go ahead anyway<\/button>.*data-button="suggest">Suggest</);
+  const own = needsPage.lineHtml(line('overlap', [], [{ button: 'see-orb', orb: 'o1', owner: 'sam', tab: 'plain' }]), {}, LIVE, orbs);
+  assert.match(own, />See that orb<\/button>/);
+  const keys = needsPage.lineHtml(line('keys', [], [{ button: 'open-orb', orb: 'o1', owner: 'sam', tab: 'term' }]), {}, LIVE, orbs);
+  assert.match(keys, /data-act="orb" data-orb="0" data-tab="term">Open orb<\/button>/);
+  assert.match(needsPage.lineHtml(line('failed', [], [{ button: 'open-orb', orb: 'o1', owner: 'sam', tab: 'plain' }]), {}, LIVE, orbs), />See what failed<\/button>/);
+  const gone = needsPage.lineHtml(line('keys', [], [{ button: 'open-orb', orb: 'o9', owner: 'sam', tab: 'term' }]), {}, LIVE, orbs);
+  assert.doesNotMatch(gone, /data-act="orb"/, 'an orb the phone does not show opens nothing');
+  assert.match(needsPage.lineHtml(line('keys', [], [{ button: 'open-orb', orb: 'o1', owner: 'sam', tab: 'term' }]), {}, false, orbs), /<button disabled type="button" class="btn" data-act="orb"/, 'off while offline');
+  assert.equal(needsPage.lineHtml(line('keys', [], [{ button: 'open-orb', orb: 'o1', owner: 'sam', tab: 'term' }]), {}, LIVE).includes('data-act="orb"'), false, 'no orbs given: nothing to open');
+});
+
 test('the module\'s words are plain full sentences with no em dash, and it is frozen', () => {
   assert.ok(Object.isFrozen(needsPage) && Object.isFrozen(needsPage.WORDS));
   for (const w of Object.values(needsPage.WORDS)) assert.doesNotMatch(String(w), /—|!/);

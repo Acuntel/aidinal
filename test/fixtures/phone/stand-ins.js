@@ -180,11 +180,14 @@ async function startServer(t, ctx, opts = {}) {
   return { server, port };
 }
 
-/** Pairs a phone through the route, as the phone app does, and gives its Cookie header. */
+/** An iPhone's Safari, as it names itself; the listener names a device by its kind from this (lib/phone-auth.js deviceName). */
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
+/** Pairs a phone through the route, as the phone app does from an iPhone, and gives its Cookie header. */
 async function pairPhone(ctx, port, now = Date.now()) {
   const made = phoneAuth.newCode(now);
   writePhone(phoneFile(ctx), { ...readPhone(phoneFile(ctx)), code: made.state });
-  const r = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code: made.code, name: 'Pocket' } });
+  const r = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code: made.code, name: 'Pocket' }, headers: { 'user-agent': IPHONE_UA } });
   assert.equal(r.status, 200, r.text);
   return { cookie: r.headers['set-cookie'][0].split(';')[0], setCookie: r.headers['set-cookie'][0], code: made.code };
 }
@@ -236,6 +239,6 @@ function madeUpState(overrides = {}) {
 }
 
 module.exports = {
-  tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS,
+  tempDir, standInHub, turnHub, addOrb, addTeammates, phoneCtx, phoneFile, ask, startServer, pairPhone, listenEvents, sats, MADE_UP_DNS, IPHONE_UA,
   onlineUi, deepFreeze, madeUpState,
 };

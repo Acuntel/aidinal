@@ -45,7 +45,7 @@ const STATUS_READS = 3;           // tries at status.json, at once, while the st
 const PEER_MS = 3000;             // how often the teammates' orbs on the screen are matched to the mailbox
 const PEER_WINDOWS = 24;
 const SENT_KEPT = 5;
-const TEXT_MAX = 600;
+const TEXT_MAX = suggest.WORDS_MAX;   // a suggestion's cap, the one the remote's Suggest shares (lib/suggest.js)
 const SAY = Object.freeze({
   noOrb: 'This window has no orb.',
   gone: control.SAY.gone,

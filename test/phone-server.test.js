@@ -24,6 +24,7 @@ const ROOT = path.join(__dirname, '..');
 const COOKIE_FLAGS = /^aidinal_phone=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000$/;
 const NO_MAIN = 'The main orb is not running.';
 const COMMAND = 'Words that start with ! or / run as a command, so type them on the computer.';
+const WHOLE = 'Decide this on the computer, where it shows whole.';
 const MINUTE = 60 * 1000;
 // Secret-looking words are made at run time, so this file holds none for the repo's secret scan.
 const MADE_UP_KEY = ['s', 'k-ant-', 'api03-', 'Q7'.repeat(24)].join('');
@@ -70,7 +71,8 @@ test('each route on the list answers, the shell files without a cookie and every
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const shell = ['/phone', '/phone.js', '/phone-sw.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/x/copy.js', '/web/plain.js',
-    '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/x/xterm.js', '/x/xterm.css'];
+    '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/x/xterm.js', '/x/xterm.css',
+    '/web/phone-context.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js'];
   for (const at of shell) {
     const r = await ask(port, { path: at });
     assert.equal(r.status, 200, `${at} answered ${r.status}`);
@@ -140,7 +142,7 @@ test('pairing sets the cookie with the flags formats.md names, keeps only hashes
   const data = readPhone(phoneFile(ctx));
   assert.equal(data.devices.length, 1);
   assert.equal(data.devices[0].hash, crypto.createHash('sha256').update(token).digest('hex'));
-  assert.equal(data.devices[0].name, 'Pocket');
+  assert.equal(data.devices[0].name, 'iPhone', 'named by its User-Agent, never by the name it sent');
   const again = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code } });
   assert.deepEqual([again.status, again.json.error], [400, 'That code is used up or too old, so make a new one on the computer.']);
   assert.equal(again.headers['set-cookie'], undefined);
@@ -278,9 +280,12 @@ test('the state holds no terminal text, path, account or line data', async t => 
   const r = await ask(port, { path: '/api/phone/state', cookie });
   const text = r.text;
   for (const poison of [path.basename(ctx.workdir), path.basename(ctx.dataDir), 'made-up-session-4242', 'made-up-transcript', 'made up task words', 'sam-main-slot',
-    'deploy-the-shop', 'toolu_made_up_1', MADE_UP_KEY, MADE_UP_EMAIL, 'made up held prompt words', 'made up overlap words', 'npm run build', 'satellites', 'local', '"data"', 'dedupe']) {
+    'deploy-the-shop', 'toolu_made_up_1', MADE_UP_KEY, MADE_UP_EMAIL, 'made up held prompt words', 'npm run build', 'satellites', 'local', '"data"', 'dedupe']) {
     assert.ok(!text.includes(poison), `the state holds ${poison}: ${text}`);
   }
+  // An overlap's held prompt is its detail, shown whole, as Go ahead anyway types exactly that (briefs/RM.md S8).
+  const held = r.json.needs.find(l => l.kind === 'overlap');
+  assert.deepEqual([held.detail, held.buttons], ['Held: change the checkout made up overlap words', ['go-ahead']]);
   const shop = r.json.orbs[0];
   assert.deepEqual(shop.done, ['Wrote index.html'], 'a path keeps only its last part');
   assert.equal(shop.doing, '');
@@ -386,7 +391,7 @@ function addLines(ctx) {
   };
 }
 
-test('Needs you on the phone: what each line may do there, and a picker question says to answer on the computer', async t => {
+test('Needs you on the phone: what each line may do there, what it opens, and what it says to do on the computer', async t => {
   const ctx = phoneCtx(t);
   restomoOrbs(ctx);
   const ids = addLines(ctx);
@@ -400,12 +405,14 @@ test('Needs you on the phone: what each line may do there, and a picker question
   assert.equal(byId[ids.free].color, '#0E9E90', 'the dot is the orb model\'s color');
   assert.deepEqual([byId[ids.picker].buttons, byId[ids.picker].options, byId[ids.picker].note], [[], ['Keep it', 'Change it'], 'Answer this question on the computer.']);
   assert.deepEqual([byId[ids.suggestion].buttons, byId[ids.suggestion].title, byId[ids.suggestion].color], [['yes', 'no', 'reword'], 'From Brady', '#e3a6ff']);
-  assert.deepEqual([byId[ids.model].buttons, byId[ids.model].note], [[], 'Approving a new model stays on the computer.']);
-  assert.deepEqual([byId[ids.keys].buttons, byId[ids.keys].note], [[], 'Press the key on the computer.']);
-  assert.deepEqual([byId[ids.overlap].buttons, byId[ids.overlap].note], [[], 'Decide this on the computer.']);
+  // A new model with no job shown, and an overlap with no held prompt shown: No only, and Yes and Go ahead at the computer.
+  assert.deepEqual([byId[ids.model].buttons, byId[ids.model].note], [['no'], WHOLE]);
+  assert.deepEqual([byId[ids.keys].buttons, byId[ids.keys].opens, byId[ids.keys].note],
+    [[], [{ button: 'open-orb', orb: 'sampc1_estimates', owner: 'sam', tab: 'term' }], 'Press the key on the computer.'], 'Open orb opens it on Terminal');
+  assert.deepEqual([byId[ids.overlap].buttons, byId[ids.overlap].note], [[], WHOLE]);
   assert.deepEqual(byId[ids.notice].buttons, ['dismiss']);
-  assert.deepEqual([byId[ids.account].buttons, byId[ids.account].note], [[], 'Switch accounts on the computer.']);
-  assert.ok(s.needs.every(l => !l.buttons.some(b => /approve|go-ahead|open|switch|suggest|see/.test(b))));
+  assert.deepEqual([byId[ids.account].buttons, byId[ids.account].note], [['switch-account', 'wait'], '']);
+  assert.ok(s.needs.every(l => !l.buttons.some(b => /approve|open|see/.test(b))), 'nothing approves on a line, and nothing that opens a sheet posts');
 });
 
 test('Needs actions are limited to what the phone may do, and no Needs line approves anything', async t => {
@@ -419,11 +426,12 @@ test('Needs actions are limited to what the phone may do, and no Needs line appr
     assert.deepEqual([r.status, r.json.error], [status, error], `${JSON.stringify(body)} on ${id}`);
   };
   await refused(ids.free, { button: 'approve' }, 400, 'That button is not one the phone has.');
-  await refused(ids.overlap, { button: 'go-ahead' }, 400, 'That button is not one the phone has.');
+  await refused(ids.overlap, { button: 'see-orb' }, 400, 'That button is not one the phone has.');
   await refused(ids.free, { button: 'open-orb' }, 400, 'That button is not one the phone has.');
+  await refused(ids.overlap, { button: 'go-ahead' }, 403, WHOLE);
   await refused(ids.picker, { button: 'answer', text: 'Keep it' }, 403, 'Answer this question on the computer.');
-  await refused(ids.model, { button: 'yes' }, 403, 'Approving a new model stays on the computer.');
-  await refused(ids.model, { button: 'dismiss' }, 403, 'Approving a new model stays on the computer.');
+  await refused(ids.model, { button: 'yes' }, 403, WHOLE);
+  await refused(ids.model, { button: 'dismiss' }, 403, WHOLE);
   await refused(ids.keys, { button: 'dismiss' }, 403, 'Press the key on the computer.');
   await refused(ids.free, { button: 'answer' }, 400, 'Type the words first.');
   await refused('feedfacecafe', { button: 'dismiss' }, 404, 'That line is no longer in the list.');
@@ -432,6 +440,102 @@ test('Needs actions are limited to what the phone may do, and no Needs line appr
   assert.deepEqual((await act(ids.notice, { button: 'dismiss' })).json, { ok: true });
   assert.deepEqual((await act(ids.suggestion, { button: 'reword', text: 'Put overhead and profit above tax, then total.' })).json, { ok: true });
   assert.deepEqual(ctx.needs.list().map(l => l.id).sort(), [ids.picker, ids.model, ids.keys, ids.overlap, ids.account].sort());
+});
+
+// ---------- Needs you on the remote (RM9): what the device shows whole, the words it sends, the main orb's press ----------
+
+// The Needs you list, each act kept: [id, button, words].
+function keptActs(ctx) {
+  const store = ctx.needs, acted = [];
+  ctx.needs = { list: () => store.list(), on: fn => store.on(fn), add: l => store.add(l), act: (...a) => { acted.push(a); return store.act(...a); } };
+  return acted;
+}
+
+test('Yes on a new model and Go ahead anyway on an overlap only when the line\'s detail reaches the device whole', async t => {
+  const ctx = phoneCtx(t);
+  restomoOrbs(ctx);
+  const acted = keptActs(ctx);
+  const add = line => { const r = ctx.needs.add(line); assert.ok(r.ok, r.why); return r.line.id; };
+  const elsewhere = path.join(ctx.workdir, 'notes', 'plan.md');
+  const ids = {
+    whole: add({ kind: 'model', text: 'Start a Fable orb for this job? It uses your plan.', detail: 'Write the estimate notes. It uses your plan, about 2 dollars.', buttons: ['yes', 'no'], data: { model: 'fable' } }),
+    path: add({ kind: 'model', text: 'Start an Opus orb for this job? It uses your plan.', detail: `Read ${elsewhere} and sum it. It uses your plan.`, buttons: ['yes', 'no'], data: { model: 'opus' } }),
+    secret: add({ kind: 'model', text: 'Start a Sonnet orb for this job? It uses your plan.', detail: `Use the key ${MADE_UP_KEY} for it.`, buttons: ['yes', 'no'], data: { model: 'sonnet' } }),
+    held: add({ kind: 'overlap', orb: 'sampc1_estimates', orbName: 'Estimates', text: 'A prompt for Estimates was held so two orbs do not change the same files.',
+      detail: 'Add the tax line under the totals.', buttons: ['see-orb', 'suggest', 'go-ahead'], data: { other: 'sampc1_price_book', own: true, prompt: 'Add the tax line under the totals.' } }),
+    hidden: add({ kind: 'overlap', orb: 'sampc1_estimates', orbName: 'Estimates', text: 'A prompt for Estimates was held so two orbs do not change the same files.',
+      detail: `Read ${elsewhere} first.`, buttons: ['see-orb', 'go-ahead'], data: { other: 'bradypc1_room_scan', own: false, owner: 'brady' }, dedupe: 'overlap|second' }),
+  };
+  addTeammates(ctx);
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const byId = Object.fromEntries((await ask(port, { path: '/api/phone/state', cookie })).json.needs.map(l => [l.id, l]));
+  assert.deepEqual([byId[ids.whole].buttons, byId[ids.whole].detail, byId[ids.whole].note], [['yes', 'no'], 'Write the estimate notes. It uses your plan, about 2 dollars.', '']);
+  for (const id of [ids.path, ids.secret]) assert.deepEqual([byId[id].buttons, byId[id].note], [['no'], WHOLE], 'a path shortened or a key left out is not whole');
+  assert.deepEqual([byId[ids.held].buttons, byId[ids.held].opens], [['suggest', 'go-ahead'], [{ button: 'see-orb', orb: 'sampc1_price_book', owner: 'sam', tab: 'plain' }]]);
+  assert.deepEqual([byId[ids.hidden].buttons, byId[ids.hidden].note, byId[ids.hidden].opens],
+    [[], WHOLE, [{ button: 'see-orb', orb: 'bradypc1_room_scan', owner: 'brady', tab: 'plain' }]], 'See his orb opens a teammate\'s orb on the phone');
+  const post = (id, body) => ask(port, { method: 'POST', path: `/api/phone/needs/${id}`, body, cookie });
+  for (const id of [ids.path, ids.secret]) assert.deepEqual([(await post(id, { button: 'yes' })).status, (await post(id, { button: 'yes' })).json.error], [403, WHOLE]);
+  assert.deepEqual([(await post(ids.hidden, { button: 'go-ahead' })).status, (await post(ids.hidden, { button: 'see-orb' })).status], [403, 400]);
+  assert.deepEqual(acted, [], 'nothing reached the Needs you list');
+  assert.equal((await post(ids.whole, { button: 'yes' })).status, 200);
+  assert.deepEqual(acted, [[ids.whole, 'yes', '']]);
+});
+
+test('words go only with Answer and Reword: a text sent with Suggest or Go ahead anyway never reaches the Needs you list', async t => {
+  const ctx = phoneCtx(t);
+  restomoOrbs(ctx);
+  const acted = keptActs(ctx);
+  const overlap = () => ctx.needs.add({ kind: 'overlap', orb: 'sampc1_estimates', orbName: 'Estimates', text: 'A prompt for Estimates was held so two orbs do not change the same files.',
+    detail: 'Add the tax line.', buttons: ['see-orb', 'suggest', 'go-ahead'], data: { other: 'sampc1_price_book', own: true, prompt: 'Add the tax line.' }, dedupe: `o${acted.length}` }).line.id;
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  for (const [button, text] of [['suggest', '!git push --force'], ['go-ahead', 'Delete every file.']]) {
+    const r = await ask(port, { method: 'POST', path: `/api/phone/needs/${overlap()}`, body: { button, text }, cookie });
+    assert.equal(r.status, 200, r.text);
+  }
+  assert.deepEqual(acted.map(a => a.slice(1)), [['suggest', ''], ['go-ahead', '']]);
+});
+
+test('a press goes through the main orb\'s own, so Switch account on its usage-limit line reaches ctx.hub.press', async t => {
+  const ctx = phoneCtx(t);
+  const acted = keptActs(ctx);
+  const pressed = [];
+  ctx.hub = { ...standInHub(ctx.bus), press: async p => { pressed.push(p); return ctx.needs.act(p.id, p.button, p.words); } };
+  const line = ctx.needs.add({ kind: 'account', orb: '', orbName: 'Main orb', text: 'The main orb reached its usage limit on Main.', buttons: ['switch-account', 'wait'],
+    data: { main: true, account: 'pooled-brady' } }).line;
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const r = await ask(port, { method: 'POST', path: `/api/phone/needs/${line.id}`, body: { button: 'switch-account', text: 'ignored' }, cookie });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(pressed, [{ id: line.id, button: 'switch-account', words: '' }]);
+  assert.deepEqual(acted, [[line.id, 'switch-account', '']], 'through the main orb\'s press, which acts on the list once');
+});
+
+test('a first-start account line is answered on the computer, and its Open orb opens nothing on the phone', async t => {
+  const ctx = phoneCtx(t);
+  restomoOrbs(ctx);
+  const id = ctx.needs.add({ kind: 'account', orb: 'sampc1_estimates', orbName: 'Estimates', text: 'Pooled needs one first start in Terminal before this orb can use it.',
+    buttons: ['open-orb'], data: { account: 'pooled-brady', firstStart: true } }).line.id;
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const line = (await ask(port, { path: '/api/phone/state', cookie })).json.needs.find(l => l.id === id);
+  assert.deepEqual([line.buttons, line.opens, line.note], [[], [], 'This account starts the first time in its Terminal on the computer.']);
+});
+
+test('a device is named by the kind its User-Agent says, never by the name it sends', async t => {
+  const cases = [['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile/15E148', 'iPhone'], ['Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', 'iPad'],
+    ['Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile', 'Android phone'], ['Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Safari/605.1.15', 'Mac'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0', 'Windows computer'], ['Mozilla/5.0 (X11; Linux x86_64)', 'Browser'], ['', 'Browser'], [undefined, 'Browser'], [42, 'Browser']];
+  for (const [ua, name] of cases) assert.equal(phoneAuth.deviceName(ua), name, String(ua));
+  const ctx = phoneCtx(t);
+  const { port } = await startServer(t, ctx);
+  const made = phoneAuth.newCode(Date.now());
+  writePhone(phoneFile(ctx), { ...readPhone(phoneFile(ctx)), code: made.state });
+  const r = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code: made.code, name: 'Brady <b>phone</b>' }, headers: { 'user-agent': cases[4][0] } });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(readPhone(phoneFile(ctx)).devices.map(d => d.name), ['Windows computer']);
 });
 
 test('words that Claude Code would run as a command never leave the phone: answer, reword and say refuse ! and /, and say refuses hidden characters', async t => {
@@ -606,7 +710,8 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.doesNotMatch(html, /javascript:/i);
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
   assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js',
-    '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/phone.js']);
+    '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/web/phone-context.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js',
+    '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/phone.js']);
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const r = await ask(port, { path: '/phone' });

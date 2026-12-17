@@ -177,7 +177,7 @@
     if (c.kind !== 'theirs') return '';
     const me = (isObj(ui.state) && isObj(ui.state.person) && str(ui.state.person.name)) || 'you', off = t.busy === true ? ' disabled' : '';
     const sent = list(t.sent).filter(x => isObj(x) && str(x.text)).slice(0, SENT_KEPT);
-    const box = t.suggest === true ? `<div class="rmt-suggest"><label class="rmt-label" for="rmt-words">${WORDS.what}</label><input id="rmt-words" name="words" type="text" `
+    const box = t.suggest === true ? `<div class="rmt-suggest"><label class="rmt-label" for="rmt-words">${WORDS.what}</label><input id="rmt-words" name="words" type="text" data-keep `
       + `data-act="rm-tool-words" value="${esc(t.words)}" maxlength="${SUGGEST_MAX}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences"${off}>`
       + `<div class="rmt-acts">${button('rm-tool-send', WORDS.send, ' rmt-send', '', off)}</div><p class="rmt-foot">${esc(WORDS.foot(str(c.orb.ownerName) || 'Its owner', me))}</p></div>` : '';
     return box + (sent.length ? `<section class="rmt-sent"><h4>${WORDS.sentHere}</h4><ul>${sent.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></section>` : '');

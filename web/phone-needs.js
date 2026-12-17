@@ -2,7 +2,8 @@
 // computer's Approve window shows them (who wants what, who it goes to, and exactly what will run, escaped and never
 // changed, Deny then Approve, Approve asleep for a moment after it first shows and only where the phone may approve
 // it), then the lines, each with what it is, its detail, a picker's options, a note when it is answered on the
-// computer, and only the buttons the phone has. An open reply keeps its draft; a reword starts from the line's words.
+// computer, and only the buttons the phone has. See his orb and Open orb open that orb's sheet here (on Terminal for a
+// key wait) and send nothing. An open reply keeps its draft; a reword starts from the line's words.
 // needsHtml is pure: the same state and page give the same HTML, every word escaped and the words a model wrote put
 // through the copy rules. In a page this is window.AidinalPhoneNeeds; Node loads it with require, for tests.
 (function expose(root, build) {
@@ -24,6 +25,8 @@
   const WORDS = Object.freeze({
     needs: 'Needs you', none: 'Nothing needs you right now.',
     answer: 'Answer', yes: 'Yes', no: 'No', reword: 'Reword', dismiss: 'Dismiss', openMock: 'Open mock', send: 'Send', cancel: 'Cancel',
+    switchAccount: 'Switch account', wait: 'Wait', suggest: 'Suggest', goAhead: 'Go ahead anyway', openOrb: 'Open orb', seeFailed: 'See what failed',
+    seeThat: 'See that orb', seeHis: 'See his orb',
     answerHint: 'Type or dictate your answer', rewordHint: 'Change the words, then send them', yourAnswer: 'Your answer', yourWords: 'Your words',
     deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', exactScreen: 'Exactly what it will do on the screen',
     leaves: 'Nothing leaves this computer until you approve.',
@@ -44,12 +47,27 @@
     return `<button type="button" class="${kind}" data-act="${act}" data-id="${esc(line.id)}" data-button="${which}">${icon}${words}</button>`;
   }
 
-  function buttonsHtml(line, off) {
+  // See his orb and Open orb: the orb's sheet on the phone, by its place in the state's orbs, on the tab the line names.
+  function opensHtml(line, orbs) {
+    return list(line.opens).filter(isObj).map(o => {
+      const at = list(orbs).findIndex(x => isObj(x) && x.id === o.orb && x.owner === o.owner);
+      if (at < 0) return '';
+      const words = o.button === 'see-orb' ? (orbs[at].own === true ? WORDS.seeThat : WORDS.seeHis) : line.kind === 'failed' ? WORDS.seeFailed : WORDS.openOrb;
+      return `<button type="button" class="btn" data-act="orb" data-orb="${at}" data-tab="${o.tab === 'term' ? 'term' : 'plain'}">${words}</button>`;
+    }).join('');
+  }
+
+  function buttonsHtml(line, off, orbs) {
     const b = list(line.buttons);
     const all = [
+      opensHtml(line, orbs),
       b.includes('answer') ? button('open', line, 'answer', WORDS.answer, true) : '',
       b.includes('yes') ? button('send', line, 'yes', WORDS.yes, true, CHECK) : '',
+      b.includes('switch-account') ? button('send', line, 'switch-account', WORDS.switchAccount, true) : '',
+      b.includes('go-ahead') ? button('send', line, 'go-ahead', WORDS.goAhead, true) : '',
       b.includes('no') ? button('send', line, 'no', WORDS.no, false) : '',
+      b.includes('suggest') ? button('send', line, 'suggest', WORDS.suggest, false) : '',
+      b.includes('wait') ? button('send', line, 'wait', WORDS.wait, false) : '',
       b.includes('reword') ? button('open', line, 'reword', WORDS.reword, false) : '',
       line.mock === true ? button('mock', line, '', WORDS.openMock, false) : '',
       b.includes('dismiss') ? button('send', line, 'dismiss', WORDS.dismiss, false) : '',
@@ -77,9 +95,10 @@
    * @param {object} line a line from the state's needs
    * @param {object} u what the page holds (open, drafts, busy, errors)
    * @param {boolean} live online: its buttons work
+   * @param {object[]} [orbs] the state's orbs, which See his orb and Open orb open
    * @returns {string}
    */
-  function lineHtml(line, u, live) {
+  function lineHtml(line, u, live, orbs = []) {
     const tone = line.tone === 'needs' ? ' needs' : line.tone === 'person' ? ' person' : '';
     const errors = isObj(u.errors) ? u.errors : {};
     const open = live && isObj(u.open) && u.open.id === line.id;
@@ -91,7 +110,7 @@
       + (options.length ? `<ol class="opts">${options.map(o => `<li>${esc(plain(o))}</li>`).join('')}</ol>` : '')
       + (str(line.note) ? `<p class="line-note">${esc(line.note)}</p>` : '')
       + (str(errors[line.id]) ? `<p class="bad" role="alert">${esc(errors[line.id])}</p>` : '')
-      + (open ? replyHtml(line, u) : buttonsHtml(line, !live || busy)) + '</li>';
+      + (open ? replyHtml(line, u) : buttonsHtml(line, !live || busy, list(orbs))) + '</li>';
   }
 
   const askButton = (a, answer, words, primary, off) => `<button type="button" class="${primary ? 'btn primary' : 'btn'}" data-act="ask" `
@@ -134,7 +153,7 @@
     const asks = list(s.asks).filter(a => isObj(a) && str(a.id));
     const total = lines.length + asks.length;
     const count = total ? ` <span class="badge num">${total}</span>` : '';
-    const items = [...asks.map(a => askHtml(a, ui, live)), ...lines.map(l => lineHtml(l, ui, live))];
+    const items = [...asks.map(a => askHtml(a, ui, live)), ...lines.map(l => lineHtml(l, ui, live, list(s.orbs)))];
     const body = total ? `<ul class="lines">${items.join('')}</ul>` : `<p class="empty">${WORDS.none}</p>`;
     return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${count}</h2>${body}</section>`;
   }

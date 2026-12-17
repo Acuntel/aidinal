@@ -56,7 +56,7 @@ test('a module\'s routes are listed by the listener, matched, and answered with 
   assert.ok(!ROUTES.some(r => r.path === '/api/phone/stub'), 'the listener\'s own list holds only its own routes and the orb routes');
   const r = await ask(port, { path: '/api/phone/stub?q=one', cookie });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { ok: true, device: 'Pocket' });
+  assert.deepEqual(r.json, { ok: true, device: 'iPhone' });
   assert.equal(seen.calls[0][0], 'look');
   assert.equal(seen.calls[0][2], 7, 'the route the module matched reaches its handler');
   assert.equal(seen.calls[0][3], 'one');

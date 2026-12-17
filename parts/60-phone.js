@@ -11,6 +11,8 @@
 // ctx.asks (lib/asks.js) is the asks waiting for Approve in <data>/guard-asks, which the phone shows and answers.
 // Each open orb's terminal output is tapped from the part's start (lib/term-taps.js, read-only), so the phone's
 // Terminal tab can show what an orb said before the phone looked.
+// A paired device is a remote of this computer (briefs/RM.md): the listener also answers the remote's routes, Settings,
+// Context, New orb and an orb's controls (lib/remote-routes.js) and an orb's helpers (lib/remote-helper-routes.js).
 // In the self-check nothing listens until ctx.phone.listen is called, and Tailscale is never asked.
 const path = require('path');
 const phoneAuth = require('../lib/phone-auth');
@@ -21,6 +23,11 @@ const settingsModel = require('../lib/settings-model');
 const { lastSeenText } = require('../lib/phone-view');
 const { createPhoneServer, readPhone, writePhone, SAY: SERVER_SAY } = require('../lib/phone-server');
 const { createTermTaps } = require('../lib/term-taps');
+const remoteRoutes = require('../lib/remote-routes');
+const helperRoutes = require('../lib/remote-helper-routes');
+
+/** The route modules the phone listener answers after its own and the orb routes: the remote's, then the helpers'. */
+const REMOTE_MODULES = Object.freeze([remoteRoutes, helperRoutes]);
 
 const RECHECK_MS = 5 * 60 * 1000;          // while the page is not published, Tailscale is asked again this often
 const SETTLED_MS = 30 * 60 * 1000;         // and once it is, now and then in case its name or the serve config changed
@@ -73,7 +80,7 @@ function serverOf(state) {
   if (state.server) return state.server;
   state.server = createPhoneServer({
     ctx: state.ctx, file: state.file, now: state.d.now, dnsName: () => state.dns, httpsPort: () => phoneConfig(state.ctx).httpsPort,
-    report: line => problem(state, line), taps: state.taps,
+    report: line => problem(state, line), taps: state.taps, modules: REMOTE_MODULES,
   });
   return state.server;
 }
@@ -274,4 +281,4 @@ function start(ctx, deps = {}) {
   return ctx.phone;
 }
 
-module.exports = { start };
+module.exports = { start, REMOTE_MODULES };

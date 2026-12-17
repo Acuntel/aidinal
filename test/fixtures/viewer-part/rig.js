@@ -1,5 +1,6 @@
 'use strict';
-// The fake app around parts/36-viewer.js for test/viewer-part.test.js and test/viewer-page.test.js: an orb with its own
+// The fake app around parts/36-viewer.js for test/viewer-part.test.js, test/viewer-page.test.js and, read only, for
+// test/sat-control.test.js (the Stop rules the viewer and the remote share): an orb with its own
 // files in a temp folder, windows that only record, a made-up teammate in the mailbox, and the part started on a fake
 // ctx. Every name, path and number here is made up.
 const fs = require('fs');

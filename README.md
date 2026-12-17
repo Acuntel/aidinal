@@ -46,6 +46,8 @@ The phone page shows your orbs, Needs you and the chat with your main orb, and i
 - Text any of your own orbs from its sheet, typed or dictated with the phone's keyboard. The words go in as that orb's next prompt, exactly as if typed at the computer, so the phone reaches whatever the orb can: the screen, through computer use, and every connector its Claude Code has. A message from the box at the bottom goes to the main orb. Words that start with `!` or `/`, an orb waiting for a key or a menu choice, and a teammate's orb stay on the computer.
 - Approve on the phone. While the guard's Approve window is open, it writes what the window shows, word for word, to `guard-asks/<id>.json` in Covort's data folder, and the phone shows it at the top of Needs you with who it goes to, the exact text, Deny and Approve. Tapping one writes `<id>.answer.json`; the window takes it within half a second and closes, and its files go, so a decision on either side clears the ask on both. Computer use's sends and spends come the same way (see Computer use), each ask's dot in its orb's own colour. Sends, spends, going live and the screen can be approved there; a change to Covort's own files, text too long to show whole, and text that holds a key or a password say to approve them on the computer, and Deny always works. Like the guard, this is a tripwire, not a lock: the guard asks before an orb writes into `guard-asks` or `phone.json`, but a program the person runs could still write there.
 
+- Do on any paired device what you do at the computer. The gear opens Settings with the computer's five groups, each row changed through the computer's own settings, so the change shows there at once ("Changed from iPhone."), and Context to read, masked, as plain text. The New tile starts an orb on any model with its cost in view, on the space and account you pick, with a first message. An orb's sheet has its model chip, its account pill with usage, Stop, Close (asked first), Start again after its Claude Code ended, and its helpers with their own Stop. A teammate's orb gets Suggest and Start my own. On an iPad or another computer's browser the page is two panes. What stays on the computer: pairing, who you are, whose a new sign-in is, folders and the private repo's address, raw keys into a terminal, and loosening an Approve or the visible Stop (the device may only make them stricter). A device is named by the kind its browser says it is.
+
 Settings, Devices, Connect your phone checks each step itself and shows only the next one:
 
 1. Tailscale on this computer, running and signed in.
@@ -182,11 +184,17 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/phone-connect.js` | Connect your phone: which setup step the phone is on, and only the next one, as settings rows. |
 | `lib/phone-file.js` | The file of paired phones, phone.json: each phone as a hash, the pairing code and the setup state, read and written in its own shape. |
 | `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
-| `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes. |
+| `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes and the route modules it adds, sharing one budget a device. |
 | `lib/phone-mock.js` | A finished line's mock on the phone: its page and the files beside it, behind a key for that line only. |
 | `lib/phone-orbs.js` | The phone's orb routes: an orb's Plain feed, and its terminal read-only, for your own orbs and the main orb only. |
-| `lib/phone-remote.js` | The phone as a remote: Approve and Deny on an ask, and a message typed into one of your own orbs as its prompt. |
+| `lib/phone-state.js` | The state the phone draws: your orbs and teammates' public views, the asks, Needs you lines with only the phone's buttons and the sheets they open, and the main orb's chat. |
+| `lib/phone-remote.js` | The phone as a remote: Approve and Deny on an ask, and a message typed into one of your own orbs as its prompt, never while words wait unsent in its prompt at the computer. |
 | `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Covort was last seen. |
+| `lib/remote-policy.js` | What a paired device may do with each Settings row: yes, read-only, computer only or never sent. One-way rows only add an ask or keep the visible Stop, and a row nobody decided is read-only. |
+| `lib/remote-settings.js` | Settings, Commands and Context as a paired device sees them: each row with what the remote may do, keys masked and paths shown from the home folder, a change through the computer's own write (202 after 3 s), and the Context list without file paths with the reader cut to 64 KB. |
+| `lib/remote-routes.js` | The remote's routes for the phone listener: Settings, Commands, Context, New orb, a download, an orb's model, account, Stop, Close and Start again, a teammate's orb, and the main orb's space, each behind another site refused, JSON only, limits per device, ids checked by shape, and ETag and 304. |
+| `lib/remote-orbs.js` | The computer's orbs from a paired device: New orb's models and accounts, a new orb through the main orb's own open, a download, the model chip, the account pill, Stop, Close, Start again, the main orb's space, and Start my own and Suggest on a teammate's orb, each through the computer's own function. |
+| `lib/remote-helper-routes.js` | The phone's helper routes: an open orb's helpers with Stop's own words, a helper's Stop or the whole orb's after its confirm, and a helper's newest output masked, never a teammate's or the main orb's. |
 | `lib/qr.js` | A QR code for a short text, such as the phone page's address, drawn as an SVG path. |
 | `lib/place.js` | Where an orb's window goes in each of its modes. |
 | `lib/plain-feed.js` | An orb's Plain feed: what you asked, its steps, plan, background work, questions and summaries, folded from its event lines. |
@@ -195,6 +203,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/resize.js` | An open orb's glass resized from its corners, made bigger, smaller or square, and its size remembered. |
 | `lib/routes.js` | The loopback server's route table. |
 | `lib/rules-file.js` | The rules files, style.md and hub.md, filled in from their placeholders. |
+| `lib/sat-control.js` | A helper's Stop and the whole orb's, the rules the viewer window and the remote share: a queued TaskStop message or Esc, nothing typed while the orb waits on a menu or holds unsent words, the whole orb asked first and ended by its process tree, Resume, each helper as the remote lists it, and ctx.sats. |
 | `lib/sat-sources.js` | Satellites from what Claude Code writes beside a session: task notes, Stop lists and workflow files. |
 | `lib/satellite-model.js` | Every satellite as a water drop around its orb: its words, its colour and where it sits. |
 | `lib/settings-model.js` | The settings page's data, in sections that parts add, each in one of five groups. |
@@ -236,7 +245,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
-| `parts/60-phone.js` | The phone: its listener, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
+| `parts/60-phone.js` | The phone: its listener with the remote's routes, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/72-context.js` | Settings, Context: the doors that list what every orb is told, read a file in parts, and open it or its folder, for the settings page only. |
@@ -262,6 +271,15 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live and read-only, fitted to the phone's width and filling its room. |
 | `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
 | `web/phone-update.js` | The phone keeping itself current: it reloads once for a new shell when no words would be lost, and looks for one when it comes back. |
+| `web/phone-needs.js` | Needs you on the phone: the asks waiting for Approve first, then each line with only the phone's buttons, and See his orb and Open orb opening that orb's sheet here. |
+| `web/phone-drops.js` | The phone's orbs row: each orb's water drop in its own glass with its name and count, the working ones moving every frame. |
+| `web/phone-nav.js` | The remote's navigation: the Settings button, the New tile, the remote's own sheets with an address each, two panes on a wide screen, and the hand-off to the Settings, New orb, orb tools and helpers modules. |
+| `web/phone-nav-look.js` | The look of the remote's navigation: the Settings button, the New tile's ring, and the two panes from 760 px with the orbs as a list. |
+| `web/phone-settings.js` | Settings on the remote: the computer's five groups from the settings route, each row drawn by kind, changed through it, read-only and computer-only rows with their reason, one-way rows greyed, confirms in place. |
+| `web/phone-context.js` | Context on the remote: what every orb is told and a file read in parts as plain text with keys hidden, the Commands list, and the remote's small kit. |
+| `web/phone-new.js` | New orb on the remote: every model with its word and cost, a download asked first, Joins, the account, the first message and Start, and the remote's request kit. |
+| `web/phone-orb-tools.js` | The row under an orb's name on the remote: the model chip, the account pill, Stop, Start again and Close, the main orb's chip, Stop and space, and a teammate's Suggest and Start my own. |
+| `web/phone-helpers.js` | The remote's helpers sheet: each helper's kind, running or done, minutes and step, Stop with its words and what can be stopped instead, the whole orb's confirm and Resume, a helper's output read only in its colours, and the way in from an orb's sheet. |
 | `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
 | `web/phone-icon-180.png` | The phone's home screen icon. |
 | `web/plain.js` | An orb's Plain face, drawn from data. |
@@ -335,6 +353,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/main-orb-model.test.js` | The main orb's model chip behind hub.js: /model typed in, held while it works, confirmed, kept for its next start, and a restart on another account. |
 | `test/main-orb-models.test.js` | The models part beside the main orb, and hubctl.js. |
 | `test/main-orb-part.test.js` | The main orb in the shell. |
+| `test/main-orb-remote.test.js` | The main orb's ctx.hub for the remote: open on a picked account answering the new orb's id, hubctl's open never choosing an account, and stop, models, switchModel, setSpace and press as the doors' own functions. |
 | `test/main-orb-phone.test.js` | The main orb and the phone meet on the chat: the phone's message goes in at once. |
 | `test/main-orb-screen.test.js` | The main orb driving the screen: its bar with Stop and its Approve shown whole. |
 | `test/main-orb-size.test.js` | The main orb's square, resized from its corners. |
@@ -374,6 +393,24 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-term.test.js` | The phone's Terminal tab: read only, fitted by font size, filling its room, and what it says when it cannot show. |
 | `test/phone-main.test.js` | The main orb on the phone's home: its tabs, its Plain mid-turn with the drop and no status words, and the drop itself. |
 | `test/phone-update.test.js` | The phone reloading once for a new shell, never over held words and never in a loop, and what comes back after. |
+| `test/phone-needs.test.js` | Needs you on the phone, drawn and pressed, the remote's new buttons, and See his orb and Open orb opening a sheet. |
+| `test/phone-drops.test.js` | The phone's orbs row and its water drops, exactly as the page drew them before they moved out. |
+| `test/phone-plugin.test.js` | The phone page's plug-in point: byte for byte the same page without one, and its parts, taps and events with one. |
+| `test/phone-server-modules.test.js` | The phone listener's route modules: each gets every shared check, is closed with the listener, and hears no broadcast after. |
+| `test/phone-nav.test.js` | The remote's navigation: the layout by width, one history entry a sheet, a reload by its address, the settings event and the modules' taps. |
+| `test/phone-settings-page.test.js` | Settings on the remote: each row kind, escaping, reasons, one-way rows, confirms, and the route calls. |
+| `test/phone-context-page.test.js` | Context on the remote: the list, the reader as plain text with keys hidden, no full path, and keeping place through a repaint. |
+| `test/phone-new-page.test.js` | New orb on the remote: the models in order with their words, downloads asked first, Joins, ready accounts only, the first message checked, and Start opening the new orb. |
+| `test/phone-orb-tools.test.js` | An orb's controls on the remote: the chip and its menu, the account pill and its usage, Stop, Start again, Close with its confirm, the main orb's space and view, and a teammate's Suggest and Start my own. |
+| `test/phone-helpers.test.js` | The helpers sheet: escaping, each helper and answer, the output and its asking, the way in. |
+| `test/remote-policy.test.js` | Every Settings row is decided as the plan says: one-way rows, trust roots and folders at the computer, a private row never sent, an unknown row read-only. |
+| `test/remote-policy-keys.test.js` | Every Settings row key in parts/, hub.js and the row libraries is decided by the remote's table. |
+| `test/remote-settings.test.js` | The remote's view and change of Settings, Commands and Context with a real settings model: redaction, one-way values, confirms, 202 after 3 s, no file path, the reader cut to 64 KB, no live code. |
+| `test/remote-routes.test.js` | The remote's routes: matches, refusals, limits per device, ids by shape, ETag, the 202, phone access off, orbs through a fake module, and the settings event. |
+| `test/remote-orbs.test.js` | The remote's orb actions with a made-up computer: a new orb, its account and the started-from mail, the chip, the account pill, Stop, Close, Start again, the space, and a teammate's orb. |
+| `test/remote-helper-routes.test.js` | The helper routes: their matches, every refusal and limit, masking, ETags and Stop's answers. |
+| `test/remote-server.test.js` | The remote through the real phone listener: every route refuses Funnel, a wrong Host, no cookie, a removed device, another site and a bad body, answers its happy path, and shares one budget a device. |
+| `test/remote-page.test.js` | The remote put together on the phone page: Settings, New orb, an orb's controls and helpers asking for their own views, a slider sent once, and Open orb on Terminal. |
 | `test/place-windows.test.js` | Where windows go, and the window factory. |
 | `test/qr.test.js` | The QR code against the standard's own numbers, read back by a reader of its own. |
 | `test/plain-copy.test.js` | The copy rules for words a model wrote. |
@@ -390,10 +427,13 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/sat-sprites.test.js` | The satellites' water drops drawn in a page. |
 | `test/satellite-model.test.js` | Satellites as water drops. |
 | `test/satellite-tools.test.js` | Satellites in the status, their transcripts, and how one is stopped. |
+| `test/sat-control.test.js` | A helper's Stop and the whole orb's on the module, the list, and ctx.sats through the viewer part. |
 | `test/seams.test.js` | Parts, doors, events, and main.js started under plain Node. |
 | `test/server.test.js` | The loopback server. |
 | `test/settings-groups.test.js` | Settings in five groups, the Devices rows, and the door that opens Settings at a section. |
 | `test/settings.test.js` | The settings page and its part. |
+| `test/settings-api.test.js` | The settings part's ctx.settingsApi: one write path for the Settings window and paired devices, settings.changed and bus settings once per write, no key helper look from sections() or commands(), and private rows left out of Your Covort preferences. |
+| `test/settings-page.test.js` | The computer's Settings page shows "Changed from iPhone." under a row for 8 seconds, and a change made on the computer ends it. |
 | `test/short-reply.test.js` | Which prompts are short replies that keep an orb's task. |
 | `test/shortcuts-keys.test.js` | The shortcuts file and the orb's keys. |
 | `test/smoke-main-chat.test.js` | The self-check's checks that the main orb takes a message at once, against stand-in main orbs. |
@@ -474,6 +514,10 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
+| `tools/render/screens/remote-wide.js` | The remote's navigation: the Settings button and New tile on a phone, no orbs, Settings on a phone, and the two panes at 1024 and 1440 with the main orb, an orb and Settings docked. |
+| `tools/render/screens/remote-settings.js` | Settings and Context on the remote at 390, 1024 and 1440 px from made-up route answers. |
+| `tools/render/screens/remote-orbs.js` | New orb and an orb's controls on the remote at phone size, pressed through a stand-in page as the plug-in places them. |
+| `tools/render/screens/remote-helpers.js` | The helpers sheet at 390 by 844: the way in, the list, a shell's output, a Stop that offers the whole orb, its confirm, and Resume. |
 | `tools/render/screens/plain.js` | The orb's Plain feed at each size, scrolled back with Latest, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, the page after two refused changes, and Connect your phone at its certificates step and its QR code. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |

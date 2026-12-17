@@ -1,8 +1,8 @@
 // Settings on the remote (RM5, D2, D9): the computer's five groups, read from the settings route (R1: the settings model's
 // own sections, each row with the remote's decision) and changed through it (R2, the one write path). At phone width the
-// groups are a sticky row of tabs that scrolls sideways; at 560 px of its own width and more, a list down the left. A
-// row's control follows its kind (a switch, a slider sent once on release, a segmented choice of up to three or a list
-// with a check, a text box with Save, a value, a button, a QR code). A row the remote may not change shows its value and
+// groups are a sticky row of tabs that scrolls sideways; at 620 px of its own width (a window 1,100 px wide) and more, a
+// list down the left. A row's control follows its kind (a switch, a slider sent once on release, a segmented choice of up
+// to three or a list with a check, a text box with Save, a value, a button, a QR code). A row the remote may not change shows its value and
 // reason and no control; a computer-only button shows disabled with its reason; a one-way row greys what it may not take
 // with "Loosen it at the computer."; a row that asks first opens its confirm under itself. Context and the Commands list
 // are drawn by web/phone-context.js. html() is pure; act(), change(), input(), submit(), load() and onEvent() take the
@@ -218,11 +218,11 @@
     const st = stateOf(page.ui), g = known(group || str(st.group)), seq = (Number.isInteger(st.seq) ? st.seq : 0) + 1;
     patch(page, { group: g, seq });
     if (g === 'context') context.load(page);
-    const got = await ask(() => page.get(`${SET_URL}?group=${g}`));
+    const got = await ask(() => page.get(`${SET_URL}?group=${g}`, { etag: isObj(st.view) && st.view.group === g ? str(st.etag) : '' }));
     const now = stateOf(page.ui);
     if (now.seq !== seq || got.status === 304) return;
     if (got.status === 401) { backToPage(page); return; }
-    if (got.status === 200 && isObj(got.json) && got.json.group === g && Array.isArray(got.json.sections)) { patch(page, { view: got.json, error: '', said: settled(now.said) }); return; }
+    if (got.status === 200 && isObj(got.json) && got.json.group === g && Array.isArray(got.json.sections)) { patch(page, { view: got.json, etag: str(got.etag), error: '', said: settled(now.said) }); return; }
     patch(page, { error: isObj(now.view) && now.view.group === g ? '' : str(obj(got.json).error) || WORDS.unreachable });
   }
 
@@ -378,7 +378,7 @@
     '.rs-wait{margin:8px 4px 14px;color:var(--muted)}.rs-error{margin:8px 4px 12px;color:var(--bad)}',
     '@media (hover:hover){.rs-tab:hover{color:var(--text)}.rs-item:not(:disabled):hover,.rs-opt:not(:disabled):hover{color:var(--text);background:#ffffff08}}',
     // Wide (an iPad, another computer's browser): the groups as a list down the left, as the computer's Settings window has them
-    '@container rs (min-width:560px){.rs-in{display:grid;grid-template-columns:180px minmax(0,1fr);gap:30px;align-items:start;max-width:980px;margin:0 auto}',
+    '@container rs (min-width:620px){.rs-in{display:grid;grid-template-columns:180px minmax(0,1fr);gap:30px;align-items:start;max-width:980px;margin:0 auto}',
     '.rs-groups{top:12px;margin:0;padding:0;overflow:visible;background:none;-webkit-mask-image:none;mask-image:none}.rs-seg{flex-direction:column;gap:4px;width:auto;min-width:0;padding:0;border:0;background:none;box-shadow:none}',
     '.rs-tab{align-items:flex-start;gap:4px;min-height:54px;padding:10px 12px 11px;text-align:left;white-space:normal}.rs-tab-name{font:normal 16px/1.2 Georgia,serif;color:#c9d5cf}',
     `.rs-tab-hint{display:block;font:12px/1.3 ${FACE};color:var(--muted)}.rs-pane-title{display:block}.rs-stack .rs-what{flex-basis:100%}.rs-stack .rs-ctl{max-width:520px}`,

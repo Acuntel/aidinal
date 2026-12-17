@@ -156,7 +156,7 @@
 
   function firstHtml(f) {
     const from = isObj(f.from) && str(f.from.ownerName) ? `<p class="rmn-from">${esc(WORDS.from(f.from.ownerName, str(f.from.orbName) || WORDS.title))}</p>` : '';
-    return `<div class="rmn-block">${from}<label class="rmn-label" for="rmn-text">${WORDS.first}</label><input id="rmn-text" name="text" type="text" data-act="rm-new-text" `
+    return `<div class="rmn-block">${from}<label class="rmn-label" for="rmn-text">${WORDS.first}</label><input id="rmn-text" name="text" type="text" data-act="rm-new-text" data-keep `
       + `value="${esc(f.text)}" placeholder="${WORDS.firstHint}" maxlength="${MAX_WORDS}" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"`
       + `${f.busy === true ? ' disabled' : ''}><p class="rmn-note">${WORDS.firstSay}</p></div>`;
   }
