@@ -24,7 +24,9 @@ const EXCLUDE_BEGIN = '# Covort: context files kept on this computer';
 const EXCLUDE_END = '# Covort: end of context files kept on this computer';
 const TEXT_MAX = 140;                                      // a Needs line's words (lib/needs.js)
 const AUTHOR_MAX = 40;
-const NOT_A_NAME = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff<>]/g;
+const NOT_A_NAME = /[^\p{L}\p{M}\p{N} .'_()-]/gu;          // a git author's name keeps letters, digits and plain marks only
+const SHARED_ID = 'rules/shared.md';
+const OWNER_OF = /^people\/([a-z][a-z0-9-]{0,31})\//;
 const WS_ID = /^[a-z0-9-]{1,40}$/;
 const SAY = Object.freeze({
   unknown: 'Covort does not know that workspace.',
@@ -35,12 +37,16 @@ const SAY = Object.freeze({
   changed: (space, time) => `The ${space} context changed at ${time}. Read it again from the file your rules name before work it covers.`,
   teammate: (name, space, title) => `${name} changed the ${space} context: ${title}.`,
   removedBy: (name, space, file) => `${name} removed ${file} from the ${space} context.`,
+  signed: name => `A commit signed ${name}`,
+  ownChanged: (who, space, title) => `${who} changed your own ${space} context file: ${title}.`,
+  ownRepo: (space, title) => `Your own ${space} context file changed in its private repo: ${title}.`,
   removedRepo: (space, file) => `${file} was removed from the ${space} context in its private repo.`,
   lines: n => ` ${n} ${n === 1 ? 'line' : 'lines'} changed.`,
   repo: (space, title) => `The ${space} context changed in its private repo: ${title}.`,
   plain: space => `A teammate changed the ${space} context.`,
   moveFailed: (space, why) => `Covort could not move your ${space} context files into the private repo (${why}). It tries again at the next sync.`,
   linked: 'Your folder in the copy of the private repo is a link to another folder, so Covort did not write into it.',
+  unsafeName: 'a file in your own context folder has a name with a line break or another control character, so rename it',
   leftMany: (n, space, first) => `Covort left ${n} files out of the ${space} context, such as ${first}. Check their names, sizes and what they hold.`,
   noCopy: (space, why) => `Covort could not read the copy of the ${space} private repo (${why}), so its orbs get only the files on this computer.`,
   writeFailed: (space, why) => `Covort could not write the ${space} context for orbs (${why}).`,
@@ -155,22 +161,29 @@ function tellSkipped(state, id, name, skipped) {
 
 const cutTitle = (title, room) => (title.length <= room ? title : `${title.slice(0, Math.max(0, room - 3)).trimEnd()}...`);
 
-// A git author's name as a notice shows it: one line, no control or invisible characters, at most 40 characters.
-const authorName = v => str(v).replace(NOT_A_NAME, '').replace(/\s+/g, ' ').trim().slice(0, AUTHOR_MAX);
+// A git author's name as a notice shows it: letters, digits and plain marks only, one line, at most 40 characters.
+const authorName = v => [...str(v).replace(NOT_A_NAME, '').replace(/\s+/g, ' ').trim()].slice(0, AUTHOR_MAX).join('').trim();
 
-// The notice for one change: who made it (the git author of its last commit, else the folder's owner), what changed,
-// and how many lines. A member's dot only when the name is a member's.
-function noticeFor(change, sp, last) {
+// Who a notice names. A git author is only what the commit says, so it is named as a person (with their dot) only when
+// it is the member whose folder the file is in; anywhere else, your own folder included, it is "A commit signed <name>".
+function actorOf(change, sp, me, last) {
+  const author = authorName(last && last.author);
+  const owner = (OWNER_OF.exec(change.id) || [])[1] || '';
+  const member = owner && owner !== me ? sp.members.find(m => m.id === owner && str(m.name) === author) : null;
+  if (!author) return { who: '', own: owner === me, member: null };
+  return { who: member ? author : SAY.signed(author), own: owner === me, member };
+}
+
+// The notice for one change: who made it, what changed, and how many lines the last commit changed.
+function noticeFor(change, sp, me, last) {
   const f = change.file;
-  const folderOwner = f && f.origin === 'person' ? f.byName : '';
-  const who = authorName(last && last.author) || folderOwner;
+  const { who, own, member } = actorOf(change, sp, me, last);
   const tail = last && Number.isInteger(last.lines) && last.lines > 0 ? SAY.lines(last.lines) : '';
   const fit = (say, item) => `${say(cutTitle(item, TEXT_MAX - say('').length - tail.length))}${tail}`;
-  const text = f
-    ? (who ? fit(t => SAY.teammate(who, sp.name, t), f.title) : fit(t => SAY.repo(sp.name, t), f.title))
-    : (who ? fit(t => SAY.removedBy(who, sp.name, t), change.id) : fit(t => SAY.removedRepo(sp.name, t), change.id));
-  const member = sp.members.find(m => str(m.name) === who);
-  return { kind: 'notice', text, detail: '', from: who, fromColor: member ? str(member.color) : '', dedupe: `context|${change.id}|${f ? f.hash : 'gone'}` };
+  const changed = own ? (who ? t => SAY.ownChanged(who, sp.name, t) : t => SAY.ownRepo(sp.name, t)) : who ? t => SAY.teammate(who, sp.name, t) : t => SAY.repo(sp.name, t);
+  const removed = who ? t => SAY.removedBy(who, sp.name, t) : t => SAY.removedRepo(sp.name, t);
+  const text = f ? fit(changed, f.title) : fit(removed, change.id);
+  return { kind: 'notice', text, detail: '', from: member ? str(member.name) : authorName(last && last.author), fromColor: member ? str(member.color) : '', dedupe: `context|${change.id}|${f ? f.hash : 'gone'}` };
 }
 
 function addNotice(state, line, name) {
@@ -186,7 +199,7 @@ function addNotice(state, line, name) {
 function tellOne(state, id, sp, change) {
   const mail = state.ctx.mail;
   const ask = isObj(mail) && typeof mail.lastChange === 'function' ? Promise.resolve().then(() => mail.lastChange(id, change.id)) : Promise.resolve(null);
-  return ask.catch(() => null).then(last => addNotice(state, noticeFor(change, sp, last), sp.name))
+  return ask.catch(() => null).then(last => addNotice(state, noticeFor(change, sp, str(person(state).id), last), sp.name))
     .catch(e => report(state, SAY.writeFailed(sp.name, why(e))));
 }
 
@@ -207,7 +220,8 @@ function tellChanges(state, id, sp, first) {
   const seen = first || !isObj(stored) ? null : stored;
   const own = state.own.get(id) || new Map();
   const mine = (fileId, hash) => own.has(fileId) && own.get(fileId) === hash;
-  const files = sp.files.filter(f => f.origin !== 'pending');
+  const shared = str(sp.shared).trim() ? [{ id: SHARED_ID, title: 'Shared rules', hash: pack.hashOf(sp.shared), origin: 'workspace' }] : [];
+  const files = [...shared, ...sp.files.filter(f => f.origin !== 'pending')];
   if (seen) {
     const present = new Set([...files, ...sp.skipped].map(f => f.id));
     files.filter(f => seen[f.id] !== f.hash && !mine(f.id, f.hash)).forEach(f => tellOne(state, id, sp, { id: f.id, file: f }));
@@ -412,6 +426,8 @@ async function beforeCommit(state, id, git) {
   if (!copy || !str(copy.me) || typeof git !== 'function') return { held: [] };
   const rel = `people/${copy.me}/${pack.OWN_FOLDER}`;
   const held = pack.refused(path.join(copy.dir, 'people', copy.me, pack.OWN_FOLDER)).map(n => `${rel}/${n}`);
+  // A name no exclude line can hold would be pushed: the round stops instead (it fails closed, S7).
+  if (held.some(p => !pack.excludeLine(p))) throw new Error(SAY.unsafeName);
   writeExclude(copy.dir, held);
   const tracked = new Set(str((await must(git, ['ls-files', '-z', '--', rel])).stdout).split('\0').filter(Boolean));
   const was = list(storedOf(state, id).held);

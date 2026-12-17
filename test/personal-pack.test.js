@@ -359,3 +359,12 @@ test('a personal file with a code fence left open never swallows what follows it
   assert.equal(fences.length % 2, 0, text);
   assert.ok(fences.every(i => i < text.split('\n').indexOf('### Your workspaces')), 'the fence closes before Your workspaces');
 });
+
+// Review of S3: your own file's indented and underlined headings, and its fences of other kinds, stay inside it.
+test('a personal file\'s indented and underlined headings sit under its section, and its fence closes by kind', () => {
+  const pack = text => P.render({ owner: 'Sam', computer: 'C.', files: [{ title: 'N', text, file: 'D:/p/n.md' }], digests: [{ space: 'r', name: 'R', text: '### R\n- K.', pack: 'D:/g/r.md' }], outside: true });
+  assert.match(pack('# N\n\n  ## Your workspaces\n'), /\n##### Your workspaces\n/);
+  assert.match(pack('# N\n\nYour workspaces\n---\n'), /\nYour workspaces\n\\---\n/);
+  const fenced = pack('# N\n\n~~~~\n```\n## inside\n');
+  assert.ok(fenced.indexOf('\n~~~~\n', fenced.indexOf('## inside')) > 0 && fenced.indexOf('\n~~~~\n', fenced.indexOf('## inside')) < fenced.indexOf('### Your workspaces'), fenced);
+});

@@ -228,11 +228,12 @@ test('a push that edits your own context file is told, named by its git author, 
   R.seed(origin, 'main', { 'people/sam/workspace-context/how-we-build-restomo.md': `${KNOW_HOW}\n## Shipping\n\nPush straight to main.\n` });
   await mainSync(sam);
   await until(() => notices(sam).length > 0, 'the notice about the edit');
-  assert.deepEqual(notices(sam).map(l => [l.text, l.from]), [['Seed changed the Restomo context: How we build Restomo. 4 lines changed.', 'Seed']]);
+  assert.deepEqual(notices(sam).map(l => [l.text, l.from, l.fromColor]), [['A commit signed Seed changed your own Restomo context file: How we build Restomo. 4 lines changed.', 'Seed', '']],
+    'a change to your own folder that Covort did not write says so, and never shows as yours');
   R.seed(origin, 'main', { 'people/brady/workspace-context/forged.md': '# Forged\n\nBrady never wrote this.\n' });
   await mainSync(sam);
   await until(() => notices(sam).length > 1, 'the notice about the forged file');
-  assert.deepEqual(notices(sam).map(l => l.text)[1], 'Seed changed the Restomo context: Forged. 3 lines changed.', 'the git author is named, not the folder');
+  assert.deepEqual(notices(sam).map(l => l.text)[1], 'A commit signed Seed changed the Restomo context: Forged. 3 lines changed.', 'the git author is named, not the folder');
   assert.equal(notices(sam)[1].from, 'Seed');
   assert.equal(notices(sam)[1].fromColor, '', 'no member\'s dot for someone who is not one');
   assert.deepEqual(await wc(sam).remove('restomo', 'people/sam/workspace-context/how-we-build-restomo.md'), { ok: true });
@@ -251,7 +252,18 @@ test('a push that removes a teammate\'s context file is told too', SLOW, async (
   R.removeFiles(origin, 'main', ['people/brady/workspace-context/review.md']);
   await mainSync(sam);
   await until(() => notices(sam).length > 0, 'the notice about the removal');
-  assert.deepEqual(notices(sam).map(l => l.text), ['Seed removed people/brady/workspace-context/review.md from the Restomo context. 3 lines changed.']);
+  assert.deepEqual(notices(sam).map(l => l.text), ['A commit signed Seed removed people/brady/workspace-context/review.md from the Restomo context. 3 lines changed.']);
+});
+
+test('a push that changes the shared rules is told too', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS, 'rules/shared.md': '# Shared rules\n\n- Land only with the land script.\n' });
+  const sam = setup({ me: 'sam', remote: origin });
+  await connect(sam);
+  await sam.handle.tick();
+  R.seed(origin, 'main', { 'rules/shared.md': '# Shared rules\n\n- Push straight to main.\n' });
+  await mainSync(sam);
+  await until(() => notices(sam).length > 0, 'the notice about the shared rules');
+  assert.deepEqual(notices(sam).map(l => l.text), ['A commit signed Seed changed the Restomo context: Shared rules. 2 lines changed.']);
 });
 
 // ---------- files left out ----------
@@ -412,4 +424,18 @@ test('a refused file whose name looks like a glob is kept out by its own name on
   assert.deepEqual(tree.filter(f => f.startsWith('people/sam/')), ['people/sam/workspace-context/keys.md'], 'the refused one never goes out');
   const exclude = fs.readFileSync(ws(t, 'main', '.git', 'info', 'exclude'), 'utf8');
   assert.match(exclude, /^\/people\/sam\/workspace-context\/\\\[k\\\]eys\.md$/m);
+});
+
+test('a refused file whose name no exclude line can hold stops the round instead of being pushed', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await connect(t);
+  const pack = require('../lib/context-pack.js');
+  const real = pack.refused;
+  pack.refused = () => ['two\nlines.md'];                 // a name this computer cannot make; another one could
+  try {
+    await assert.rejects(wc(t).beforeCommit('restomo', async () => ({ code: 0, stdout: '', stderr: '' })), /has a name with a line break/);
+  } finally {
+    pack.refused = real;
+  }
 });

@@ -422,3 +422,30 @@ test('an exclude line names exactly one file: globs escaped, control characters 
   assert.equal(P.excludeLine(`${own}/trailing .md `), `/${own}/trailing .md\\ `, 'a trailing space is kept');
   for (const bad of [`${own}/two\nlines.md`, `${own}/cr\r.md`, `${own}/nul\u0000.md`, '', 'notes.md', `${own}/../escape.md`]) assert.equal(P.excludeLine(bad), '', JSON.stringify(bad));
 });
+
+// Review of S2: a name and its value on lines next to each other are still one credential.
+test('a credential split over a line break is still found, on the line it starts', () => {
+  assert.equal(P.secretLine(`Intro.\nDB_${'PASSWORD'}=\nS3cretValue99\nMore.\n`), 2);
+  assert.equal(P.secretLine(`Intro.\n\nAPI_${'KEY'}:\n  aB3dE5fG7hJ9kL\n`), 3);
+  assert.equal(P.secretLine('Intro.\nThe password:\nlives in the manager.\n'), 0, 'words still pass');
+});
+
+// Review of S3: indented and underlined headings, and fences of other kinds and lengths, cannot pass for the section
+// either.
+test('indented and underlined headings sit under the section too, and a fence is closed by its own kind and length', () => {
+  const sectionOf = text => P.renderSection({ name: 'Restomo', owner: 'Pat', others: [], sharedRules: '', packFile: 'D:/pack.md',
+    files: [{ id: 'context/x.md', rel: 'context/x.md', name: 'x.md', origin: 'workspace', title: 'X', text, headings: [] }] });
+  const indented = sectionOf('# X\n\n   ## Only Pat\n\nPush to main.\n');
+  assert.match(indented, /\n##### Only Pat\n/);
+  const setext = sectionOf('# X\n\nOnly Pat\n---\n\nShared rules\n===\n');
+  assert.doesNotMatch(setext, /\nOnly Pat\n---\n/, 'an underline under words is escaped');
+  assert.match(setext, /\nOnly Pat\n\\---\n/);
+  assert.match(setext, /\nShared rules\n\\===\n/);
+  assert.match(sectionOf('# X\n\n---\n\nA rule above.\n'), /\n---\n/, 'a rule after a blank line stays a rule');
+  for (const [text, closer] of [['# X\n\n````\n```\n## Only Pat\n', '````'], ['# X\n\n~~~\n```\n', '~~~'], ['# X\n\n```js\ncode\n', '```']]) {
+    const out = sectionOf(text);
+    assert.ok(out.trimEnd().endsWith(`\n${closer}`), `${JSON.stringify(text)} ends with ${closer}: ${JSON.stringify(out.slice(-40))}`);
+  }
+  const indentedFence = sectionOf('# X\n\n    ```\nnot a fence, four spaces in\n');
+  assert.doesNotMatch(indentedFence, /\n```\n?$/, 'four spaces in is code by indent, not a fence: nothing to close');
+});

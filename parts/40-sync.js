@@ -655,8 +655,8 @@ function ownWrite(state, spaceGiven, fn) {
   });
 }
 
-// A context file in the copy of main, as git names it: in the repo's context/ folder or a member's own folder.
-const CONTEXT_FILE = /^(?:context|people\/[a-z][a-z0-9-]{0,31}\/workspace-context)\/[a-z0-9][a-z0-9-]{0,60}\.(?:md|txt)$/;
+// A context file in the copy of main, as git names it: the shared rules, in the repo's context/ folder or a member's own.
+const CONTEXT_FILE = /^(?:rules\/shared\.md|(?:context|people\/[a-z][a-z0-9-]{0,31}\/workspace-context)\/[a-z0-9][a-z0-9-]{0,60}\.(?:md|txt))$/;
 const STAT_LINE = /^(\d+|-)\t(\d+|-)\t/;
 
 /**
