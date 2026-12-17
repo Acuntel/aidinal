@@ -15,6 +15,9 @@
 //                      never asks Tailscale, so these two steps come from made-up facts)
 //   settings-changed-900.png and -520.png  Preferences a moment after Jiggle was set to 0.65 from a paired iPhone:
 //                      "Changed from iPhone." under its row, from the settings.changed event the part sends (RM)
+//   settings-memory-900.png and -600.png  Preferences opened at Memory (CTX decision 12), from parts/45-memory.js on a
+//                      made-up 31.7 GB computer with 18.4 GB free: the hold, the keep line with its default, the longest
+//                      wait and what is free now
 // The Context group reads files from its own doors, so tools/render/screens/context.js draws it, with its sentence.
 // The data comes from the real parts where they need nothing on disk: parts/70-settings.js, parts/65-devices.js (with a
 // made-up computer name and two made-up teammates) and parts/60-phone.js (in the self-check, so it never listens or
@@ -33,6 +36,7 @@ const part = require('../../../parts/70-settings');
 const devicesPart = require('../../../parts/65-devices');
 const phonePart = require('../../../parts/60-phone');
 const phoneConnect = require('../../../lib/phone-connect');
+const memoryPart = require('../../../parts/45-memory');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const HEIGHT = 820;
@@ -80,6 +84,20 @@ function standIns(model) {
     ] });
 }
 
+// The memory gate for the Memory rows: lib/hook-ram.js once it is in this build (CTG), else a stand-in with its defaults
+// for this computer's size. Nothing is reserved and nothing waits.
+const GB = 1024;
+const MEMORY_OS = Object.freeze({ freemem: () => 18.4 * GB * GB * GB, totalmem: () => 31.7 * GB * GB * GB, cpus: () => new Array(8).fill({}) });
+function memoryGate() {
+  try { return require('../../../lib/hook-ram'); } catch {
+    const keepOf = (config, totalMb) => { const own = ((config && config.memory) || {}).keepFreeGb; return own ? own * GB : Math.min(6 * GB, Math.max(1.5 * GB, Math.round(totalMb / 8 / 512) * 512)); };
+    return { settingsOf: (config, totalMb) => ({ hold: ((config && config.memory) || {}).hold !== false, keepFreeMb: keepOf(config, totalMb), releaseMb: keepOf(config, totalMb) + 512,
+      maxWaitMs: 10 * MINUTE_MS, agentMb: 512, buildMb: 1536, orbMb: 820, heavy: [] }), admit: () => ({ ok: true }), waiting: () => [], overrideUntil: () => 0, setOverride: () => {} };
+  }
+}
+const MEMORY_WORDS = Object.freeze(['Memory', 'Covort checks free memory every 2 seconds.', 'Hold new work when memory is low', 'Keep this much memory free',
+  'Covort keeps 4 GB free, the default for 31.7 GB.', 'Longest wait for one step', 'Free now', '18.4 GB of 31.7 GB']);
+
 // Connect your phone at a step, for a made-up tailnet: the card's own rows, cleaned by the settings model as the page
 // gets them, in the place of the self-check's Phone section.
 const MADE_UP_URL = 'https://studio-pc.tail0000.ts.net:8443/phone';
@@ -119,6 +137,7 @@ async function pageData(dataDir) {
   standIns(settingsModel.of(ctx));
   phonePart.start(ctx, { runner: () => { throw new Error('The render screen never asks Tailscale.'); } });
   devicesPart.start(ctx, { hostname: () => 'STUDIO-PC' });
+  memoryPart.start(ctx, { os: MEMORY_OS, ram: memoryGate(), every: () => 0, stop: () => {} });
   const noProgram = () => { throw new Error('The render screen starts no programs.'); };
   await part.start(ctx, { home: os.tmpdir(), findAhk: () => '', listProcesses: async () => [], spawn: noProgram });
   const ask = (name, payload) => ctx.doors.run(name, payload, { kind: 'settings' });
@@ -167,12 +186,13 @@ async function measure(page, view) {
   })()`);
 }
 
-async function shoot(kit, data, { view, section, width, file, ready, card }) {
-  const page = await kit.open({ path: '/settings', width, height: HEIGHT, inject: [shellScript(data, section ? { view, section } : { view })] });
+async function shoot(kit, data, { view, section, anchor, width, file, ready, card }) {
+  const page = await kit.open({ path: '/settings', width, height: HEIGHT, inject: [shellScript(data, section ? { view, section, ...(anchor ? { anchor } : {}) } : { view })] });
   await page.until(ready);
   await page.wait(SETTLE_MS);
   const seen = await measure(page, view);
   const shot = await page.shot(file);
+  if (anchor === 'memory') await judgeMemory(kit, shot, page);   // before the page is scrolled to its end
   let end = null;
   if (seen.height > HEIGHT) {
     await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
@@ -292,7 +312,8 @@ function specs() {
   const groups = GROUPS.flatMap(section => WIDTHS.map(width => ({ view: 'settings', section, width, file: `settings-${section}-${width}.png`, ready: drawnGroup(section) })));
   const tabs = { view: 'settings', section: 'devices', width: TABS_WIDTH, file: `settings-tabs-${TABS_WIDTH}.png`, ready: drawnGroup('devices') };
   const card = (step, width) => ({ view: 'settings', section: 'devices', width, file: `settings-phone-${step}-${width}.png`, ready: drawnGroup('devices'), card: step });
-  return [...groups, tabs, card('certs', 900), card('scan', 900), card('scan', TABS_WIDTH), { ...COMMANDS, ready: drawnCommands(COMMANDS.rows) }];
+  const memory = width => ({ view: 'settings', section: 'preferences', anchor: 'memory', width, file: `settings-memory-${width}.png`, ready: drawnGroup('preferences') });
+  return [...groups, tabs, card('certs', 900), card('scan', 900), card('scan', TABS_WIDTH), ...WIDTHS.map(memory), { ...COMMANDS, ready: drawnCommands(COMMANDS.rows) }];
 }
 
 // What a Connect your phone view must show, and that its QR code is drawn.
@@ -300,6 +321,14 @@ const CARD_WORDS = Object.freeze({
   certs: ['Connect your phone', 'Step 3 of 5', 'Turn on HTTPS certificates', 'Enable HTTPS', 'Open the DNS page', 'Check again'],
   scan: ['Connect your phone', 'Step 5 of 5', 'Open it on your iPhone', MADE_UP_URL, 'Make a code', '418 207'],
 });
+
+// Preferences opened at Memory: every word of its section, and its heading brought into view.
+async function judgeMemory(kit, shot, page) {
+  const text = await page.js("document.getElementById('settings').innerText");
+  MEMORY_WORDS.forEach(w => { if (!String(text).includes(w)) kit.fail(`${path.basename(shot.file)}: Memory does not say ${JSON.stringify(w)}.`); });
+  const top = await page.js("(() => { const s = document.getElementById('s-memory'); return s ? Math.round(s.getBoundingClientRect().top) : -1; })()");
+  if (!(top > -24 && top < HEIGHT / 2)) kit.fail(`${path.basename(shot.file)}: the Memory section is not brought into view (its top at ${top} px).`);
+}
 
 async function judgeCard(kit, result, page) {
   const words = CARD_WORDS[result.card] || [];

@@ -6,7 +6,8 @@
 // here reads the page or the clock, so tests run it under Node; everything shown is escaped. In a page, createView()
 // keeps the feed in an element: it follows the newest line unless the person scrolled up (then a Latest pill brings it
 // back), and while the orb works a small drop of its own water (lib/water.js) jiggles at the foot beside the step it is
-// on (createLoader; under reduced motion it only swells). The main orb's page draws it whole (render's whole): each
+// on (createLoader; under reduced motion it only swells), or beside only "Waiting for free memory." while a step waits
+// for memory (draw's memoryWait, CTX decision 12). The main orb's page draws it whole (render's whole): each
 // answer in full with its links as buttons (data-link, which the page opens), who sent each message, and Earlier at the
 // top, the older messages from before its terminal (MT). In a page this is window.AidinalPlainFeed.
 (function expose(root, build) {
@@ -30,7 +31,7 @@
   const WORDS = Object.freeze({
     restart: 'Restart Claude Code', restartSay: 'Start Claude Code in this orb again.', latest: 'Latest', latestSay: 'Go to the newest line',
     choose: 'Choose an answer in the terminal.', answer: 'Answer in the box below.', plan: 'Plan', log: 'What it did',
-    earlier: 'Earlier', phone: 'From your phone', open: 'Open',
+    earlier: 'Earlier', phone: 'From your phone', open: 'Open', memoryWait: 'Waiting for free memory.',
   });
   const LINKS_MOST = 8;                   // links drawn under one answer
   // A claude.ai artifact link (lib/artifact-links.js), named on its button by where it opens, never by its id.
@@ -381,11 +382,11 @@
     // The drop shows while the orb works on an open turn: a background command alone keeps the orb working, not the drop.
     function draw(state) {
       const s = isObj(state) ? state : {};
-      const working = s.working === true && turnOpen(items), now = working ? nowOf(items) : null;
+      const waits = s.memoryWait === true, working = waits || (s.working === true && turnOpen(items)), now = working ? nowOf(items) : null;
       const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty, whole: s.whole === true, earlier: s.earlier });
       const keep = follow;
       if (html !== shown) { box.innerHTML = html; shown = html; }
-      nowEl.hidden = !working; doing.textContent = now ? now.words : '';
+      nowEl.hidden = !working; doing.textContent = waits ? WORDS.memoryWait : now ? now.words : '';
       loader.set(working && s.visible === true);
       if (keep) el.scrollTop = el.scrollHeight;
       pill.hidden = keep || atEnd(el);

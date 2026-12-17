@@ -6,19 +6,23 @@
 //   home.orb       brings one running orb forward: {key}
 //   home.settings  opens Settings at a section, {section}, through the settings.open door, or at its top meanwhile
 //   home.show      brings the home back, from the main orb's Home button
+//   home.letRun    Let them run now, while memory is low: what waits for memory goes on (ctx.memory.letRun)
 // Each change the shell hears (an orb's state, an orb opened or closed, the settings, the models, Needs you) tells an
 // open home to read home.state again, once per turn, as the event home.changed. It starts after the parts it reads
 // (Needs you, the accounts, the phone, the settings), and looks each one up when it is used.
 const home = require('../lib/home');
+const memoryWatch = require('../lib/memory-watch');
 
 const HOME_KINDS = Object.freeze(['picker']);
 const HUB_KINDS = Object.freeze(['hub']);
 const SETTINGS_KINDS = Object.freeze(['picker', 'hub']);
-// main-orb: hub.js says the main orb started or stopped working, waiting for a key or running.
-const CHANGES = Object.freeze(['status', 'orb-open', 'orb-closed', 'config', 'models', 'main-orb']);
+// main-orb: hub.js says the main orb started or stopped working, waiting for a key or running. memory: what the memory
+// guard shows changed (parts/45-memory.js).
+const CHANGES = Object.freeze(['status', 'orb-open', 'orb-closed', 'config', 'models', 'main-orb', 'memory']);
 const SAY = Object.freeze({
   noMain: 'The main orb is not running, so it cannot open.',
   noOrb: 'That orb is no longer open.',
+  noMemory: 'The memory guard is not running, so there is nothing to let run.',
 });
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -59,6 +63,7 @@ function factsOf(ctx) {
     accounts: lengthOf(ctx.accounts, 'menu'),                  // the accounts an orb may use here, Yours and Pooled
     phones: lengthOf(ctx.phone, 'devices'),
     workspaces,
+    memory: has(ctx.memory, 'now') ? safe(() => memoryWatch.homeLine(ctx.memory.now()), null) : null,
   };
 }
 
@@ -90,6 +95,15 @@ function showHome(ctx) {
   return { ok: true };
 }
 
+// Let them run now: only the computer's own home offers it, since a paired device may never loosen a gate.
+function letRun(ctx) {
+  if (!has(ctx.memory, 'letRun')) return { error: SAY.noMemory };
+  try {
+    const got = ctx.memory.letRun();
+    return isObj(got) && typeof got.error === 'string' ? { error: got.error } : { ok: true };
+  } catch (e) { return { error: `Covort could not let the waiting work run (${why(e)}).` }; }
+}
+
 function openDoors(ctx) {
   ctx.doors.handle('home.state', HOME_KINDS, () => home.homeState(factsOf(ctx)));
   ctx.doors.handle('home.main', HOME_KINDS, () => showMain(ctx));
@@ -97,6 +111,7 @@ function openDoors(ctx) {
   ctx.doors.handle('home.settings', SETTINGS_KINDS, (payload, caller) =>
     home.openSettings({ doors: ctx.doors, menus: ctx.menus, section: home.sectionOf(payload), sender: isObj(caller) ? caller.sender : undefined }));
   ctx.doors.handle('home.show', HUB_KINDS, () => showHome(ctx));
+  ctx.doors.handle('home.letRun', HOME_KINDS, () => letRun(ctx));
 }
 
 // One home.changed per turn, however many changes came in it, and none after quit.

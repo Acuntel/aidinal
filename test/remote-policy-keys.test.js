@@ -12,7 +12,7 @@ const { entryOf } = require('../lib/remote-policy');
 const connect = require('../lib/phone-connect');
 
 const ROOT = path.resolve(__dirname, '..');
-const ROW_LIBS = ['hub.js', 'lib/phone-connect.js', 'lib/device-rows.js'];
+const ROW_LIBS = ['hub.js', 'lib/phone-connect.js', 'lib/device-rows.js', 'lib/memory-watch.js'];
 // The settings model's key shape (lib/settings-model.js KEY): only such keys can be rows.
 const KEY = /^[a-z][a-zA-Z0-9]{0,40}(?:\.[A-Za-z][A-Za-z0-9_]{0,40}){0,4}$/;
 const SAMPLE = 'x1';

@@ -130,7 +130,7 @@ const ctx = {
   rulesVars: rulesFile.createVars(),
   board: { file: BOARD, read: readBoard, write: writeBoard },
   context: { addSource: contextSources.add, sources: contextSources.all },
-  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, flipToTerminal, hub: null,
+  openOrb, startTerm, stopTerm, restartTerm, typeWhenReady, openMock, place, showPicker, setConfig, flipToTerminal, rewriteRules: writeGenerated, hub: null,
 };
 ctx.doors.handle('app.ping', '*', () => 'pong');
 ctx.doors.handle('orb.resize', ['orb'], (payload, caller) => orbSize.cornerDrag(caller && caller.rec, payload));
@@ -262,7 +262,7 @@ function setConfig(next) {
 function writeGenerated() {
   try {
     const settings = hookSettings.write(DATA, hookSettings.build({ root: ROOT, tools, dataDir: DATA, config, smoke: SMOKE }));
-    const vars = { ...ctx.rulesVars.all(), ...rulesFile.baseVars({ owner: config.person.name, root: ROOT }) };
+    const vars = { WORKSPACE_CONTEXT: '', PERSONAL_CONTEXT: '', ...ctx.rulesVars.all(), ...rulesFile.baseVars({ owner: config.person.name, root: ROOT }) };   // parts fill the two (CTP, CTW)
     const rules = name => rulesFile.write(DATA, name, rulesFile.build({ template: fs.readFileSync(path.join(ROOT, name), 'utf8'), vars }));
     generated = { settings, rules: rules('style.md'), hubRules: rules('hub.md') };
   } catch (e) {
@@ -337,7 +337,7 @@ function openOrb(id, opt = {}) {
   const key = id + '#' + (++seq), own = identity.assign([...orbs.values()], id, opt);
   const rec = { win, id, key, orbId, dir, sides: at.sides, size: at.sides.w, pin: at.pin, name: '', ...own, boardName: nameFor({ model: modelOf(id), number: own.number }), mode: 'small', term: null,
     session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy,
-    stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0 };
+    stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0, held: null };
   orbs.set(key, rec);
   // A paired phone reaches its terminal through this door (lib/term-size.js); the window focused takes the size back.
   rec.sizeOff = ctx.termSize.attach(termSizes.keyOf(rec), termSizes.orbDoor(rec, gridOf));
@@ -351,7 +351,7 @@ function openOrb(id, opt = {}) {
   if (opt.pending) typeWhenReady(rec, String(opt.pending) + ' ');
   // It was in the middle of a job when the computer stopped: pick the same conversation back up and carry on. The words
   // are for this start only; a refused one leaves the orb to its person.
-  if (opt.wasWorking && rec.session && !startTerm(rec, QUIET_GRID.cols, QUIET_GRID.rows)) typeWhenReady(rec, 'Continue where you left off.', { enter: true });
+  if (opt.wasWorking && rec.session && !startTerm(rec, QUIET_GRID.cols, QUIET_GRID.rows, { mayHold: true })) typeWhenReady(rec, 'Continue where you left off.', { enter: true });
   return rec;
 }
 
@@ -481,7 +481,7 @@ function typeWhenReady(rec, words, { enter = false } = {}) {
   rec.queued = [...rec.queued, { words: text, enter: !!enter }];
   if (!rec.queuedAt) rec.queuedAt = Date.now();
   if (typeNext(rec)) return 'typed';
-  if (enter && !rec.term) waitForStart(rec);
+  if (enter && !rec.term && !rec.held) waitForStart(rec);
   return 'queued';
 }
 
@@ -522,7 +522,7 @@ const gridOf = (cols, rows) => ({
 // A refusal ends the start as an exit does, so pressing Enter in the orb tries again; the words waiting for it go.
 function refuseTerm(rec, say) {
   sendTo(rec, 'term-data', '\r\n' + say + '\r\n');
-  dropWords(rec, true);
+  dropWords(rec, true); rec.held = null;                   // a held start that is refused waits no more
   problem(say);
   sendTo(rec, 'term-exit', 0);
   return say;
@@ -537,12 +537,15 @@ function clearSession(rec) {
 
 /**
  * Starts the real Claude Code in an orb, the way a terminal tab starts it, once the start gate, checked again now, has
- * passed. One already running is only resized.
- * @returns {string} '' when Claude Code runs, else the sentence its start was refused with
+ * passed. One already running is only resized. With mayHold, a fresh start waits while memory is low (ctx.memory,
+ * parts/45-memory.js): rec.held keeps its size and words until it is admitted or the person presses Enter.
+ * @returns {string} '' when Claude Code runs or waits for memory, else the sentence its start was refused with
  */
-function startTerm(rec, cols, rows) {
+function startTerm(rec, cols, rows, { mayHold = false } = {}) {
   const grid = gridOf(cols, rows);
   if (rec.term) { try { rec.term.resize(grid.cols, grid.rows); } catch { } rec.grid = grid; return ''; }
+  if (mayHold && rec.held) return ''; const memory = mayHold && ctx.memory ? ctx.memory.admitOrb(rec) : null;   // held: only Enter starts it
+  if (memory && memory.ok === false) { rec.held = { ...grid, at: Date.now(), say: String(memory.say || '') }; ctx.bus.emit('orb-held', rec); return ''; }
   if (!doctor.canStartOrbs(startGate.run())) return refuseTerm(rec, startGate.refusal());
   const spec = launch.spawnSpec({ model: rec.id, cfg, config, tools, rec, workdir: work.dir, smoke: SMOKE,
     files: { settings: generated.settings, rules: rulesFor(rec), board: BOARD, data: DATA, mcp: mcpFor(rec) }, extraEnv: launch.envFrom(seams.orbEnv, rec, problem) });
@@ -556,7 +559,7 @@ function startTerm(rec, cols, rows) {
   try {
     term = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: grid.cols, rows: grid.rows, cwd: spec.cwd, env: spec.env });
   } catch (e) { return refuseTerm(rec, `Covort could not start Claude Code (${why(e)}).`); }
-  Object.assign(rec, { term, grid, ready: false, flipped: false, startedAt, sessionAt: 0 });
+  Object.assign(rec, { term, grid, ready: false, flipped: false, startedAt, sessionAt: 0, held: null });
   const titles = windows.createTitleFilter();               // a console's own title names its program; the orb's name never does
   term.onData(d => termData(rec, term, titles(d)));
   term.onExit(e => termExit(rec, term, e));
@@ -582,6 +585,7 @@ function termExit(rec, term, e) {
  */
 function stopTerm(rec, { quiet = false } = {}) {
   const term = rec && rec.term;
+  if (!term && rec && rec.held) { rec.held = null; dropWords(rec, !quiet); ctx.bus.emit('orb-held', rec); }   // a held start is called off
   if (!term) return false;
   Object.assign(rec, { term: null, ready: false });
   try { term.kill(); } catch { }
@@ -596,7 +600,7 @@ function stopTerm(rec, { quiet = false } = {}) {
  * @returns {boolean} whether it is running again
  */
 function restartTerm(rec) {
-  if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed()) return false;
+  if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed() || rec.held) return false;   // a held start waits for memory or Enter
   const grid = rec.grid || DEFAULT_GRID, waiting = { queued: rec.queued, queuedAt: rec.queuedAt };
   stopTerm(rec, { quiet: true });
   Object.assign(rec, waiting, { triedResume: false });
@@ -691,7 +695,8 @@ ipcMain.on('through', (e, on) => { const r = byWin(e); if (r && !r.win.isDestroy
 // The orb's own page: its size is the computer's (a paired phone showing it gives it back), and keys typed there take
 // the size back from a phone, unless they are only its terminal's own answers to Claude Code (lib/term-size.js).
 const computerSize = (r, cols, rows) => { if (!ctx.termSize.computer(termSizes.keyOf(r), gridOf(cols, rows))) termSizes.orbDoor(r, gridOf).resize(cols, rows); };
-ipcMain.on('term-start', (e, cols, rows) => { const r = byWin(e); if (!r) return; if (r.term) computerSize(r, cols, rows); else startTerm(r, cols, rows); });
+// Its first start may wait for memory; a second term-start while it waits is the person's Enter, and starts it anyway.
+ipcMain.on('term-start', (e, cols, rows) => { const r = byWin(e); if (!r) return; if (r.term) computerSize(r, cols, rows); else startTerm(r, cols, rows, { mayHold: !r.startedAt && !r.held }); });
 ipcMain.on('term-write', (e, data) => { const r = byWin(e); if (!r || !r.term) return; const keys = String(data); ctx.termSize.used(termSizes.keyOf(r), keys); r.term.write(keys); });
 ipcMain.on('term-resize', (e, cols, rows) => { const r = byWin(e); if (r && r.term) computerSize(r, cols, rows); });
 ipcMain.on('seen', e => { const r = byWin(e); if (r) r.ack = r.stateSeen; });

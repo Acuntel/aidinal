@@ -168,6 +168,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/main-session.js` | The main orb's Claude Code in a terminal joined to its chat log, its brief and its Plain feed: a message typed at once, or once it is ready. |
 | `lib/main-term.js` | The main orb's one long-running Claude Code in a terminal: words typed as a paste once its session starts, its last output kept, a saved conversation resumed once. |
 | `lib/main-watch.js` | What the main orb's Claude Code is doing, read from its own folder: its state, what it waits for, driving, its session, usage, prompts and answers. |
+| `lib/memory-watch.js` | The memory guard's words and decisions in Covort: the level with its release line, when new work is held, the home's line, a held orb's sentence, Needs you once a spell, this computer's rule text and the Memory rows. |
 | `lib/model-pick.js` | Which model a new orb runs, picked from what each model is good at among the connected ones. |
 | `lib/model-switch.js` | The rules for switching an open orb's model: the menu, typed or restarted, held while it works, confirmed by the meter or "Set model to", and its number and status on the new model. |
 | `lib/needs.js` | The Needs you list, saved to needs.json. |
@@ -250,6 +251,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
+| `parts/45-memory.js` | The memory guard in the app: free memory read every 2 seconds, ctx.memory, held orb starts let go one by one, Let them run now, an orb's waiting line, Needs you and Settings > Preferences > Memory. |
 | `parts/60-phone.js` | The phone: its listener with the remote's routes, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/62-artifacts.js` | Pages orbs make on claude.ai reach Needs you: every orb's terminal, the main orb's and the answers on the board are watched for artifact links. |
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
@@ -374,6 +376,14 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/main-term.test.js` | The main orb's terminal: words typed as a paste with Enter, keys, size and the output kept, on a fake terminal. |
 | `test/main-watch-turn-end.test.js` | How the main orb's watch ends a turn: a person's Esc, a long quiet turn, and an answer that reaches the transcript late. |
 | `test/main-watch.test.js` | What the main orb is doing, read from its hook lines, its transcript, session.json and meter.json. |
+| `test/memory-home.test.js` | The home's low memory line, its refresh on the bus, and Let them run now. |
+| `test/memory-hub.test.js` | The main orb's start and tell to an orb whose start waits for free memory. |
+| `test/memory-main.test.js` | How main.js holds a fresh start while memory is low: the words kept, Enter starting it anyway, restarts never waiting, a stop calling it off. |
+| `test/memory-part.test.js` | The memory part on a fake ctx and a stand-in gate: the sample, admitting and holding orb starts, one by one, Let them run now, Needs you, the orb's line and Settings. |
+| `test/memory-phone.test.js` | The phone's home line while memory is low, read-only. |
+| `test/memory-remote.test.js` | A paired device and the memory guard: the phone's read-only line, the hold that may go on but never off, no route that lets held work run, and Start again leaving a held orb held. |
+| `test/memory-plain.test.js` | Plain's foot while a step waits for free memory: the one sentence beside the drop. |
+| `test/memory-watch.test.js` | The memory guard's level, home line, held sentence, Needs you timing, rule text and Settings rows. |
 | `test/model-part.test.js` | An open orb's model switched from its chip on a fake ctx: typed, held, confirmed, given up, restarted on an account that has it, fresh after a lost chat, and followed. |
 | `test/model-switch.test.js` | The rules for switching an open orb's model: the menu, typed or restarted, held, the words typed, what confirms it, and the status on the new model. |
 | `test/needs.test.js` | The Needs you list. |

@@ -15,6 +15,12 @@
 //   states-palette-open.png, states-palette-open-2.png  the same 12 as open squares, slots 1 to 6 then 7 to 12, three to
 //                     a row: each edge in its colour, each glow in a light tone of it (lib/open-glass.js lightOf) that
 //                     stands clear of the dark desk
+//   states-open-memory.png  an open orb working whose step waits for free memory (CTX decision 12): its Plain's foot
+//                     says only "Waiting for free memory." beside the jiggling drop, and the step that waits is not drawn
+//                     as well; no chip and no state word
+//   states-open-held.png    an open orb whose first start Covort holds until memory frees up (CTX decision 11): its
+//                     Terminal says why and that Enter starts it anyway, no "ended" line; Enter there asks the shell to
+//                     start it again (a second termStart)
 // Small orbs stay round drops (SQ, 2026-12-11); open ones are squares or rectangles of dark glass with a thin edge and a
 // soft glow in the orb's own colour (ID, 2026-12-11), their Plain a feed of what was asked and done for the state they
 // are in (PF1, 2026-12-12). It reads back, from each page, the title shown, the whole title
@@ -186,6 +192,51 @@ async function openedResult(status, drag) {
   return out;
 }
 
+// ---------- the memory guard ----------
+
+const HELD_SAY = 'Covort starts Claude Code here when memory frees up. 2.9 GB is free and Covort keeps 4 GB free. Press Enter to start it now anyway.';
+
+// Runs in an open orb page: its terminal's text, whether it shows Plain, the foot of its feed, and its chip and line.
+function readMemory() {
+  const d = document;
+  let text = '';   // a line the terminal wrapped carries on its row before it, with no break
+  if (typeof term === 'object' && term) for (let i = 0; i < term.buffer.active.length; i += 1) { const l = term.buffer.active.getLine(i); text += (l.isWrapped ? '' : '\n') + l.translateToString(true); }
+  return { plain: d.body.classList.contains('plain'), terminal: text.replace(/\s+/g, ' ').trim(), foot: d.querySelector('#plain .fd-doing').textContent,
+    drop: !d.querySelector('#plain .fd-now').hidden, feed: d.querySelector('#plain .fd').textContent, chip: d.querySelector('#chip').hidden ? '' : d.querySelector('#chip').textContent,
+    line: d.querySelector('#state').textContent, starts: window.__render.calls.filter(c => c[0] === 'termStart').length };
+}
+// Runs in an open orb page: the person presses Enter in its terminal.
+function pressEnter() {
+  const area = document.querySelector('.xterm-helper-textarea');
+  area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+  return true;
+}
+
+async function memoryOrb(kit, row, file, emit) {
+  const page = await kit.open({ path: '/orb?id=' + row[0] + '&open&test' + ownOf(row[3], row[4]), width: SQUARE.width, height: SQUARE.height, transparent: true,
+    inject: [kit.shell({ glass: SQUARE.glass }), OWN_SCRIPT] });
+  await page.until("!document.body.classList.contains('small') && document.querySelector('#water').width > 0 && !!window.__render && typeof term === 'object' && !!term");
+  await page.js(FEED.emitFeed(FEED.feedFor(stateOf(row[1]))));
+  await page.js('window.__render.emit("status", ' + JSON.stringify(statusOf(row, true)) + '); window.__render.emit("state", ' + JSON.stringify(row[1]) + '); ' + emit + '; true');
+  await page.wait(900);
+  const shot = await page.shot(file), read = await page.js('(' + readMemory.toString() + ')()');
+  const pressed = /held/.test(file) ? await page.js('(' + pressEnter.toString() + ')(); (' + readMemory.toString() + ')().starts') : 0;
+  page.close();
+  return { shot: shot.file, read, pressed };
+}
+
+function memoryProblems(wait, held) {
+  const out = [];
+  const w = wait.read;
+  if (!w.plain || !w.drop || w.foot !== 'Waiting for free memory.') out.push('a step waiting for memory shows ' + JSON.stringify([w.plain, w.drop, w.foot]) + ', not Plain with the drop and its one line');
+  if (/Running the tests|Wiring the quantities/.test(w.foot) || w.chip || QUIET_WORDS.test(w.line)) out.push('a step waiting for memory shows other status words: ' + JSON.stringify([w.foot, w.chip, w.line]));
+  const h = held.read;
+  if (h.plain || !h.terminal.includes(HELD_SAY)) out.push('a held orb shows ' + (h.plain ? 'Plain' : JSON.stringify(h.terminal.slice(0, 200))) + ', not its terminal with the held sentence');
+  if (/has ended/.test(h.terminal)) out.push('a held orb says it ended');
+  if (held.pressed !== h.starts + 1) out.push('Enter in a held orb\'s terminal asked for ' + (held.pressed - h.starts) + ' starts, not one');
+  return out;
+}
+
 // An open glow stands clear of the desk: its colour (--glow-rgb) at least GLOW_FROM_DESK away in OKLab.
 function faintGlows(rows, read) {
   const { distance } = require('../../../lib/orb-identity.js');
@@ -215,15 +266,18 @@ module.exports = Object.assign(async function orbStates(kit) {
   const small12 = await sheet(kit, 'palette-small', PALETTE_ROWS, false, PER_ROW.small);
   const halves = [await sheet(kit, 'palette-open', OPEN_HALVES[0], true, PER_ROW.open), await sheet(kit, 'palette-open-2', OPEN_HALVES[1], true, PER_ROW.open)];
   const palette = { small: small12, open: { shots: halves.map(h => h.shot), read: halves.flatMap(h => h.read) } };
+  const memoryWait = await memoryOrb(kit, WORKING, 'states-open-memory.png', 'window.__render.emit("memory.orb", { held: "", waiting: true })');
+  const memoryHeld = await memoryOrb(kit, ['sonnet', 'idle', 'Owner report: email draft', 2, 1], 'states-open-held.png',
+    'window.__render.emit("memory.orb", ' + JSON.stringify({ held: HELD_SAY, waiting: false }) + ')');
   const problems = [...problemsOf(SHEET, small.read), ...problemsOf(LONG, long.read), ...problemsOf(SAME, same.read), ...sameColours(same.read),
     ...problemsOf([WORKING, DONE], [working.read, done.read], true), ...problemsOf(SAME, three.read, true), ...sameColours(three.read),
     ...problemsOf(PALETTE_ROWS, palette.small.read), ...problemsOf(PALETTE_ROWS, palette.open.read, true), ...sameColours(palette.open.read),
-    ...faintGlows(PALETTE_ROWS, palette.open.read)];
+    ...faintGlows(PALETTE_ROWS, palette.open.read), ...memoryProblems(memoryWait, memoryHeld)];
   if (!long.read[0].cut) problems.push('the long title is not cut with an ellipsis');
   // pressed once, dragged, the same done again, the next turn, its end, seen, then a double tap that opens the mock
   const seenLooks = ['needs', 'needs', 'needs', 'needs', 'working', 'needs', 'idle', 'idle'];
   if (JSON.stringify(done.after) !== JSON.stringify(seenLooks)) problems.push('opening a finished result went ' + JSON.stringify(done.after) + ', not ' + JSON.stringify(seenLooks));
   [...small.dragged, ...long.dragged].forEach(l => { if (l !== null && l !== 'needs') problems.push('a finished small orb dragged out of the way looks ' + l + ', not needs'); });
   if (problems.length) kit.fail('Orb states: ' + problems.join('; ') + '.');
-  return { small, long, same, open: { working, done, three }, palette };
+  return { small, long, same, open: { working, done, three }, palette, memory: { wait: memoryWait, held: memoryHeld } };
 }, { OWN_SCRIPT, ownOf });

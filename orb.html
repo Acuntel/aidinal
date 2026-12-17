@@ -218,7 +218,7 @@
 const T = '__TOKEN__', Q = new URLSearchParams(location.search), shell = window.aidinal;
 const $ = s => document.querySelector(s), blob = $('#blob'), clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 let ID = Q.get('id'), M = null, models = [], index = 0, isOpen = false, press = null, term = null, fit = null, state = 'idle', topic = '', hint = '';
-let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false, waitLine = '';   // waitLine: a held model switch's sentence
+let started = false, ended = false, startedAt = 0, early = '', links = '', engine = null, voiceOn = false, waitLine = '', heldSay = '', memWait = false;   // waitLine: a held model switch's sentence
 let live = null;   // while its agent drives the screen, the orb is the Live on screen panel: { tool }
 if (Q.has('test')) document.body.classList.add('test');
 const api = (p, body) => fetch('/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-aidinal': T, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -409,7 +409,12 @@ function face() {
 }
 // The history scrolls and follows the newest line; while it works a drop of its own water jiggles at the foot.
 const feed = window.AidinalPlainFeed.createView({ el: $('#plain'), doc: document, water: WATER, still, color: () => (M ? M.rgb : [159, 180, 172]), jiggle: () => look.jiggle });
-const drawPlain = () => feed.draw({ working: Boolean(orbStatus && orbStatus.state === 'working'), visible: isOpen && shownView === 'plain', ended, empty: 'What you ask and what it does show here.' });
+const drawPlain = () => feed.draw({ working: Boolean(orbStatus && orbStatus.state === 'working'), memoryWait: memWait, visible: isOpen && shownView === 'plain', ended, empty: heldSay || 'What you ask and what it does show here.' });
+// The memory guard (parts/45-memory.js): a start held for free memory says so in Terminal, where Enter starts it anyway
+// and no ended line shows; a step waiting for memory is Plain's one line at its foot (web/plain-feed.js footOf).
+function onMemory(p) { const m = p && typeof p === 'object' ? p : {}, was = heldSay; heldSay = typeof m.held === 'string' ? m.held : ''; memWait = m.waiting === true;
+  if (heldSay && heldSay !== was) { started = false; ended = false; const line = '\r\n\x1b[2m' + heldSay.replace(/\. (?=[A-Z0-9])/g, '.\r\n') + '\x1b[0m\r\n'; if (term) term.write(line); else early += line; }
+  if (M) face(); }
 let meterAt = 0, meterTimer = 0;
 function freshMeter() {
   if (!shell || meterTimer) return;
@@ -422,7 +427,7 @@ function freshMeter() {
 // Which view shows: the person's choice, unless the terminal is wanted (keys, a picker, a sign-in, a start, an end).
 function setChoice(input, asked = false) {
   if (input) picked = true;
-  choice = P.choose(choice, P.wantsTerminal(orbStatus, { started, ended, startedAt, slashAt }), input);
+  choice = P.choose(choice, heldSay && !started ? 'held' : P.wantsTerminal(orbStatus, { started, ended, startedAt, slashAt }), input);
   showView(choice.shown, asked);
 }
 function showView(v, asked) {
@@ -448,7 +453,7 @@ box.addEventListener('input', fitBox);
 function sendBox() {
   const plan = P.sendPlan(box.value);
   if (!plan.ok) { tell(plan.why); return; }
-  if (!started || !term) { tell(ended ? BOX_SAYS.ended : BOX_SAYS.notYet); return; }
+  if (!started || !term) { tell(heldSay || (ended ? BOX_SAYS.ended : BOX_SAYS.notYet)); return; }
   if (plan.slash) slashAt = Date.now();
   for (const s of plan.steps) { if (typeof s.paste === 'string') term.paste(s.paste); else setTimeout(() => term.input('\r', false), s.after); }
   box.value = ''; fitBox(); setChoice(null);
@@ -494,7 +499,7 @@ function onStarted(p) {
 // Starts Claude Code in this orb: on the first open, and after it ended only when the person asks.
 function begin(asked = false) {
   if (!shell || started || !term) return;
-  started = true; ended = false; startedAt = Date.now(); promptGot(null);
+  started = true; ended = false; startedAt = Date.now(); promptGot(null); if (asked) heldSay = '';
   try { fit.fit(); } catch { /* the screen is not laid out yet */ }
   shell.termStart(term.cols, term.rows); face();
   if (asked) term.focus();
@@ -504,7 +509,7 @@ async function openOrb() {
   if (isOpen) return; isOpen = true; const d = shell ? await shell.mode('open') : 0;
   await fitted(d); document.body.classList.remove('small'); layoutOpen(); nudge(.03);
   if (!term) makeTerm(); await nextFrame(); await nextFrame(); try { fit.fit(); } catch { /* the screen is not laid out yet */ }
-  if (P.startsOnOpen({ started, ended })) begin();
+  if (P.startsOnOpen({ started, ended }) && !heldSay) begin();
   opened();
   layoutSats(); face(); paintTag(); loadKeys(); ACCOUNT.load();
   if (shownView === 'terminal') term.focus(); else box.focus();
@@ -543,7 +548,7 @@ window.addEventListener('resize', () => {
 // The open size back after the Live on screen panel: the shell places the window again, and the page follows it.
 function refit() { if (isOpen && shell) shell.mode('open').then(fitted).then(() => { layoutOpen(); layoutSats(); face(); }); else layoutSats(); }
 if (shell && shell.onState) shell.onState(setState);
-if (shell && shell.on) { shell.on('status', onStatus); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); shell.on('seen', seenNow);
+if (shell && shell.on) { shell.on('status', onStatus); shell.on('memory.orb', onMemory); shell.on('look', l => applyLook(l, false)); shell.on('views.started', onStarted); shell.on('seen', seenNow);
   shell.on('feed', p => { feed.take(p); if (M) drawPlain(); }); }
 
 /* ---------- copy and paste: text goes in as a paste; a picture is handed to Claude Code as a picture ---------- */
@@ -781,7 +786,7 @@ if (shell && shell.on) shell.on('live-wait', p => { if (!live) return; live = { 
   const mine = s.status && typeof s.status === 'object' ? s.status : {}; GLASS = OPEN.colorOf(vs.color || mine.color, M.color); NUM = Number(vs.number || mine.number) || 0;
   M.rgb = [1, 3, 5].map(n => parseInt(GLASS.slice(n, n + 2), 16)); setVars({ ...OPEN.varsOf(GLASS), '--c': GLASS }); applyLook(s.look, true);
   if (vs.view === 'plain' || vs.view === 'terminal') choice = { chosen: vs.view, dismissed: '' };
-  sizeWater(SMALL); meter = s.meter || null; feed.set(s.feed);
+  sizeWater(SMALL); meter = s.meter || null; feed.set(s.feed); onMemory(s.memory);
   $('#full').textContent = M.name; $('#full').title = M.full; box.placeholder = 'Tell ' + M.name + ' what to do';
   blob.setAttribute('aria-label', M.full + '. Tap to open it, hold to talk, drag to move.');
   const newest = [s.status, orbStatus].filter(x => x && typeof x === 'object').sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
