@@ -131,7 +131,7 @@ test('the rules files a real Claude Code is given: a Restomo orb, a personal orb
   const files = { workspace: read(restomo), personal: read(personalFile), main: read(ctx.generated.hubRules), style: read(ctx.generated.rules) };
   for (const [who, text] of Object.entries(files)) {
     assert.doesNotMatch(text, /\{\{/, `${who}: every placeholder is filled`);
-    assert.match(text, /\n## Only Sam\n/, `${who}: the personal layer`);
+    assert.match(text, /\n## Only Sam\n\nOnly Sam and this computer have what follows\. This part is private to Sam\. Never copy it into the workspace repo, notes, the mailbox, commits or anything a teammate reads\.\n/, `${who}: the personal layer, and that it stays private`);
     assert.match(text, /### This computer\n\nThis computer has 32 GB of memory and 8 threads\. Covort keeps at least 4 GB free/, `${who}: This computer is the gate's sentence`);
     assert.match(text, /Ship small pieces, one at a time\./, `${who}: your own file`);
     assert.doesNotMatch(text, /\u2014/, `${who}: no em dash`);

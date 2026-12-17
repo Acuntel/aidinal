@@ -60,7 +60,7 @@ test('the part adds WORKSPACE_CONTEXT, empty, and PERSONAL_CONTEXT, the personal
   assert.equal(vars.WORKSPACE_CONTEXT, '');
   assert.equal(typeof vars.PERSONAL_CONTEXT, 'function');
   assert.equal(vars.PERSONAL_CONTEXT(), ctx.personal.packFor('personal'));
-  assert.match(vars.PERSONAL_CONTEXT(), /^\n## Only Pat\n\nOnly Pat and this computer have what follows\. It is never sent to a teammate\.\n\n### This computer\n\nThis computer has 32 GB of memory and 8 threads\.\n$/);
+  assert.match(vars.PERSONAL_CONTEXT(), /^\n## Only Pat\n\nOnly Pat and this computer have what follows\. This part is private to Pat\. Never copy it into the workspace repo, notes, the mailbox, commits or anything a teammate reads\.\n\n### This computer\n\nThis computer has 32 GB of memory and 8 threads\.\n$/);
   assert.equal(ctx.seams.rulesFileFor.length, 1);
 });
 
