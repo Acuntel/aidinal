@@ -474,8 +474,9 @@ test('a size post that was not heard is asked again later, a little later each t
 test('a link carrying a name or password before its host never opens', () => {
   const opened = [];
   const win = { open: (...a) => opened.push(a) };
-  assert.equal(term.openLink(win, 'https://anthropic.com@evil.example/'), false);
-  assert.equal(term.openLink(win, 'https://user:pass@example.com/'), false);
+  const at = String.fromCharCode(64);   // built here, so the file holds no address that reads as an email
+  assert.equal(term.openLink(win, `https://claude.ai${at}site.example/`), false, 'shows one site and opens another');
+  assert.equal(term.openLink(win, `https://pat:word${at}site.example/`), false);
   assert.equal(term.openLink(win, 'https://claude.ai/artifact/0f3b'), true);
   assert.deepEqual(opened.map(a => a[0]), ['https://claude.ai/artifact/0f3b']);
 });

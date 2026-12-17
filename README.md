@@ -222,6 +222,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/tailscale.js` | Publishes the phone listener in the person's tailnet with `tailscale serve`, never with funnel. |
 | `lib/task-notes.js` | The task notes Claude Code writes in a session when a background task reports. |
 | `lib/term-mask.js` | Secret-looking text in a terminal's output masked in place, so the phone's Terminal tab shows no key. |
+| `lib/term-size.js` | Who sets each orb's terminal size, the computer or the paired phone showing it (the latest wins), the computer's own grid put back, and a phone's keys typed into your own orbs and the main orb only. |
 | `lib/term-taps.js` | Each open orb's terminal output, kept and passed on read-only, for the phone's Terminal tab. |
 | `lib/touching.js` | What an orb touches: a project and paths inside it, the same on every computer. |
 | `lib/transcribe.js` | Holding an orb with the mouse: the recording becomes words with what this computer has, the running LocalFlow's warm door first. |
@@ -270,7 +271,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away, and a page too old to reload itself is reloaded once, when nobody can be typing in it. |
 | `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
-| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live and read-only, fitted to the phone's width and filling its room. |
+| `web/phone-keys.js` | The phone terminal's keys: the key bar, the one-line box sent as a paste and Enter, and the sender that posts keys in order. |
+| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live, at the grid the phone holds at 12 px so all of it shows, taking keys like a terminal. |
 | `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
 | `web/phone-update.js` | The phone keeping itself current: it reloads once for a new shell when no words would be lost, and looks for one when it comes back. |
 | `web/phone-needs.js` | Needs you on the phone: the asks waiting for Approve first, then each line with only the phone's buttons, and See his orb and Open orb opening that orb's sheet here. |
@@ -391,9 +393,11 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-server.test.js` | The phone's listener, its part and its page. |
 | `test/phone-remote.test.js` | The phone as a remote: Approve and Deny on the phone, and a message to one of your orbs. |
 | `test/phone-orbs.test.js` | The phone's orb routes: the feed, the terminal stream, and every phone, site and teammate they refuse. |
+| `test/phone-orb-keys.test.js` | A phone's keys and size for a terminal: your own orbs and the main orb only, and every teammate, site, flood and stopped orb refused. |
+| `test/phone-keys.test.js` | The phone terminal's keys: the key bar's bytes, the paste line, the ordered sender and the pad. |
 | `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
 | `test/phone-tabs.test.js` | The phone page with the main orb's row, its tabs and its words. |
-| `test/phone-term.test.js` | The phone's Terminal tab: read only, fitted by font size, filling its room, and what it says when it cannot show. |
+| `test/phone-term.test.js` | The phone's Terminal tab: the grid it takes at 12 px, the keys it sends, its links, a grid the computer holds fitted by font size, and what it says when it cannot show. |
 | `test/phone-main.test.js` | The main orb on the phone's home: its tabs, its Plain mid-turn with the drop and no status words, and the drop itself. |
 | `test/phone-update.test.js` | The phone reloading once for a new shell, never over held words and never in a loop, and what comes back after. |
 | `test/phone-needs.test.js` | Needs you on the phone, drawn and pressed, the remote's new buttons, and See his orb and Open orb opening a sheet. |
@@ -452,6 +456,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/sync-part.test.js` | The workspace part. |
 | `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
 | `test/term-mask.test.js` | Keys and passwords masked in a terminal's output, even split between two pieces. |
+| `test/term-size.test.js` | Who sets a terminal's size: a phone that opens or types, the computer used again, two phones, and keys only into a running orb. |
 | `test/term-taps.test.js` | Each orb's terminal output kept and passed on read-only. |
 | `test/touching-name.test.js` | What an orb touches, and its name. |
 | `test/transcribe.test.js` | Holding an orb with the mouse to talk. |
@@ -518,6 +523,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/hub.js` | The main orb on each tab, at its smallest and wide, in the states of the Main, NeedsYou and Workspace boards, and the home asking before a download. |
 | `tools/render/screens/orb.js` | The water orb open while someone talks, small in each state, the Covort home's drops and Brady's own mock, and a bench of 300 frames. |
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
+| `tools/render/screens/phone-terminal.js` | The phone's Terminal as a real terminal: the home's main orb and an orb's sheet showing the whole grid with the key bar and box, both with the keyboard open, and a teammate's orb on Plain only. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
 | `tools/render/screens/remote-wide.js` | The remote's navigation: the Settings button and New tile on a phone, no orbs, Settings on a phone, and the two panes at 1024 and 1440 with the main orb, an orb and Settings docked. |
 | `tools/render/screens/remote-settings.js` | Settings and Context on the remote at 390, 1024 and 1440 px from made-up route answers. |
