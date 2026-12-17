@@ -9,6 +9,9 @@
 //                            the card holds the visible part of the screen and the grid has fewer rows, still whole
 //   phone-term-sheet-keyboard.png  the same on the sheet
 //   phone-term-theirs.png    a teammate's orb: Plain only, no tabs, no terminal, no keys
+//   phone-term-slash-home.png   /model sent from the home's box on Plain: the home switched to the main orb's Terminal by
+//                            itself, which came into sight, took the phone's size and shows whole with its keys
+//   phone-term-slash-sheet.png  the same from your own orb's sheet: the sheet shows that orb's Terminal, whole
 // The terminal stream is played in the page by a stand-in (injected before the page's scripts): a replay at the
 // computer's grid, then, when the page posts the size it wants to the harness, the resize and Claude Code's redraw at
 // that size, as the listener and Claude Code do. The visual viewport is a stand-in too, so the keyboard can open. Every
@@ -131,6 +134,8 @@ function routes(kit) {
     kit.route(`GET /api/phone/orb/${orb}/model`, () => ({ current: 'fable', items: [] }));
   }
   kit.route('GET /api/phone/orb/o1/account', () => ({ current: '', items: [], usage: {} }));
+  // A message from Plain: taken, as the computer takes a slash command it types into the orb with Enter.
+  kit.route('POST /api/phone/say', () => ({ ok: true, id: 7, queued: false }));
   kit.route('GET /api/phone/models', () => ({ v: 1, space: { id: 'restomo', name: 'Restomo', view: 'everyone' }, spaces: [], memory: { used: 0, total: 0 }, items: [], accounts: [] }));
 }
 
@@ -162,6 +167,7 @@ function judge(kit, file, m, more = {}) {
   if (m.keyHeight < 44) why.push(`its keys are ${m.keyHeight} px tall, under 44`);
   if (m.composer || m.tell) why.push('a page message box still shows under the terminal');
   if (more.rows && m.rows >= more.rows) why.push(`it has ${m.rows} rows with the keyboard open, not fewer than ${more.rows}`);
+  if (more.inView && m.boxTop < 0) why.push(`its top is ${-m.boxTop} px above the screen: it did not come into sight`);
   why.forEach(w => kit.fail(`${file}: ${w}. ${JSON.stringify(m)}`));
 }
 
@@ -216,10 +222,36 @@ async function sheets(kit, inject) {
   return [whole, typing, { file: 'phone-term-theirs.png', ...theirs }];
 }
 
+// A slash command sent from Plain (PT decision 5): the page switches to that orb's Terminal by itself, with no tap on
+// it, and the terminal comes into sight and takes the phone's size, so the picker it opens shows whole with its keys.
+async function slashed(kit, inject) {
+  const onPlain = [...inject, "localStorage.setItem('aidinal-phone-tab', 'plain');"];
+  const send = sel => `(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.focus(); i.value = '/model'; i.form.requestSubmit(); return true; })()`;
+  const onTerm = part => `(document.querySelector(${JSON.stringify(part)} + ' [role="tab"][data-tab="term"]') || {}).getAttribute && document.querySelector(${JSON.stringify(part)} + ' [role="tab"][data-tab="term"]').getAttribute('aria-selected') === 'true'`;
+  const home = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: onPlain });
+  await home.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('#say-text') && !document.querySelector('.term-slot')");
+  await home.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
+  await home.js(send('#say-text'));
+  await home.until(onTerm('[data-part="chat"]'), 20000);
+  await until(home, '[data-part="chat"]');
+  const fromHome = await shot(kit, home, 'phone-term-slash-home.png', '[data-part="chat"]', { inView: true });
+  home.close();
+  const sheet = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: onPlain });
+  await sheet.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]')");
+  await sheet.js(`document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
+  await sheet.until("!!document.querySelector('.sheet #tell-text')");
+  await sheet.js(send('.sheet #tell-text'));
+  await sheet.until(onTerm('.sheet'), 20000);
+  await until(sheet, '.sheet');
+  const fromSheet = await shot(kit, sheet, 'phone-term-slash-sheet.png', '.sheet', { inView: true });
+  sheet.close();
+  return [fromHome, fromSheet];
+}
+
 module.exports = async function phoneTerminal(kit) {
   routes(kit);
   const inject = [`(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()});`];
-  const shots = [...await home(kit, inject), ...await sheets(kit, inject)];
+  const shots = [...await home(kit, inject), ...await sheets(kit, inject), ...await slashed(kit, inject)];
   kit.write('phone-terminal.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, shots });
   return { shots };
 };
