@@ -313,7 +313,9 @@
   // orb's words kept across a reload go back in its box the first time it is drawn.
   function paint(p) {
     const out = render(p.ui);
-    const typingIn = p.doc.activeElement && p.doc.activeElement.matches && p.doc.activeElement.matches('input, select') ? p.doc.activeElement : null;
+    // A textarea is the terminal's own text box (xterm's) while keys are typed into it: its part waits, so the terminal
+    // is never pulled out from under the keys.
+    const typingIn = p.doc.activeElement && p.doc.activeElement.matches && p.doc.activeElement.matches('input, select, textarea') ? p.doc.activeElement : null;
     p.deferred = false;
     for (const k of PARTS) {
       if (!p.el[k] || out[k] === p.shown[k]) continue;

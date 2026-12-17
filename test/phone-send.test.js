@@ -317,6 +317,22 @@ test('in a page: a message to a sheet that waits for its orb says so; plain word
   assert.equal(b.p.ui.tell.said, '', 'the line itself shows it went');
 });
 
+test('in a page: while keys are typed in the terminal\'s text box, its part is not written over; it is once the box lets go', async () => {
+  const { b } = sendKit();
+  await online(b);
+  const xtermBox = { matches: sel => sel.split(',').map(x => x.trim()).includes('textarea') };
+  b.parts.chat.contains = node => node === xtermBox;
+  b.doc.activeElement = xtermBox;
+  const before = b.parts.chat.innerHTML;
+  b.say('Check the tax table.');
+  assert.equal(b.parts.chat.innerHTML, before, 'the terminal stays where the keys go');
+  assert.equal(b.p.deferred, true);
+  b.doc.activeElement = null;
+  b.p.app.fire('focusout', {});
+  b.advance(0);
+  assert.match(b.parts.chat.innerHTML, /fd-pending/, 'drawn once the box let go');
+});
+
 test('the feed\'s pending styles mark a line on its way by its look, and give Try again a full-size tap target', () => {
   assert.match(feedPage.STYLE, /\.fd-pending\.is-sending\{opacity:\.?\d+\}/);
   assert.match(feedPage.STYLE, /\.fd-retry\{[^}]*min-height:44px/);
