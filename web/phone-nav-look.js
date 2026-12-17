@@ -21,6 +21,8 @@
       background:radial-gradient(70% 70% at 34% 28%, #c2efd01c, #c2efd005 58%, transparent 72%); box-shadow:inset 0 1px 0 #ffffff14, inset 0 -6px 12px -8px #000, 0 7px 8px -6px #040e17cc;
       transition:border-color .2s ease, transform .25s ${EASE}; } .rm-ring svg { width:20px; height:20px; } .rm-new:active .rm-ring { transform:scale(.94); border-color:var(--mint); }`,
     `.rm-new-orb .name { color:var(--muted); } .is-remote .rm-said { margin:14px 2px 0; font-size:14px; } .is-remote .rm-said + .btn { margin-top:12px; align-self:flex-start; }`,
+    // an orb's model shows once, on its chip; a teammate's orb has no chip and keeps its line with its owner and model
+    `.sheet:has(.rmt-chip) > .sheet-meta { display:none; }`,
     `.rm-groups { position:sticky; top:0; z-index:2; display:flex; gap:4px; margin:0 -16px 14px; padding:3px 16px 10px; overflow-x:auto; scrollbar-width:none;
       background:linear-gradient(var(--bg) 80%, #0a0f0e00); } .rm-groups::-webkit-scrollbar { display:none; }`,
     `.rm-group { flex:none; min-height:40px; padding:0 15px; border:1px solid var(--line); border-radius:20px; background:var(--panel); color:var(--muted); font:600 14px/1 "Segoe UI", system-ui, sans-serif; }

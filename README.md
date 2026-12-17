@@ -487,6 +487,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `smoke/steps/45-overlap.js` | Two orbs on one file: the second is held. |
 | `smoke/steps/50-peer.js` | A teammate's orbs through a made-up workspace repo. |
 | `smoke/steps/60-phone.js` | The phone's routes, paired as the installed app pairs. |
+| `smoke/steps/64-remote.js` | The remote in the running app: a device pairs as an iPhone, starts an orb, changes Jiggle (the computer says Changed from iPhone.), switches the orb's model, stops it, reads Context masked, stops the whole orb and starts it again, and closes it, with the phone page drawn hidden. |
 | `smoke/steps/62-phone-tabs.js` | The phone's Plain and Terminal tabs for an orb and the main orb, on its own page in a hidden window. |
 | `smoke/steps/70-settings.js` | The settings page. |
 | `smoke/steps/75-live.js` | Live on screen. |

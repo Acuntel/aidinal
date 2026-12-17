@@ -114,7 +114,8 @@ function madeUp(t, over = {}) {
     peers: space => { calls.push(['peers', space]); return space === 'restomo' ? PEERS.map(p => ({ ...p, orbs: p.orbs.map(o => ({ ...o })) })) : []; },
     send: async msg => { sent.push(msg); return ctx.mailOk ? { ok: true, id: 'sam-made-up1' } : { ok: false, why: 'This computer is not connected to the workspace yet.' }; },
   };
-  ctx.live = { stop: rec => { calls.push(['live.stop', rec.orbId]); rec.term.write('\x1b'); return { ok: true, said: 'Stopped.' }; } };
+  // The Live panel's own words, about its corner; the device is told Stopped. (D12).
+  ctx.live = { stop: rec => { calls.push(['live.stop', rec.orbId]); rec.term.write('\x1b'); return { ok: true, said: 'Covort pressed Esc in this orb, so its turn stops and the orb comes back from the corner.' }; } };
   ctx.orbModels = {
     menu: rec => { calls.push(['orbModels.menu', rec.orbId]); return { current: rec.id, items: [] }; },
     pick: (rec, p) => { calls.push(['orbModels.pick', rec.orbId, p]); return { ok: true, did: 'held', say: 'Switches to Opus when this turn ends.' }; },

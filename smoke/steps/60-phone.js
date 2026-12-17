@@ -30,6 +30,8 @@ const PHONE_WORDS = 'This message comes from the phone check.';
 // model's does, so each turn keeps its own answer (the fake answers a turn with no tool call at once).
 const PHONE_TEXT = `${PHONE_WORDS} [bash] [bash]`;
 const MOCK_MARK = 'The phone check mock';
+// An iPhone's Safari as it names itself: the listener names the device by its kind from this, never from the body.
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 
 // Keeps a line for every program Node starts while the step runs, and still starts it.
 function watchPrograms() {
@@ -48,9 +50,9 @@ function watchPrograms() {
 
 // One request to the phone listener, with this computer's Host, as the installed app sends it.
 function asker(port) {
-  return ({ method = 'GET', at, cookie, body }) => new Promise((resolve, reject) => {
+  return ({ method = 'GET', at, cookie, body, headers: more = {} }) => new Promise((resolve, reject) => {
     const data = body === undefined ? '' : JSON.stringify(body);
-    const headers = { host: `127.0.0.1:${port}`, ...(cookie ? { cookie } : {}), ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}) };
+    const headers = { host: `127.0.0.1:${port}`, ...(cookie ? { cookie } : {}), ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}), ...more };
     const req = http.request({ host: '127.0.0.1', port, method, path: at, headers, setHost: false, timeout: HTTP_TIMEOUT_MS }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
@@ -72,13 +74,13 @@ const hubOf = ctx => (ctx.hub && ['say', 'chat', 'state'].every(k => typeof ctx.
 async function pair(h, ask) {
   const made = h.ctx.phone.newCode();
   h.assert(made && /^\d{6}$/.test(made.code), `The phone part made no pairing code: ${JSON.stringify(made)}.`);
-  const r = await ask({ method: 'POST', at: '/api/phone/pair', body: { code: made.code, name: 'Smoke phone' } });
+  const r = await ask({ method: 'POST', at: '/api/phone/pair', body: { code: made.code, name: 'Smoke phone' }, headers: { 'user-agent': IPHONE_UA } });
   h.assert(r.status === 200, `Pairing answered ${r.status}: ${r.text}`);
   const set = [].concat(r.headers['set-cookie'] || [])[0] || '';
   h.assert(COOKIE.test(set), `The pairing cookie is ${JSON.stringify(set.replace(/=[^;]+/, '=<token>'))}.`);
   const devices = h.ctx.phone.devices();
-  h.assert(devices.length === 1 && devices[0].name === 'Smoke phone', `The paired phones are ${JSON.stringify(devices)}.`);
-  h.note('A phone paired with a six-digit code and got its own cookie, HttpOnly, Secure and SameSite Strict.');
+  h.assert(devices.length === 1 && devices[0].name === 'iPhone', `The paired phones are ${JSON.stringify(devices)}.`);
+  h.note('A phone paired with a six-digit code, named iPhone by its browser, and got its own cookie, HttpOnly, Secure and SameSite Strict.');
   return { cookie: set.split(';')[0], device: devices[0].id };
 }
 

@@ -366,7 +366,8 @@
     '.rmn-say{margin:10px 2px 0;font-size:13.5px;line-height:1.45;color:var(--soft,#b4c9bc)}.rmn-note{margin:8px 2px 0;font-size:13px;line-height:1.45;color:var(--muted,#8fa59a)}',
     '.rmn-from{margin:0 0 16px;padding:12px 14px;border:1px solid var(--line,#24322c);border-radius:14px;background:var(--panel,#0d1413);font-size:14px;line-height:1.45;color:var(--soft,#b4c9bc)}',
     '.rmn input{width:100%;height:50px;padding:0 16px;border:1px solid var(--edge,#3b5346);border-radius:14px;background:var(--panel,#0d1413);color:var(--text,#eef2ed);font-size:16px}.rmn input:disabled{opacity:.6}',
-    '.rmn-foot{position:sticky;bottom:0;z-index:2;margin:auto -4px 0;padding:22px 4px 2px;background:linear-gradient(to bottom,#0a0f0e00,var(--bg,#0a0f0e) 26px)}',
+    // Start's bar sits on the sheet's very bottom edge, so nothing scrolls under it there (the sheet's own padding moves into it)
+    '.rmn-foot{position:sticky;bottom:0;z-index:2;margin:auto -4px 0;padding:22px 4px max(14px,env(safe-area-inset-bottom));background:linear-gradient(to bottom,#0a0f0e00,var(--bg,#0a0f0e) 26px)}.app .sheet.is-remote.is-new{padding-bottom:0}',
     '.rmn-costline{display:flex;align-items:center;gap:9px;margin:0 0 10px 2px;font-size:13px;line-height:1.4;color:var(--soft,#b4c9bc)}.rmn-costline.muted{color:var(--muted,#8fa59a)}',
     '.rmn-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 1px 5px -1px var(--c)}.rmn-start{width:100%;min-height:52px;border-radius:15px;font-size:16px}',
     '.rmn-start:disabled{opacity:1;background:transparent;border-color:var(--edge,#3b5346);color:var(--muted,#8fa59a)}',

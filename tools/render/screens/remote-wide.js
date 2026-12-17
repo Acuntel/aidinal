@@ -7,9 +7,10 @@
 //   remote-wide-home.png   1024 by 768: two panes, the orbs as a list, Needs you, and the main orb's Plain docked right
 //   remote-wide-orb.png    1024 by 768: an orb's sheet docked on the right, the main orb a card on the left
 //   remote-wide-settings.png  1440 by 900: Settings open on the right pane at Preferences
-// The page is phone.html with web/phone-nav.js loaded before the page's own script, as the integrated page will have
-// it; the Settings page (RM5) is not loaded, so Settings shows its rows read only. Every fact here is made up: the
-// state is lib/phone-state.js phoneState of made-up orbs, and the settings views are made-up R1 answers.
+//   remote-wide-new.png    1024 by 768: New orb docked on the right, its models in their colours
+// The page is phone.html as it ships, with the navigation, Settings, Context, New orb, the orb tools and helpers. Every
+// fact here is made up: the state is lib/phone-state.js phoneState of made-up orbs, and the views are made-up answers of
+// the remote's routes.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-state');
@@ -72,14 +73,21 @@ const SECTIONS = Object.freeze({
   devices: [
     { id: 'computer', title: 'This computer', rows: [row('devices.computer.name', 'Name', 'shown', 'Sam\'s desk', { remote: 'read' }), row('devices.computer.dictation', 'Dictation', 'shown', 'LocalFlow', { remote: 'read' })] },
     { id: 'phone', title: 'Your devices', rows: [row('phone.enabled', 'Phone access', 'toggle', true, { only: [false] }), row('phone.remove.d1', 'iPhone', 'shown', 'This device', { remote: 'read' }),
-      row('phone.remove.d2', 'iPad', 'shown', 'Last seen 2 hours ago', { remote: 'read' }), row('phone.pair', 'Make a code', 'shown', 'On the computer', { remote: 'computer', why: 'Pairing a new device happens at the computer.' })] },
+      row('phone.remove.d2', 'iPad', 'shown', 'Last seen 2 hours ago', { remote: 'read' }), row('phone.pair', 'Pair this device', 'button', 'Make a code', { remote: 'computer', why: 'Pairing a new device happens at the computer.' })] },
   ],
 });
 const settingsView = group => ({ v: 1, groups: GROUPS, group, sections: SECTIONS[group] || [], at: 1 });
+const spaces = [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }];
+const item = (m, word) => ({ id: m.id, name: m.name, short: m.name, color: m.color, kind: m.kind, goodAt: m.goodAt || '', cost: m.cost || '', size: m.size || 0,
+  connected: word !== 'download', why: '', download: word === 'download', pulling: false, ...(m.kind === 'local' ? { inMemory: false } : {}) });
+const modelsView = () => ({ v: 1, space: { id: 'restomo', name: 'Restomo', view: 'everyone' }, spaces, memory: { used: 18, total: 32 },
+  items: models().slice(0, 5).map((m, i) => item(m, i === 4 ? 'download' : '')), accounts: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', ready: true, say: '' }] });
+const menu = current => ({ current, items: models().filter(m => m.kind === 'claude').slice(0, 4).map(m => ({ id: m.id, name: m.name, short: m.name, color: m.color, kind: m.kind, on: true, say: '' })) });
+const accounts = () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }], usage: { account: { id: 'sam-main' }, week: { used: 0.41 } } });
 
 function routes(kit, how) {
   const file = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-  const page = file('phone.html').replace('<script src="/phone.js"></script>', '<script src="/web/phone-nav.js"></script>\n<script src="/phone.js"></script>');
+  const page = file('phone.html');
   kit.route('GET /phone', () => page);
   kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
   kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
@@ -90,7 +98,10 @@ function routes(kit, how) {
   kit.route('GET /api/phone/orb/o1/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.SUB) }));
   kit.route('GET /api/phone/orb/main/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.MAIN_BUSY) }));
   kit.route('GET /api/phone/settings', url => settingsView(new URL(url, 'http://x').searchParams.get('group') || 'account'));
-  kit.route('GET /api/phone/models', () => ({ v: 1, items: [] }));
+  kit.route('GET /api/phone/models', () => modelsView());
+  kit.route('GET /api/phone/orb/o1/model', () => menu('fable'));
+  kit.route('GET /api/phone/orb/main/model', () => menu('opus'));
+  kit.route('GET /api/phone/orb/o1/account', () => accounts());
 }
 
 const modeIs = "document.getElementById('app').dataset.mode === 'online'";
@@ -131,8 +142,8 @@ async function phoneShots(kit, how) {
   if (!home.seen.tile || home.seen.tile.x + home.seen.tile.w > PHONE.width) kit.fail(`remote-home.png: the New tile is not on screen: ${JSON.stringify(home.seen.tile)}.`);
   if (home.seen.layout !== 'narrow') kit.fail(`remote-home.png: the layout is ${home.seen.layout}.`);
   await page.js(`document.querySelector('[data-act="rm-settings"]').click(); true`);
-  await page.until("!!document.querySelector('.sheet .rm-row')");
-  await page.js(`document.querySelector('[data-act="rm-group"][data-group="devices"]').click(); true`);
+  await page.until("!!document.querySelector('.sheet .rs-row')");
+  await page.js(`document.querySelector('[data-act="rm-set-group"][data-group="devices"]').click(); true`);
   await page.until("location.hash === '#settings/devices' && document.body.innerText.includes('Your devices')");
   const settings = await shoot(kit, page, 'remote-settings-narrow.png', ['Settings', 'Close', 'Account', 'Devices', 'Your devices', 'Phone access', 'Pairing a new device happens at the computer.']);
   page.close();
@@ -164,16 +175,21 @@ async function wideShots(kit, how) {
   const orb = await shoot(kit, page, 'remote-wide-orb.png', ['Estimates: room quantities', 'Close', 'Plain', 'Terminal', 'Message Estimates', 'Main orb']);
   judgePanes(kit, orb, 'sheet');
   if (orb.seen.panel || orb.seen.composer) kit.fail('remote-wide-orb.png: with a sheet docked, the main orb should be its card on the left, without its panel or box.');
+  await page.js(`document.querySelector('[data-act="close"]').click(); true`);
+  await page.js(`document.querySelector('[data-act="rm-new"]').click(); true`);
+  await page.until("location.hash === '#new' && document.querySelectorAll('.sheet .rmn-item').length > 0");
+  const fresh = await shoot(kit, page, 'remote-wide-new.png', ['New orb', 'Close', 'Claude', 'Joins', 'First message', 'Start']);
+  judgePanes(kit, fresh, 'sheet');
   page.close();
   const desk = await open(kit, DESK, how);
   await desk.js(`document.querySelector('[data-act="rm-settings"]').click(); true`);
-  await desk.until("!!document.querySelector('.sheet .rm-row')");
-  await desk.js(`document.querySelector('[data-act="rm-group"][data-group="preferences"]').click(); true`);
+  await desk.until("!!document.querySelector('.sheet .rs-row')");
+  await desk.js(`document.querySelector('[data-act="rm-set-group"][data-group="preferences"]').click(); true`);
   await desk.until("location.hash === '#settings/preferences' && document.body.innerText.includes('Jiggle')");
   const settings = await shoot(kit, desk, 'remote-wide-settings.png', ['Settings', 'Preferences', 'Jiggle', '0.65', 'Folders are picked at the computer.', 'Main orb']);
   judgePanes(kit, settings, 'sheet');
   desk.close();
-  return [home, orb, settings];
+  return [home, orb, fresh, settings];
 }
 
 module.exports = async function remoteWideScreen(kit) {

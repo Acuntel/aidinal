@@ -779,6 +779,8 @@ test('the page has no pulsing dot and no status words: the main orb at work is i
   const lines = madeUpState({ lines: [{ id: 'f1', kind: 'finished', orb: 'o3', orbName: 'Calendar', text: 'Calendar is done.', detail: 'Built the sync button.', buttons: [], data: {} },
     { id: 'f2', kind: 'finished', orb: 'o1', orbName: 'Estimates', text: 'Estimates is done.', detail: '', buttons: [], data: {} }], mockable: new Set() }).needs;
   assert.deepEqual(lines.map(l => l.text), ['Built the sync button.', 'Open it on the computer to see what it did.'], 'a finished line says what it did, never that it finished');
+  const opens = madeUpState({ lines: [{ id: 'f3', kind: 'finished', orb: 'o1', orbName: 'Estimates', text: 'Estimates is done.', detail: '', buttons: ['open-orb'], data: {} }], mockable: new Set() }).needs;
+  assert.deepEqual([opens[0].text, opens[0].opens.length], ['Open the orb to see what it did.', 1], 'with an Open orb that opens it here, it says so');
 });
 
 test('every box and switch on the page is 16 px or more, so an iPhone does not zoom in when one is tapped', () => {
