@@ -95,3 +95,24 @@ test('a picture or a PDF over 5 MB opens only on the computer, as a page does', 
   mocks.file(fakeRes(), { id: 'l1', key: 'k', rel: 'big.pdf' });
   assert.deepEqual(sent, [{ status: 413, json: { error: SAY.bigMock } }]);
 });
+
+// Security review fix 4: a picture's or a PDF's key opens that one file, never what lies beside it.
+test('a picture\'s or a PDF\'s key serves only the file itself: anything beside it under that key is not there; a page still loads its files', () => {
+  const work = tempDir();
+  fs.mkdirSync(path.join(work, 'css'));
+  for (const [n, body] of [['shot.png', 'png'], ['plan.pdf', '%PDF-1.4'], ['notes.json', '{"pat":"made up"}'], ['other.png', 'png2'], ['page.html', '<p>x</p>'], [path.join('css', 'a.css'), 'p{}']]) {
+    fs.writeFileSync(path.join(work, n), body);
+  }
+  for (const mock of ['shot.png', 'plan.pdf']) {
+    const { mocks, sent } = mocksFor(path.join(work, mock));
+    const own = fakeRes();
+    mocks.file(own, { id: 'l1', key: 'k', rel: mock });
+    assert.equal(own.status, 200, `${mock} itself`);
+    for (const rel of ['notes.json', 'other.png', 'page.html', 'css/a.css']) mocks.file(fakeRes(), { id: 'l1', key: 'k', rel });
+    assert.deepEqual(sent.map(x => x.status), [404, 404, 404, 404], `${mock}: nothing beside it`);
+    assert.ok(sent.every(x => x.json.error === SAY.notHere));
+  }
+  const { mocks, sent } = mocksFor(path.join(work, 'page.html'));
+  for (const rel of ['page.html', 'css/a.css', 'shot.png']) mocks.file(fakeRes(), { id: 'l1', key: 'k', rel });
+  assert.deepEqual(sent, [], 'a page\'s own files load as before');
+});
