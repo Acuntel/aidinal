@@ -7,8 +7,8 @@
 // sub orb meets its first screen and the main orb's Claude Code is never started.
 // The routes first: each orb's feed answers, its terminal stream begins with a replay of what that terminal drew, and
 // a teammate's terminal is refused. Then the page, as a person uses it: your orb's sheet on Plain (its feed) and on
-// Terminal (its real terminal, read only), then the main orb's sheet on both, each drawn to a picture. Nothing is typed
-// from the phone, and the phone is removed at the end.
+// Terminal (its real terminal, which takes keys), then the main orb's sheet on both, each drawn to a picture. Nothing
+// is typed from the phone, and the phone is removed at the end.
 const http = require('http');
 const path = require('path');
 const windows = require('../../lib/windows');
@@ -133,10 +133,11 @@ async function sheetTabs(h, win, { who, words, terminal, file }) {
   await pressTab(h, win, 'term');
   const drawn = await h.until(async () => { const t = await h.js(win, `${SAYS_TERM} + '\\n' + ${TERM_NOTE}`); return terminal.test(t) ? t : ''; },
     { timeout: PAGE_MS, what: `${who}'s Terminal tab to draw its terminal` });
-  const readOnly = await h.js(win, "(() => { const t = document.querySelector('.term-slot textarea'); return !t || (t.hasAttribute('readonly') && t.getAttribute('inputmode') === 'none'); })()");
-  h.assert(readOnly, `${who}'s terminal on the phone takes typing.`);
+  // PT decision 3: your own orb's and the main orb's terminal takes keys like a terminal, with no autocorrect or capitals.
+  const typable = await h.js(win, "(() => { const t = document.querySelector('.term-slot textarea'); return Boolean(t) && !t.hasAttribute('readonly') && t.getAttribute('autocapitalize') === 'off' && !!document.querySelector('.term-slot .term-pad .term-line input'); })()");
+  h.assert(typable, `${who}'s terminal on the phone does not take keys like a terminal.`);
   const rows = await h.js(win, "[...document.querySelectorAll('.term-slot .xterm-rows > div')].filter(d => d.textContent.trim()).length");
-  h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it read only, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);
+  h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it and takes keys, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);
 }
 
 async function onThePage(h, ask, port, cookie, rec) {

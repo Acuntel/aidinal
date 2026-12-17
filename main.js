@@ -25,6 +25,7 @@ const identity = require('./lib/orb-identity');
 const { nameFor } = require('./lib/orb-name');
 const parts = require('./lib/parts');
 const { createDoors, createSender } = require('./lib/doors');
+const termSizes = require('./lib/term-size');
 
 const ROOT = __dirname;
 const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8'));
@@ -107,6 +108,8 @@ const ctx = {
   // ok, refusal and results give the last check; recheck checks again now and says whether orbs may start.
   gate: { ok: () => startGate.ok(), refusal: () => startGate.refusal(), results: () => startGate.results(), recheck: () => doctor.canStartOrbs(startGate.run()) },
   bus: parts.createBus(problem),                           // orb-open, orb-closed, orb-ready, term-data, term-exit, status, quit
+  // Who sets each orb's terminal size, the computer or a paired phone showing it, and the phone's keys into it (PT).
+  termSize: termSizes.createTermSize({ report: problem }),
   doors: createDoors({ kindOf: x => kindOf(x), callerOf: sender => callerOf(sender) }),
   // send(target, name, payload): an event to pages; target is a window kind, a window, an orb's rec, or a list of them.
   send: createSender({ windowsOf: target => windowsOf(target), onRefuse: problem }),
@@ -336,6 +339,9 @@ function openOrb(id, opt = {}) {
     session: typeof opt.session === 'string' ? opt.session : '', cx: at.cx, cy: at.cy,
     stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0 };
   orbs.set(key, rec);
+  // A paired phone reaches its terminal through this door (lib/term-size.js); the window focused takes the size back.
+  rec.sizeOff = ctx.termSize.attach(termSizes.keyOf(rec), termSizes.orbDoor(rec, gridOf));
+  win.on('focus', () => ctx.termSize.used(termSizes.keyOf(rec)));
   // Each beat looks at what Claude Code's hooks say it is doing, and whether its session has started.
   rec.watch = setInterval(() => beat(rec), BEAT_MS);
   win.on('close', () => { remember(rec); });
@@ -351,6 +357,7 @@ function openOrb(id, opt = {}) {
 
 function orbClosed(rec) {
   clearInterval(rec.watch);
+  if (rec.sizeOff) rec.sizeOff();
   stopTerm(rec, { quiet: true });
   orbs.delete(rec.key);
   ctx.board.write(b => { delete b.orbs[rec.key]; delete b.inbox[rec.key]; });
@@ -681,9 +688,12 @@ ipcMain.on('minimize', e => { const r = byWin(e); if (r && !r.win.isDestroyed())
 ipcMain.on('title', (e, t) => { const r = byWin(e); if (!r || r.win.isDestroyed()) return; r.name = windows.cleanTitle(t); r.win.setTitle(r.name || 'Covort'); });
 ipcMain.on('close', e => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.close(); });
 ipcMain.on('through', (e, on) => { const r = byWin(e); if (r && !r.win.isDestroyed()) r.win.setIgnoreMouseEvents(!!on, { forward: true }); });
-ipcMain.on('term-start', (e, cols, rows) => { const r = byWin(e); if (r) startTerm(r, cols, rows); });
-ipcMain.on('term-write', (e, data) => { const r = byWin(e); if (r && r.term) r.term.write(String(data)); });
-ipcMain.on('term-resize', (e, cols, rows) => { const r = byWin(e); if (!r || !r.term) return; const grid = gridOf(cols, rows); r.grid = grid; try { r.term.resize(grid.cols, grid.rows); } catch { } });
+// The orb's own page: its size is the computer's (a paired phone showing it gives it back), and keys typed there take
+// the size back from a phone, unless they are only its terminal's own answers to Claude Code (lib/term-size.js).
+const computerSize = (r, cols, rows) => { if (!ctx.termSize.computer(termSizes.keyOf(r), gridOf(cols, rows))) termSizes.orbDoor(r, gridOf).resize(cols, rows); };
+ipcMain.on('term-start', (e, cols, rows) => { const r = byWin(e); if (!r) return; if (r.term) computerSize(r, cols, rows); else startTerm(r, cols, rows); });
+ipcMain.on('term-write', (e, data) => { const r = byWin(e); if (!r || !r.term) return; const keys = String(data); ctx.termSize.used(termSizes.keyOf(r), keys); r.term.write(keys); });
+ipcMain.on('term-resize', (e, cols, rows) => { const r = byWin(e); if (r && r.term) computerSize(r, cols, rows); });
 ipcMain.on('seen', e => { const r = byWin(e); if (r) r.ack = r.stateSeen; });
 ipcMain.handle('mock', e => { const r = byWin(e); if (!r) return ''; r.ack = r.stateSeen; return openMock(r); });
 ipcMain.handle('clip', () => ({ text: clipboard.readText(), image: !clipboard.readImage().isEmpty() }));

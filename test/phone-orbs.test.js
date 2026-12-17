@@ -1,7 +1,7 @@
 'use strict';
 // The phone's orb routes (lib/phone-orbs.js, MT.md MO7): GET /api/phone/orb/<id or main>/feed gives the same Plain feed
 // the computer shows (your own orbs and the main orb; a teammate's orb only its public feed), and GET
-// /api/phone/orb/<id or main>/term streams that orb's terminal, read-only: the last 48 KB first, then live pieces, with
+// /api/phone/orb/<id or main>/term streams that orb's terminal: the last 48 KB first, then live pieces, with
 // secret-looking text masked. Both answer only a paired phone's cookie, on this computer's Host or its MagicDNS name,
 // from the page itself; a teammate's terminal never streams; four streams at most, two from one phone; a removed
 // phone's stream ends; a slow phone gets a fresh replay instead of a queue that grows. The listener runs on port 0 with
@@ -43,15 +43,16 @@ const FEED = [
   { id: 'z1', t: 7, k: 'nonsense', text: 'dropped' },
 ];
 
-test('the two orb routes are GET only, on the list, and nothing on them can type or resize', async t => {
+test('the feed and the terminal stream are GET only; the only posts are an orb\'s keys and size (test/phone-orb-keys.test.js)', async t => {
   const list = ROUTES.map(r => `${r.method} ${r.path}`);
   assert.ok(list.includes('GET /api/phone/orb/<id>/feed') && list.includes('GET /api/phone/orb/<id>/term'), list.join(', '));
-  assert.deepEqual(list.filter(r => r.includes('/orb/') && !r.startsWith('GET ')), []);
+  assert.deepEqual(list.filter(r => r.includes('/orb/') && !r.startsWith('GET ')), ['POST /api/phone/orb/<id>/keys', 'POST /api/phone/orb/<id>/size']);
   const { ctx } = withOrb(t);
   const { port } = await startServer(t, ctx);
   const { cookie } = await pairPhone(ctx, port);
   for (const [method, at] of [['POST', '/api/phone/orb/sampc1_estimates/term'], ['PUT', '/api/phone/orb/sampc1_estimates/term'], ['POST', '/api/phone/orb/main/term'],
-    ['POST', '/api/phone/orb/main/feed'], ['GET', '/api/phone/orb/main/write'], ['GET', '/api/phone/orb/main/resize'], ['GET', '/api/phone/orb/../feed'], ['GET', '/api/phone/orb//term']]) {
+    ['POST', '/api/phone/orb/main/feed'], ['GET', '/api/phone/orb/main/write'], ['GET', '/api/phone/orb/main/resize'], ['GET', '/api/phone/orb/main/keys'],
+    ['PUT', '/api/phone/orb/main/keys'], ['GET', '/api/phone/orb/../feed'], ['GET', '/api/phone/orb//term']]) {
     const r = await ask(port, { method, path: at, cookie, body: method === 'GET' ? undefined : { data: 'ls\r' } });
     assert.equal(r.status, 404, `${method} ${at} answered ${r.status}`);
   }
