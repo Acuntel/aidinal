@@ -1,7 +1,8 @@
 'use strict';
 // Artifacts reaching the phone (PT decision 6), rendered hidden (see tools/render/harness.js):
-//   pta-phone-needs.png   Needs you on the phone at 390 by 844: a page an orb made on claude.ai and one the main orb made,
-//                         each with Open (a link to a new tab) and Done, and a finished line whose mock is a picture
+//   pta-phone-needs.png   Needs you on the phone at 390 by 844: a page an orb's answer gave ("made a page for you to
+//                         review") and one only seen in the main orb's terminal ("shared a claude.ai page"), each with
+//                         Open (a link to a new tab) and Done, and a finished line whose mock is a picture
 //                         (Open picture, a new tab, not the sandboxed viewer)
 //   pta-phone-orb.png     one of your own orbs tapped: its Plain with its answer and that answer's links as buttons,
 //                         the claude.ai page among them
@@ -33,7 +34,7 @@ const SHOT = ['D:', 'work', 'calendar', 'sync-states.png'].join('/');
 
 function lines(now) {
   return [
-    { ...lineFor({ orb: 'o2', orbName: 'Calendar: sync button', link: PUBLIC }), id: 'a1', at: now - MINUTE },
+    { ...lineFor({ orb: 'o2', orbName: 'Calendar: sync button', link: PUBLIC, from: 'answer' }), id: 'a1', at: now - MINUTE },
     { ...lineFor({ orb: 'main', orbName: 'Main orb', link: SHORT }), id: 'a2', at: now - 2 * MINUTE },
     { id: 'f1', kind: 'finished', orb: 'o2', orbName: 'Calendar: sync button', text: 'Calendar is done.', detail: '', options: [], buttons: ['open-mock'], data: { mock: SHOT }, at: now - 3 * MINUTE },
   ];
@@ -96,7 +97,7 @@ const READ_NEEDS = `(() => {
 })()`;
 
 function judgeNeeds(kit, file, seen) {
-  const want = ['Calendar made a page for you to review.', 'The main orb made a page for you to review.', 'It opens on claude.ai.', 'The picture is ready to open.', 'Open picture', 'Done'];
+  const want = ['Calendar made a page for you to review.', 'The main orb shared a claude.ai page.', 'It opens on claude.ai.', 'The picture is ready to open.', 'Open picture', 'Done'];
   want.forEach(w => { if (!seen.text.includes(w)) kit.fail(`${file}: Needs you does not say ${JSON.stringify(w)}.`); });
   const hrefs = seen.links.map(l => l.href);
   if (JSON.stringify(hrefs) !== JSON.stringify([PUBLIC, SHORT])) kit.fail(`${file}: the links are ${JSON.stringify(hrefs)}.`);
@@ -162,7 +163,7 @@ async function hubView(kit, now) {
   await page.js(`document.querySelector('#needs .line[data-id="a1"] button[data-b="open-link"]').click(); true`);
   await page.until(`window.__hub.calls.some(c => c[0] === 'link.open')`);
   const calls = await page.js('window.__hub.calls.filter(c => c[0] === "link.open" || c[0] === "hub.act")');
-  ['Calendar made a page for you to review.', 'It opens on claude.ai.', 'The main orb made a page for you to review.'].forEach(w => { if (!seen.text.includes(w)) kit.fail(`pta-hub-needs.png: Needs you does not say ${w}.`); });
+  ['Calendar made a page for you to review.', 'It opens on claude.ai.', 'The main orb shared a claude.ai page.'].forEach(w => { if (!seen.text.includes(w)) kit.fail(`pta-hub-needs.png: Needs you does not say ${w}.`); });
   if (JSON.stringify(seen.buttons) !== JSON.stringify(['Open', 'Done', 'Open', 'Done', 'Open picture'])) kit.fail(`pta-hub-needs.png: the buttons are ${JSON.stringify(seen.buttons)}.`);
   if (JSON.stringify(calls) !== JSON.stringify([['link.open', { uri: PUBLIC }]])) kit.fail(`pta-hub-needs.png: Open asked ${JSON.stringify(calls)}.`);
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);

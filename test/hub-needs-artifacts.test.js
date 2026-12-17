@@ -14,7 +14,7 @@ const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4
 test('an artifact line on the computer: its orb, its sentence, where it opens below, Open and Done, and its own link', () => {
   const v = chat.lineView({ ...lineFor({ orb: 'o1', orbName: 'Calendar', link: PUBLIC }), id: 'a1', at: 5 });
   assert.equal(v.name, 'Calendar');
-  assert.equal(v.say, 'Calendar made a page for you to review.');
+  assert.equal(v.say, 'Calendar shared a claude.ai page.');
   assert.equal(v.more, 'It opens on claude.ai.');
   assert.deepEqual(v.buttons, [{ id: 'open-link', label: 'Open', words: false }, { id: 'dismiss', label: 'Done', words: false }]);
   assert.equal(v.link, PUBLIC);

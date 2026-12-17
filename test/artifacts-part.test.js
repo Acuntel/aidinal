@@ -27,10 +27,11 @@ test('the part tells Needs you of a page an orb drew, keeps the link in the data
   const s = shell(t);
   assert.equal(typeof part.start, 'function');
   part.start(s.ctx);
+  t.after(() => s.ctx.bus.emit('quit'));   // a failed check still stops the part's timers, so the run ends
   const orb = { key: 'fable#1', orbId: 'o1', name: 'Calendar: sync button' };
   s.ctx.bus.emit('term-data', orb, `  Your page: ${SHORT}\r\n`);
   await pause(SCAN_MS * 2 + 100);
-  assert.deepEqual(s.store.list().map(l => [l.kind, l.text]), [['artifact', 'Calendar made a page for you to review.']]);
+  assert.deepEqual(s.store.list().map(l => [l.kind, l.text]), [['artifact', 'Calendar shared a claude.ai page.']]);
   assert.deepEqual(fs.readdirSync(s.dataDir).sort(), [SEEN_FILE, 'needs.json'].sort(), 'its one file sits in the data folder');
   s.ctx.bus.emit('quit');
   s.ctx.bus.emit('term-data', orb, `  Another: ${PUBLIC}\r\n`);

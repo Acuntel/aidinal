@@ -145,16 +145,19 @@ test('the seen list remembers links on disk, at most SEEN_MAX, and starts empty 
 test('lineFor makes one Needs you line the list takes, the same for the same link', () => {
   const line = A.lineFor({ orb: 'o1', orbName: 'calendar: sync button', link: PUBLIC });
   assert.equal(line.kind, 'artifact');
-  assert.equal(line.text, 'Calendar made a page for you to review.');
+  assert.equal(line.text, 'Calendar shared a claude.ai page.', 'a link seen only in raw terminal output claims no more than that');
+  assert.equal(A.lineFor({ orb: 'o1', orbName: 'calendar: sync button', link: PUBLIC, from: 'answer' }).text, 'Calendar made a page for you to review.', 'the orb\'s own answer gave it');
+  assert.equal(A.lineFor({ orb: 'o1', orbName: 'Shop', link: SITE }).text, 'Shop shared a claude.site page.');
   assert.deepEqual(line.buttons, ['open-link', 'dismiss']);
   assert.equal(line.data.link, PUBLIC);
   assert.equal(line.detail, 'It opens on claude.ai.');
   assert.equal(A.lineFor({ orb: 'o1', orbName: 'Shop', link: SITE }).detail, 'It opens on claude.site.');
   assert.equal(line.dedupe, `artifact|${PUBLIC}`);
   assert.equal(needs.validateLine({ ...line, id: 'x' }).ok, true);
-  assert.equal(A.lineFor({ orb: 'main', orbName: 'Main orb', link: SHORT }).text, 'The main orb made a page for you to review.');
-  assert.equal(A.lineFor({ orb: 'o2', orbName: '', link: SHORT }).text, 'An orb made a page for you to review.');
-  assert.equal(A.lineFor({ orb: 'o2', orbName: '§§§', link: SHORT }).text, 'An orb made a page for you to review.');
+  assert.equal(A.lineFor({ orb: 'main', orbName: 'Main orb', link: SHORT }).text, 'The main orb shared a claude.ai page.');
+  assert.equal(A.lineFor({ orb: 'o2', orbName: '', link: SHORT, from: 'answer' }).text, 'An orb made a page for you to review.');
+  assert.equal(A.lineFor({ orb: 'o2', orbName: '§§§', link: SHORT }).text, 'An orb shared a claude.ai page.');
+  for (const from of ['answer', 'terminal']) assert.equal(needs.validateLine({ ...A.lineFor({ orb: 'o2', orbName: 'Shop', link: SITE, from }), id: 'x' }).ok, true, from);
   assert.equal(A.lineFor({ orb: 'o2', orbName: 'x'.repeat(200), link: SHORT }).text.length <= 140, true);
   assert.equal(A.lineFor({ orb: 'o2', orbName: 'Shop', link: 'https://example.com' }), null, 'only artifact links');
 });
@@ -193,7 +196,7 @@ test('a link in an orb\'s terminal makes one Needs you line, named for the orb, 
   r.tick();
   const lines = r.store.list();
   assert.equal(lines.length, 1, 'one link, one line, whichever orb draws it again');
-  assert.deepEqual([lines[0].kind, lines[0].orb, lines[0].text, lines[0].data.link], ['artifact', 'o1', 'Calendar made a page for you to review.', PUBLIC]);
+  assert.deepEqual([lines[0].kind, lines[0].orb, lines[0].text, lines[0].data.link], ['artifact', 'o1', 'Calendar shared a claude.ai page.', PUBLIC]);
   assert.deepEqual(JSON.parse(fs.readFileSync(r.file, 'utf8')).seen, [PUBLIC]);
   r.store.act(lines[0].id, 'dismiss');
   r.ctx.bus.emit('term-data', rec('o3', 'Other'), `  again ${PUBLIC}\r\n`);
@@ -201,7 +204,7 @@ test('a link in an orb\'s terminal makes one Needs you line, named for the orb, 
   assert.equal(r.store.list().length, 0, 'Done stays done when the link is drawn again');
   r.ctx.bus.emit('term-data', { key: 'k', orbId: 'o9', name: '', boardName: 'Fable 2' }, `${SHORT}`);
   r.ctx.bus.emit('term-exit', { key: 'k', orbId: 'o9' }, 0);
-  assert.equal(r.store.list()[0].text, 'Fable 2 made a page for you to review.', 'a line still being written counts once its terminal exits');
+  assert.equal(r.store.list()[0].text, 'Fable 2 shared a claude.ai page.', 'a line still being written counts once its terminal exits');
 });
 
 test('the main orb\'s terminal is heard once it has one, asked again every few seconds until then', t => {
@@ -216,7 +219,7 @@ test('the main orb\'s terminal is heard once it has one, asked again every few s
   assert.equal(r.timers[0], null, 'it stops asking once it hears');
   r.listeners.data(`  ${SHORT}\r\n`);
   r.tick();
-  assert.equal(r.store.list()[0].text, 'The main orb made a page for you to review.');
+  assert.equal(r.store.list()[0].text, 'The main orb shared a claude.ai page.');
   assert.equal(r.store.list()[0].orb, 'main');
 });
 
@@ -293,4 +296,26 @@ test('an answer\'s links on the board make their lines at the orb\'s next status
   r.ctx.bus.emit('status', null, 'done');
   assert.equal(r.store.list().length, 2, 'a board that cannot be read changes nothing');
   assert.ok(reads >= 3);
+});
+
+// Security review fix 1: a link only seen in raw terminal output claims less, and the orb's own answer is preferred.
+test('a link its terminal showed first is told again in the answer\'s words when the answer gives it, in the same place; Done stays done', t => {
+  const answers = [];
+  const board = { read: () => ({ orbs: { 'fable#o1': { name: 'Calendar', answers: [...answers] } } }) };
+  const r = watchRig(t, { board });
+  const calendar = rec('o1', 'Calendar');
+  r.ctx.bus.emit('term-data', calendar, `  Published: ${PUBLIC}\r\n  also ${SHORT}\r\n`);
+  r.tick();
+  assert.deepEqual(r.store.list().map(l => l.text), ['Calendar shared a claude.ai page.', 'Calendar shared a claude.ai page.']);
+  r.store.act(r.store.list()[1].id, 'dismiss');
+  answers.push({ at: 7, links: [SHORT, PUBLIC] });
+  r.ctx.bus.emit('status', calendar, 'done');
+  assert.deepEqual(r.store.list().map(l => [l.data.link, l.text]), [[PUBLIC, 'Calendar made a page for you to review.']],
+    'the answer\'s words replace the line still listed; the one cleared with Done does not come back');
+  r.ctx.bus.emit('term-data', calendar, `  again ${PUBLIC}\r\n`);
+  r.tick();
+  assert.equal(r.store.list()[0].text, 'Calendar made a page for you to review.', 'the terminal drawing it again changes nothing');
+  answers.push({ at: 9, links: [PUBLIC] });
+  r.ctx.bus.emit('status', calendar, 'done');
+  assert.equal(r.store.list().length, 1, 'told once from the answer');
 });

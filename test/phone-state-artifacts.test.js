@@ -20,7 +20,7 @@ test('an artifact line reaches the phone with its link, Done as its one button a
   const [view] = stateWith([line]).needs;
   assert.equal(view.kind, 'artifact');
   assert.equal(view.title, 'Calendar');
-  assert.equal(view.text, 'Calendar made a page for you to review.');
+  assert.equal(view.text, 'Calendar shared a claude.ai page.');
   assert.equal(view.link, PUBLIC, 'the UUID link survives the secret check');
   assert.deepEqual(view.buttons, ['dismiss']);
   assert.deepEqual(view.opens, []);
