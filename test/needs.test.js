@@ -288,12 +288,12 @@ test('validateLine refuses unknown kinds and buttons, oversize text and text tha
   assert.equal(N.validateLine({ ...ok, text: '3 tests failed in the price book.' }).ok, true);
   assert.equal(N.validateLine({ ...ok, text: 'Is this the list price?' }).ok, true);
   assert.deepEqual(N.validateLine({ ...ok, options: ['x'.repeat(80)] }).line.options, ['x'.repeat(60)]);
-  assert.ok(N.KINDS.includes('overlap') && N.KINDS.includes('approval') && N.KINDS.length === 10);
-  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.includes('approve') && N.BUTTONS.includes('deny') && N.BUTTONS.length === 14);
+  assert.ok(N.KINDS.includes('overlap') && N.KINDS.includes('approval') && N.KINDS.includes('artifact') && N.KINDS.length === 11);
+  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.includes('approve') && N.BUTTONS.includes('deny') && N.BUTTONS.includes('open-link') && N.BUTTONS.length === 15);
 });
 
 test('every kind gets its default buttons', () => {
-  const want = { finished: ['open-orb'], keys: ['open-orb'], failed: ['open-orb'], suggestion: ['yes', 'no', 'reword'], overlap: ['see-orb', 'suggest', 'go-ahead'], model: ['yes', 'no'], account: ['switch-account', 'wait'], notice: ['dismiss'], approval: ['approve', 'deny'] };
+  const want = { finished: ['open-orb'], keys: ['open-orb'], failed: ['open-orb'], suggestion: ['yes', 'no', 'reword'], overlap: ['see-orb', 'suggest', 'go-ahead'], model: ['yes', 'no'], account: ['switch-account', 'wait'], notice: ['dismiss'], approval: ['approve', 'deny'], artifact: ['open-link', 'dismiss'] };
   for (const [kind, buttons] of Object.entries(want)) assert.deepEqual(N.validateLine({ kind, orb: 'o1', text: 'A line for this kind.' }).line.buttons, buttons, kind);
   assert.deepEqual(N.validateLine({ kind: 'finished', orb: 'o1', text: 'Finished.', data: { mock: 'a.html' } }).line.buttons, ['open-mock']);
 });
@@ -344,4 +344,19 @@ test('the list is capped and a save that fails keeps the line in memory', () => 
   assert.deepEqual([r.ok, r.saved], [true, false]);
   assert.equal(broken.list().length, 1);
   assert.throws(() => N.createStore({}), /file/);
+});
+
+test('an artifact line keeps its place after Open and leaves at Done, and one link makes one line', () => {
+  const { store } = makeStore();
+  const link = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+  const line = { kind: 'artifact', orb: 'o1', orbName: 'Calendar', text: 'Calendar made a page for you to review.', detail: link, data: { link }, dedupe: `artifact|${link}` };
+  const first = store.add(line);
+  assert.deepEqual(first.line.buttons, ['open-link', 'dismiss']);
+  assert.equal(store.add(line).dup, true);
+  assert.equal(store.list().length, 1, 'the same link twice is one line');
+  const opened = store.act(first.line.id, 'open-link');
+  assert.equal(opened.left, false, 'Open only looks');
+  assert.equal(store.resolveFor('o1', { e: 'prompt' }).length, 0, 'it stays through the orb\'s next prompt');
+  assert.equal(store.act(first.line.id, 'dismiss').left, true, 'Done clears it');
+  assert.equal(store.list().length, 0);
 });
