@@ -7,7 +7,8 @@
 //                      home, its Plain mid-turn (Earlier, a whole answer with its link, a long message from the phone
 //                      with all its lines, a plan at 2 of 5) with its drop of water at the foot beside the step it is
 //                      on, and no status word
-//   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the room down to the box
+//   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the card down to its key bar
+//                      and one-line box, which take the place of the page's box (PT decision 3)
 //   phone-approve.png  asks waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
 //                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
 //                      guard's send, and computer use's Send in Outlook with its dot in its orb's own colour
@@ -18,15 +19,18 @@
 //   phone-orb.png      an orb tapped: its Plain tab, the feed its route gives (PF1: a long history, its plan at 4 of 7, a
 //                      workflow running, an agent done, the step it is on), scrolled to its newest line, with a box to
 //                      message it, which takes the focus and gives it back on Escape
-//   phone-orb-term.png the same orb on its Terminal tab: its Claude Code at 64 columns, drawn by xterm from the replay,
-//                      fitted to the phone's width by font size, read only (MT.md MO7)
+//   phone-orb-term.png the same orb on its Terminal tab: its Claude Code at 64 columns, the size the computer holds,
+//                      drawn by xterm from the replay and fitted to the phone's width by font size; it takes keys, its
+//                      key bar and one-line box in place of the message box (tools/render/screens/phone-terminal.js
+//                      draws the grid the phone takes for itself)
 //   phone-main.png     the main orb's row tapped: its sheet on Plain, its Earlier messages, then its feed and answer
 //   phone-main-term.png  the main orb on Terminal: its Claude Code at 72 columns, after it told an orb something
 //   phone-wide-term.png  an orb opened wide on the computer, 110 columns: drawn at 9 px and scrolled sideways
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
-//   phone-update-held.png  a new shell arrives while words are typed in the main orb's box: the page waits
-//   phone-update.png   typing stopped: the page reloaded itself once, the words back in the box, the Terminal tab kept;
+//   phone-update-held.png  a new shell arrives while words are typed in the main orb's terminal box: the page waits
+//   phone-update.png   typing stopped: the page reloaded itself once, the words back in the terminal's box, the
+//                      Terminal tab kept;
 //                      a second new worker within 30 s reloads nothing (no loop)
 //   phone-narrow-plain.png, phone-narrow-term.png  the home's main orb at 320 by 568, the narrowest phone, on both tabs
 //   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
@@ -168,6 +172,9 @@ function routes(kit, how) {
   kit.route('GET /api/phone/orb/o1/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.SUB) }));
   kit.route('GET /api/phone/orb/main/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.MAIN_BUSY) }));
   kit.route('GET /api/phone/orb/o2/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.WIDE) }));
+  // The size a terminal on screen asks for, taken (the stream never redraws at it, so the computer's grid is what
+  // shows here), and keys typed into it.
+  for (const orb of ['o1', 'o2', 'main']) ['size', 'keys'].forEach(what => kit.route(`POST /api/phone/orb/${orb}/${what}`, () => ({ ok: true })));
   // What an orb's controls ask for (the remote's routes): its model chip's menu and its account pill's.
   const menu = current => ({ current, items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' },
     { id: 'opus', name: 'Claude Opus 5.5', short: 'Opus', color: '#7c3aed', kind: 'claude', on: true, say: '' }] });
@@ -290,11 +297,11 @@ async function online(kit, how) {
   const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Wire quantities to the room size', '4 of 7',
     'Agent done:', '12 of 30', FEED.NOW_WORDS, 'Close', 'Plain', 'Terminal'], true, FEED.NOW_WORDS);
   const tabs = [
-    await tabbed(kit, page, '[data-act="orb"][data-orb="0"]', 'term', 'phone-orb-term.png', ['Estimates: room quantities', 'Welcome to Claude Code', 'Running the tests', 'Message Estimates']),
+    await tabbed(kit, page, '[data-act="orb"][data-orb="0"]', 'term', 'phone-orb-term.png', ['Estimates: room quantities', 'Welcome to Claude Code', 'Running the tests']),
     await tabbed(kit, page, '[data-act="main"]', 'plain', 'phone-main.png', ['Main orb', 'Earlier', 'Start a Sonnet orb for the owner report.', 'Looked at the orbs · Told Estimates',
       'The estimate is on step 4 of 7, and I told it to check the tax table next.', 'Message the main orb']),
-    await tabbed(kit, page, '[data-act="main"]', 'term', 'phone-main-term.png', ['Main orb', 'Told Estimates.', 'Message the main orb']),
-    await tabbed(kit, page, '[data-act="orb"][data-orb="1"]', 'term', 'phone-wide-term.png', ['Calendar: sync button', 'Welcome to Claude Code', 'Message Calendar'], true),
+    await tabbed(kit, page, '[data-act="main"]', 'term', 'phone-main-term.png', ['Main orb', 'Told Estimates.']),
+    await tabbed(kit, page, '[data-act="orb"][data-orb="1"]', 'term', 'phone-wide-term.png', ['Calendar: sync button', 'Welcome to Claude Code'], true),
   ];
   const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
   const approve = await asked(kit, page, how);
@@ -310,15 +317,12 @@ async function online(kit, how) {
 }
 
 // Runs in the page: in a part (the home's main orb, or the open sheet), the drop at the foot of its Plain and whether
-// it drew, the step beside it, where its panel ends and the box below starts, and how much of its room the terminal fills.
-const roomScript = (part, foot) => `(() => {
-  const root = document.querySelector(${JSON.stringify(part)}), at = el => (el ? el.getBoundingClientRect() : null);
+// it drew, and the step beside it.
+const roomScript = part => `(() => {
+  const root = document.querySelector(${JSON.stringify(part)}), at = el => el.getBoundingClientRect();
   const inked = c => { try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; } catch { return false; } return false; };
-  const drop = root.querySelector('.drop-slot canvas'), box = root.querySelector('.term-box'), screen = box && box.querySelector('.xterm-screen');
-  const panel = root.querySelector('[role="tabpanel"]'), below = document.querySelector(${JSON.stringify(foot)});
-  return { drop: drop ? { inked: inked(drop), seen: at(drop).bottom <= innerHeight && at(drop).top >= 0 } : null, doing: (root.querySelector('.fd-doing') || {}).textContent || '',
-    panelEnd: panel ? Math.round(at(panel).bottom) : 0, footTop: below ? Math.round(at(below).top) : 0,
-    term: box && screen ? { room: box.clientHeight - 20, screen: Math.round(at(screen).height), row: Math.round(at(screen).height / Math.max(1, box.querySelectorAll('.xterm-rows > div').length)) } : null };
+  const drop = root.querySelector('.drop-slot canvas');
+  return { drop: drop ? { inked: inked(drop), seen: at(drop).bottom <= innerHeight && at(drop).top >= 0 } : null, doing: (root.querySelector('.fd-doing') || {}).textContent || '' };
 })()`;
 
 // The drop drew, is on screen, and stands beside the step the orb is on; nothing in words says it works.
@@ -327,33 +331,52 @@ function judgeDrop(kit, file, room, words) {
   if (words && room.doing !== words) kit.fail(`${file}: the drop stands beside ${JSON.stringify(room.doing)}, not ${JSON.stringify(words)}.`);
 }
 
-// The terminal fills its room down to the box below: its screen is within a row of the room, its panel ends at the box.
-function judgeFill(kit, file, room, gap) {
-  const t = room.term;
-  if (!t || t.screen < t.room - t.row - 8) kit.fail(`${file}: the terminal does not fill its room: ${JSON.stringify(room)}.`);
-  if (room.footTop - room.panelEnd > gap || room.panelEnd > room.footTop + 1) kit.fail(`${file}: the terminal's panel ends ${room.footTop - room.panelEnd} px above the box below it.`);
+// Runs in the page: the terminal that shows in a part, how much of its room it fills, its keys right under it, whether
+// it takes keys like a terminal, and whether the page's own box (pageBox) still shows below it.
+const termScript = (part, pageBox) => `(() => {
+  const root = document.querySelector(${JSON.stringify(part)}), at = el => el.getBoundingClientRect();
+  const box = root && root.querySelector('.term-box'), screen = box && box.querySelector('.xterm-screen'), pad = root && root.querySelector('.term-pad');
+  if (!box || !screen || !pad) return null;
+  const area = box.querySelector('textarea'), rows = box.querySelectorAll('.xterm-rows > div').length, page = document.querySelector(${JSON.stringify(pageBox)});
+  return { room: box.clientHeight - 20, screen: Math.round(at(screen).height), row: Math.round(at(screen).height / Math.max(1, rows)),
+    padGap: Math.round(at(pad).top - at(box).bottom), padBottom: Math.round(at(pad).bottom), view: innerHeight, keys: pad.querySelectorAll('.term-key').length,
+    typable: Boolean(area) && !area.readOnly && area.getAttribute('autocapitalize') === 'off', line: Boolean(pad.querySelector('.term-line input')),
+    pageBox: Boolean(page) && getComputedStyle(page).display !== 'none' && at(page).height > 0 };
+})()`;
+
+// The terminal fills its room down to its keys, which are on screen right under it, all of them; it takes keys like a
+// terminal, and the page's own message box gives way to its one-line box (PT decisions 2 and 3).
+function judgeTerm(kit, file, t) {
+  if (!t) { kit.fail(`${file}: the terminal, its screen or its keys are missing.`); return; }
+  const why = [];
+  if (t.screen < t.room - t.row - 8) why.push('the terminal does not fill its room');
+  if (t.padGap < 0 || t.padGap > PAD_GAP) why.push(`its keys are ${t.padGap} px from it, not right under it`);
+  if (t.padBottom > t.view + 1) why.push(`its keys end at ${t.padBottom} px, below the ${t.view} px on screen`);
+  if (t.keys !== KEY_COUNT || !t.typable || !t.line) why.push('it does not take keys like a terminal, with its key bar and one-line box');
+  if (t.pageBox) why.push('the page\'s message box still shows under it');
+  why.forEach(w => kit.fail(`${file}: ${w}. ${JSON.stringify(t)}`));
 }
 
 const scrolledToFoot = "window.scrollTo(0, document.documentElement.scrollHeight); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))";
-const HOME_GAP = 24;      // the main orb's part ends this close above the page's box: its own padding and the box's fade
-const SHEET_GAP = 4;      // a sheet's terminal ends where its message box begins
+const PAD_GAP = 12;       // the terminal's keys start this close under it
+const KEY_COUNT = 9;      // Esc, Tab, Shift Tab, the four arrows, Ctrl C and Enter (web/phone-keys.js)
 
 // The home's main orb on its two tabs, scrolled to the foot of the page: Plain mid-turn with its drop, then Terminal
-// filling its room. Back on Plain and at the top after, as the rest of the screen expects.
+// filling its card down to its keys. Back on Plain and at the top after, as the rest of the screen expects.
 async function homeTabs(kit, page, name) {
   await page.until(`document.querySelector('[data-part="chat"] .plain') && document.querySelector('[data-part="chat"] .plain').textContent.includes(${JSON.stringify(MAIN_FEED.items[3].text)})`);
   await page.js(scrolledToFoot);
   const plain = await shoot(kit, page, `${name}-plain.png`);
   judge(kit, plain, ['Main orb', 'Open', 'Plain', 'Terminal', 'Earlier', 'Looked at the orbs · Told Estimates', 'Open estimate-4471.pdf', 'From your phone', '2 of 5', NOW_MAIN, 'Message the main orb']);
-  plain.room = await page.js(roomScript('[data-part="chat"]', '[data-part="composer"]'));
+  plain.room = await page.js(roomScript('[data-part="chat"]'));
   judgeDrop(kit, plain.file, plain.room, NOW_MAIN);
   await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
   await page.until("(() => { const r = document.querySelector('[data-part=\"chat\"] .xterm-rows'); return Boolean(r && r.textContent.includes('Reading the report draft')); })()", 20000);
   await page.js(scrolledToFoot);
   const term = await shoot(kit, page, `${name}-term.png`);
-  judge(kit, term, ['Main orb', 'Plain', 'Terminal', 'Message the main orb']);
-  term.room = await page.js(roomScript('[data-part="chat"]', '[data-part="composer"]'));
-  judgeFill(kit, term.file, term.room, HOME_GAP);
+  judge(kit, term, ['Main orb', 'Plain', 'Terminal']);
+  term.term = await page.js(termScript('[data-part="chat"]', '[data-part="composer"] .composer'));
+  judgeTerm(kit, term.file, term.term);
   await page.js(`document.querySelector('[data-act="main-tab"][data-tab="plain"]').click(); window.scrollTo(0, 0); true`);
   return [plain, term];
 }
@@ -370,6 +393,7 @@ const FAKE_WORKER = `(() => {
 })();`;
 const LOADS = "Number(sessionStorage.getItem('render-loads'))";
 const TYPED = 'Send me the owner report draft';
+const TERM_LINE = '[data-part="chat"] .term-line input';   // the home terminal's one-line box
 
 // A page in the middle of a reload answers nothing for a moment; this waits through it.
 async function untilAfterReload(page, code, ms = 15000) {
@@ -381,23 +405,25 @@ async function untilAfterReload(page, code, ms = 15000) {
   }
 }
 
-// A new shell arrives while words are typed in the main orb's box on Terminal: the page waits. Typing stops: it reloads
-// once, and the words and the tab come back. A second new worker within 30 s reloads nothing.
+// A new shell arrives while words are typed in the main orb's terminal box (its one-line box, on Terminal): the page
+// waits. Typing stops: it reloads once, and the words and the tab come back. A second new worker within 30 s reloads
+// nothing.
 async function updated(kit, how) {
   how.mode = 'online';
   const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [FAKE_WORKER] });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
-  await page.js(`(() => { const i = document.querySelector('#say-text'); i.focus(); i.value = ${JSON.stringify(TYPED)}; return true; })()`);
+  await page.until(`!!document.querySelector(${JSON.stringify(TERM_LINE)})`, 20000);
+  await page.js(`(() => { const i = document.querySelector(${JSON.stringify(TERM_LINE)}); i.focus(); i.value = ${JSON.stringify(TYPED)}; return true; })()`);
   await page.js('window.__render_worker.change(); true');
   await page.wait(SETTLE_MS);
   await page.js(scrolledToFoot);
   const held = await shoot(kit, page, 'phone-update-held.png');
   if (await page.js(LOADS) !== 1) kit.fail('phone-update-held.png: the page reloaded under words being typed.');
   await page.js('document.activeElement.blur(); true');
-  const back = `${LOADS} === 2 && ${modeIs('online')} && (document.querySelector('#say-text') || {}).value === ${JSON.stringify(TYPED)}`;
-  await untilAfterReload(page, back).catch(async e => {
-    const seen = await page.js(`({ loads: ${LOADS}, mode: document.getElementById('app').dataset.mode, box: (document.querySelector('#say-text') || {}).value })`).catch(() => null);
+  const back = `${LOADS} === 2 && ${modeIs('online')} && (document.querySelector(${JSON.stringify(TERM_LINE)}) || {}).value === ${JSON.stringify(TYPED)}`;
+  await untilAfterReload(page, back, 20000).catch(async e => {
+    const seen = await page.js(`({ loads: ${LOADS}, mode: document.getElementById('app').dataset.mode, box: (document.querySelector(${JSON.stringify(TERM_LINE)}) || {}).value })`).catch(() => null);
     throw new Error(`${e.message} The page: ${JSON.stringify(seen)}`);
   });
   await untilAfterReload(page, "Boolean(document.querySelector('[data-part=\"chat\"] .xterm-rows'))", 20000);
@@ -436,9 +462,9 @@ const SHEET_SCRIPT = `(() => {
 })()`;
 
 // A sheet opened on one of its tabs: Plain, its feed from the route, or Terminal, its made-up screen drawn by xterm from
-// the replay. The terminal is drawn at 9 px or more (smaller does not read on a phone) and never takes the keyboard; it
-// scrolls sideways only at 9 px, the last resort, as a wide one must. Back on Plain and closed after, so the next sheet
-// opens on Plain.
+// the replay at the size the computer holds. The terminal is drawn at 9 px or more (smaller does not read on a phone)
+// and takes keys like a terminal; it scrolls sideways only at 9 px, the last resort, as a wide one must. Back on Plain
+// and closed after, so the next sheet opens on Plain.
 async function tabbed(kit, page, opener, tab, file, words, wide = false) {
   await page.js(`document.querySelector('${opener}').click(); true`);
   await page.until(`!!document.querySelector('.sheet [role="tablist"]')`);
@@ -452,9 +478,9 @@ async function tabbed(kit, page, opener, tab, file, words, wide = false) {
   const want = [['Plain', String(tab === 'plain')], ['Terminal', String(tab === 'term')]];
   if (JSON.stringify(seen.tabs) !== JSON.stringify(want)) kit.fail(`${file}: the tabs are ${JSON.stringify(seen.tabs)}.`);
   const fits = seen.font >= TERM_MIN_PX && (seen.font === TERM_MIN_PX || seen.sideways === false) && (!wide || seen.sideways === true);
-  if (tab === 'term' && (!fits || seen.typable !== false)) kit.fail(`${file}: the terminal should ${wide ? 'be 9 px and scroll sideways' : 'be 9 px or more, scrolling sideways only at 9 px,'} and take no keys: ${JSON.stringify(seen)}.`);
+  if (tab === 'term' && (!fits || seen.typable !== true)) kit.fail(`${file}: the terminal should ${wide ? 'be 9 px and scroll sideways' : 'be 9 px or more, scrolling sideways only at 9 px,'} and take keys: ${JSON.stringify(seen)}.`);
   r.sheet = seen;
-  if (tab === 'term') { r.room = await page.js(roomScript('.sheet', '.sheet .tell-bar')); judgeFill(kit, file, r.room, SHEET_GAP); }
+  if (tab === 'term') { r.term = await page.js(termScript('.sheet', '.sheet .tell-bar')); judgeTerm(kit, file, r.term); }
   await page.js(`document.querySelector('.sheet [data-tab="plain"]').click(); true`);
   await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
   await page.until(`!document.querySelector('.sheet')`);
@@ -495,7 +521,7 @@ async function sheet(kit, page, opener, file, words, feed = false, now = '') {
     + " cutNames: [...p.querySelectorAll('.fd-label')].filter(l => l.scrollWidth > l.clientWidth).map(l => l.textContent) } : null; })()") : null;
   if (feed && (!f || !f.scrolls || !f.end || f.words)) kit.fail(`${file}: the feed should scroll on its own, show its newest line and say no status word: ${JSON.stringify(f)}.`);
   if (feed && f && f.cutNames.length) kit.fail(`${file}: a plan's or a workflow's name is cut: ${f.cutNames.join(' | ')}.`);
-  if (now) { r.room = await page.js(roomScript('.sheet', '.sheet .tell-bar')); judgeDrop(kit, file, r.room, now); }
+  if (now) { r.room = await page.js(roomScript('.sheet')); judgeDrop(kit, file, r.room, now); }
   await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
   await page.until(`!document.querySelector('.sheet') && document.activeElement !== null && document.activeElement.matches('${opener}')`);
   return r;
