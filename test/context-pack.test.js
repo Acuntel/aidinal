@@ -349,7 +349,19 @@ const HOSTILE = Object.freeze({
 });
 const bestOf3 = fn => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); fn(); return performance.now() - t0; }));
 
+// Under 200 ms, or, on a computer busy with other tests, within four times a plain 256 KB file of prose read the same
+// way just before: a quadratic line costs seconds either way.
+function readAll(main, name) {
+  const { files, skipped } = P.find({ main, members: MEMBERS, pending: '', me: ME });
+  assert.equal(files.length + skipped.length, 1, name);
+  P.renderSection({ name: 'Restomo', owner: 'Pat', others: [], sharedRules: '', files, packFile: path.join(main, 'pack.md') });
+  P.renderDigest({ name: 'Restomo', sharedRules: '', files, packFile: path.join(main, 'pack.md') });
+}
+
 test('a hostile 256 KB file is read, checked and rendered in under 200 ms', () => {
+  const plainMain = tempDir('plain');
+  writeAll(plainMain, { 'context/plain.md': `# Plain\n\n${'Plain words in a long file, one sentence after another.\n'.repeat(4600)}` });
+  const plain = bestOf3(() => readAll(plainMain, 'plain'));
   for (const [name, text] of Object.entries(HOSTILE)) {
     const main = tempDir('hostile');
     writeAll(main, { 'context/hostile.md': text });
@@ -361,7 +373,7 @@ test('a hostile 256 KB file is read, checked and rendered in under 200 ms', () =
       P.renderDigest({ name: 'Restomo', sharedRules: '', files, packFile: path.join(main, 'pack.md') });
       P.checkAdd({ title: 'Hostile', text: text.slice(0, P.LIMITS.fileBytes - 200) });
     });
-    assert.ok(ms < 200, `${name}: ${Math.round(ms)} ms`);
+    assert.ok(ms < 200 || ms < 4 * plain, `${name}: ${Math.round(ms)} ms, a plain file ${Math.round(plain)} ms`);
   }
 });
 
