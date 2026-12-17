@@ -125,6 +125,7 @@ const BUILD_KEYS = [
   'phone.enabled', 'phone.port', 'phone.httpsPort',
   'live.enabled', 'live.tools', 'live.corner',
   'shortcuts.overrides', 'shortcuts.runAhk', 'extraModels',
+  'memory.hold', 'memory.keepFreeGb', 'memory.maxWaitMin', 'memory.agentMb', 'memory.buildMb', 'memory.orbMb', 'memory.heavy',
 ];
 const at = (obj, key) => key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
@@ -337,6 +338,22 @@ test('the guard matcher and Live patterns must be regular expressions', () => {
   assert.equal(configLib.validate({ guard: { mcpMatcher: '(' } }).config.guard.mcpMatcher, configLib.DEFAULTS.guard.mcpMatcher);
   assert.equal(configLib.validate({ guard: { mcpMatcher: '' } }).config.guard.mcpMatcher, configLib.DEFAULTS.guard.mcpMatcher);
   assert.deepEqual(configLib.validate({ live: { tools: ['[x'] } }).config.live.tools, configLib.DEFAULTS.live.tools);
+});
+
+test('the memory gate holds by default with this computer\'s own keep line, and each memory key keeps to its range', () => {
+  const m = configLib.DEFAULTS.memory;
+  assert.deepEqual([m.hold, m.keepFreeGb, m.maxWaitMin, m.agentMb, m.buildMb, m.orbMb], [true, 0, 10, 512, 1536, 819]);
+  assert.ok(Array.isArray(m.heavy) && m.heavy.length > 0 && Object.isFrozen(m.heavy));
+  const ok = configLib.validate({ memory: { hold: false, keepFreeGb: 2.5, maxWaitMin: 30, agentMb: 64, buildMb: 32768, orbMb: 900, heavy: ['^make\\b'] } });
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(ok.config.memory, { hold: false, keepFreeGb: 2.5, maxWaitMin: 30, agentMb: 64, buildMb: 32768, orbMb: 900, heavy: ['^make\\b'] });
+  for (const [key, bad] of [['hold', 'yes'], ['keepFreeGb', 0.5], ['keepFreeGb', 33], ['keepFreeGb', '4'], ['maxWaitMin', 0], ['maxWaitMin', 31], ['maxWaitMin', 1.5],
+    ['agentMb', 63], ['buildMb', 40000], ['orbMb', 'big'], ['heavy', ['(']], ['heavy', 'npm'], ['heavy', Array(51).fill('x')]]) {
+    const r = configLib.validate({ memory: { [key]: bad } });
+    assert.deepEqual(r.config.memory[key], m[key], `${key} ${JSON.stringify(bad)}`);
+    assert.deepEqual(r.problems, [`The setting memory.${key} was not valid, so it is back to its default.`]);
+  }
+  assert.equal(configLib.set(configLib.validate({}).config, 'memory.keepFreeGb', 0).memory.keepFreeGb, 0, 'zero is the default for this computer');
 });
 
 test('folders must be full paths or empty', () => {

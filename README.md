@@ -156,6 +156,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/home.js` | What the Covort home shows: the main orb first, the running orbs as sub orbs, and the entries into Settings. |
 | `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
 | `lib/hook-prewrite.js` | The gates before a write and before a prompt: Covort's own files wait for the guard, and another orb's work is held. |
+| `lib/hook-ram.js` | The memory gate: new agents, builds and test runs wait while starting one would leave less free memory than this computer keeps, oldest first, and are refused after the longest wait. |
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
 | `lib/hook-settings.js` | Claude Code's hook settings for orbs, generated at each start in exec form from where the app is. |
 | `lib/hub-chat.js` | The main orb's chat log in hub.json, the messages waiting for its Claude Code to start, its brief and its Needs you lines as its page shows them. |
@@ -342,6 +343,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/home-shell.test.js` | The Covort home opens at the start, comes back from the tray, and only steps aside when a model is picked. |
 | `test/hook-e2e.test.js` | The generated hook settings played through the fake Claude Code, end to end. |
 | `test/hook-main-brief.test.js` | The main orb's brief printed by the hook when it changed and again after compact, resume or clear, never to a sub orb, and a bad brief told without blocking the prompt. |
+| `test/hook-ram.test.js` | The memory gate: its defaults, which steps wait, eight hooks at once against made-up free memory, the refusal, and its bench. |
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
 | `test/hub-page.test.js` | The main orb's page: its three tabs, a box per tab, words that go in at once, Plain's whole answers and Earlier, and its look. |

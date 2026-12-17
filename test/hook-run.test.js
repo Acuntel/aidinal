@@ -322,7 +322,8 @@ test('prewrite judges a protected file spelled through its volume, device or sha
 
 // The prewrite gate trusts every file the hook loads: an edit to any of them could turn the gate off. These are all of
 // them: a new dependency fails the first test below, and the second checks that guard-rules.json protects each one.
-const HOOK_FILES = ['hook.js', 'lib/atomic.js', 'lib/bg-output.js', 'lib/hook-checks.js', 'lib/hook-prewrite.js', 'lib/hook-run.js', 'lib/paths.js', 'lib/redact.js', 'lib/step-words.js'];
+const HOOK_FILES = ['hook.js', 'lib/atomic.js', 'lib/bg-output.js', 'lib/hook-checks.js', 'lib/hook-prewrite.js', 'lib/hook-ram.js', 'lib/hook-run.js', 'lib/paths.js', 'lib/redact.js',
+  'lib/step-words.js'];
 
 function hookFilesLoaded() {
   const show = 'process.stdout.write(JSON.stringify(Object.keys(require.cache)))';
