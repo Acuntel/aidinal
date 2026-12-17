@@ -168,10 +168,18 @@ function watchRig(t, more = {}) {
   const listeners = {};
   const tap = { on: (name, fn) => { listeners[name] = fn; return () => { delete listeners[name]; }; } };
   let tapNow = null;
+  const waits = new Map();
+  let waitId = 0, scans = 0;
   const ctx = { dataDir, problems, bus: createBus(l => problems.push(l)), needs: store, hub: { termTap: () => tapNow }, ...more };
-  const w = A.startWatch(ctx, { setInterval: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearInterval: id => { timers[id - 1] = null; } });
+  const w = A.startWatch(ctx, {
+    setInterval: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearInterval: id => { timers[id - 1] = null; },
+    setTimeout: (fn, ms) => { waitId += 1; waits.set(waitId, { fn, ms }); return waitId; }, clearTimeout: id => waits.delete(id),
+    onScan: () => { scans += 1; },
+  });
   t.after(() => w.stop());
-  return { ctx, w, store, timers, listeners, problems, giveTap: () => { tapNow = tap; }, file: path.join(dataDir, 'artifacts.json') };
+  // The scan's moment passes: every waiting scan runs.
+  const tick = () => { const due = [...waits.values()]; waits.clear(); due.forEach(x => x.fn()); };
+  return { ctx, w, store, timers, waits, listeners, problems, tick, scans: () => scans, giveTap: () => { tapNow = tap; }, file: path.join(dataDir, 'artifacts.json') };
 }
 const rec = (orbId, name) => ({ key: `fable#${orbId}`, orbId, name, boardName: 'Fable 2' });
 
@@ -181,12 +189,15 @@ test('a link in an orb\'s terminal makes one Needs you line, named for the orb, 
   r.ctx.bus.emit('term-data', calendar, `  Published: ${PUBLIC}\r\n`);
   r.ctx.bus.emit('term-data', calendar, `${ESC}[2K  Published: ${PUBLIC}\r\n`);
   r.ctx.bus.emit('term-data', rec('o2', 'Shop'), `  same page ${PUBLIC}\r\n`);
+  assert.equal(r.store.list().length, 0, 'nothing is scanned until its moment');
+  r.tick();
   const lines = r.store.list();
   assert.equal(lines.length, 1, 'one link, one line, whichever orb draws it again');
   assert.deepEqual([lines[0].kind, lines[0].orb, lines[0].text, lines[0].data.link], ['artifact', 'o1', 'Calendar made a page for you to review.', PUBLIC]);
   assert.deepEqual(JSON.parse(fs.readFileSync(r.file, 'utf8')).seen, [PUBLIC]);
   r.store.act(lines[0].id, 'dismiss');
   r.ctx.bus.emit('term-data', rec('o3', 'Other'), `  again ${PUBLIC}\r\n`);
+  r.tick();
   assert.equal(r.store.list().length, 0, 'Done stays done when the link is drawn again');
   r.ctx.bus.emit('term-data', { key: 'k', orbId: 'o9', name: '', boardName: 'Fable 2' }, `${SHORT}`);
   r.ctx.bus.emit('term-exit', { key: 'k', orbId: 'o9' }, 0);
@@ -204,6 +215,7 @@ test('the main orb\'s terminal is heard once it has one, asked again every few s
   assert.equal(typeof r.listeners.data, 'function');
   assert.equal(r.timers[0], null, 'it stops asking once it hears');
   r.listeners.data(`  ${SHORT}\r\n`);
+  r.tick();
   assert.equal(r.store.list()[0].text, 'The main orb made a page for you to review.');
   assert.equal(r.store.list()[0].orb, 'main');
 });
@@ -211,10 +223,12 @@ test('the main orb\'s terminal is heard once it has one, asked again every few s
 test('a link a closed orb drew stays seen; without the Needs you list nothing is lost for good', t => {
   const r = watchRig(t, { needs: null });
   r.ctx.bus.emit('term-data', rec('o1', 'Calendar'), `  ${PUBLIC}\r\n`);
+  r.tick();
   assert.equal(fs.existsSync(r.file), false, 'not seen until a line was made');
   r.ctx.needs = r.store;
   r.ctx.bus.emit('orb-closed', rec('o1', 'Calendar'));
   r.ctx.bus.emit('term-data', rec('o1', 'Calendar'), `  ${PUBLIC}\r\n`);
+  r.tick();
   assert.equal(r.store.list().length, 1, 'a new scanner for the orb, and the list now takes it');
   assert.ok(r.problems.some(p => /Needs you list/.test(p)), r.problems.join(' | '));
 });
@@ -228,4 +242,55 @@ test('startWatch refuses a shell without a bus or a data folder, and stop ends e
   r.w.stop();
   assert.equal(r.listeners.data, undefined);
   assert.equal(r.ctx.bus.emit('term-data', rec('o1', 'C'), `${PUBLIC}\r\n`), 0);
+});
+
+test('a repaint storm costs one scan a moment, of its newest part only, and a burst with no claude.ai in it is not scanned', t => {
+  const r = watchRig(t);
+  const orb = rec('o1', 'Calendar');
+  const frame = `${ESC}[H${ESC}[2J${'  a line the screen draws again and again\r\n'.repeat(40)}`;
+  for (let i = 0; i < 2000; i += 1) r.ctx.bus.emit('term-data', orb, frame);
+  assert.equal(r.waits.size, 1, 'one scan waits for the whole burst');
+  assert.equal([...r.waits.values()][0].ms, A.SCAN_MS);
+  r.tick();
+  assert.equal(r.scans(), 0, 'no claude.ai in it: nothing to look for');
+  for (let i = 0; i < 2000; i += 1) r.ctx.bus.emit('term-data', orb, frame);
+  r.ctx.bus.emit('term-data', orb, `  Your page: ${PUBLIC}\r\n`);
+  r.tick();
+  assert.equal(r.scans(), 1);
+  assert.equal(r.store.list().length, 1, 'the newest part, which holds the link, is the part scanned');
+  assert.ok(r.w.scanned() <= A.SCAN_MAX, `${r.w.scanned()} characters scanned`);
+});
+
+test('a link split between two bursts is still found, and an orb that exits is scanned at once', t => {
+  const r = watchRig(t);
+  const orb = rec('o1', 'Calendar');
+  r.ctx.bus.emit('term-data', orb, '  Your page: https://cla');
+  r.tick();
+  r.ctx.bus.emit('term-data', orb, `ude.ai/artifact/${SHORT.split('/').pop()}\r\n`);
+  r.tick();
+  assert.equal(r.store.list().length, 1);
+  r.ctx.bus.emit('term-data', rec('o2', 'Shop'), `  ${PUBLIC}`);
+  r.ctx.bus.emit('term-exit', rec('o2', 'Shop'), 0);
+  assert.equal(r.store.list().length, 2, 'no wait at exit');
+});
+
+test('an answer\'s links on the board make their lines at the orb\'s next status, each answer read once', t => {
+  let reads = 0;
+  const answers = [{ at: 5, links: [SHORT, 'https://example.com/a'] }];
+  const board = { read: () => { reads += 1; return { orbs: { 'fable#o1': { name: 'Calendar', answers: [...answers] } } }; } };
+  const r = watchRig(t, { board });
+  r.ctx.bus.emit('status', rec('o1', 'Calendar'), 'done');
+  assert.deepEqual(r.store.list().map(l => [l.orb, l.data.link]), [['o1', SHORT]]);
+  r.ctx.bus.emit('status', rec('o1', 'Calendar'), 'idle');
+  assert.equal(r.store.list().length, 1, 'the same answer adds nothing');
+  answers.push({ at: 9, links: [`${PUBLIC}?from=answer`] }, 'junk');
+  r.ctx.bus.emit('status', rec('o1', 'Calendar'), 'done');
+  assert.deepEqual(r.store.list().map(l => l.data.link), [SHORT, PUBLIC]);
+  r.ctx.board = { read: () => { throw new Error('busy'); } };
+  r.ctx.bus.emit('status', rec('o1', 'Calendar'), 'done');
+  r.ctx.board = null;
+  r.ctx.bus.emit('status', rec('o1', 'Calendar'), 'done');
+  r.ctx.bus.emit('status', null, 'done');
+  assert.equal(r.store.list().length, 2, 'a board that cannot be read changes nothing');
+  assert.ok(reads >= 3);
 });
