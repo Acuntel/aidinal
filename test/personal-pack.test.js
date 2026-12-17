@@ -237,3 +237,10 @@ test('with very many workspaces and files the cap still holds, every part keeps 
   assert.match(tight, /- \d+ more of Sam's context files are left out here\. Read them in .* before work they cover\./);
   assert.ok(text.endsWith('\n'));
 });
+
+test('a digest as the workspace part writes it, starting with ### <Space>, sits one level under Your workspaces', () => {
+  const ctw = { space: 'restomo', name: 'Restomo', text: '### Restomo\n- Restomo know-how: Designs. Land only with the land script.\nRead the whole Restomo context at D:/g/context-restomo.md before work on Restomo.' };
+  const text = P.render({ owner: 'Sam', computer: 'C.', files: [], digests: [ctw], outside: true });
+  assert.match(text, /### Your workspaces\n\n[^\n]+\n\n#### Restomo\n- Restomo know-how/);
+  assert.doesNotMatch(text, /\n### Restomo/);
+});

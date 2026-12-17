@@ -23,9 +23,9 @@ const template = name => fs.readFileSync(path.join(ROOT, name), 'utf8').replace(
 
 // CTW's ctx.workspaceContext, as its contract names it: each workspace's digest, its whole pack file and its section.
 function workspaceStandIn(dir, texts = {}) {
-  const digests = { restomo: 'Restomo digest: land only with the land script.', shop: 'Shop digest: prices come from tiers.', ...texts };
+  const digests = { restomo: '### Restomo\nRestomo digest: land only with the land script.', shop: '### Shop\nShop digest: prices come from tiers.', ...texts };
   return {
-    spaces: () => ['restomo', 'shop'],
+    spaces: () => [{ id: 'restomo', name: 'Restomo', connected: true }, { id: 'shop', name: 'Shop', connected: false }],
     digest: space => ({ text: digests[space] || '', file: path.join(dir, 'generated', `digest-${space}.md`), hash: String(digests[space]).length }),
     packFile: space => path.join(dir, 'generated', `context-${space}.md`),
     section: space => `\n## The ${space} workspace\n\nYou are working in ${space}.\n`,
@@ -163,7 +163,7 @@ test('the rules are written again when the pack changes (a workspace\'s context,
   ctx.bus.emit('workspace-context', { space: 'restomo', hash: 'a' });
   ctx.bus.emit('config', ctx.config);
   assert.equal(written.length, before, 'nothing changed, so nothing is written');
-  wc.set('restomo', 'Restomo digest, changed.');
+  wc.set('restomo', '### Restomo\nRestomo digest, changed.');
   ctx.bus.emit('workspace-context', { space: 'restomo', hash: 'b' });
   assert.equal(written.length, before + 1);
   assert.match(written.at(-1).hub, /Restomo digest, changed\./);
@@ -180,7 +180,7 @@ test('without ctx.rewriteRules nothing is written again, and a personal orb stil
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const wc = workspaceStandIn(dir);
   const { ctx, written } = app(t, { rewrite: false, ctx: { workspaceContext: wc } });
-  wc.set('shop', 'Shop digest, new.');
+  wc.set('shop', '### Shop\nShop digest, new.');
   ctx.bus.emit('workspace-context', { space: 'shop', hash: 'c' });
   assert.equal(written.length, 1);
   assert.match(fs.readFileSync(rulesOf(ctx, orb(ctx, 'p1')), 'utf8'), /Shop digest, new\./);

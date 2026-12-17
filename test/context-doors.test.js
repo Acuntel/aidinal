@@ -28,15 +28,20 @@ function write(file, text) {
   return file;
 }
 
-// CTW's workspace part as its contract names it, recording what it was asked.
+// CTW's workspace part with the shapes it builds (parts/42-workspace-context.js), recording what it was asked. It has no
+// list here, so lib/context-files.js finds the files on disk; one test gives it a list.
 function workspaceStandIn(data) {
   const asked = [];
   return {
     asked,
-    add: async (space, entry) => { asked.push(['add', space, entry]); return { ok: true, name: P.nameFor(entry.title) }; },
+    add: async (space, entry) => {
+      asked.push(['add', space, entry]);
+      const pending = !fs.existsSync(path.join(data, 'workspaces', space, 'main', 'workspace.json'));
+      return { ok: true, id: `${pending ? 'pending' : 'people/pat/workspace-context'}/${P.nameFor(entry.title)}`, title: entry.title, pending };
+    },
     remove: async (space, id) => { asked.push(['remove', space, id]); return { ok: true }; },
     folder: space => { asked.push(['folder', space]); return path.join(data, 'workspaces', space, 'main', 'people', 'pat', 'workspace-context'); },
-    spaces: () => ['restomo'], digest: () => ({ text: '' }),
+    spaces: () => [{ id: 'restomo', name: 'Restomo', connected: true }], digest: () => ({ text: '', file: '', hash: '' }),
   };
 }
 
@@ -153,10 +158,27 @@ test('Paste text to a workspace goes to its part with the title and the text, an
   assert.equal(wc.asked.length, 1, 'a secret never reaches the workspace part');
 });
 
-test('a workspace not connected keeps it on this computer, and says so', async t => {
+test('a workspace not connected keeps it on this computer, and says so, as the workspace part answers', async t => {
   const { ctx } = app(t, { connected: false });
   const r = await door(ctx, 'context.paste', { scope: 'restomo', title: 'Know-how', text: 'Words.' });
   assert.deepEqual(r, { ok: true, say: 'Saved on this computer. It goes to Restomo\'s private repo once this computer is connected.' });
+  const told = app(t);
+  told.wc.add = async () => ({ ok: true, id: 'pending/know-how.md', title: 'Know-how', pending: true });
+  assert.match((await door(told.ctx, 'context.paste', { scope: 'restomo', title: 'Know-how', text: 'Words.' })).say, /^Saved on this computer\./, 'the part\'s pending wins');
+});
+
+test('with the workspace part\'s list, its titles show and Remove sends its id; a list that throws falls back to the files on disk', async t => {
+  const { ctx, main, wc } = app(t);
+  wc.list = () => [{ id: 'people/pat/workspace-context/know-how.md', title: 'How we build Restomo', file: path.join(main, 'people', 'pat', 'workspace-context', 'know-how.md'),
+    by: 'pat', byName: 'Pat', byColor: '#8ccbff', mine: true, pending: false, note: '', skipped: '' }];
+  const item = await byLabel(ctx, 'How we build Restomo');
+  assert.equal(item.tag, 'Added by Pat');
+  await door(ctx, 'context.remove', { id: item.id });
+  assert.deepEqual(wc.asked.at(-1), ['remove', 'restomo', 'people/pat/workspace-context/know-how.md']);
+  wc.list = () => { throw new Error('busy'); };
+  assert.ok(await byLabel(ctx, 'Field'), 'the files on disk are listed instead');
+  wc.folder = () => '';
+  assert.equal((await door(ctx, 'context.folder', { scope: 'restomo' })).error, 'Covort could not find your folder for Restomo, so nothing was opened.');
 });
 
 test('without the workspace part a workspace takes nothing, and its group has no buttons', async t => {
@@ -226,7 +248,7 @@ test('Remove takes away only your own files: yours here, yours in the workspace;
   assert.deepEqual(changes, ['personal', 'personal']);
   const mine = await byLabel(ctx, 'Know-how');
   assert.deepEqual(await door(ctx, 'context.remove', { id: mine.id }), { ok: true, say: 'Removed. It leaves everyone\'s Restomo context at the next sync.' });
-  assert.deepEqual(wc.asked.at(-1), ['remove', 'restomo', 'know-how.md']);
+  assert.deepEqual(wc.asked.at(-1), ['remove', 'restomo', 'people/pat/workspace-context/know-how.md'], 'by the id the workspace part takes');
   for (const label of ['Field', 'This computer', 'Your Covort preferences']) {
     const item = await byLabel(ctx, label);
     assert.match((await door(ctx, 'context.remove', { id: item.id })).error, /Only your own files can be removed/, label);

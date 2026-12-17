@@ -88,7 +88,7 @@ test('Everyone in Restomo: shared rules, the repo\'s own files, each person\'s w
   assert.equal(by.Bad.tag, 'Left out');
   assert.match(by.Bad.say, /name/);
   const mine = by['Restomo know-how'];
-  assert.deepEqual([mine.tag, mine.person, mine.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'restomo', name: 'restomo-know-how.md', where: 'repo' }]);
+  assert.deepEqual([mine.tag, mine.person, mine.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'restomo', name: 'people/sam/workspace-context/restomo-know-how.md', where: 'repo' }]);
   assert.equal(mine.say, 'Every Restomo orb reads it.');
   assert.deepEqual([by.Field.tag, by.Field.person, by.Field.own], ['Added by Brady', { name: 'Brady', color: '#e3a6ff' }, undefined], 'only your own files can be removed');
   assert.equal(by.Creds.tag, 'Left out');
@@ -103,11 +103,35 @@ test('a workspace not connected keeps your files on this computer, tagged so, wi
   assert.equal(pricing.file, path.join(data, 'context', 'pending', 'shop', 'pricing.md'));
   assert.equal(pricing.say, 'Only on this computer until Shop\'s private repo is connected.');
   assert.equal(pricing.note, pricing.say, 'the phone shows it as the note');
-  assert.deepEqual([pricing.tag, pricing.person, pricing.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'shop', name: 'pricing.md', where: 'pending' }]);
+  assert.deepEqual([pricing.tag, pricing.person, pricing.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'shop', name: 'pending/pricing.md', where: 'pending' }]);
   assert.deepEqual(g.adds, { scope: 'shop', name: 'Shop', connected: false });
   assert.match(g.empty, /^This computer is not connected to Shop's private repo yet/);
   const none = groupOf(F.gather({ ...facts, adds: { personal: true, spaces: false } }), 'workspace-shop');
   assert.equal(none.adds, undefined, 'without the workspace part, no buttons for a workspace');
+});
+
+test('with the workspace part there, its own list is the list: its titles, its sentence for a file left out, and its ids to remove', t => {
+  const { facts, main, data } = tree(t);
+  const at = (...p) => path.join(main, ...p);
+  const entries = [
+    { id: 'context/design.md', title: 'Design system', headings: ['Dark'], rel: 'context/design.md', file: at('context', 'design.md'), by: '', byName: '', byColor: '', mine: false, pending: false, note: '', size: 20, hash: 'a', skipped: '' },
+    { id: 'people/sam/workspace-context/restomo-know-how.md', title: 'Restomo know-how', file: at('people', 'sam', 'workspace-context', 'restomo-know-how.md'), by: 'sam', byName: 'Sam', byColor: '#8ccbff', mine: true, pending: false, note: '', skipped: '' },
+    { id: 'people/brady/workspace-context/secret.md', title: 'secret', file: at('people', 'brady', 'workspace-context', 'secret.md'), by: 'brady', byName: 'Brady', byColor: '#e3a6ff', mine: false, pending: false, note: '', size: 0,
+      skipped: 'Covort left people/brady/workspace-context/secret.md out of the Restomo context because line 2 looks like a key, a password or an email address.' },
+    { id: 'x', title: 'No file' }, null,
+  ];
+  const shopEntries = [{ id: 'pending/pricing.md', title: 'Pricing', file: path.join(data, 'context', 'pending', 'shop', 'pricing.md'), by: 'sam', byName: 'Sam', byColor: '#8ccbff', mine: true, pending: true,
+    note: 'Only on this computer until Shop\'s private repo is connected.', skipped: '' }];
+  const list = F.gather({ ...facts, workspaceFiles: { restomo: entries, shop: shopEntries } });
+  const g = groupOf(list, 'workspace-restomo');
+  assert.deepEqual(labels(g), ['Shared rules', 'Design system', 'Restomo know-how', 'secret', 'Workspace settings', 'Sam\'s notes']);
+  const by = Object.fromEntries(g.items.map(i => [i.label, i]));
+  assert.deepEqual([by['Design system'].say, by['Design system'].own], ['In the repo\'s context folder. Every Restomo orb reads it.', undefined]);
+  assert.deepEqual(by['Restomo know-how'].own, { scope: 'restomo', name: 'people/sam/workspace-context/restomo-know-how.md', where: 'repo' });
+  assert.deepEqual([by.secret.tag, by.secret.note, by.secret.own, by.secret.person], ['Left out', entries[2].skipped, undefined, { name: 'Brady', color: '#e3a6ff' }]);
+  assert.match(by.secret.say, /^Covort left people\/brady/);
+  const [pricing] = groupOf(list, 'workspace-shop').items;
+  assert.deepEqual([pricing.label, pricing.tag, pricing.own], ['Pricing', 'Added by Sam', { scope: 'shop', name: 'pending/pricing.md', where: 'pending' }]);
 });
 
 test('a workspace counts forty context files; the rest are left out as too many', t => {

@@ -12,8 +12,6 @@ const APP = path.join(__dirname, '..');
 const ROOT = path.join('D:', 'apps', 'aidinal');
 const template = name => fs.readFileSync(path.join(APP, name), 'utf8');
 const varsFor = owner => rulesFile.baseVars({ owner, root: ROOT });
-// The templates end with the two context values (CTX): parts/73-personal.js fills them, and every build gives both.
-const templateVars = owner => ({ WORKSPACE_CONTEXT: '', PERSONAL_CONTEXT: '', ...varsFor(owner) });
 
 test('fill puts in {{OWNER}}, {{HUBCTL}} and {{SHIP_RULE}}', () => {
   const out = rulesFile.fill('{{OWNER}} runs {{HUBCTL}} list. {{SHIP_RULE}}', varsFor('Sam'));
@@ -32,6 +30,18 @@ test('fill throws on a placeholder nothing fills, and on a value that is not tex
   assert.equal(rulesFile.fill('{{N}} and {{F}}', { N: 3, F: () => 'called' }), '3 and called');
 });
 
+test('the two context sections are empty until a value is given, and every other placeholder still must be filled', () => {
+  assert.deepEqual([...rulesFile.OPTIONAL], ['WORKSPACE_CONTEXT', 'PERSONAL_CONTEXT']);
+  assert.equal(rulesFile.fill('A{{WORKSPACE_CONTEXT}}B{{ PERSONAL_CONTEXT }}C', {}), 'ABC');
+  assert.equal(rulesFile.fill('A{{WORKSPACE_CONTEXT}}B{{PERSONAL_CONTEXT}}', { WORKSPACE_CONTEXT: '\n## W\n', PERSONAL_CONTEXT: () => '\n## P\n' }), 'A\n## W\nB\n## P\n');
+  assert.throws(() => rulesFile.fill('{{PERSONAL_CONTEXT}}{{OWNER}}', {}), /Nothing fills \{\{OWNER\}\} in/);
+  assert.throws(() => rulesFile.fill('{{PERSONAL_CONTEXT}}', { PERSONAL_CONTEXT: null }), /PERSONAL_CONTEXT/, 'a value given must still be text');
+  for (const name of ['style.md', 'hub.md']) {
+    const out = rulesFile.build({ template: template(name), vars: varsFor('Sam') });
+    assert.doesNotMatch(out, /\{\{|\}\}/, `${name} built with the base values only, as a start with no parts does`);
+  }
+});
+
 test('vars added through createVars, as ctx.rulesVars does, are filled', () => {
   const vars = rulesFile.createVars();
   vars.add('MODELS', () => 'fable, opus');
@@ -46,14 +56,14 @@ test('vars added through createVars, as ctx.rulesVars does, are filled', () => {
 
 test('style.md and hub.md built for Sam hold no Brady and no placeholder', () => {
   for (const name of ['style.md', 'hub.md']) {
-    const out = rulesFile.build({ template: template(name), vars: templateVars('Sam') });
+    const out = rulesFile.build({ template: template(name), vars: varsFor('Sam') });
     assert.doesNotMatch(out, /Brady/, name);
     assert.doesNotMatch(out, /\{\{|\}\}/, name);
     assert.match(out, /Sam/, name);
   }
-  const hub = rulesFile.build({ template: template('hub.md'), vars: templateVars('Sam') });
+  const hub = rulesFile.build({ template: template('hub.md'), vars: varsFor('Sam') });
   assert.match(hub, /`node "D:\/apps\/aidinal\/hubctl\.js" list`/);
-  const style = rulesFile.build({ template: template('style.md'), vars: templateVars('Sam') });
+  const style = rulesFile.build({ template: template('style.md'), vars: varsFor('Sam') });
   assert.match(style, /- Nothing reaches production without Sam's Yes on that specific change\. In the Restomo repos, land only with `npm run land`, and follow each repo's own CLAUDE\.md over anything else\./);
 });
 
@@ -64,7 +74,7 @@ test('the templates hold no user path', () => {
 test('the copy rule sentence is in both outputs', () => {
   assert.match(rulesFile.COPY_RULE, /^Write plain full sentences, with no em dashes, no exclamation marks and no emoji\.$/);
   for (const name of ['style.md', 'hub.md']) {
-    const out = rulesFile.build({ template: template(name), vars: templateVars('Brady') });
+    const out = rulesFile.build({ template: template(name), vars: varsFor('Brady') });
     assert.ok(out.includes(rulesFile.COPY_RULE), name);
   }
 });

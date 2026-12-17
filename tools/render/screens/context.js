@@ -95,7 +95,7 @@ function writeTree(dir) {
   const rules = put(path.join(gen, 'style.md'), '# Rules for every orb\nWrite plain full sentences.');
   const hubRules = put(path.join(gen, 'hub.md'), '# Rules for the main orb\nRun the others in plain English.');
   put(path.join(gen, 'style-restomo.md'), '# Rules for every orb\n\n## The Restomo workspace\n\nYou are working in Restomo.');
-  put(path.join(gen, 'digest-restomo.md'), '#### Restomo\n- Restomo know-how: Designs, Landing, Review. Land only with the land script.\nRead the whole Restomo context before work on Restomo.');
+  put(path.join(gen, 'digest-restomo.md'), '### Restomo\n- Restomo know-how: Designs, Landing, Review. Land only with the land script.\nRead the whole Restomo context before work on Restomo.');
   put(path.join(gen, 'context-restomo.md'), `## The Restomo workspace\n\n${KNOW_HOW}`);
   const main = path.join(data, 'workspaces', 'restomo', 'main');
   put(path.join(main, 'workspace.json'), JSON.stringify({ v: 1, id: 'restomo', name: 'Restomo', members: MEMBERS }));
@@ -120,8 +120,9 @@ function orbsOf(t) {
 
 // CTW's workspace part, as its contract names it, for the buttons: it keeps nothing.
 const workspaceStandIn = data => ({
-  spaces: () => ['restomo'], digest: () => ({ text: '' }), packFile: s => path.join(data, 'generated', `context-${s}.md`),
-  add: async () => ({ ok: true }), remove: async () => ({ ok: true }), folder: s => path.join(data, 'workspaces', s, 'main', 'people', 'sam', 'workspace-context'),
+  spaces: () => [{ id: 'restomo', name: 'Restomo', connected: true }, { id: 'shop', name: 'Shop', connected: false }], digest: () => ({ text: '', file: '', hash: '' }),
+  packFile: s => path.join(data, 'generated', `context-${s}.md`), add: async (s, e) => ({ ok: true, id: `people/sam/workspace-context/${s}`, title: e.title, pending: false }),
+  remove: async () => ({ ok: true }), folder: s => path.join(data, 'workspaces', s, 'main', 'people', 'sam', 'workspace-context'),
 });
 
 function contextCtx(t) {
