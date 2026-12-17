@@ -4,7 +4,8 @@
 // Workspace orbs get their ship gate, check commands and rules file from workspace.json and rules/shared.md, and
 // teammates' orbs reach their context while their beat is fresh. A teammate's suggestion becomes a Needs line that
 // types nothing until its owner says Yes, and only for the owner's own orb in that workspace. ctx.mail is what the
-// Suggest and Start mine screens use, and Settings gets a Workspace section. No git runs until the person connects a
+// Suggest and Start mine screens use, with ownWrite and mainCopy for the workspace context part (42), and the bus hears
+// workspace-main after each main sync and Connect. Settings gets a Workspace section. No git runs until the person connects a
 // workspace in Settings, and only to a repo whose main holds this workspace's workspace.json; in the self-check only a
 // temp bare repo named by AIDINAL_SYNC_TEST_REPO is ever used. Every write into a copy waits its turn behind the sync.
 const fs = require('fs');
@@ -31,6 +32,7 @@ const MARKER = 'connected.json';
 const HOOKS_DIR = '.no-hooks';                             // under workspaces/, kept empty: no workspace id has a dot
 const TEST_REPO = 'AIDINAL_SYNC_TEST_REPO';
 const WS_ID = /^[a-z0-9-]{1,40}$/;
+const CONTEXT_SLOT = /\{\{\s*WORKSPACE_CONTEXT\s*\}\}/;       // where style.md takes the workspace's section
 const ANSWER_BUTTONS = Object.freeze(['yes', 'no', 'reword', 'dismiss']);
 const SAY = Object.freeze({
   section: 'The private repo keeps a workspace in step: who is working on what, suggestions, the shared rules, notes and the ship gate.',
@@ -287,9 +289,27 @@ function readBack(state, sp) {
   }
 }
 
+// The person's own files the workspace context part keeps on this computer are kept out of the commit first. When that
+// fails, main waits for the next round, so nothing it would keep out is ever pushed.
+async function holdOut(state, sp) {
+  const wc = state.ctx.workspaceContext;
+  if (!isObj(wc) || typeof wc.beforeCommit !== 'function') return true;
+  const git = gitFor(state);
+  try {
+    await wc.beforeCommit(sp.id, args => git(args, { cwd: sp.main }));
+    return true;
+  } catch (e) {
+    reportOnce(state, `hold|${sp.id}|${why(e)}`, `Covort did not sync the notes and context of ${titleOf(state, sp.id)} this round, as it could not keep a file out of the private repo (${why(e)}).`);
+    return false;
+  }
+}
+
+// The bus hears workspace-main in the sync's turn, so a part reading the copy of main never meets git at work in it.
 async function syncMain(state, sp) {
+  if (!(await holdOut(state, sp))) return;
   const r = await sp.mainSync.cycle();
   put(state, sp.id, { mainAt: state.d.now(), mainDirty: r.ok ? false : sp.mainDirty, ws: readOwn(sp.main, sp.id) || sp.ws, wsRead: true });
+  if (r.ok) state.ctx.bus.emit('workspace-main', { space: sp.id });
 }
 
 // The copies of main and of the mailbox branch, main first. A copy of main made before whose files are not this
@@ -328,6 +348,7 @@ async function ensureCopies(state, sp, w, url) {
     const ws = await makeCopies(state, sp, w, url, gitFor(state));
     atomic.writeJsonAtomic(sp.marker, { v: 1, url, at: state.d.now() });
     put(state, sp.id, { ws, wsRead: true, why: '' });
+    state.ctx.bus.emit('workspace-main', { space: sp.id, connected: true });
     return true;
   } catch (e) {
     put(state, sp.id, { why: `${why(e)}.` });
@@ -427,6 +448,7 @@ async function connect(state, id) {
     if (sp.sync) sp.sync.reset();
     if (sp.mainSync) sp.mainSync.reset();
     put(state, id, { ws, wsRead: true, why: '', mainDirty: true });
+    state.ctx.bus.emit('workspace-main', { space: id, connected: true });
   });
   schedule(state, 0);
 }
@@ -462,16 +484,39 @@ function envFor(state, rec) {
   return { AIDINAL_SHIP_GATE: workspace.gateFor(ws, me(state)), AIDINAL_CHECKS: JSON.stringify(c.checks), AIDINAL_SHIP_SELF_CHECKING: JSON.stringify(c.selfChecking) };
 }
 
+// The workspace's section (parts/42-workspace-context.js) and the person's own context for this workspace (the
+// personal part), or null when the workspace part is not there or fails, so the shared rules are appended as before.
+// Each value is '' or starts and ends with a line break, as style.md's last line {{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}}
+// expects.
+function contextVars(state, space, rec) {
+  const wc = state.ctx.workspaceContext;
+  if (!isObj(wc) || typeof wc.section !== 'function') return null;
+  const personal = state.ctx.personal;
+  try {
+    const own = isObj(personal) && typeof personal.packFor === 'function' ? str(personal.packFor(space)) : '';
+    const section = str(wc.section(space, rec)).trim();
+    return { WORKSPACE_CONTEXT: section ? `\n${section}\n` : '', PERSONAL_CONTEXT: own };
+  } catch (e) {
+    report(state, `Covort could not give a ${titleOf(state, space)} orb its workspace context (${why(e)}).`);
+    return null;
+  }
+}
+
+// Every configured workspace's orbs get their own rules file, connected or not: one not connected asks before
+// anything ships. The section goes where style.md takes it, or at the end.
 function rulesFor(state, rec) {
   const space = orbSpace(state, rec);
-  const ws = space === 'personal' ? null : wsOf(state, space);
-  if (!ws) return '';
+  if (space === 'personal' || !wsConfig(state, space)) return '';
+  const ws = wsOf(state, space);
   const owner = myName(state);
-  const ship = workspace.shipRule({ gate: workspace.gateFor(ws, me(state)), owner, name: ws.name, ...workspace.checksFor(ws, projectNow(state)) });
-  const vars = { ...state.ctx.rulesVars.all(), ...rulesFile.baseVars({ owner, root: state.ctx.ROOT }), SHIP_RULE: ship };
+  const ship = workspace.shipRule({ gate: workspace.gateFor(ws, me(state)), owner, name: ws ? ws.name : titleOf(state, space), ...workspace.checksFor(ws, projectNow(state)) });
+  const context = contextVars(state, space, rec);
+  const vars = { ...state.ctx.rulesVars.all(), ...rulesFile.baseVars({ owner, root: state.ctx.ROOT }), SHIP_RULE: ship, ...(context || {}) };
   const template = fs.readFileSync(path.join(state.ctx.ROOT, 'style.md'), 'utf8');
-  const text = rulesFile.build({ template, vars, sharedRules: workspace.rules(spaceOf(state, space).main, rulesFile.SHARED_CAP) });
-  return rulesFile.write(state.ctx.dataDir, `style-${space}.md`, text);
+  const shared = !context && ws ? workspace.rules(spaceOf(state, space).main, rulesFile.SHARED_CAP) : '';
+  const text = rulesFile.build({ template, vars, sharedRules: shared });
+  const section = context && !CONTEXT_SLOT.test(template) ? context.WORKSPACE_CONTEXT.trim() : '';
+  return rulesFile.write(state.ctx.dataDir, `style-${space}.md`, section ? `${text}\n${section}\n` : text);
 }
 
 // Teammates' orbs for each workspace orb's context and overlap check, whatever Show says: Only mine changes only what
@@ -587,6 +632,28 @@ function writeNote(state, note, spaceGiven) {
   });
 }
 
+// A write into this person's own folder of a workspace's copy of main (people/<me>), in its turn behind any sync round,
+// marked to sync at once. fn(folder) runs in that turn and what it gives is given back; a workspace that is not
+// connected here, or whose main is not its own, gives {ok: false, notConnected: true}.
+function ownWrite(state, spaceGiven, fn) {
+  const space = str(spaceGiven);
+  if (typeof fn !== 'function') return Promise.resolve({ ok: false, why: 'A write into the workspace needs what to write.' });
+  if (!wsConfig(state, space) || !mailbox.PERSON.test(me(state)) || !wsOf(state, space)) return Promise.resolve({ ok: false, why: SAY.notConnected, notConnected: true });
+  return queuedWrite(state, () => {
+    const r = fn(path.join(spaceOf(state, space).main, 'people', me(state)));
+    put(state, space, { mainDirty: true });
+    return r;
+  });
+}
+
+// The copy of a workspace's main branch and its workspace.json, or null when it is not connected here or not its own.
+// Read it only in a workspace-main listener or an ownWrite, when no git runs in it.
+function mainCopy(state, spaceGiven) {
+  const space = str(spaceGiven);
+  const ws = wsConfig(state, space) ? wsOf(state, space) : null;
+  return ws ? { dir: spaceOf(state, space).main, workspace: ws, me: mailbox.PERSON.test(me(state)) ? me(state) : '' } : null;
+}
+
 function ackFor(state, id, answerWord, text, spaceGiven) {
   const space = str(spaceGiven) || spaceNow(state);
   if (space === 'personal' || !isConnected(state, space)) return Promise.resolve({ ok: false, why: SAY.notConnected });
@@ -665,7 +732,7 @@ function addSettings(state) {
 /**
  * Starts the workspace part: the sync timer, ctx.orbEnv and ctx.rulesFileFor for workspace orbs, a context source
  * with teammates' orbs, the suggestion buttons on ctx.needs, ctx.mail and the Workspace settings section. ctx.mail's
- * send, ack and note give a Promise of {ok, ...} or {ok: false, why}, kept when the write is done in its turn.
+ * send, ack, note and ownWrite give a Promise of {ok, ...} or {ok: false, why}, kept when the write is done in its turn.
  * @param {object} ctx the shell context
  * @param {{env?: Function, now?: Function, setTimeout?: Function, clearTimeout?: Function, tmpdir?: Function, makeGit?: Function}} [deps]
  *   stand-ins for tests: the environment, the clock, the timer, the temp folder and the git runner maker
@@ -682,6 +749,7 @@ function start(ctx, deps = {}) {
   ctx.mail = Object.freeze({
     peers: space => peersOf(state, space), send: msg => send(state, msg), ack: (id, a, text, space) => ackFor(state, id, a, text, space),
     note: (n, space) => writeNote(state, n, space), stuck: space => stuckOf(state, space), startFrom: (view, ownerName) => suggest.startFrom(view, ownerName),
+    ownWrite: (space, fn) => ownWrite(state, space, fn), mainCopy: space => mainCopy(state, space),
   });
   addSettings(state);
   ctx.bus.on('orb-open', rec => { if (isObj(rec)) state.orbSpaces.set(rec.key, spaceNow(state)); });

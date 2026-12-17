@@ -145,6 +145,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/config.js` | This computer's own settings, config.json, with a default and a check for every key. |
 | `lib/context-block.js` | The small capped block every orb is given about the other orbs and its main orb. |
 | `lib/context-files.js` | What every orb is told, found where it lives for Settings, Context: your own files, the folders orbs work in, each workspace's shared files and Covort's own. |
+| `lib/context-pack.js` | A workspace's context files found and checked (names, sizes, secrets, at most 40), and rendered as the whole pack, the capped section a workspace orb's rules end with, and the short digest. |
 | `lib/context-text.js` | The words and text of Settings, Context: keys hidden, long files in parts, when a file changed, and the settings in words. |
 | `lib/copy.js` | The copy rules for words a model wrote, applied where they are shown: no em dashes, no exclamation marks, no emoji. |
 | `lib/device-rows.js` | The Devices rows in settings: this computer, and each teammate's computer online or offline. |
@@ -251,6 +252,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/35-views.js` | The orb face: links that open in the browser, Plain or Terminal, and the satellite drops. |
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
+| `parts/42-workspace-context.js` | Workspace context: each workspace's know-how files, Add and Remove through the sync, pending files moved on Connect, the pack and digest kept current, and one notice per teammate change. |
 | `parts/45-memory.js` | The memory guard in the app: free memory read every 2 seconds, ctx.memory, held orb starts let go one by one, Let them run now, an orb's waiting line, Needs you and Settings > Preferences > Memory. |
 | `parts/60-phone.js` | The phone: its listener with the remote's routes, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/62-artifacts.js` | Pages orbs make on claude.ai reach Needs you: every orb's terminal, the main orb's and the answers on the board are watched for artifact links. |
@@ -324,7 +326,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/computer-seams.test.js` | Where computer use joins launch, main.js, the main orb, the Live part and the main orb's page. |
 | `test/computer-tools.test.js` | The computer tools' schemas, their arguments and their results. |
 | `test/context-overlap.test.js` | The context block, and who else touches what an orb changes. |
+| `test/context-block.test.js` | The line that tells a running orb its workspace's context changed, kept under the block's cap. |
 | `test/context-files.test.js` | What every orb is told, found on a made-up computer in a temp folder. |
+| `test/context-pack.test.js` | Context files found, checked and rendered as the pack, the section cut at a file or heading boundary, and the digest. |
 | `test/context-page.test.js` | Settings, Context drawn from data, its clicks, and its place in the settings page. |
 | `test/context-part.test.js` | The context doors: open only to the settings page, keys hidden, nothing logged, nothing opened in the self-check. |
 | `test/context-text.test.js` | Keys hidden from a line, long files in parts, times and sizes in words, and the settings in words. |
@@ -500,6 +504,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/water.test.js` | The water drop on its own. |
 | `test/word-feed.test.js` | The word feed. |
 | `test/workspace-notes.test.js` | The workspace file and saved notes. |
+| `test/workspace-context-part.test.js` | The workspace context part with the sync part on temp bare repos: the section, Add, Remove, Connect, teammate notices and secrets. |
 | `test/fixtures/` | What the tests read: made-up hook inputs, settings, repos, status files and stand-ins, in a folder for each test or topic. |
 | `test-support/` | Stand-ins the tests share. |
 | `test-support/fake-ctx.js` | A stand-in for the shell's ctx, to test a part under plain Node. |
