@@ -170,7 +170,9 @@ test('in a page: a message from the main orb\'s sheet before Claude Code started
   b.tell('main', 'Check the tax table.');
   await flushAll(b);
   const sent = b.fetches.find(c => c.url === '/api/phone/say');
-  assert.deepEqual(JSON.parse(sent.init.body), { text: 'Check the tax table.', to: 'main' });
+  const { id, ...body } = JSON.parse(sent.init.body);
+  assert.deepEqual(body, { text: 'Check the tax table.', to: 'main' });
+  assert.match(id, /^[A-Za-z0-9_-]{8,64}$/, 'with the id the computer types it once by');
   sent.answer(200, { ok: true, id: 3, queued: true });
   await flushAll(b);
   assert.deepEqual(b.p.ui.tell, { orb: 'main', busy: false, error: '', said: 'Goes in as soon as the main orb has started.' });

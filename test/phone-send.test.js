@@ -33,8 +33,10 @@ test('a slash command and a shell command are told apart; words with a slash or 
 });
 
 test('a pending line is made, marked, dropped and capped without changing the list it came from', () => {
-  const one = sheetPage.pendingLine({ id: 'p1', key: 'o1', text: '  /compact  ', box: 'tell', seen: ['y1', 7, 'y2'] });
-  assert.deepEqual(one, { id: 'p1', key: 'o1', text: '/compact', box: 'tell', slash: true, seen: ['y1', 'y2'], state: 'sending' });
+  const cid = '3f2b8c1e-9a4d-4e7b-8f10-2c6d5e4a1b90';
+  const one = sheetPage.pendingLine({ id: 'p1', key: 'o1', text: '  /compact  ', box: 'tell', seen: ['y1', 7, 'y2'], cid });
+  assert.deepEqual(one, { id: 'p1', key: 'o1', text: '/compact', box: 'tell', slash: true, seen: ['y1', 'y2'], cid, state: 'sending' });
+  for (const bad of ['short', '../../x', 'x'.repeat(65), 7]) assert.equal(sheetPage.pendingLine({ id: 'p1', text: 'Go.', cid: bad }).cid, '', String(bad));
   const held = deepFreeze([one]);
   const two = sheetPage.addPending(held, line({ id: 'p2' }));
   assert.deepEqual(two.map(l => l.id), ['p1', 'p2']);
@@ -154,6 +156,10 @@ async function online(b, state = madeUpState()) {
 }
 
 const says = b => b.fetches.filter(c => c.url === '/api/phone/say');
+// A say post's fields without its id, which must be a short safe token (the computer types a repeat id once).
+const TOKEN = /^[A-Za-z0-9_-]{8,64}$/;
+const idOf = call => JSON.parse(call.init.body).id;
+const bodyOf = call => { const { id, ...rest } = JSON.parse(call.init.body); assert.match(id, TOKEN); return rest; };
 
 test('in a page: the line shows before the computer answers, the box clears, the mark goes once taken, and the feed\'s item replaces it with no duplicate', async () => {
   const { b } = sendKit();
@@ -165,7 +171,7 @@ test('in a page: the line shows before the computer answers, the box clears, the
   await flushAll(b);
   const sent = says(b);
   assert.equal(sent.length, 1);
-  assert.deepEqual(JSON.parse(sent[0].init.body), { text: 'Check the tax table.' });
+  assert.deepEqual(bodyOf(sent[0]), { text: 'Check the tax table.' });
   sent[0].answer(200, { ok: true, id: 7, queued: false });
   await flushAll(b);
   assert.match(b.parts.chat.innerHTML, /<p class="fd-you fd-pending" data-pending="p1">/, 'taken: the mark goes');
@@ -195,7 +201,8 @@ test('in a page: a post that fails keeps the words with Not sent, and a tap send
   await flushAll(b);
   const again = says(b).filter(c => !c.settled);
   assert.equal(again.length, 1);
-  assert.deepEqual(JSON.parse(again[0].init.body), { text: 'Check the tax table.' });
+  assert.deepEqual(bodyOf(again[0]), { text: 'Check the tax table.' });
+  assert.equal(idOf(again[0]), idOf(says(b)[0]), 'Try again sends the id it went with, so the computer types it once');
   again[0].answer(200, { ok: true, id: 8, queued: false });
   await flushAll(b);
   assert.deepEqual(b.p.ui.pending.map(l => l.state), ['sent']);
@@ -217,7 +224,8 @@ test('in a page: the computer unreachable fails the line, which stays; two quick
   b.advance(phoneView.FETCH_LIMIT_MS);
   await flushAll(b);
   assert.equal(says(b).length, 2, 'the first gave up at the page\'s limit; then the second went');
-  assert.deepEqual(JSON.parse(says(b)[1].init.body), { text: 'Second.' });
+  assert.deepEqual(bodyOf(says(b)[1]), { text: 'Second.' });
+  assert.notEqual(idOf(says(b)[1]), idOf(says(b)[0]), 'each message has its own id');
   says(b)[1].answer(200, { ok: true, id: 9, queued: false });
   await flushAll(b);
   assert.deepEqual(b.p.ui.pending.map(l => [l.text, l.state]), [['First.', 'failed'], ['Second.', 'sent']]);
@@ -263,7 +271,7 @@ test('in a page: a slash command from the home runs, its line goes, and the home
   b.say('/compact');
   assert.match(b.parts.chat.innerHTML, /fd-pending is-sending[^>]*>.*\/compact/);
   await flushAll(b);
-  assert.deepEqual(JSON.parse(says(b)[0].init.body), { text: '/compact' });
+  assert.deepEqual(bodyOf(says(b)[0]), { text: '/compact' });
   says(b)[0].answer(200, { ok: true, id: 10, queued: false });
   await flushAll(b);
   assert.deepEqual(b.p.ui.pending, [], 'its answer is in the terminal, so Plain keeps no line for it');
@@ -279,7 +287,7 @@ test('in a page: a slash command from your own orb\'s sheet switches that sheet 
   await flushAll(b);
   b.tell('o1', '/model');
   await flushAll(b);
-  assert.deepEqual(JSON.parse(says(b)[0].init.body), { text: '/model', to: 'o1' });
+  assert.deepEqual(bodyOf(says(b)[0]), { text: '/model', to: 'o1' });
   says(b)[0].answer(500, { error: 'That did not work on the computer. Try again in a moment.' });
   await flushAll(b);
   assert.deepEqual([b.p.ui.sheet.tab, b.p.ui.pending.map(l => l.state)], ['plain', ['failed']]);

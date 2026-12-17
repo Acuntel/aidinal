@@ -336,7 +336,7 @@ test('a message sent from the page leaves the box empty, so a second tap cannot 
   page.say('Is the import done?');
   await page.flush();
   const [sent] = page.pending('/api/phone/say');
-  assert.deepEqual(JSON.parse(sent.init.body), { text: 'Is the import done?' });
+  assert.deepEqual({ ...JSON.parse(sent.init.body), id: '' }, { text: 'Is the import done?', id: '' });
   sent.answer(200, { ok: true, id: 7, queued: false });
   await page.flush();
   const box = page.parts.composer.querySelector('#say-text');

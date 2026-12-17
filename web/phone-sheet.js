@@ -55,6 +55,7 @@
   const MATCH_MIN = 24;             // a feed's line cut short matches what was sent by its start, from this many characters
   const SENT_KEEP_MS = 2 * 60 * 1000;   // a line the computer took shows this long at most while its real line has not come
   const SHELL_LINE = /^\s*!/, SLASH_LINE = /^\s*\//;
+  const CID = /^[A-Za-z0-9_-]{8,64}$/;   // a message's id, as the say route takes it (lib/phone-server.js SAY_ID)
   const SEND_ICON = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -136,16 +137,17 @@
   const commandOf = text => (SHELL_LINE.test(str(text)) ? 'shell' : SLASH_LINE.test(str(text)) ? 'slash' : '');
 
   /**
-   * A message's line, the moment it is sent: its words, the orb it goes to, the box it came from and the ids of the
-   * "you" lines its Plain showed then, so an older line with the same words is never taken for it.
-   * @param {{id: string, key: string, text: string, box: 'say'|'tell', seen?: string[]}} o
-   * @returns {{id: string, key: string, text: string, box: string, slash: boolean, seen: string[], state: 'sending'}}
+   * A message's line, the moment it is sent: its words, the orb it goes to, the box it came from, the ids of the "you"
+   * lines its Plain showed then, so an older line with the same words is never taken for it, and the id it goes to the
+   * computer with (cid, a short safe token or ''), the same on Try again, so the computer types it once.
+   * @param {{id: string, key: string, text: string, box: 'say'|'tell', seen?: string[], cid?: string}} o
+   * @returns {{id: string, key: string, text: string, box: string, slash: boolean, seen: string[], cid: string, state: 'sending'}}
    */
   function pendingLine(o) {
     const x = isObj(o) ? o : {};
     const text = str(x.text).trim();
     return { id: str(x.id), key: str(x.key), text, box: x.box === 'tell' ? 'tell' : 'say', slash: commandOf(text) === 'slash',
-      seen: list(x.seen).filter(id => typeof id === 'string'), state: 'sending' };
+      seen: list(x.seen).filter(id => typeof id === 'string'), cid: CID.test(str(x.cid)) ? x.cid : '', state: 'sending' };
   }
   const isPending = l => isObj(l) && str(l.id) !== '' && str(l.text) !== '' && PENDING_STATES.includes(l.state);
 

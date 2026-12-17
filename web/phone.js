@@ -485,13 +485,24 @@
     if (!text) return Promise.resolve();
     if (sheetPage.commandOf(text) === 'shell') { setUi(p, toldPatch({ key, box }, { error: SHEET.shell })); return Promise.resolve(); }
     p.pendingSeq += 1;
-    const line = sheetPage.pendingLine({ id: `p${p.pendingSeq}`, key, text, box, seen: sheetPage.youIdsOf(p.ui.state, p.ui, key) });
+    const line = sheetPage.pendingLine({ id: `p${p.pendingSeq}`, key, text, box, seen: sheetPage.youIdsOf(p.ui.state, p.ui, key), cid: messageId(p.win) });
     [input, boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet)].forEach(el => { if (el) el.value = ''; });
     setUi(p, { pending: sheetPage.addPending(p.ui.pending, line), ...toldPatch(line, {}) });
     return inTurn(p, () => deliver(p, line));
   }
 
-  // A failed line tapped: the same words go again, from the same box, to the same orb.
+  // A message's own id (crypto.randomUUID where the page has it), sent with it and again on Try again, so a message the
+  // computer took just as the phone gave up waiting is typed once (lib/phone-server.js createSayMemory).
+  const MESSAGE_ID_BYTES = 16;
+  function messageId(win) {
+    const c = isObj(win) ? win.crypto : null;
+    if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+    const bytes = c && typeof c.getRandomValues === 'function' ? c.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES))
+      : Array.from({ length: MESSAGE_ID_BYTES }, () => Math.floor(Math.random() * 256));
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // A failed line tapped: the same words go again, from the same box, to the same orb, with the same id.
   function resend(p, id) {
     const line = list(p.ui.pending).find(l => l.id === id && l.state === 'failed');
     if (!line) return;
@@ -518,7 +529,7 @@
   // One line to the computer. Taken: its mark goes, or for a slash command its line goes and its orb's Terminal shows.
   // Not taken: the line stays with its words and Not sent, and the computer's reason, when it gave one, is said.
   async function deliver(p, line) {
-    const got = await post(p.win, '/api/phone/say', line.box === 'say' ? { text: line.text } : { text: line.text, to: line.key });
+    const got = await post(p.win, '/api/phone/say', { text: line.text, ...(line.box === 'say' ? {} : { to: line.key }), ...(line.cid ? { id: line.cid } : {}) });
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
     if (!ok) {
       const error = isObj(got.json) && str(got.json.error) ? got.json.error : '';
