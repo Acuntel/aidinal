@@ -45,7 +45,7 @@ test('the guard comes first: Bash, PowerShell, Monitor and the MCP tools, timeou
 
 // Every step hook, as formats.md lists them: event, matcher, step word, async or not, timeout.
 const STEPS = [
-  ['PreToolUse', '*', 'pre', true, 10], ['PreToolUse', 'Bash|PowerShell', 'precheck', false, 60],
+  ['PreToolUse', '*', 'pre', true, 10], ['PreToolUse', 'Bash|PowerShell|Agent|Task|Workflow', 'precheck', false, 660],
   ['PostToolUse', '*', 'post', true, 60], ['PostToolUseFailure', undefined, 'fail', true, 10],
   ['StopFailure', undefined, 'stopfail', true, 10], ['Notification', undefined, 'notify', true, 10], ['SessionStart', undefined, 'session', false, 10],
   ['SubagentStart', undefined, 'substart', true, 10], ['SubagentStop', undefined, 'substop', true, 10], ['TaskCreated', undefined, 'task', true, 10],
@@ -61,7 +61,8 @@ test('hook.js runs with Node on every step: the step hooks async, prompt, stop, 
     assert.equal(group.hooks.length, 1);
     const h = group.hooks[0];
     assert.equal(h.command, TOOLS.node);
-    assert.deepEqual(h.args, [path.join(ROOT_A, 'hook.js'), word]);
+    assert.deepEqual(h.args.slice(0, 2), [path.join(ROOT_A, 'hook.js'), word]);
+    assert.deepEqual(h.args.slice(2), word === 'precheck' ? ['gate=600'] : [], `${event} ${word} args`);
     assert.equal(h.timeout, timeout, `${event} ${word}`);
     assert.equal(h.async === true, async, `${event} ${word} async`);
     assert.equal(h.onFailure, undefined, `${event} ${word} never blocks`);
@@ -74,12 +75,30 @@ test('prewrite is sync, gets the guard\'s PowerShell, timeout 900 and onFailure 
   assert.ok(group);
   assert.equal(group.onFailure, undefined);
   assert.deepEqual(group.hooks, [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'prewrite', TOOLS.powershell], timeout: 900, onFailure: 'block' }]);
-  assert.deepEqual(pre.map(g => g.matcher), [GUARD_MATCHER, '*', 'Write|Edit|MultiEdit|NotebookEdit', 'Bash|PowerShell']);
+  assert.deepEqual(pre.map(g => g.matcher), [GUARD_MATCHER, '*', 'Write|Edit|MultiEdit|NotebookEdit', 'Bash|PowerShell|Agent|Task|Workflow']);
 });
 
-test("the precheck takes a check's snapshot before it runs: sync, timeout 60, and it never blocks (no onFailure)", () => {
-  const group = built().hooks.PreToolUse.find(g => g.matcher === 'Bash|PowerShell');
-  assert.deepEqual(group, { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'precheck'], timeout: 60 }] });
+const precheckOf = settings => settings.hooks.PreToolUse.find(g => g.hooks.some(h => h.args[1] === 'precheck'));
+
+test("the precheck holds new work while memory is low, then takes a check's snapshot: sync, timeout the longest wait plus 60 s, never blocks", () => {
+  assert.deepEqual(precheckOf(built()), { matcher: 'Bash|PowerShell|Agent|Task|Workflow',
+    hooks: [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'precheck', 'gate=600'], timeout: 660 }] });
+  const three = configLib.set(config, 'memory.maxWaitMin', 3);
+  assert.deepEqual(precheckOf(built(ROOT_A, three)).hooks[0].args.slice(2), ['gate=180']);
+  assert.equal(precheckOf(built(ROOT_A, three)).hooks[0].timeout, 240);
+});
+
+test('with memory.hold off the precheck only takes the check snapshot: Bash and PowerShell, timeout 60, no gate word', () => {
+  const off = configLib.set(config, 'memory.hold', false);
+  assert.deepEqual(precheckOf(built(ROOT_A, off)), { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: TOOLS.node, args: [path.join(ROOT_A, 'hook.js'), 'precheck'], timeout: 60 }] });
+});
+
+test('a memory.heavy list of its own reaches the precheck as one word the gate reads back; the default list adds none', () => {
+  const own = configLib.set(config, 'memory.heavy', ['^make\\b', 'rw\\s+"?npm']);
+  const args = precheckOf(built(ROOT_A, own)).hooks[0].args;
+  assert.equal(args.length, 4);
+  assert.deepEqual(require('../lib/hook-ram').gateOptions(args.slice(2)).heavy.map(String), ['/^make\\b/i', '/rw\\s+"?npm/i']);
+  assert.deepEqual(hookSettings.check(built(ROOT_A, own), { existsSync: () => true }), [], 'the gate words are not files to look for');
 });
 
 test('P01\'s Notification and PostToolUse entries are replaced, never doubled, and no hook runs twice', () => {
