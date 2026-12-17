@@ -349,12 +349,14 @@ module.exports = function startHub(S) {
 
   // ---------- the hands: what hubctl.js asks for ----------
   // Words for an orb are typed, with Enter, once its Claude Code has started its session (ctx.typeWhenReady), never
-  // after a guessed wait. An orb whose Claude Code could not start is given nothing, and the answer says why.
+  // after a guessed wait. An orb whose Claude Code could not start is given nothing, and the answer says why. A start may
+  // wait for free memory (r.held, CTX decision 11): its words wait with it.
   const ensureStarted = r => {
-    if (r.term) return '';
-    const refused = S.startTerm(r, TERM_COLS, TERM_ROWS);
-    return r.term ? '' : (typeof refused === 'string' ? refused : '');
+    if (r.term || r.held) return '';
+    const refused = S.startTerm(r, TERM_COLS, TERM_ROWS, { mayHold: true });
+    return r.term || r.held ? '' : (typeof refused === 'string' ? refused : '');
   };
+  const heldSay = (r, job) => `Started ${r.boardName}. It waits for free memory${job ? ', then takes the job' : ''}.`;
   const notStarted = (r, refused, words) => ({ error: `${r.boardName} could not start Claude Code${words ? ', so nothing was sent' : ''}.${refused ? ' ' + refused : ''}` });
   // Words typed into an orb go as one message: every run of spaces, tabs and line breaks becomes one space, so a tab
   // never arrives as the Tab key; a character that would act as a key is refused, and so are words that start with !
@@ -384,9 +386,9 @@ module.exports = function startHub(S) {
     const moved = account ? onAccount(r, account) : '';
     if (moved) return { error: moved };
     const no = ensureStarted(r);
-    if (!r.term) return notStarted(r, no, words.text);
+    if (!r.term && !r.held) return notStarted(r, no, words.text);
     if (words.text) S.typeWhenReady(r, words.text, { enter: true });
-    return { say: `Started ${r.boardName}${words.text ? ' and gave it the job.' : '.'}`, ...(str(r.orbId) ? { orb: r.orbId } : {}) };
+    return { say: r.held ? heldSay(r, words.text) : `Started ${r.boardName}${words.text ? ' and gave it the job.' : '.'}`, ...(str(r.orbId) ? { orb: r.orbId } : {}) };
   }
   // A new orb goes on the account a person picked on a paired device (ctx.hub.open; hubctl.js never names one, RM S1),
   // by the accounts part's own switch, before it starts. A first start keeps the small orb for Needs you, else it closes.
@@ -402,9 +404,9 @@ module.exports = function startHub(S) {
     if (!r) return noOrb(name);
     if (words.error || !words.text) return { error: words.error || 'Say what to tell it.' };
     const refused = ensureStarted(r);
-    if (!r.term) return notStarted(r, refused, words.text);
+    if (!r.term && !r.held) return notStarted(r, refused, words.text);
     S.typeWhenReady(r, words.text, { enter: true });
-    return { say: `Sent to ${r.boardName}.` };
+    return { say: r.held ? heldSay(r, true) : `Sent to ${r.boardName}.` };
   }
   // The main orb's own words follow the copy rules on the page and the phone, as its chat does.
   function need(name, text) {

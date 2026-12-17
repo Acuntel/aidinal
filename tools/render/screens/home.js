@@ -15,6 +15,11 @@
 //   home-key-needs.png the same with two lines in Needs you: the line still shows, beside the count
 //   home-working.png at 760 by 520 with nothing in Needs you while the main orb works: its card says so, beside its drop
 //   main-orb.png     the main orb's window: named Main orb, with its Home button and its edge in the same orange
+//   home-memory.png, home-memory-small.png  while memory is low (CTX decision 12): the top says why new work waits,
+//                    "3 waiting." and Let them run now, in place of the memory reading; on one line at 1180, on its own
+//                    row under the mark at 760. Let them run now calls home.letRun once.
+//   phone-home-memory.png  the phone's home at 390 by 844 while memory is low on the computer: the main orb's card opens
+//                    with the same line and count, read-only (no Let them run now: a paired device never loosens a gate)
 // Every home view fails if the lead column runs into the entries, if a sub row is cut with no fade, or if fewer than
 // two sub orbs show in full while two or more run. The main orb is orange (Sam, 2026-12-12): the home's round preview
 // keeps its drop with an orange ring a little thicker than the 1.5 px steel ring it had, its own window's edge is the
@@ -23,6 +28,9 @@
 // so the page draws what the shell would give it, and records every door it calls. Nothing is started or shown.
 const path = require('path');
 const home = require('../../../lib/home');
+const memoryWatch = require('../../../lib/memory-watch');
+const fs = require('fs');
+const { phoneState } = require('../../../lib/phone-state');
 const modelPick = require('../../../lib/model-pick');
 const CFG = require('../../../models.json');
 
@@ -54,6 +62,8 @@ const KEY = Object.freeze({ ...BUSY, main: { needsCount: 0, busy: true, open: tr
 // A key wait stops its work, so its line shows beside the count of lines in Needs you too.
 const KEY_NEEDS = Object.freeze({ ...BUSY, main: { needsCount: 2, busy: true, open: true, waiting: 'keys', running: true } });
 const WORKING = Object.freeze({ ...BUSY, main: { needsCount: 0, busy: true, open: true, waiting: '', running: true } });
+// Memory is low on a 32 GB computer: 3.1 GB free, 4 GB kept, two agents and a held orb waiting.
+const LOW = Object.freeze({ ...BUSY, memory: memoryWatch.homeLine({ freeMb: 3.1 * 1024, totalMb: 31.7 * 1024, keepFreeMb: 4096, holding: true, waiting: 3 }) });
 // What each view is: its file, size and state. press: every door is pressed once and focus is checked over a refresh.
 const VIEWS = Object.freeze([
   { file: 'home.png', width: 1180, height: 720, facts: BUSY, press: true },
@@ -65,6 +75,8 @@ const VIEWS = Object.freeze([
   { file: 'home-key.png', width: 1180, height: 720, facts: KEY },
   { file: 'home-key-needs.png', width: 1180, height: 720, facts: KEY_NEEDS },
   { file: 'home-working.png', width: 760, height: 520, facts: WORKING },
+  { file: 'home-memory.png', width: 1180, height: 720, facts: LOW, letRun: true },
+  { file: 'home-memory-small.png', width: 760, height: 520, facts: LOW },
 ]);
 const ORANGE = Object.freeze([255, 138, 31]);
 const FADES = Object.freeze({ list: '.sub-list', lead: '.lead' });
@@ -144,6 +156,13 @@ function looked(fades) {
     newOrb: document.querySelector('#newHead').textContent, models: document.querySelectorAll('.orb').length, scroll: document.querySelector('.home').scrollHeight,
     cut: window.__cuts(fades), rim: window.__rim('#mainOrb'), subRim: document.querySelector('.sub .drop') ? window.__rim('.sub .drop') : null,
     subColors: [...document.querySelectorAll('.sub')].map(b => (window.__state.subs || []).find(s => s.key === b.dataset.key)).filter(Boolean).map(s => s.color),
+    low: (() => {
+      const el = document.querySelector('#low'), say = document.querySelector('.low-say'), shown = !el.hidden && el.getBoundingClientRect().height > 0;
+      const r = e => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
+      return { shown, text: say.textContent.replace(/\s+/g, ' ').trim(), button: document.querySelector('#lowGo').textContent, box: r(el), mark: r(document.querySelector('.mark')),
+        gear: r(document.querySelector('#settings')), lines: Math.round(say.getBoundingClientRect().height / parseFloat(getComputedStyle(say).lineHeight)),
+        memShown: getComputedStyle(document.querySelector('#mem')).display !== 'none', nums: [...say.querySelectorAll('.num')].map(n => getComputedStyle(n).fontFamily) };
+    })(),
   };
 }
 const measure = page => page.js(`window.__cuts = ${cuts.toString()}; window.__rim = ${rimOf.toString()}; (${looked.toString()})(${JSON.stringify(FADES)})`);
@@ -201,6 +220,20 @@ function judgeCard(kit, file, seen, main) {
   if (card.glow === 'working' && !lit) kit.fail(`${file}: the main orb works and does not glow mint (${seen.ring.join(',')}).`);
   if (card.waiting && a > 12) kit.fail(`${file}: the main orb waits for a key and still glows (${seen.ring.join(',')}).`);
 }
+// The top while memory is low: the sentence and count whole, Let them run now, numbers in Consolas, the memory reading
+// gone, inside the window, clear of the mark and of Settings, and on one line when the window is wide.
+function judgeLow(kit, file, low, memory, width) {
+  if (!memory) { if (low.shown) kit.fail(`${file} shows the low memory line with memory to spare.`); return; }
+  const want = `${memory.say} ${memory.waiting}`.trim();
+  if (!low.shown || low.text !== want) kit.fail(`${file}: the low memory line says ${JSON.stringify(low.text)}, not ${JSON.stringify(want)}.`);
+  if (low.button !== memory.button) kit.fail(`${file}: the low memory line has no ${memory.button} button (${JSON.stringify(low.button)}).`);
+  if (low.memShown) kit.fail(`${file} shows the memory reading beside the low memory line.`);
+  if (low.nums.length < 3 || low.nums.some(f => !/Consolas/.test(f))) kit.fail(`${file}: the sizes in the low memory line are not all in Consolas (${low.nums.join(', ')}).`);
+  const [l, t, r, b] = low.box, meets = o => l < o[2] && o[0] < r && t < o[3] && o[1] < b;
+  if (l < 0 || r > width) kit.fail(`${file}: the low memory line runs out of the window (${low.box}).`);
+  if (meets(low.mark) || meets(low.gear)) kit.fail(`${file}: the low memory line runs into the mark or Settings.`);
+  if (width > 1100 && low.lines > 1) kit.fail(`${file}: the low memory line takes ${low.lines} lines at ${width} px.`);
+}
 const READY = "document.querySelectorAll('.orb canvas').length > 0 && document.querySelector('#mainWater').width > 0 && window.__doors.some(d => d[0] === 'home.state')";
 
 function judge(kit, file, seen, { width, height, facts }) {
@@ -222,6 +255,16 @@ function judge(kit, file, seen, { width, height, facts }) {
   if (seen.newOrb !== 'Start a new orb' || seen.models !== CFG.models.length) kit.fail(`${file} does not offer every model under Start a new orb.`);
   if (seen.count !== String(facts.main.needsCount) || seen.subs.length !== (facts.orbs || []).length) kit.fail(`${file} shows ${seen.count} in Needs you and ${seen.subs.length} sub orbs.`);
   if (width > 900 && seen.scroll > height) kit.fail(`${file} needs a scroll at ${width} by ${height}.`);
+  judgeLow(kit, file, seen.low, facts.memory || null, width);
+}
+
+// Let them run now, pressed once: it calls home.letRun.
+async function letRun(kit, page) {
+  await page.js("document.querySelector('#lowGo').click(); true");
+  await page.until("window.__doors.some(d => d[0] === 'home.letRun')");
+  const n = await page.js("window.__doors.filter(d => d[0] === 'home.letRun').length");
+  if (n !== 1) kit.fail(`Let them run now called home.letRun ${n} times.`);
+  return n;
 }
 
 // Runs in the page: a press and a let-go on one model's drop, as a click is, through in-page pointer events.
@@ -282,7 +325,7 @@ async function shootHome(kit, spec, models) {
   const seen = await measure(page);
   const shot = await page.shot(spec.file);
   const focus = spec.press ? await keepsFocus(kit, page, facts) : null;
-  const pressed = spec.press ? await press(kit, page) : null;
+  const pressed = spec.press ? await press(kit, page) : spec.letRun ? await letRun(kit, page) : null;
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   page.close();
   judge(kit, spec.file, seen, { width: spec.width, height: spec.height, facts });
@@ -310,13 +353,71 @@ async function shootMain(kit) {
   return { file: path.basename(shot.file), ...seen, homeShow: called };
 }
 
+// ---------- the phone's home while memory is low ----------
+
+const PHONE = Object.freeze({ width: 390, height: 844 });
+const ROOT = path.join(__dirname, '..', '..', '..');
+const PHONE_LOW = Object.freeze({ freeMb: 3.1 * 1024, totalMb: 31.7 * 1024, keepFreeMb: 4096, holding: true, waiting: 3 });
+const MINUTE = 60 * 1000;
+
+// A made-up phone state, as lib/phone-server.js gathers it, with the memory line lib/phone-state.js memoryOf reads.
+function phoneMemoryState(now) {
+  const memory = { now: () => PHONE_LOW };
+  return phoneState({
+    now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }], space: 'restomo', view: 'everyone',
+    models: CFG.models, colors: {}, peers: [], mockable: new Set(), lines: [], memory: require('../../../lib/phone-state').memoryOf({ memory }),
+    own: [{ id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, color: PALETTE[0], number: 1, workspace: 'restomo', state: 'working', at: now - MINUTE },
+      { id: 'o2', name: 'Fable 2', model: { id: 'fable', name: 'Fable' }, color: PALETTE[1], number: 2, workspace: 'restomo', state: 'idle', at: now - MINUTE }],
+    hub: { busy: false, chat: [{ id: 1, who: 'person', text: 'Start a Sonnet orb for the owner report.', at: now - 5 * MINUTE, queued: false },
+      { id: 2, who: 'main', text: 'Started Sonnet 1. It waits for free memory, then takes the job.', at: now - 5 * MINUTE + 3000, queued: false }] },
+  });
+}
+
+function phoneRoutes(kit) {
+  const file = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
+  kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
+  kit.route('GET /api/phone/events', () => ({ sse: true }));
+  kit.route('GET /api/phone/state', () => phoneMemoryState(Date.now()));
+  kit.route('GET /api/phone/orb/main/feed', () => ({ v: 1, orb: 'main', earlier: [], items: [{ id: 'y1', t: 1, k: 'you', text: 'Start a Sonnet orb for the owner report.' },
+    { id: 'e1', t: 2, k: 'end', dot: 'ok', text: 'Started Sonnet 1. It waits for free memory, then takes the job.', meta: '' }] }));
+}
+
+// Runs in the phone page: the memory line's words, where it sits, its sizes' font, any button in it, and overflow.
+function readPhone() {
+  const line = document.querySelector('.main-mem'), r = line ? line.getBoundingClientRect() : null, open = document.querySelector('.main-open');
+  return { shown: Boolean(r && r.height > 0), text: line ? line.textContent.replace(/\s+/g, ' ').trim() : '', role: line ? line.getAttribute('role') : '',
+    buttons: line ? line.querySelectorAll('button').length : -1, nums: line ? [...line.querySelectorAll('.num')].map(n => getComputedStyle(n).fontFamily) : [],
+    above: Boolean(r && open && r.bottom <= open.getBoundingClientRect().top + 1), inside: Boolean(r && r.left >= 0 && r.right <= innerWidth),
+    overflow: document.documentElement.scrollWidth > innerWidth, color: line ? getComputedStyle(line).color : '' };
+}
+
+async function shootPhone(kit) {
+  phoneRoutes(kit);
+  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
+  await page.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('.main-mem')");
+  await page.wait(SETTLE_MS);
+  const seen = await page.js('(' + readPhone.toString() + ')()');
+  const shot = await page.shot('phone-home-memory.png');
+  const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker|404/i.test(l.message)).map(l => l.message);
+  page.close();
+  const want = `${memoryWatch.homeLine(PHONE_LOW).say} ${memoryWatch.homeLine(PHONE_LOW).waiting}`;
+  if (!seen.shown || seen.text !== want) kit.fail(`phone-home-memory.png says ${JSON.stringify(seen.text)}, not ${JSON.stringify(want)}.`);
+  if (seen.role !== 'status' || seen.buttons !== 0) kit.fail(`phone-home-memory.png: the memory line is not a read-only status (${seen.role}, ${seen.buttons} buttons).`);
+  if (seen.nums.length !== 4 || seen.nums.some(f => !/Consolas/.test(f))) kit.fail(`phone-home-memory.png: its sizes and count are not in Consolas (${seen.nums.join(', ')}).`);
+  if (!seen.above || !seen.inside || seen.overflow) kit.fail(`phone-home-memory.png: the memory line is not whole at the top of the main orb's card.`);
+  if (errors.length) kit.fail(`phone-home-memory.png logged errors: ${errors.join(' ')}`);
+  return { file: path.basename(shot.file), ...seen };
+}
+
 module.exports = async function homeScreen(kit) {
   const { state, models } = modelsFor(kit);
   kit.route('GET /api/state', () => state);
   const views = [];
   for (const spec of VIEWS) views.push(await shootHome(kit, spec, models));
   const main = await shootMain(kit);
+  const phone = await shootPhone(kit);
   if (views[0].rim.color !== main.edge.color) kit.fail(`The home draws the main orb's ring ${views[0].rim.color}, and its own window its edge ${main.edge.color}.`);
-  kit.write('home.json', { views, main });
+  kit.write('home.json', { views, main, phone });
   return { views: views.map(v => ({ file: v.file, main: v.main, sub: v.sub, model: v.model, ring: v.ring, rim: v.rim, cut: v.cut, over: v.over, focus: v.focus, pressed: v.pressed })), main };
 };
