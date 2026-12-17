@@ -93,15 +93,34 @@ test('nothing is typed while it waits for a key, a picker or a sign-in, and word
   r.lines({ t: T + 4, e: 'post', id: 'q1', tool: 'AskUserQuestion', ok: true }, { t: T + 5, e: 'stopfail', err: 'auth' });
   r.beat();
   assert.equal(r.session.say('Hello.', 'person').error, SAY.waitKey);
+  assert.equal(r.session.say('/model', 'phone').error, SAY.waitKeyPhone, 'a slash command waits for the key too: the Terminal answers it');
   assert.equal(r.pty.last().text(), '', 'nothing reached Claude Code');
   assert.equal(r.chat.list().length, 0);
   r.lines({ t: T + 6, e: 'session', source: 'clear' });
   r.beat();
-  for (const [words, error] of [['/clear', SAY.command], ['!rm -rf x', SAY.command], ['Go\u001b[A', SAY.hidden], ['   ', hubChat.SAY.empty], [7, hubChat.SAY.empty]]) {
+  for (const [words, error] of [['!rm -rf x', SAY.command], ['  !ls', SAY.command], ['Go\u001b[A', SAY.hidden], ['   ', hubChat.SAY.empty], [7, hubChat.SAY.empty]]) {
     assert.deepEqual(r.session.say(words, 'person'), { ok: false, error }, String(words));
   }
   assert.equal(r.session.say('Go on, a/b is fine.', 'person').queued, false);
   for (const s of Object.values(SAY)) assert.ok(!/wait(s|ing)? for its turn/i.test(s), s);
+  assert.equal(SAY.command, 'Words that start with an exclamation mark run as a shell command in Claude Code, so type them in its Terminal.');
+});
+
+test('a slash command from Plain or the phone is typed into Claude Code as one paste with Enter, as if typed in its terminal (PT decision 5)', () => {
+  const r = rig();
+  r.session.start({ cols: 100, rows: 30 });
+  r.ready();
+  r.lines({ t: r.T(), e: 'session', source: 'startup', tp: r.tr.tp });
+  r.beat();
+  const one = r.session.say('  /compact keep the tax notes  ', 'phone');
+  assert.deepEqual([one.ok, one.queued], [true, false]);
+  assert.equal(r.pty.last().text(), paste('/compact keep the tax notes'));
+  r.clock.tick(600);
+  assert.equal(r.pty.last().text(), `${paste('/compact keep the tax notes')}\r`, 'Enter runs it');
+  assert.equal(r.session.say('/model', 'person').ok, true);
+  r.clock.tick(600);
+  assert.equal(r.pty.last().text(), `${paste('/compact keep the tax notes')}\r${paste('/model')}\r`);
+  assert.deepEqual(r.chat.list().map(m => [m.who, m.text]), [['phone', '/compact keep the tax notes'], ['person', '/model']], 'what was typed joins the chat as said');
 });
 
 test('Stop is exactly one Esc and only while it works; when idle it says so', () => {

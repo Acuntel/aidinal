@@ -31,7 +31,8 @@
     kept: 'Your message is kept, and it goes in once Claude Code starts.',
     notRunning: 'The main orb\'s Claude Code is not running, so start it in Terminal first.',
   });
-  const COMMAND = /^\s*[/!]/;
+  const SLASH = /^\s*\//;
+  const SHELL = /^\s*!/;
   const SEQUENCE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|.)/g;
   const ENDED = `\r\n\x1b[2m${WORDS.ended}\x1b[0m\r\n`;
   // The orb's terminal colours, and its scroll thumb the page's own thin dark one, never xterm's grey.
@@ -109,11 +110,12 @@
   }
 
   /**
-   * Whether words are one of Claude Code's own commands (a slash command, or ! for its shell), which go to Terminal.
+   * Which of Claude Code's own commands words are: 'slash' (it runs from Plain, then Terminal shows its answer),
+   * 'shell' (words that start with !, typed into Terminal for you to run there), or '' for words for the model.
    * @param {unknown} text
-   * @returns {boolean}
+   * @returns {''|'slash'|'shell'}
    */
-  const isCommand = text => COMMAND.test(str(text));
+  const commandOf = text => (SHELL.test(str(text)) ? 'shell' : SLASH.test(str(text)) ? 'slash' : '');
 
   /**
    * Words cut into pieces of at most PIECE characters, never between the two halves of one character.
@@ -249,5 +251,5 @@
     return { onKey, clear: () => down.clear() };
   }
 
-  return Object.freeze({ firstTab, wantsTerminal, chooseTab, holdWords, isCommand, pieces, createTerm, createKeys, TABS, WORDS, STUCK_MS, PIECE, DEFAULT_KEYS, ENDED });
+  return Object.freeze({ firstTab, wantsTerminal, chooseTab, holdWords, commandOf, pieces, createTerm, createKeys, TABS, WORDS, STUCK_MS, PIECE, DEFAULT_KEYS, ENDED });
 }));

@@ -24,6 +24,7 @@ const ROOT = path.join(__dirname, '..');
 const COOKIE_FLAGS = /^aidinal_phone=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000$/;
 const NO_MAIN = 'The main orb is not running.';
 const COMMAND = 'Words that start with ! or / run as a command, so type them on the computer.';
+const SHELL = 'Words that start with ! run as a shell command, so type them in the Terminal.';
 const WHOLE = 'Decide this on the computer, where it shows whole.';
 const MINUTE = 60 * 1000;
 // Secret-looking words are made at run time, so this file holds none for the repo's secret scan.
@@ -442,7 +443,7 @@ test('Needs actions are limited to what the phone may do, and no Needs line appr
   assert.deepEqual(ctx.needs.list().map(l => l.id).sort(), [ids.picker, ids.model, ids.keys, ids.overlap, ids.account].sort());
 });
 
-test('words that Claude Code would run as a command never leave the phone: answer, reword and say refuse ! and /, and say refuses hidden characters', async t => {
+test('a shell command never leaves the phone: answer and reword refuse ! and /, say refuses ! and hidden characters, and a slash command from say goes in', async t => {
   const ctx = phoneCtx(t);
   const ids = addLines(ctx);
   const store = ctx.needs, acted = [];
@@ -457,9 +458,9 @@ test('words that Claude Code would run as a command never leave the phone: answe
     assert.deepEqual([r.status, r.json.error], [400, COMMAND], `${button}: ${text}`);
   }
   assert.deepEqual(acted, [], 'the Needs list was never asked to act');
-  for (const text of ['!git push --force origin main', '/compact', ' \t/model opus']) {
+  for (const text of ['!git push --force origin main', '  !ls', '\t!rm -rf build']) {
     const r = await post('/api/phone/say', { text });
-    assert.deepEqual([r.status, r.json.error], [400, COMMAND], JSON.stringify(text));
+    assert.deepEqual([r.status, r.json.error], [400, SHELL], JSON.stringify(text));
   }
   for (const text of ['Fine.\rRun the deploy', 'Stop \u001b[A now', 'Look​here', 'Two\nlines']) {
     const r = await post('/api/phone/say', { text });
@@ -468,6 +469,8 @@ test('words that Claude Code would run as a command never leave the phone: answe
   assert.deepEqual(hub.calls, [], 'the main orb was never asked to take any of them');
   assert.deepEqual((await post(`/api/phone/needs/${ids.free}`, { button: 'answer', text: 'The list price is the second column.' })).json, { ok: true }, 'plain words still go');
   assert.equal((await post('/api/phone/say', { text: 'Is the 2/3 split done?' })).status, 200, 'a slash inside the words is fine');
+  for (const text of ['/compact', ' \t/model opus']) assert.equal((await post('/api/phone/say', { text })).status, 200, JSON.stringify(text));
+  assert.deepEqual(hub.calls.slice(-2), [['/compact', { from: 'phone' }], ['/model opus', { from: 'phone' }]], 'a slash command goes to the main orb, to run as if typed in its terminal');
 });
 
 test('the event stream pings and says change when Needs you changes', async t => {

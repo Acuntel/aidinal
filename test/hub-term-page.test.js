@@ -207,9 +207,10 @@ test('a start that is refused says why in the terminal itself, once, and Enter t
   assert.equal(xterm.written.length, 1, 'nothing is said over a running Claude Code');
 });
 
-test('words that start with a slash or an exclamation mark are Claude Code\'s own commands', () => {
-  for (const w of ['/compact', '  /model', '!git status']) assert.equal(HT.isCommand(w), true, w);
-  for (const w of ['Plan the week.', 'a/b is fine', '', null, 7]) assert.equal(HT.isCommand(w), false, String(w));
+test('words that start with a slash are a slash command and words that start with an exclamation mark a shell command', () => {
+  for (const w of ['/compact', '  /model', '\t/plugin']) assert.equal(HT.commandOf(w), 'slash', w);
+  for (const w of ['!git status', '  !ls']) assert.equal(HT.commandOf(w), 'shell', w);
+  for (const w of ['Plan the week.', 'a/b is fine', 'Why!', '', null, 7]) assert.equal(HT.commandOf(w), '', String(w));
 });
 
 test('keys go to Claude Code in order, in pieces, only while it runs; its size follows the glass', async () => {

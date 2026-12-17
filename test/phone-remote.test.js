@@ -10,7 +10,7 @@ const asks = require('../lib/asks');
 const remote = require('../lib/phone-remote');
 const { phoneCtx, addOrb, addTeammates, standInHub, ask, startServer, pairPhone, listenEvents, sats } = require('./fixtures/phone/stand-ins');
 
-const COMMAND = 'Words that start with ! or / run as a command, so type them on the computer.';
+const SHELL = 'Words that start with ! run as a shell command, so type them in the Terminal.';
 const SEND_BOX = "Send-MailMessage -To 'pat@example.com' -Subject 'Weekly report' -Body 'Four jobs closed this week.'";
 
 function askFields(over = {}) {
@@ -159,7 +159,7 @@ test('a message waits when the orb\'s Claude Code is not ready yet, and is refus
   assert.deepEqual([r.status, r.json.error], [404, 'That orb is not open any more.']);
 });
 
-test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, and commands stay on the computer', async t => {
+test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, and a shell command stays in the Terminal', async t => {
   const { ctx, calls } = remoteCtx(t);
   const { post } = await paired(t, ctx);
   const refused = async (body, status, error) => {
@@ -167,15 +167,26 @@ test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, a
     assert.deepEqual([r.status, r.json.error], [status, error], JSON.stringify(body));
   };
   await refused({ text: 'Stop that.', to: 'bradypc1_room_scan' }, 404, 'That orb is not open any more.');
+  await refused({ text: '/clear', to: 'bradypc1_room_scan' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Stop that.', to: 'nowhere_orb' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Stop that.', to: '../../config' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Yes.', to: 'pc1_orb_keys' }, 409, 'This orb is waiting for a key on the computer, so press it there.');
   await refused({ text: 'Keep it', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it on the computer.');
-  await refused({ text: '!rm -rf build', to: 'pc1_orb_estimates' }, 400, COMMAND);
-  await refused({ text: '/clear', to: 'pc1_orb_estimates' }, 400, COMMAND);
+  await refused({ text: '!rm -rf build', to: 'pc1_orb_estimates' }, 400, SHELL);
+  await refused({ text: '  !ls', to: 'pc1_orb_estimates' }, 400, SHELL);
+  await refused({ text: '/model', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it on the computer.');
   await refused({ text: `two${String.fromCharCode(27)}[201~ lines`, to: 'pc1_orb_estimates' }, 400, 'This message holds a control or hidden character, so it was not sent.');
   await refused({ text: '', to: 'pc1_orb_estimates' }, 400, 'Type a message first.');
   assert.deepEqual(calls, [], 'nothing was typed');
+});
+
+test('a slash command to one of your orbs is typed into it as one paste with Enter, as if typed in its terminal (PT decision 5)', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const r = await post('/api/phone/say', { text: '  /compact keep the price book notes', to: 'pc1_orb_estimates' });
+  assert.deepEqual([r.status, r.json], [200, { ok: true, queued: false }]);
+  assert.deepEqual(calls, [{ orb: 'pc1_orb_estimates', words: `${remote.PASTE_START}/compact keep the price book notes${remote.PASTE_END}`, enter: true }]);
+  assert.equal(ctx.hub.calls.length, 0, 'the main orb was not told');
 });
 
 test('a message waits for the computer while words wait unsent in the orb\'s prompt there, so they are never sent with it', async t => {

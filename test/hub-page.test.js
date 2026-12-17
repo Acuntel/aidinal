@@ -126,35 +126,45 @@ test('a message while its Claude Code could not start says why, and that the mes
 });
 
 // The page's sendPlain and toTerminal, run here with stand-ins for the box, the terminal, the tabs and sendWords.
-function plainSender(state, typedOk = true) {
+function plainSender(state, typedOk = true, taken = true) {
   const sandbox = { HT, H: state, box: { value: '' }, typed: [], said: [], tabs: [], sent: [], LANDED: { term: 'Your words are typed in. Press Enter there to send them.' } };
   vm.runInNewContext(`${pageFunction('sendPlain')}\n${pageFunction('toTerminal')}
     var $ = () => box; var fitBox = () => {}; var termView = { type: t => { typed.push(t); return ${typedOk}; } };
     var tell = (w, bad) => said.push([w, Boolean(bad)]); var setTab = (i, asked) => tabs.push([i, Boolean(asked)]);
-    var sendWords = async t => { sent.push(t); return true; }; this.sendPlain = sendPlain;`, sandbox);
+    var sendWords = async t => { sent.push(t); return ${taken}; }; this.sendPlain = sendPlain;`, sandbox);
   return sandbox;
 }
 
-test('Plain sends; a slash or ! command is typed into Claude Code\'s prompt in Terminal with no Enter, never sent as a message', async () => {
+test('Plain sends; a slash command runs at once and Terminal shows its answer; a ! command goes into Claude Code\'s prompt in Terminal with no Enter', async () => {
   const plain = v => JSON.parse(JSON.stringify(v));
   const cmd = plainSender({ waiting: '' });
   cmd.box.value = '/compact';
   await cmd.sendPlain();
-  assert.deepEqual(plain([cmd.typed, cmd.sent, cmd.tabs, cmd.said, cmd.box.value]),
-    [['/compact'], [], [[{ set: 'terminal' }, true]], [['Your words are typed in. Press Enter there to send them.', false]], '']);
+  assert.deepEqual(plain([cmd.sent, cmd.typed, cmd.tabs, cmd.said, cmd.box.value]), [['/compact'], [], [[{ set: 'terminal' }, true]], [], ''],
+    'sent with Enter as a message, then Terminal shows, where its picker or panel answers');
+  const refused = plainSender({ waiting: '' }, true, false);
+  refused.box.value = '/model';
+  await refused.sendPlain();
+  assert.deepEqual(plain([refused.sent, refused.tabs, refused.box.value]), [['/model'], [], '/model'], 'one the main orb did not take keeps its words, and Plain stays');
+  const shell = plainSender({ waiting: '' });
+  shell.box.value = '!git status';
+  await shell.sendPlain();
+  assert.deepEqual(plain([shell.typed, shell.sent, shell.tabs, shell.said, shell.box.value]),
+    [['!git status'], [], [[{ set: 'terminal' }, true]], [['Your words are typed in. Press Enter there to send them.', false]], '']);
   const keys = plainSender({ waiting: 'keys' });
   keys.box.value = '!git status';
   await keys.sendPlain();
   assert.deepEqual(plain([keys.typed, keys.said, keys.box.value]), [[], [[HT.WORDS.keys, true]], '!git status'], 'nothing is typed over a key wait, and the words stay');
   const off = plainSender({ waiting: '' }, false);
-  off.box.value = '/model';
+  off.box.value = '!ls';
   await off.sendPlain();
-  assert.deepEqual(plain([off.said, off.box.value]), [[[HT.WORDS.notRunning, true]], '/model']);
+  assert.deepEqual(plain([off.said, off.box.value]), [[[HT.WORDS.notRunning, true]], '!ls']);
   const words = plainSender({ waiting: '' });
   words.box.value = 'Plan the week.';
   await words.sendPlain();
-  assert.deepEqual(plain([words.sent, words.typed, words.box.value]), [['Plan the week.'], [], '']);
-  assert.match(pageFunction('sendNeeds'), /await sendWords\([^)]*\)\) \{[^}]*setTab\(\{ set: 'plain' \}/);
+  assert.deepEqual(plain([words.sent, words.typed, words.tabs, words.box.value]), [['Plan the week.'], [], [], '']);
+  assert.match(pageFunction('sendNeeds'), /await sendWords\([^)]*\)\) \{[^}]*setTab\(\{ set: HT\.commandOf\(text\) === 'slash' \? 'terminal' : 'plain' \}/,
+    'from Needs you a slash command shows Terminal too, and words show Plain');
 });
 
 test('the terminal keeps one size on every tab and under a one-line message: its pane ends one message line above the foot', () => {
