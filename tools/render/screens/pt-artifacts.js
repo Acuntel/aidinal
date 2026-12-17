@@ -7,10 +7,7 @@
 //                         the claude.ai page among them
 //   pta-hub-needs.png     the same lines in the main orb's Needs you on the computer: where each opens, Open with its
 //                         opens-in-its-own-page mark (through the link door), Done, and Open picture
-// With --proposed-feed, web/plain-feed.js is served with the change this package asks the integrator for (an end item's
-// links drawn whenever it has them, and a claude.ai page named so on its button), applied in memory only, so the
-// picture shows what that change gives; without it the page draws the file as it is. Each view checks its words and
-// links in the page. The phone's state is lib/phone-server.js phoneState and the orb's
+// Each view checks its words and links in the page. The phone's state is lib/phone-server.js phoneState and the orb's
 // feed lib/phone-orbs.js phoneFeed, from made-up orbs and lines; the computer's lines are lib/hub-chat.js lineView.
 // Nothing listens on the phone port, nothing is opened, no link is followed.
 const fs = require('fs');
@@ -60,23 +57,8 @@ const ORB_FEED = Object.freeze({ v: 1, orb: 'o1', earlier: [], items: phoneFeed(
     links: [PUBLIC, 'https://example.com/restomo/estimate-4471.pdf'] },
 ]) });
 
-// The change asked of web/plain-feed.js (PTA's notes), for --proposed-feed: it must apply to the file as it is.
-const PROPOSED = Object.freeze([
-  ["links = whole ? linksHtml(i.links) : '';", "links = linksHtml(i.links);"],
-  ['function linkLabel(link) {',
-    "function linkLabel(link) {\n    if (/^https:\\/\\/claude\\.(?:ai|site)\\/(?:artifact|artifacts|public\\/artifacts)\\//.test(str(link))) return `${str(link).split('/')[2]} page`;"],
-]);
-function proposedFeed(kit) {
-  const text = fs.readFileSync(path.join(ROOT, 'web', 'plain-feed.js'), 'utf8').replace(/\r\n/g, '\n');
-  return PROPOSED.reduce((t, [from, to]) => { if (!t.includes(from)) kit.fail(`The proposed web/plain-feed.js change no longer applies at ${from}.`); return t.replace(from, to); }, text);
-}
-
-// Whether the page draws an own orb's answer links: with the proposed change, or once web/plain-feed.js has it.
-const drawsOwnLinks = kit => kit.args.includes('--proposed-feed') || !fs.readFileSync(path.join(ROOT, 'web', 'plain-feed.js'), 'utf8').includes(PROPOSED[0][0]);
-
 function phoneRoutes(kit, now) {
   const file = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-  if (kit.args.includes('--proposed-feed')) kit.route('GET /web/plain-feed.js', () => ({ type: 'text/javascript', body: proposedFeed(kit) }));
   kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
   kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
   kit.route('GET /api/phone/events', () => ({ sse: true }));
@@ -128,7 +110,7 @@ async function phoneViews(kit) {
   await page.wait(SETTLE_MS);
   const orbShot = await page.shot('pta-phone-orb.png');
   if (!orb.text.includes('Published the room quantities page')) kit.fail(`pta-phone-orb.png: the answer is missing: ${orb.text}.`);
-  const want = drawsOwnLinks(kit) ? [PUBLIC, 'https://example.com/restomo/estimate-4471.pdf'] : [];
+  const want = [PUBLIC, 'https://example.com/restomo/estimate-4471.pdf'];
   if (JSON.stringify(orb.links.map(l => l.link)) !== JSON.stringify(want)) kit.fail(`pta-phone-orb.png: the answer's links are ${JSON.stringify(orb.links)}, not ${JSON.stringify(want)}.`);
   const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker/i.test(l.message)).map(l => l.message);
   if (errors.length) kit.fail(`The phone page logged errors: ${errors.join(' ')}`);

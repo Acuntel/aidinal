@@ -90,7 +90,7 @@
 
   // A turn's end: its summary, or drawn whole (the main orb's answer in full, with its links), and the time it took.
   function endHtml(i, s) {
-    const text = str(i.text), meta = str(i.meta), whole = isObj(s) && s.whole === true, links = whole ? linksHtml(i.links) : '';
+    const text = str(i.text), meta = str(i.meta), whole = isObj(s) && s.whole === true, links = linksHtml(i.links);
     if (!text && !meta && !links) return '';
     return `<div class="fd-end ${dotOf(i.dot)}">${text ? `<p class="fd-sum${whole ? ' fd-whole' : ''}">${esc(text)}</p>` : ''}${links}`
       + `${meta ? `<p class="fd-meta">${esc(meta)}</p>` : ''}</div>`;

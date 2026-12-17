@@ -212,7 +212,10 @@ test('Plain draws the main orb\'s whole answers with their links, and who sent e
   assert.match(html, /data-link="D:\/work\/mock\.html"[^>]*>Open mock\.html<svg/);
   assert.equal((html.match(/class="fd-link"/g) || []).length, 2, 'only links that are words');
   const sub = FEED.render({ items, mine: true });
-  assert.doesNotMatch(sub, /fd-link|fd-whole|fd-who/, 'a sub orb\'s feed is as it was');
+  // An end item's links draw whenever it has them (PT 6a, test/plain-feed-links.test.js); a sub orb's items on the
+  // computer carry none, so its Plain is as it was.
+  assert.doesNotMatch(sub, /fd-whole|fd-who/, 'a sub orb\'s feed is as it was');
+  assert.equal((sub.match(/class="fd-link"/g) || []).length, 2, 'links an item carries draw without whole');
   assert.match(FEED.STYLE, /\.fd-whole\{[^}]*white-space:pre-wrap/);
   assert.equal(FEED.linkLabel('https://example.com'), 'example.com');
   assert.equal(FEED.linkLabel('https://example.com/a/b.pdf?x=1'), 'b.pdf');
