@@ -200,10 +200,11 @@ test('the rules file of a workspace holds its shared rules, cut at 6,000 charact
 test('a workspace orb\'s rules take its section from ctx.workspaceContext and the personal pack for that workspace from ctx.personal', SLOW, async () => {
   const t = setup({ remote: '' });
   const root = R.tempDir('root');
-  fs.writeFileSync(path.join(root, 'style.md'), 'Rules for {{OWNER}}.\n\n- {{SHIP_RULE}}\n\n{{WORKSPACE_CONTEXT}}\n\n{{PERSONAL_CONTEXT}}\n');
+  // style.md's convention (CTP): its last line is {{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}}, right after the last rule.
+  fs.writeFileSync(path.join(root, 'style.md'), 'Rules for {{OWNER}}.\n\n- {{SHIP_RULE}}\n{{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}}\n');
   const asked = [];
   t.ctx.workspaceContext = { section: (space, rec) => { asked.push([space, rec.key]); return '## The Restomo workspace\n\nYou are working in Restomo.'; } };
-  t.ctx.personal = { packFor: space => `## Only Sam\n\nFor ${space}.` };
+  t.ctx.personal = { packFor: space => `\n## Only Sam\n\nFor ${space}.\n` };
   const realRoot = t.ctx.ROOT;
   t.ctx.ROOT = root;
   const rec = openOrb(t);

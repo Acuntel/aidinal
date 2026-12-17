@@ -470,13 +470,16 @@ function envFor(state, rec) {
 
 // The workspace's section (parts/42-workspace-context.js) and the person's own context for this workspace (the
 // personal part), or null when the workspace part is not there or fails, so the shared rules are appended as before.
+// Each value is '' or starts and ends with a line break, as style.md's last line {{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}}
+// expects.
 function contextVars(state, space, rec) {
   const wc = state.ctx.workspaceContext;
   if (!isObj(wc) || typeof wc.section !== 'function') return null;
   const personal = state.ctx.personal;
   try {
     const own = isObj(personal) && typeof personal.packFor === 'function' ? str(personal.packFor(space)) : '';
-    return { WORKSPACE_CONTEXT: str(wc.section(space, rec)), PERSONAL_CONTEXT: own };
+    const section = str(wc.section(space, rec)).trim();
+    return { WORKSPACE_CONTEXT: section ? `\n${section}\n` : '', PERSONAL_CONTEXT: own };
   } catch (e) {
     report(state, `Covort could not give a ${titleOf(state, space)} orb its workspace context (${why(e)}).`);
     return null;
