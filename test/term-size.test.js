@@ -152,17 +152,27 @@ test('a door that throws or gives no grid never stops the others, and a closed o
   assert.throws(() => s.attach('x', { write: 1 }), /needs a key and a door/);
 });
 
-test('a phone holding a size lets go when its last stream ends, and leaving every orb at once frees them all', () => {
+test('a terminal started again under a phone that holds it gets the phone\'s size back when the phone asks again', () => {
   const s = sizes.createTermSize();
-  const a = fakeDoor(), b = fakeDoor({ cols: 90, rows: 20 });
-  s.attach('a', a.door);
-  s.attach('b', b.door);
-  s.phone('a', 'p1', PHONE);
-  s.phone('b', 'p1', PHONE);
-  s.phone('b', 'p2', OTHER);
-  s.gone('p1');
-  assert.deepEqual([s.holder('a'), s.holder('b')], ['', 'p2']);
-  assert.deepEqual(a.d.grid, { cols: 120, rows: 40 });
+  const { d, door } = fakeDoor();
+  s.attach('k', door);
+  s.phone('k', 'p1', PHONE);
+  d.grid = { cols: 120, rows: 40 };   // Claude Code ended and the computer's page started it again at its own grid
+  assert.deepEqual(s.phone('k', 'p1', PHONE), { ok: true, cols: 44, rows: 52 });
+  assert.deepEqual(d.resizes.at(-1), [44, 52], 'asked again at the same grid, the terminal is resized all the same');
+  d.grid = { cols: 120, rows: 40 };
+  s.typed('k', 'p1', 'x', PHONE);
+  assert.deepEqual(d.grid, PHONE, 'and typing puts it right too');
+});
+
+test('a computer grid past what a phone may ask for is still put back exactly', () => {
+  const s = sizes.createTermSize();
+  const { d, door } = fakeDoor({ cols: 600, rows: 300 });
+  s.attach('k', door);
+  s.phone('k', 'p1', PHONE);
+  assert.deepEqual(s.remembered('k'), { cols: 600, rows: 300 });
+  assert.deepEqual(s.left('k', 'p1'), { cols: 600, rows: 300 });
+  assert.deepEqual(d.grid, { cols: 600, rows: 300 });
 });
 
 test('keyOf names a sub orb by its record, never as the main orb', () => {

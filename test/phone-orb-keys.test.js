@@ -6,6 +6,7 @@
 // own orbs and the main orb, never a teammate's, never an orb whose Claude Code is not running; at most 16 KB a post
 // and 50 posts a second a phone. A phone whose terminal stream closes lets go of its size. The listener runs on port 0
 // with made-up orbs, phones and terminal doors: nothing starts or types into a real terminal.
+const http = require('http');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { phoneCtx, startServer, pairPhone, ask, addOrb, sats } = require('./fixtures/phone/stand-ins');
@@ -16,6 +17,21 @@ const orbs = require('../lib/phone-orbs');
 const sizes = require('../lib/term-size');
 
 const T0 = 1_700_000_000_000;
+
+// A post sent as text/plain, as a form on another site can send one (the stand-in ask always sends JSON).
+function textPost(port, at, { cookie, origin, body }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: at, setHost: false,
+      headers: { host: `127.0.0.1:${port}`, cookie, origin, 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', c => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || 'null') }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
 const ORB = 'sampc1_estimates';
 const PHONE = { cols: 44, rows: 52 };
 
@@ -45,7 +61,14 @@ async function setUp(t, { termSize = true } = {}) {
   const { port } = await startServer(t, ctx, { taps, now: () => frozen });
   const { cookie } = await pairPhone(ctx, port);
   const post = (at, body, more = {}) => ask(port, { method: 'POST', path: `/api/phone/orb/${at}`, cookie, body, origin: `http://127.0.0.1:${port}`, headers: { 'sec-fetch-site': 'same-origin' }, ...more });
-  return { ctx, rec, sub: sub.d, main: main.d, port, cookie, post, key: sizes.keyOf(rec) };
+  // The phone's Terminal tab on screen: its stream of that terminal, open until the test ends.
+  const watch = async orb => {
+    const s = await openTerm(port, { orb, cookie });
+    await s.waitFor(e => e.some(x => x.event === 'replay'), 'the replay');
+    t.after(() => s.close());
+    return s;
+  };
+  return { ctx, rec, sub: sub.d, main: main.d, port, cookie, post, watch, key: sizes.keyOf(rec) };
 }
 
 test('the keys and size routes are POST only and on the listener\'s list', () => {
@@ -60,7 +83,8 @@ test('the keys and size routes are POST only and on the listener\'s list', () =>
 });
 
 test('your own orb: the phone takes its terminal\'s size, types into it, and gives the size back when it leaves', async t => {
-  const { ctx, sub, post, key } = await setUp(t);
+  const { ctx, sub, post, key, watch } = await setUp(t);
+  await watch(ORB);
   const sized = await post(`${ORB}/size`, PHONE);
   assert.equal(sized.status, 200, sized.text);
   assert.deepEqual(sized.json, { ok: true, cols: 44, rows: 52 });
@@ -77,7 +101,8 @@ test('your own orb: the phone takes its terminal\'s size, types into it, and giv
 });
 
 test('the main orb: keys and size go through its own door', async t => {
-  const { main, post } = await setUp(t);
+  const { main, post, watch } = await setUp(t);
+  await watch('main');
   assert.equal((await post('main/size', { cols: 50, rows: 40 })).status, 200);
   assert.equal((await post('main/keys', { d: '/compact' })).status, 200);
   assert.deepEqual([main.resizes, main.writes], [[[50, 40]], ['/compact']]);
@@ -177,4 +202,27 @@ test('a phone whose terminal stream closes lets go of the size, unless another s
   while (ctx.termSize.holder(key) !== '' && Date.now() < until) await new Promise(r => setTimeout(r, 20));
   assert.equal(ctx.termSize.holder(key), '');
   assert.deepEqual(sub.resizes.at(-1), [120, 40]);
+});
+
+test('only a phone showing the terminal takes its size: without its stream a size is refused and keys go in at the size it has', async t => {
+  const { ctx, sub, post, key } = await setUp(t);
+  const sized = await post(`${ORB}/size`, PHONE);
+  assert.deepEqual([sized.status, sized.json.error], [409, 'The terminal is not open on this phone, so its size stays as it is.']);
+  const typed = await post(`${ORB}/keys`, { d: 'x', ...PHONE });
+  assert.equal(typed.status, 200);
+  assert.deepEqual([sub.writes, sub.resizes, ctx.termSize.holder(key)], [['x'], [], '']);
+});
+
+test('keys and sizes come as JSON with the page\'s own Origin; leaving is never held back by the budget', async t => {
+  const { port, cookie, sub, post, watch } = await setUp(t);
+  const at = `/api/phone/orb/${ORB}/keys`;
+  const plain = await textPost(port, at, { cookie, origin: `http://127.0.0.1:${port}`, body: JSON.stringify({ d: 'x' }) });
+  assert.deepEqual([plain.status, plain.json.error], [415, 'Keys and sizes come as JSON.']);
+  const bare = await ask(port, { method: 'POST', path: at, cookie, body: { d: 'x' } });
+  assert.deepEqual([bare.status, bare.json.error], [403, 'The phone page answers only to itself.'], 'no Origin at all');
+  assert.deepEqual(sub.writes, []);
+  await watch(ORB);
+  for (let i = 0; i < 50; i++) await post(`${ORB}/keys`, { d: 'a' });
+  assert.equal((await post(`${ORB}/size`, PHONE)).status, 429);
+  assert.deepEqual([(await post(`${ORB}/size`, { leave: true })).status], [200], 'a phone that leaves is always heard');
 });

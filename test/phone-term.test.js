@@ -443,3 +443,39 @@ test('brought on screen by a tap, the home\'s main orb scrolls into view once; t
   term.createTermView({ win: c.win, doc: c.doc, orb: 'main', main: true }).mount(slot);
   assert.equal(scrolled.length, 1, 'opened by the page itself (a reload on Terminal): the home stays where it is');
 });
+
+test('a size post that was not heard is asked again later, a little later each time; one the route refused is not', async () => {
+  const { b, posts } = await running();
+  b.run(150);
+  await settle();
+  sizePosts(posts)[0].answer(0);
+  await settle();
+  b.run(1000);
+  b.run(150);
+  await settle();
+  assert.equal(sizePosts(posts).length, 2, 'no answer: asked again a second later');
+  sizePosts(posts)[1].answer(503);
+  await settle();
+  b.run(1000);
+  b.run(150);
+  await settle();
+  assert.equal(sizePosts(posts).length, 2, 'the next wait is longer');
+  b.run(2000);
+  b.run(150);
+  await settle();
+  assert.equal(sizePosts(posts).length, 3);
+  sizePosts(posts)[2].answer(409, { error: 'The terminal is not open on this phone, so its size stays as it is.' });
+  await settle();
+  b.run();
+  await settle();
+  assert.equal(sizePosts(posts).length, 3, 'refused: not asked again until the room changes');
+});
+
+test('a link carrying a name or password before its host never opens', () => {
+  const opened = [];
+  const win = { open: (...a) => opened.push(a) };
+  assert.equal(term.openLink(win, 'https://anthropic.com@evil.example/'), false);
+  assert.equal(term.openLink(win, 'https://user:pass@example.com/'), false);
+  assert.equal(term.openLink(win, 'https://claude.ai/artifact/0f3b'), true);
+  assert.deepEqual(opened.map(a => a[0]), ['https://claude.ai/artifact/0f3b']);
+});

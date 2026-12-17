@@ -40,6 +40,7 @@
   const BAR_PX = 6;                        // the sideways bar's room, when the terminal scrolls sideways
   const FOLLOW_PX = 12;                    // this close to the foot still follows the newest line
   const ASK_MS = 150;                      // a new room is asked for once it settles (the keyboard sliding up)
+  const ASK_AGAIN = Object.freeze({ ms: 1000, most: 15000 });   // a size post not heard is asked again, later each time
   const KEYBOARD = 0.8;                    // a visual viewport this much of the window or less: the keyboard is open
   const SCROLLBACK = 2000;
   const RETRY_MS = 5000, RETRY_MOST_MS = 30000;
@@ -156,9 +157,17 @@
     Object.entries({ autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' }).forEach(([k, v]) => box.setAttribute(k, v));
   }
 
-  /** Opens a web address from the terminal in a page of its own; nothing else opens. */
+  /**
+   * Opens a web address from the terminal in a page of its own; nothing else opens, nor an address with a name or
+   * password before its host, which would show one site and open another.
+   * @param {Window} win
+   * @param {string} uri
+   * @returns {boolean} whether it opened
+   */
   function openLink(win, uri) {
-    if (!WEB.test(str(uri)) || !has(win, 'open')) return false;
+    let u = null;
+    try { u = new URL(str(uri)); } catch { return false; }
+    if (!WEB.test(str(uri)) || !/^https?:$/.test(u.protocol) || u.username || u.password || !has(win, 'open')) return false;
     win.open(uri, '_blank', 'noopener,noreferrer');
     return true;
   }
@@ -222,7 +231,7 @@
     const p = parts(doc, main);
     // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its way
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
-      claim: null, wants: false, asked: false, askTimer: 0, rowPx: 0, keyError: false, mounted: false };
+      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false };
     const say = text => { p.note.textContent = text; p.note.hidden = !text; };
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
@@ -242,12 +251,20 @@
     // A room that holds fewer rows than drawn scrolls: it follows the newest line unless the person scrolled up.
     const keepUp = () => { if (v.follow && p.box.scrollHeight > p.box.clientHeight) p.box.scrollTop = p.box.scrollHeight; };
 
-    // The terminal's size for this phone, posted once the room settles; the stream's resize says when it took.
+    // The terminal's size for this phone, posted once the room settles; the stream's resize says when it took. A post
+    // not heard (no answer, busy, or Covort's own failure) is asked again later; one refused waits for a new room.
     function ask() {
       v.askTimer = 0;
       if (v.stopped || !v.wants || !v.claim || !canPost) return;
       v.asked = true;
-      keys.postTo(win, routeOf(o.orb, 'size'), { ...v.claim }).then(() => { v.asked = false; }, () => { v.asked = false; });
+      keys.postTo(win, routeOf(o.orb, 'size'), { ...v.claim }).then(r => {
+        v.asked = false;
+        const unheard = r.status === 0 || r.status === 429 || r.status >= 500;
+        v.askFails = unheard ? v.askFails + 1 : 0;
+        if (!unheard || v.stopped) return;
+        v.claim = null;
+        v.askTimer = win.setTimeout(() => { v.askTimer = 0; fit(); }, Math.min(ASK_AGAIN.ms * 2 ** (v.askFails - 1), ASK_AGAIN.most));
+      });
     }
     // The grid the room holds now: asked for when the phone holds the size or is asking for it (or never asked yet);
     // while the computer holds it, kept to send with the next keys.
