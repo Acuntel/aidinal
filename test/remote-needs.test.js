@@ -113,3 +113,24 @@ test('a device is named by the kind its User-Agent says, never by the name it se
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(readPhone(phoneFile(ctx)).devices.map(d => d.name), ['Windows computer']);
 });
+
+// Since iPadOS 13 an iPad's Safari, and a Home Screen app on it, says it is a Mac; only its touch screen tells them apart.
+test('an iPad that says it is a Mac is named iPad by its touch screen, and an Android tablet is not named a phone', async t => {
+  const IPADOS = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+  assert.equal(phoneAuth.deviceName(IPADOS, { touch: true }), 'iPad');
+  assert.equal(phoneAuth.deviceName(IPADOS, { touch: false }), 'Mac');
+  assert.equal(phoneAuth.deviceName(IPADOS, { touch: 'yes' }), 'Mac', 'only a true touch counts');
+  assert.equal(phoneAuth.deviceName(IPADOS), 'Mac');
+  assert.equal(phoneAuth.deviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0', { touch: true }), 'Windows computer', 'a touch laptop stays a computer');
+  assert.equal(phoneAuth.deviceName('Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Chrome/131.0 Safari/537.36'), 'Android tablet');
+  assert.equal(phoneAuth.deviceName('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0 Mobile Safari/537.36'), 'Android phone');
+  const ctx = phoneCtx(t);
+  const { port } = await startServer(t, ctx);
+  for (const [touch, name] of [[true, 'iPad'], ['true', 'Mac']]) {
+    const made = phoneAuth.newCode(Date.now());
+    writePhone(phoneFile(ctx), { ...readPhone(phoneFile(ctx)), code: made.state });
+    const r = await ask(port, { method: 'POST', path: '/api/phone/pair', body: { code: made.code, touch }, headers: { 'user-agent': IPADOS } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(readPhone(phoneFile(ctx)).devices.slice(-1)[0].name, name, String(touch));
+  }
+});

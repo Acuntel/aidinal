@@ -128,6 +128,28 @@ async function ticks(...sides) {
   for (const t of sides) await t.handle.tick();
 }
 
+// Review fix (RM, 2026-12-16): every settings write from a paired device saves config, and the bus says config each
+// time; a sync round starts at once only when what the rounds read changed (the workspaces, the person, the computer).
+test('a config change outside the workspaces, the person and the computer starts no sync round; a change to them does', () => {
+  const at = [];
+  const config = { ...configLib.validate({}).config, person: { ...PEOPLE.sam }, computer: 'sampc0a1b', space: 'restomo',
+    workspaces: [{ id: 'restomo', remote: '', branch: 'mailbox', show: 'everyone', sync: true }] };
+  const ctx = fakeCtx({ dataDir: R.tempDir('data-config'), config });
+  statusPart.start(ctx);
+  syncPart.start(ctx, { setTimeout: (fn, ms) => { at.push(ms); return null; }, clearTimeout: () => {} });
+  stops.push(() => ctx.bus.emit('quit'));
+  const now = () => at.filter(ms => ms === 0).length;
+  const change = patch => { ctx.config = { ...ctx.config, ...patch }; ctx.bus.emit('config', ctx.config); };
+  for (let i = 0; i < 10; i += 1) change({ look: { ...ctx.config.look, jiggle: i % 2 ? 0.5 : 0.55 } });
+  change({ space: 'personal' });
+  assert.equal(now(), 0, 'ten jiggle changes and a space switch start no round');
+  change({ workspaces: [{ ...ctx.config.workspaces[0], show: 'mine' }] });
+  assert.equal(now(), 1, 'a workspace changed');
+  change({ person: { ...PEOPLE.brady } });
+  change({ computer: 'bradypc9f2e' });
+  assert.equal(now(), 3, 'the person and the computer changed');
+});
+
 // ---------- the ship gate and the rules file ----------
 
 test('workspace orbs get the ship gate, the checks and the self-checking commands through ctx.orbEnv, and personal orbs ask', SLOW, async () => {

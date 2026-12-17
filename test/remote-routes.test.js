@@ -322,6 +322,63 @@ test('R2 answers 202 after 3 s while the write goes on, and reports a late write
   assert.match(h.reports[0], /look\.jiggle/);
 });
 
+test('a write that answered 202 and then did not take is told to the device that made it, in its next Settings, and to it alone', async t => {
+  let finish;
+  const h = harness(t);
+  h.ctx.settingsApi = { ...h.world.api, set: () => new Promise(resolve => { finish = resolve; }) };
+  const pending = h.call('POST', '/api/phone/settings', { body: { key: 'look.jiggle', value: 0.8 } });
+  await new Promise(resolve => setImmediate(resolve));
+  h.fire();
+  assert.equal((await pending).status, 202);
+  finish({ error: 'The workspace could not be written.' });
+  await new Promise(resolve => setImmediate(resolve));
+  h.fire();
+  assert.deepEqual(h.broadcasts, [['settings', { at: T0 }]], 'the settings event tells the device to look again');
+  const mine = await h.call('GET', '/api/phone/settings?group=preferences');
+  assert.deepEqual(mine.body.failed, { 'look.jiggle': 'The workspace could not be written.' });
+  const other = await h.call('GET', '/api/phone/settings?group=preferences', { device: IPAD });
+  assert.equal(other.body.failed, undefined, 'another device made no such change');
+  assert.equal((await h.call('GET', '/api/phone/settings?group=account')).body.failed, undefined, 'only for a row the group shows');
+  h.clock.t += 61 * 1000;
+  assert.equal((await h.call('GET', '/api/phone/settings?group=preferences')).body.failed, undefined, 'kept for a minute');
+});
+
+test('a newer change of the same setting from that device forgets an older one that did not take', async t => {
+  let finish;
+  const h = harness(t);
+  const slow = { ...h.world.api, set: () => new Promise(resolve => { finish = resolve; }) };
+  h.ctx.settingsApi = slow;
+  const pending = h.call('POST', '/api/phone/settings', { body: { key: 'look.jiggle', value: 0.8 } });
+  await new Promise(resolve => setImmediate(resolve));
+  h.fire();
+  await pending;
+  finish({ error: 'The workspace could not be written.' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok((await h.call('GET', '/api/phone/settings?group=preferences')).body.failed);
+  h.ctx.settingsApi = h.world.api;
+  assert.equal((await h.call('POST', '/api/phone/settings', { body: { key: 'look.jiggle', value: 0.5 } })).status, 200);
+  assert.equal((await h.call('GET', '/api/phone/settings?group=preferences')).body.failed, undefined);
+});
+
+test('the late writes (lib/remote-late.js) keep the newest 64, take only a refusal, and need their clock and their ways to tell', () => {
+  const late = require('../lib/remote-late');
+  assert.throws(() => late.create({}), /need a clock/);
+  let now = T0, told = 0;
+  const reports = [];
+  const l = late.create({ now: () => now, reportOnce: line => reports.push(line), changed: () => { told += 1; } });
+  l.settle('d1', 'look.jiggle', { status: 200, body: { ok: true } });
+  l.settle('d1', 'look.jiggle', null);
+  assert.deepEqual([reports, told], [[], 0], 'a write that took is nothing to tell');
+  for (let i = 0; i < 70; i += 1) l.settle('d1', `k${i}`, { status: 400, body: {} });
+  const all = l.failed('d1', Array.from({ length: 70 }, (_, i) => `k${i}`));
+  assert.equal(Object.keys(all).length, 64);
+  assert.equal(all.k69, 'The computer did not take that change.');
+  assert.equal(all.k0, undefined, 'the oldest go first');
+  assert.deepEqual(l.failed('d1', 'not a list'), {});
+  now += late.KEEP_MS;
+  assert.deepEqual(l.failed('d1', ['k69']), {});
+});
+
 test('R2 turning phone access off asks first, then answers before the save, which runs once the answer is sent', async t => {
   const h = harness(t);
   const asked = await h.call('POST', '/api/phone/settings', { body: { key: 'phone.enabled', value: false } });

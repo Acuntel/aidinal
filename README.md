@@ -194,6 +194,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/remote-settings.js` | Settings, Commands and Context as a paired device sees them: each row with what the remote may do, keys masked and paths shown from the home folder, a change through the computer's own write (202 after 3 s), and the Context list without file paths with the reader cut to 64 KB. |
 | `lib/remote-routes.js` | The remote's routes for the phone listener: Settings, Commands, Context, New orb, a download, an orb's model, account, Stop, Close and Start again, a teammate's orb, and the main orb's space, each behind another site refused, JSON only, limits per device, ids checked by shape, and ETag and 304. |
 | `lib/remote-orbs.js` | The computer's orbs from a paired device: New orb's models and accounts, a new orb through the main orb's own open, a download, the model chip, the account pill, Stop, Close, Start again, the main orb's space, and Start my own and Suggest on a teammate's orb, each through the computer's own function. |
+| `lib/remote-orbs-say.js` | The sentences lib/remote-orbs.js answers a paired device with. |
+| `lib/remote-late.js` | A paired device's settings change that said Saving and then did not take: told once on the computer, and given back to that device in its next look at Settings for a minute. |
 | `lib/remote-helper-routes.js` | The phone's helper routes: an open orb's helpers with Stop's own words, a helper's Stop or the whole orb's after its confirm, and a helper's newest output masked, never a teammate's or the main orb's. |
 | `lib/qr.js` | A QR code for a short text, such as the phone page's address, drawn as an SVG path. |
 | `lib/place.js` | Where an orb's window goes in each of its modes. |
@@ -276,6 +278,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone-nav.js` | The remote's navigation: the Settings button, the New tile, the remote's own sheets with an address each, two panes on a wide screen, and the hand-off to the Settings, New orb, orb tools and helpers modules. |
 | `web/phone-nav-look.js` | The look of the remote's navigation: the Settings button, the New tile's ring, and the two panes from 760 px with the orbs as a list. |
 | `web/phone-settings.js` | Settings on the remote: the computer's five groups from the settings route, each row drawn by kind, changed through it, read-only and computer-only rows with their reason, one-way rows greyed, confirms in place. |
+| `web/phone-settings-look.js` | The look of Settings on the remote: its title, Close and groups staying put over the status bar while the rows scroll, each kind of row, and the groups as a list down the left when wide. |
 | `web/phone-context.js` | Context on the remote: what every orb is told and a file read in parts as plain text with keys hidden, the Commands list, and the remote's small kit. |
 | `web/phone-new.js` | New orb on the remote: every model with its word and cost, a download asked first, Joins, the account, the first message and Start, and the remote's request kit. |
 | `web/phone-orb-tools.js` | The row under an orb's name on the remote: the model chip, the account pill, Stop, Start again and Close, the main orb's chip, Stop and space, and a teammate's Suggest and Start my own. |

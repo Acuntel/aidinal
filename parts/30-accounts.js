@@ -633,6 +633,7 @@ function ctxApi(state) {
     list: () => listOf(state.doc).map(a => ({ ...a })),
     menu: () => menuItems(state),
     menuFor: rec => menuItems(state, spaceOf(state, rec)),     // an orb's own menu, in the space it opened in (RM)
+    menuIn: space => menuItems(state, typeof space === 'string' && space ? space : currentSpace(state)),   // a new orb's, in the space it joins (RM)
     ready: id => typeof id === 'string' && Object.prototype.hasOwnProperty.call(state.facts, id) && state.facts[id].ready === true,
     accountOf: rec => accountOf(state, rec),
     setAccount: (rec, id) => setAccount(state, rec, id),

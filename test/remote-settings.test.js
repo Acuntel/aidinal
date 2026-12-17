@@ -173,6 +173,24 @@ test('a key is masked in place, a text the mask cannot clean is hidden whole, an
   assert.equal(rs.shortPaths(`${HOME}\\Claude`, 'not a folder'), 'pat\\Claude', 'a home that is not a full path is never matched');
 });
 
+test('a full path written the Unix way (Git Bash, WSL, a Mac) is shown from the home folder or by its last two parts, in a row and in the reader', () => {
+  const posix = (...parts) => `/${parts.join('/')}`;
+  assert.equal(rs.cleanText(`See ${posix('c', 'Users', 'pat', 'Claude', 'notes.md')} first.`, HOME), 'See ~/Claude/notes.md first.');
+  assert.equal(rs.cleanText(posix('mnt', 'c', 'Users', 'pat', 'Claude', 'notes.md'), HOME), '~/Claude/notes.md');
+  assert.equal(rs.cleanText(posix('C', 'users', 'PAT', 'x.md'), HOME), '~/x.md', 'in any case');
+  assert.equal(rs.cleanText(posix('home', 'pat', 'repo', 'CLAUDE.md'), HOME), 'repo/CLAUDE.md');
+  assert.equal(rs.cleanText(`"${posix('Users', 'pat', 'work', 'a b', 'x.md')}"`, HOME), '"a b/x.md"');
+  assert.equal(rs.cleanText(posix('c', 'Users', 'pat'), HOME), '~');
+  assert.equal(rs.cleanText(posix('c', 'Users', 'pat2', 'x'), HOME), 'pat2/x', 'a folder that only starts like the home folder is not under it');
+  assert.equal(rs.cleanText(`See (${posix('srv', 'team', 'notes', 'a.md')}).`, HOME), 'See (notes/a.md).');
+  assert.equal(rs.cleanText('Run /model opus, then /clear.', HOME), 'Run /model opus, then /clear.', 'a slash command is not a path');
+  assert.equal(rs.cleanText('Open https://example.com/a/b/c there.', HOME), 'Open https://example.com/a/b/c there.', 'a web address stays');
+  assert.equal(rs.cleanText('Pick one and/or the other, 1/2 of it.', HOME), 'Pick one and/or the other, 1/2 of it.');
+  const text = `cd ${posix('c', 'Users', 'pat', 'Claude')}\n${posix('home', 'pat', 'repo', 'CLAUDE.md')} is the project's.`;
+  const read = rs.contextRead({ id: 'a1b2c3d4e5f6', part: 0, parts: 1, lines: 2, hidden: 0, text }, { home: HOME });
+  assert.equal(read.text, 'cd ~/Claude\nrepo/CLAUDE.md is the project\'s.');
+});
+
 // ---------- a change (R2) ----------
 
 test('a toggle, a snapped slider, a choice through its apply and a run row change through the one write', async () => {

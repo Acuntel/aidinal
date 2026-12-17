@@ -113,7 +113,10 @@ test('each button key always does the same thing, whatever step the card is on',
 
 test('the phone\'s pairing screen sends the person to the card\'s own button, by the names settings shows', () => {
   const pair = require('../web/phone.js').render({ mode: 'pair', state: null }).pair;
-  for (const words of ['Devices', connect.SAY.pairLabel, connect.SAY.makeCode]) assert.ok(pair.includes(words), `the pairing screen names ${words}: ${pair}`);
+  for (const words of ['Devices', connect.SAY.makeCode]) assert.ok(pair.includes(words), `the pairing screen names ${words}: ${pair}`);
+  // The row is Pair your phone until one is paired and Pair another phone after, and the remote pairs the second device,
+  // so the screen names the button only.
+  assert.doesNotMatch(pair, /Pair your phone|Pair another phone/);
 });
 
 test('pairing shows the code while it works, and says when eight phones are paired already', () => {
@@ -208,6 +211,28 @@ test('Check again looks again, Open the DNS page opens Tailscale\'s page, and Tu
   assert.ok(await until(() => rowOf(cardOf(ctx2), 'phone.connect.qr')), 'published, the card shows the QR code');
   assert.equal(rowOf(cardOf(ctx2), 'phone.connect.qr').value, `https://${DNS}:8443/phone`);
   assert.ok(cardOf(ctx2).some(r => r.key === 'phone.enabled' && r.kind === 'toggle'), 'once on, it can be turned off');
+});
+
+// Review fix (RM, 2026-12-16): every settings write from a paired device saves config, and the bus says config each
+// time; only a change to the phone's own settings follows it again, so a device cannot make Tailscale run with each one.
+test('a config change outside the phone\'s settings asks Tailscale nothing; a change to them follows it again', async t => {
+  const ctx = phoneCtx(t);
+  ctx.config = { ...ctx.config, phone: { ...(ctx.config.phone || {}), enabled: true } };
+  const tail = standIn({ ...TAILNET, CertDomains: [DNS] });
+  phonePart.start(ctx, { runner: tail.exec, port: 0 });
+  t.after(async () => { ctx.bus.emit('quit'); await ctx.phone.close(); });
+  assert.ok(await until(() => tail.ran.some(a => a.startsWith('serve --bg'))), `ran ${tail.ran.join(', ')}`);
+  await new Promise(r => setTimeout(r, 100));
+  const before = tail.ran.length;
+  for (let i = 0; i < 10; i += 1) {
+    ctx.config = { ...ctx.config, look: { ...(ctx.config.look || {}), jiggle: i % 2 ? 0.5 : 0.55 } };
+    ctx.bus.emit('config', ctx.config);
+  }
+  await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(tail.ran.slice(before), [], 'ten jiggle changes ran no Tailscale');
+  ctx.config = { ...ctx.config, phone: { ...ctx.config.phone, httpsPort: 8444 } };
+  ctx.bus.emit('config', ctx.config);
+  assert.ok(await until(() => tail.ran.slice(before).includes('status --json')), 'a phone setting is followed again');
 });
 
 // A stand-in whose status can change between looks, as Tailscale's does when the person turns HTTPS on in a browser.

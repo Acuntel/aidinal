@@ -686,7 +686,11 @@ function start(ctx, deps = {}) {
   addSettings(state);
   ctx.bus.on('orb-open', rec => { if (isObj(rec)) state.orbSpaces.set(rec.key, spaceNow(state)); });
   ctx.bus.on('orb-closed', rec => { if (isObj(rec)) state.orbSpaces.delete(rec.key); });
-  ctx.bus.on('config', () => schedule(state, 0));
+  // A round starts at once only when what it reads changed: any other save, a paired device's 60 a minute included,
+  // waits for the next round (RM check S12).
+  const reads = () => JSON.stringify([cfg(state).person, cfg(state).computer, cfg(state).workspaces]);
+  let seen = reads();
+  ctx.bus.on('config', () => { const now = reads(); if (now !== seen) { seen = now; schedule(state, 0); } });
   ctx.bus.on('quit', () => { state.stopped = true; if (state.timer) d.clearTimeout(state.timer); });
   schedule(state, FIRST_MS);
   return { tick: () => tick(state), stop: () => { state.stopped = true; if (state.timer) d.clearTimeout(state.timer); }, connect: id => connect(state, id) };

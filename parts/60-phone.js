@@ -275,7 +275,10 @@ function start(ctx, deps = {}) {
     setup: () => (state.setup ? { ...state.setup } : null),
   });
   settingsModel.of(ctx).addSection({ id: 'phone', title: 'Phone', group: 'devices', order: 80, say: SAY.section, rows: () => rows(state) });
-  ctx.bus.on('config', () => { follow(state); });
+  // Only a change to the phone's own settings is followed: every other save (60 a minute from a paired device) would
+  // otherwise run Tailscale each time, past Check again's limit (RM check S12).
+  let seen = JSON.stringify(phoneConfig(ctx));
+  ctx.bus.on('config', () => { const now = JSON.stringify(phoneConfig(ctx)); if (now !== seen) { seen = now; follow(state); } });
   ctx.bus.on('quit', () => { state.stopped = true; schedule(state, 0); close(state); state.taps.close(); });
   follow(state);
   return ctx.phone;

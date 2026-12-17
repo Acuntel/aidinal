@@ -205,6 +205,41 @@ test('start answers the main orb\'s own sentence for a model that is not connect
   assert.equal((await orbs.start(thrown, { model: 'fable' })).status, 409);
 });
 
+// A pooled account offered only in restomo, the space the main orb shows; side-work's menu has it off.
+const onlyIn = (ctx, space) => {
+  ctx.accounts.menuIn = s => { ctx.calls.push(['menuIn', s]); return MENU.map(a => ({ ...a, on: a.id === 'brady-max' ? s === space : a.on })); };
+};
+
+test('start checks the model and the account in the space it joins before the main orb moves, so a refused start moves nothing', async t => {
+  const ctx = madeUp(t);
+  onlyIn(ctx, 'restomo');
+  const account = await orbs.start(ctx, { model: 'fable', account: 'brady-max', space: 'side-work' });
+  assert.deepEqual([account.status, account.body.error], [400, orbs.SAY.account]);
+  assert.deepEqual(named(ctx, 'menuIn'), [['menuIn', 'side-work']], 'the menu of the space it would join');
+  const model = await orbs.start(ctx, { model: 'opus', space: 'side-work' });
+  assert.deepEqual([model.status, model.body.error], [409, 'Opus is not connected on this computer, so it cannot start. Connected now: Fable, Gemma.']);
+  assert.deepEqual(ctx.calls.filter(c => ['setSpace', 'open'].includes(c[0])), [], 'the main orb never moved and nothing opened');
+  assert.equal(ctx.config.space, 'restomo');
+  const ok = await orbs.start(ctx, { model: 'fable', account: 'brady-max' });
+  assert.equal(ok.status, 200, 'in the space it shows, the account is offered');
+  assert.deepEqual(named(ctx, 'menuIn').slice(-1), [['menuIn', 'restomo']]);
+});
+
+test('a start the main orb refuses with nothing opened puts its space back; one that opened an orb keeps it there', async t => {
+  const ctx = madeUp(t, { openAnswer: () => ({ error: 'Fable could not open.' }) });
+  const r = await orbs.start(ctx, { model: 'fable', space: 'side-work' });
+  assert.deepEqual([r.status, r.body.error], [409, 'Fable could not open.']);
+  assert.deepEqual(named(ctx, 'setSpace').map(c => c[1]), [{ space: 'side-work' }, { space: 'restomo' }]);
+  assert.equal(ctx.config.space, 'restomo', 'the computer shows the space it showed');
+  const gated = madeUp(t);
+  gated.openAnswer = () => { const rec = addOrb(gated, { orbId: 'pc1_orb_gated', term: false }); return { error: 'The start gate said no.', orb: rec.orbId }; };
+  assert.equal((await orbs.start(gated, { model: 'fable', space: 'side-work' })).status, 409);
+  assert.deepEqual(named(gated, 'setSpace').map(c => c[1]), [{ space: 'side-work' }], 'the small orb stays in the space it joined, showing why');
+  const same = madeUp(t, { openAnswer: () => ({ error: 'Fable could not open.' }) });
+  await orbs.start(same, { model: 'fable' });
+  assert.deepEqual(named(same, 'setSpace'), [], 'no space moved, so none goes back');
+});
+
 test('start is refused while twelve orbs are open, and without the main orb', async t => {
   const ctx = madeUp(t);
   for (let i = 0; i < 12; i += 1) addOrb(ctx, { orbId: `pc1_orb_full${i}` });
@@ -273,6 +308,19 @@ test('the models view lists every model in order with its words, cost, state, me
   now += 5000;
   await orbs.modelsView(ctx, deps);
   assert.equal(fetched, 2);
+});
+
+test('the models view names the spaces each account can start an orb in, so New orb offers only those for the space it joins', async t => {
+  const ctx = madeUp(t);
+  ctx.accounts.menuIn = space => MENU.filter(a => a.group !== 'pooled' || space === 'side-work').map(a => ({ ...a }));
+  ctx.accounts.menu = () => ctx.accounts.menuIn(ctx.config.space);
+  const r = await orbs.modelsView(ctx, { env: () => ({}) });
+  assert.deepEqual(r.body.accounts, [
+    { id: 'main', label: 'Main', tag: 'Yours', group: 'yours', ready: true, say: '', spaces: ['personal', 'restomo', 'side-work'] },
+    { id: 'account-3', label: 'Second sign-in', tag: 'Yours', group: 'yours', ready: false, say: '', spaces: [] },
+    { id: 'brady-max', label: 'Brady Max', tag: 'Pooled, from Brady', group: 'pooled', ready: false, say: '', spaces: ['side-work'] },
+    { id: 'brady-old', label: 'Brady Old', tag: 'Pooled, from Brady', group: 'pooled', ready: false, say: MENU[3].say, spaces: [] },
+  ], 'the space shown first, then what another space adds; ready is for the space shown');
 });
 
 test('the models view without the server\'s state shows no memory, and without the models part it says so', async t => {
@@ -403,8 +451,9 @@ test('Stop on a working orb is the Live panel\'s own Stop once; an idle orb says
   assert.deepEqual(await orbs.stop(ctx, 'pc1_orb_busy'), { status: 200, body: { ok: true, said: 'Stopped.' } });
   assert.deepEqual(named(ctx, 'live.stop'), [['live.stop', 'pc1_orb_busy']]);
   assert.deepEqual(busy.term.written, ['\x1b']);
-  assert.deepEqual(await orbs.stop(ctx, 'pc1_orb_idle'), { status: 409, body: { ok: false, why: 'Notes is not working, so there is nothing to stop.' } });
-  assert.equal((await orbs.stop(ctx, 'pc1_orb_off')).body.why, 'Ended is not working, so there is nothing to stop.');
+  // never a status word, and never a sentence built on the orb's name, which often comes from its first message
+  assert.deepEqual(await orbs.stop(ctx, 'pc1_orb_idle'), { status: 409, body: { ok: false, why: 'Nothing is running in this orb right now, so there is nothing to stop.' } });
+  assert.equal((await orbs.stop(ctx, 'pc1_orb_off')).body.why, 'Nothing is running in this orb right now, so there is nothing to stop.');
   assert.equal((await orbs.stop(ctx, 'pc1_orb_seen')).status, 200, 'the state the orb shows counts too');
   assert.deepEqual(seen.term.written, ['\x1b']);
   assert.deepEqual(await orbs.stop(ctx, 'main'), { status: 200, body: { ok: true, said: 'Stopping the main orb.' } });
@@ -448,6 +497,21 @@ test('the main orb\'s space is set once through its own function, with a space f
   ctx.spaceRefusal = 'Covort could not save the change.';
   assert.deepEqual(await orbs.mainSpace(ctx, { space: 'personal' }), { status: 400, body: { error: 'Covort could not save the change.' } });
   assert.equal((await orbs.mainSpace(madeUp(t, { hub: null }), { space: 'personal' })).status, 503);
+});
+
+test('an orb whose first start the gate refused is ended too, so the remote offers Start again; one still opening is not', t => {
+  const { ownStatuses } = require('../lib/phone-state');
+  const ctx = madeUp(t);
+  addOrb(ctx, { orbId: 'pc1_orb_ran', term: false }).startedAt = 1;
+  addOrb(ctx, { orbId: 'pc1_orb_never', term: false });
+  addOrb(ctx, { orbId: 'pc1_orb_live' }).startedAt = 1;
+  const ended = () => Object.fromEntries(ownStatuses(ctx).map(o => [o.id, o.ended]));
+  ctx.gate.ok = () => true;
+  assert.deepEqual(ended(), { pc1_orb_ran: true, pc1_orb_never: false, pc1_orb_live: false }, 'with the gate open, an orb with no terminal yet is still opening');
+  ctx.gate.ok = () => false;
+  assert.deepEqual(ended(), { pc1_orb_ran: true, pc1_orb_never: true, pc1_orb_live: false }, 'with the gate shut, its start was refused');
+  ctx.gate.ok = () => { throw new Error('made-up fault'); };
+  assert.equal(ended().pc1_orb_never, false);
 });
 
 test('Start again runs only in an orb whose Claude Code ended, once, through the start gate', async t => {

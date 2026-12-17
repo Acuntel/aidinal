@@ -731,3 +731,16 @@ test('ctx.accounts.menuFor gives an orb\'s menu in the space it opened in, and r
   const fresh = setup({ trusted: false });
   assert.deepEqual(['pat-main', 'pat-1'].map(id => fresh.ctx.accounts.ready(id)), [true, false], 'a slot that still shows a first-run screen is not ready');
 });
+
+// Review fix (2026-12-16): New orb on the remote checks the account in the space it joins before the main orb moves.
+test('ctx.accounts.menuIn gives the menu a new orb would have in a named space, and the space in use without one', () => {
+  const t = setup();
+  leeLinked(t);
+  const rec = openOrb(t);
+  t.ctx.setConfig({ ...t.ctx.config, space: 'personal' });
+  const shop = t.ctx.accounts.menuFor(rec);
+  assert.deepEqual(t.ctx.accounts.menuIn('shop'), shop, 'the same menu as an orb that opened in that space');
+  assert.deepEqual(t.ctx.accounts.menuIn('personal').filter(i => i.group === 'pooled'), []);
+  assert.deepEqual(t.ctx.accounts.menuIn(''), t.ctx.accounts.menu(), 'no space named is the space in use');
+  assert.deepEqual(t.ctx.accounts.menuIn(42), t.ctx.accounts.menu());
+});
