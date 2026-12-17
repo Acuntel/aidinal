@@ -186,6 +186,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
 | `lib/phone-server.js` | The phone's own listener on 127.0.0.1, with its short list of routes and the route modules it adds, sharing one budget a device. |
 | `lib/phone-mock.js` | A finished line's mock on the phone: its page and the files beside it, behind a key for that line only. |
+| `lib/artifact-links.js` | Pages an orb made on claude.ai: the artifact links found in its answers and its terminal's output, each told once as a Needs you line, and the web links a phone may be given. |
 | `lib/phone-orbs.js` | The phone's orb routes: an orb's Plain feed, and its terminal read-only, for your own orbs and the main orb only. |
 | `lib/phone-state.js` | The state the phone draws: your orbs and teammates' public views, the asks, Needs you lines with only the phone's buttons and the sheets they open, and the main orb's chat. |
 | `lib/phone-remote.js` | The phone as a remote: Approve and Deny on an ask, and a message typed into one of your own orbs as its prompt, never while words wait unsent in its prompt at the computer. |
@@ -249,6 +250,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
 | `parts/60-phone.js` | The phone: its listener with the remote's routes, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
+| `parts/62-artifacts.js` | Pages orbs make on claude.ai reach Needs you: every orb's terminal, the main orb's and the answers on the board are watched for artifact links. |
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/72-context.js` | Settings, Context: the doors that list what every orb is told, read a file in parts, and open it or its folder, for the settings page only. |
@@ -373,6 +375,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/model-part.test.js` | An open orb's model switched from its chip on a fake ctx: typed, held, confirmed, given up, restarted on an account that has it, fresh after a lost chat, and followed. |
 | `test/model-switch.test.js` | The rules for switching an open orb's model: the menu, typed or restarted, held, the words typed, what confirms it, and the status on the new model. |
 | `test/needs.test.js` | The Needs you list. |
+| `test/artifact-links.test.js` | Artifact links found in answers and terminal output, split, coloured or wrapped, each new one once, the Needs you line it makes, and the links a phone may get. |
+| `test/artifacts-part.test.js` | The artifacts part: it watches every orb's terminal, the main orb's and the board's answers, keeps what it told in the app's data folder, and stops at quit. |
+| `test/hub-needs-artifacts.test.js` | The computer's Needs you for a page an orb made: Open through the link door, Done as Dismiss, and a mock's Open named by what it is. |
 | `test/orb-frame.test.js` | An open orb's square or rectangle laid out from its window, its corner grips and its drag. |
 | `test/orb-identity.test.js` | The palette measured in OKLab, the lowest free colour and number, and which prompts are too vague to name an orb. |
 | `test/orb-identity-part.test.js` | An orb's colour and number in status.json, its events, the board and the main orb's list, its numbered name, and a restored orb named again. |
@@ -393,6 +398,10 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-server.test.js` | The phone's listener, its part and its page. |
 | `test/phone-remote.test.js` | The phone as a remote: Approve and Deny on the phone, and a message to one of your orbs. |
 | `test/phone-orbs.test.js` | The phone's orb routes: the feed, the terminal stream, and every phone, site and teammate they refuse. |
+| `test/phone-orbs-links.test.js` | Your own orbs' answers reach the phone with their web links, a real artifact link survives the secret checks, and a file, a secret or a script never leaves. |
+| `test/phone-mock-files.test.js` | Pictures and PDFs an orb writes open from a finished line under the mock's folder and size rules, and each mock says what it is. |
+| `test/phone-needs-artifacts.test.js` | The phone's Needs you for a page an orb made: Open in a new tab and Done, and a picture or a PDF opened at its keyed address in a new tab. |
+| `test/phone-state-artifacts.test.js` | The phone's state for artifacts: an artifact line's link and Done, a picture or PDF mock named, and a chat message with an artifact link kept. |
 | `test/phone-orb-keys.test.js` | A phone's keys and size for a terminal: your own orbs and the main orb only, and every teammate, site, flood and stopped orb refused. |
 | `test/phone-keys.test.js` | The phone terminal's keys: the key bar's bytes, the paste line, the ordered sender and the pad. |
 | `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
@@ -427,6 +436,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/plain-feed-main.test.js` | The main orb's Plain feed: who sent each message, whole answers with their links, its own steps' words, and Earlier. |
 | `test/plain-feed.test.js` | An orb's Plain feed folded from its event lines, and rebuilt from them. |
 | `test/plain-feed-page.test.js` | The Plain feed drawn, merged, made from a teammate's public view, and its drop. |
+| `test/plain-feed-links.test.js` | An answer's links drawn as buttons in Plain whenever it has them, so your own orbs' answers show theirs on the phone. |
 | `test/plain-model.test.js` | An orb's Plain face. |
 | `test/preload.test.js` | Every channel preload.js uses is one main.js handles or sends. |
 | `test/product-name.test.js` | A person reads Covort everywhere, and every outside name keeps aidinal. |
@@ -458,6 +468,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/sync-part.test.js` | The workspace part. |
 | `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
 | `test/term-mask.test.js` | Keys and passwords masked in a terminal's output, even split between two pieces. |
+| `test/term-mask-artifacts.test.js` | A whole claude.ai artifact link stays readable in the phone's terminal while every other secret-looking run is still masked. |
 | `test/term-size.test.js` | Who sets a terminal's size: a phone that opens or types, the computer used again, two phones, and keys only into a running orb. |
 | `test/term-taps.test.js` | Each orb's terminal output kept and passed on read-only. |
 | `test/touching-name.test.js` | What an orb touches, and its name. |
@@ -527,6 +538,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
 | `tools/render/screens/phone-terminal.js` | The phone's Terminal as a real terminal: the home's main orb and an orb's sheet showing the whole grid with the key bar and box, both with the keyboard open, a slash command from Plain opening each one's Terminal, and a teammate's orb on Plain only. |
 | `tools/render/screens/phone-send.js` | A phone message on its way with its drop, not sent with Try again, taken, and a slash command's Terminal. |
+| `tools/render/screens/pt-artifacts.js` | Pages orbs made reaching the phone and the computer: Needs you with Open and Done, a picture mock, and an orb's answer with its links. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
 | `tools/render/screens/remote-wide.js` | The remote's navigation: the Settings button and New tile on a phone, no orbs, Settings on a phone, and the two panes at 1024 and 1440 with the main orb, an orb and Settings docked. |
 | `tools/render/screens/remote-settings.js` | Settings and Context on the remote at 390, 1024 and 1440 px from made-up route answers. |
