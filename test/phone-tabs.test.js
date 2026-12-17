@@ -1,7 +1,7 @@
 'use strict';
 // The phone page (web/phone.js) with the main orb's Plain and Terminal (MT.md MO7, and MO5's phone words): the main
 // orb's row leads its chat and opens its sheet; a sheet opens on the tab used last; Plain asks the feed route and
-// Terminal opens the terminal stream, read-only, and each stops when the sheet closes or the tab changes; a message
+// Terminal opens the terminal stream, which takes keys, and each stops when the sheet closes or the tab changes; a message
 // from the main orb's sheet says it goes in as soon as the main orb has started when Claude Code has not; nothing says
 // it waits for its turn. Pure render under Node, then the page in a made-up browser; every word here is made up.
 const test = require('node:test');
@@ -67,6 +67,7 @@ function termKit() {
     el.setAttribute = (k, v) => { el.attrs[k] = String(v); };
     el.classList = { toggle() {} };
     el.querySelector = () => null;
+    el.addEventListener = () => {};
     made.push(el);
     return el;
   };
@@ -104,7 +105,7 @@ test('in a page: the main orb\'s sheet asks its feed on Plain, opens its termina
   await flushAll(b);
   assert.equal(b.p.ui.sheet.tab, 'term');
   assert.deepEqual(orbStreams(b).map(s => s.url), ['/api/phone/orb/main/term'], 'Terminal opens the main orb\'s stream');
-  assert.equal(kit.terms[0].opts.disableStdin, true);
+  assert.equal(kit.terms[0].opts.disableStdin, undefined, 'it takes keys like a terminal (PT decision 3)');
   b.advance(10000);
   await flushAll(b);
   assert.equal(b.pending('/api/phone/orb/main/feed').length, 0, 'on Terminal the feed is not asked again');

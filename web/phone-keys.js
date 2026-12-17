@@ -116,7 +116,15 @@
     return out;
   }
 
-  // One post, its answer's status and JSON; 0 when nothing came back in time.
+  /**
+   * One post from the page to its own listener, with the page's mark; its answer's status and JSON, 0 when nothing came
+   * back in time.
+   * @param {Window} win
+   * @param {string} url
+   * @param {object} body
+   * @param {object} [extra] more fetch options (keepalive)
+   * @returns {Promise<{status: number, json: *}>}
+   */
   async function postTo(win, url, body, extra = {}) {
     const ctrl = typeof win.AbortController === 'function' ? new win.AbortController() : null;
     const timer = ctrl ? win.setTimeout(() => ctrl.abort(), FETCH_LIMIT_MS) : 0;
@@ -273,5 +281,5 @@
     return { el, input: line.input };
   }
 
-  return Object.freeze({ KEYS, WORDS, isReport, seqOf, lineOf, chunksOf, createSender, createPad, leave, ENTER_AFTER_MS, RETRY_MS, POST_BYTES, PASTE_START, PASTE_END });
+  return Object.freeze({ KEYS, WORDS, isReport, seqOf, lineOf, chunksOf, createSender, createPad, leave, postTo, ENTER_AFTER_MS, RETRY_MS, POST_BYTES, PASTE_START, PASTE_END });
 }));

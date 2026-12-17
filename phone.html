@@ -205,8 +205,9 @@
          transition:color .2s ease; }
   .tab[aria-selected="true"] { color:var(--text); }
   .tab:focus-visible { outline-offset:-2px; }
-  /* the terminal, read only: the orb's own columns fitted by font size (past the smallest size it scrolls sideways), and
-     the whole height between its tabs and the message box, with as many rows as that holds */
+  /* the terminal (web/phone-term.js): while it shows, the phone holds its size, the grid its box holds at 12 px, so it
+     fills the whole height between its tabs and its key bar; a grid the computer holds is fitted by font size (past the
+     smallest size it scrolls sideways) with as many rows as the room holds */
   .term-panel, .term-slot, .term-view { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
   .term-panel { min-height:150px; }
   .term-box { flex:1 1 0; min-height:0; overflow:auto; padding:10px 9px; border:1px solid var(--line); border-radius:12px; background:#060a09;
@@ -220,10 +221,46 @@
   .term-box { scrollbar-color:auto; }
   .term-box::-webkit-scrollbar { width:5px; height:5px; } .term-box::-webkit-scrollbar-button { display:none; width:0; height:0; }
   .term-box::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; } .term-box::-webkit-scrollbar-corner { background:transparent; }
-  /* xterm's hidden text box is read only here; 16px all the same, so an iPhone never zooms if it is focused */
+  /* xterm's own bar beside the lines it keeps: thin and in the page's green, as the computer's main orb has it */
+  .term-box .xterm-scrollable-element > .scrollbar.vertical, .term-box .xterm-scrollable-element > .scrollbar.vertical > .slider { width:4px !important; }
+  .term-box .xterm-scrollable-element > .scrollbar.vertical { right:0 !important; }
+  .term-box .xterm-scrollable-element > .scrollbar.vertical > .slider { left:0 !important; border-radius:2px; background:#2f4239 !important; }
+  /* xterm's hidden text box takes the keyboard; 16px so an iPhone never zooms in when it is focused. It stands where the
+     cursor last was, so it is kept inside the terminal: after the grid gets fewer rows it would make the box scroll. */
   .term-box .xterm-helper-textarea { font-size:16px; }
+  .term-box .xterm-helpers { left:0; right:0; bottom:0; overflow:hidden; }
+  .term-box:focus-within { border-color:var(--edge); }
   .term-note { margin:9px 2px 0; color:var(--muted); font-size:13.5px; }
   .term-note[hidden] { display:none; }
+  /* under the terminal: the key bar and the one-line box (web/phone-keys.js). The bar slides sideways when its keys do
+     not all fit, fading at its edge; a key never takes the focus, so the phone's keyboard stays up. The box is the
+     page's own message box (composer). */
+  .term-pad { flex:none; display:flex; flex-direction:column; gap:10px; padding-top:10px; }
+  .term-keys { display:flex; gap:6px; margin:0 -2px; padding:0 2px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
+               -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+  .term-keys::-webkit-scrollbar { display:none; }
+  .term-key { flex:none; display:inline-grid; place-items:center; min-width:44px; height:44px; padding:0 12px; border:1px solid var(--line); border-radius:11px;
+              background:var(--panel); color:var(--soft); font:500 13.5px/1 "Segoe UI", system-ui, sans-serif; white-space:nowrap;
+              box-shadow:inset 0 1px 0 #ffffff0a, 0 2px 5px -3px #000000e6; touch-action:manipulation; -webkit-user-select:none; user-select:none;
+              transition:background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s cubic-bezier(.2,.9,.25,1); }
+  .term-key .icon { width:17px; height:17px; }
+  .term-key:active { background:#1b2923; border-color:var(--edge); color:var(--text); transform:translateY(1px); }
+  .term-key-ctrlc { color:var(--bad); }
+  .term-key-enter { color:var(--mint); }
+  .term-line .send { flex:none; }
+  /* a sheet on Terminal is the visible part of the screen exactly, the keyboard's room left out (--vvh and --vvtop from
+     the visual viewport), and its message box gives way to the terminal's own */
+  .sheet:has(.term-panel) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); overflow:hidden; }
+  .sheet:has(.term-panel) .tell-bar { display:none; }
+  html[data-keyboard="open"] .sheet:has(.term-panel) { padding-bottom:8px; }
+  /* the home's main orb on Terminal: a screen's height of its own, so scrolled to it the whole terminal and its keys
+     show, and the page's box gives way to the terminal's own. While a field in it is typed in with the keyboard open it
+     holds the visible part of the screen, as a sheet does. */
+  .app:has([data-part="chat"] .term-panel) > [data-part="composer"] { display:none; }
+  .main-card:has(.term-panel) { flex:0 0 auto; height:var(--vvh, 100dvh); padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+  .main-card:has(.term-panel) .main-panel, .main-card:has(.term-panel) .main-panel.main-peek { min-height:0; opacity:1; }
+  html[data-keyboard="open"] .main-card:has(.term-view:focus-within) { position:fixed; z-index:15; top:var(--vvtop, 0px); left:0; right:0; height:var(--vvh, 100dvh);
+    padding:10px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); background:var(--bg); }
   /* the main orb's answers keep their paragraphs; its Earlier messages are drawn by web/plain-feed.js (fd-earlier) */
   .plain .fd-sum { white-space:pre-line; }
   /* the home's panel: a reading's worth at least, more when the page has room. A sliver of it between its tabs and the
@@ -235,7 +272,7 @@
   .plain .fd-now { margin:10px 0 4px; }
   .drop-slot { flex:none; display:block; width:22px; height:22px; margin-left:-3px; }
   .drop-slot .fd-drop { display:block; margin:0; }
-  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel, .term-key { transition:none; } .term-key:active { transform:none; } }
 </style>
 </head>
 <body>
@@ -256,6 +293,7 @@
 <script src="/web/plain.js"></script>
 <script src="/web/plain-feed.js"></script>
 <script src="/web/phone-sheet.js"></script>
+<script src="/web/phone-keys.js"></script>
 <script src="/web/phone-term.js"></script>
 <script src="/web/phone-main.js"></script>
 <script src="/web/phone-update.js"></script>

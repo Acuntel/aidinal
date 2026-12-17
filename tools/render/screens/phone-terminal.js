@@ -1,0 +1,225 @@
+'use strict';
+// The phone's Terminal tab as a real terminal (PT decisions 1 to 3), rendered hidden (tools/render/harness.js) at a
+// phone's 390 by 844:
+//   phone-term-home.png      the home's main orb on Terminal, scrolled to it: the phone took the terminal's size, so
+//                            the whole grid shows at 12 px, Claude Code's prompt and status line included, with the
+//                            key bar and the one-line box under it, and no page box below
+//   phone-term-sheet.png     your own orb's sheet on Terminal: the whole grid between its tabs and its keys
+//   phone-term-keyboard.png  the home's terminal typed in with the keyboard open (the visual viewport 336 px shorter):
+//                            the card holds the visible part of the screen and the grid has fewer rows, still whole
+//   phone-term-sheet-keyboard.png  the same on the sheet
+//   phone-term-theirs.png    a teammate's orb: Plain only, no tabs, no terminal, no keys
+// The terminal stream is played in the page by a stand-in (injected before the page's scripts): a replay at the
+// computer's grid, then, when the page posts the size it wants to the harness, the resize and Claude Code's redraw at
+// that size, as the listener and Claude Code do. The visual viewport is a stand-in too, so the keyboard can open. Every
+// name, path and number here is made up; no real terminal runs and nothing leaves this computer.
+const fs = require('fs');
+const path = require('path');
+const { phoneState } = require('../../../lib/phone-server');
+const { PALETTE } = require('../../../lib/orb-identity.js');
+
+const ROOT = path.join(__dirname, '..', '..', '..');
+const WIDTH = 390, HEIGHT = 844;
+const KEYBOARD_PX = 336;       // an iPhone's keyboard with its suggestion bar
+const SETTLE_MS = 900;
+const PHONE_PX = 12;           // the size the phone holds the terminal at (web/phone-term.js SIZE.phone)
+const MINUTE = 60 * 1000;
+const COMPUTER = Object.freeze({ main: { cols: 72, rows: 30 }, o1: { cols: 110, rows: 34 } });
+
+// Claude Code's screen at a grid, exactly rows lines, its prompt box and status line at the foot. Runs in the page.
+function drawScreen(orb, cols, rows) {
+  const E = '\x1b[', paint = (c, s) => `${E}${c}m${s}${E}0m`, ORANGE = '38;5;173', GRAY = '90', GREEN = '32', DIM = '2';
+  const plainLen = s => s.replace(/\x1b\[[0-9;]*m/g, '').length;
+  const wrap = (text, width, lead = '') => {
+    const out = [];
+    let line = '';
+    text.split(' ').forEach(w => { if (line && (line + ' ' + w).length > width) { out.push(line); line = w; } else line = line ? `${line} ${w}` : w; });
+    if (line) out.push(line);
+    return out.map((l, i) => (i ? lead : '') + l);
+  };
+  const box = (lines, color) => {
+    const inner = cols - 2, row = t => paint(color, '\u2502') + t + ' '.repeat(Math.max(0, inner - plainLen(t))) + paint(color, '\u2502');
+    return [paint(color, `\u256d${'\u2500'.repeat(inner)}\u256e`), ...lines.map(row), paint(color, `\u2570${'\u2500'.repeat(inner)}\u256f`)];
+  };
+  const said = { main: 'Is Brady on the room scan, and how far is the estimate?', o1: 'Wire quantities to the room size, then tax, then the summary.' }[orb] || 'Go on.';
+  const answer = { main: 'Brady is on step 2 of 6 of the room scan. The estimate is on step 4 of 7, and I told it to check the tax table next.',
+    o1: 'Quantities now come from each room. Running the tests before tax.' }[orb] || '';
+  const top = [
+    ...box([` ${paint(ORANGE, '\u273b')} Welcome to Claude Code`, '', '   cwd: D:\\work\\restomo'], ORANGE), '',
+    ...wrap(said, cols - 2, '  ').map((l, i) => (i ? l : `${paint(GRAY, '>')} ${l}`)), '',
+    `${paint(GREEN, '\u25cf')} Bash(npm test -- rooms)`, `  ${paint(GRAY, '\u23bf')}  42 passing`, '',
+    ...wrap(answer, cols - 2, '  ').map((l, i) => (i ? l : `${paint('37', '\u25cf')} ${l}`)), '',
+    ...wrap(`${paint(ORANGE, '\u2736')} Reading the report draft\u2026 ${paint(DIM, '(31s \u00b7 esc to interrupt)')}`, cols + 20, '  '),
+  ];
+  const foot = [...box([` ${paint(GRAY, '>')} `], GRAY), paint(GRAY, '  ? for shortcuts')];
+  const room = rows - foot.length;
+  const body = top.length > room ? top.slice(top.length - room) : [...top, ...Array(room - top.length).fill('')];
+  return [...body, ...foot].join('\r\n');
+}
+
+// Injected before the page's scripts: the terminal stream and the visual viewport as stand-ins the screen drives.
+function standIns(computer, draw) {
+  const grids = {}, live = new Map();
+  window.__render = Object.assign(window.__render || {}, { sizes: [], keys: [] });
+  class TermSource extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = url; this.readyState = 0;
+      this.orb = decodeURIComponent((/\/api\/phone\/orb\/([^/]+)\/term$/.exec(url) || [])[1] || '');
+      live.set(this.orb, this);
+      const g = grids[this.orb] || computer[this.orb] || { cols: 80, rows: 24 };
+      setTimeout(() => { this.readyState = 1; this.emit('replay', { data: draw(this.orb, g.cols, g.rows), running: true, startedAt: 1, ended: 0, cols: g.cols, rows: g.rows }); }, 30);
+    }
+    emit(name, data) { this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) })); }
+    close() { this.readyState = 2; if (live.get(this.orb) === this) live.delete(this.orb); }
+  }
+  const RealSource = window.EventSource;
+  window.EventSource = function EventSource(url, opts) { return /\/api\/phone\/orb\/[^/]+\/term$/.test(String(url)) ? new TermSource(String(url)) : new RealSource(url, opts); };
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (url, init) => {
+    const res = await realFetch(url, init);
+    const m = /\/api\/phone\/orb\/([^/]+)\/(size|keys)$/.exec(String(url));
+    if (!m || !init || !init.body) return res;
+    const orb = decodeURIComponent(m[1]), body = JSON.parse(init.body);
+    if (m[2] === 'keys') { window.__render.keys.push({ orb, ...body }); return res; }
+    window.__render.sizes.push({ orb, ...body });
+    if (!body.cols) return res;
+    grids[orb] = { cols: body.cols, rows: body.rows };
+    const s = live.get(orb);
+    if (s) setTimeout(() => { s.emit('resize', { cols: body.cols, rows: body.rows }); s.emit('data', { d: '\x1b[H\x1b[2J' + draw(orb, body.cols, body.rows) }); }, 20);
+    return res;
+  };
+  // The visual viewport: the window's own until the keyboard opens (window.__keyboard(px)).
+  const vv = new EventTarget();
+  let kb = 0;
+  Object.defineProperties(vv, { height: { get: () => window.innerHeight - kb }, width: { get: () => window.innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 } });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => vv });
+  window.__keyboard = px => {
+    kb = px;
+    let pad = document.getElementById('render-keyboard');
+    if (!pad) { pad = document.createElement('div'); pad.id = 'render-keyboard'; document.body.append(pad); }
+    pad.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${px}px;z-index:99;background:linear-gradient(#2c3035,#232629);border-top:1px solid #3a3f44`;
+    pad.hidden = !px;
+    vv.dispatchEvent(new Event('resize'));
+  };
+}
+
+// Sam's two orbs and one of Brady's, the main orb mid-turn.
+function state(now) {
+  const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
+  return phoneState({
+    now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }], space: 'restomo', view: 'everyone', models,
+    own: [{ id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, color: PALETTE[0], number: 1, workspace: 'restomo', state: 'working', step: { n: 3, of: 7 },
+      doing: 'Reading the room sizes', done: ['Added the rooms'], at: now - MINUTE }],
+    peers: [{ id: 'b1', owner: 'brady', ownerName: 'Brady', name: 'Owner report', workspace: 'restomo', state: 'working', model: { id: 'sonnet', name: 'Sonnet' }, color: PALETTE[4], number: 1,
+      step: { n: 2, of: 6 }, at: now - MINUTE, doing: 'Writing the owner report', done: ['Pulled last week\'s jobs and payments.'] }],
+    colors: { brady: '#e3a6ff' }, lines: [], mockable: new Set(),
+    hub: { busy: true, chat: [{ id: 1, who: 'person', text: 'Is Brady on the room scan?', at: now - 5 * MINUTE, queued: false }] },
+  });
+}
+
+function routes(kit) {
+  kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'web/phone.js'), 'utf8') }));
+  kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: fs.readFileSync(path.join(ROOT, 'web/phone.webmanifest'), 'utf8') }));
+  kit.route('GET /x/xterm-links.js', () => ({ type: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'node_modules/@xterm/addon-web-links/lib/addon-web-links.js'), 'utf8') }));
+  kit.route('GET /api/phone/events', () => ({ sse: true }));
+  kit.route('GET /api/phone/state', () => state(Date.now()));
+  for (const orb of ['o1', 'main']) {
+    kit.route(`GET /api/phone/orb/${orb}/feed`, () => ({ v: 1, orb, items: [], earlier: [] }));
+    kit.route(`POST /api/phone/orb/${orb}/size`, () => ({ ok: true }));
+    kit.route(`POST /api/phone/orb/${orb}/keys`, () => ({ ok: true }));
+    kit.route(`GET /api/phone/orb/${orb}/model`, () => ({ current: 'fable', items: [] }));
+  }
+  kit.route('GET /api/phone/orb/o1/account', () => ({ current: '', items: [], usage: {} }));
+  kit.route('GET /api/phone/models', () => ({ v: 1, space: { id: 'restomo', name: 'Restomo', view: 'everyone' }, spaces: [], memory: { used: 0, total: 0 }, items: [], accounts: [] }));
+}
+
+// Runs in the page: the terminal that shows in part, its grid, the font it is drawn at, whether all of it is in its box
+// and on screen, its keys, and what else is on screen below it.
+const measure = part => `(() => {
+  const root = document.querySelector(${JSON.stringify(part)}), at = el => el.getBoundingClientRect();
+  const box = root && root.querySelector('.term-box'), rows = box ? [...box.querySelectorAll('.xterm-rows > div')] : [], pad = root && root.querySelector('.term-pad');
+  if (!box || !rows.length || !pad) return null;
+  const b = at(box), last = at(rows[rows.length - 1]), keys = [...pad.querySelectorAll('.term-key')];
+  const shown = el => { const r = at(el); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+  const composer = document.querySelector('[data-part="composer"]'), tell = document.querySelector('.sheet .tell-bar');
+  return { rows: rows.length, font: parseFloat(getComputedStyle(box.querySelector('.xterm-rows')).fontSize), lastRow: rows[rows.length - 1].textContent.trim(),
+    lastInBox: Math.round(last.bottom) <= Math.round(b.bottom) - 1, scrollsDown: box.scrollHeight > box.clientHeight + 2, scrollsSide: box.scrollWidth > box.clientWidth + 2,
+    boxTop: Math.round(b.top), boxBottom: Math.round(b.bottom), padBottom: Math.round(at(pad).bottom), view: window.visualViewport.height,
+    keysShown: keys.filter(k => at(k).right <= innerWidth + 1).length, keys: keys.length, keyHeight: keys.length ? Math.round(at(keys[0]).height) : 0,
+    composer: composer ? shown(composer) : false, tell: tell ? shown(tell) : false, sizes: window.__render.sizes.slice(-1)[0] || null,
+    room: Math.round(at(pad).top - b.bottom) };
+})()`;
+
+function judge(kit, file, m, more = {}) {
+  if (!m) { kit.fail(`${file}: the terminal, its rows or its keys are missing.`); return; }
+  const why = [];
+  if (!m.sizes || !m.sizes.cols || m.sizes.rows !== m.rows) why.push(`the grid drawn (${m.rows} rows) is not the size the phone asked for (${JSON.stringify(m.sizes)})`);
+  if (Math.abs(m.font - PHONE_PX) > 0.01) why.push(`it is drawn at ${m.font} px, not ${PHONE_PX}`);
+  if (!m.lastInBox || m.scrollsDown || m.scrollsSide) why.push('part of the grid is outside its box');
+  if (!/for shortcuts/.test(m.lastRow)) why.push(`its last row is ${JSON.stringify(m.lastRow)}, not Claude Code's status line`);
+  if (m.padBottom > m.view + 1) why.push(`its keys end at ${m.padBottom} px, below the visible ${m.view} px`);
+  if (m.keyHeight < 44) why.push(`its keys are ${m.keyHeight} px tall, under 44`);
+  if (m.composer || m.tell) why.push('a page message box still shows under the terminal');
+  if (more.rows && m.rows >= more.rows) why.push(`it has ${m.rows} rows with the keyboard open, not fewer than ${more.rows}`);
+  why.forEach(w => kit.fail(`${file}: ${w}. ${JSON.stringify(m)}`));
+}
+
+async function shot(kit, page, file, part, more) {
+  await page.wait(SETTLE_MS);
+  const m = await page.js(measure(part));
+  await page.shot(file);
+  judge(kit, file, m, more);
+  const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker/i.test(l.message)).map(l => l.message);
+  if (errors.length) kit.fail(`${file}: the page logged errors: ${errors.join(' ')}`);
+  return { file, ...m };
+}
+
+const until = (page, part, cols) => page.until(`(() => { const r = document.querySelector(${JSON.stringify(part)} + ' .xterm-rows'), s = window.__render.sizes.slice(-1)[0];
+  return Boolean(r && s && s.cols && r.children.length === s.rows && r.textContent.includes('for shortcuts')); })()`, 20000);
+
+async function home(kit, inject) {
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject });
+  await page.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act=\"main-tab\"][data-tab=\"term\"]')");
+  await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
+  await until(page, '[data-part="chat"]');
+  await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
+  const whole = await shot(kit, page, 'phone-term-home.png', '[data-part="chat"]');
+  await page.js(`document.querySelector('[data-part="chat"] .term-line input').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
+  await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('[data-part="chat"] .xterm-rows'); return Boolean(s && s.rows < ${whole.rows || 999} && r && r.children.length === s.rows); })()`, 20000);
+  const typing = await shot(kit, page, 'phone-term-keyboard.png', '[data-part="chat"]', { rows: whole.rows });
+  page.close();
+  return [whole, typing];
+}
+
+async function sheets(kit, inject) {
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject });
+  await page.until("document.getElementById('app').dataset.mode === 'online' && document.querySelectorAll('[data-act=\"orb\"]').length >= 2");
+  await page.js(`localStorage.setItem('aidinal-phone-tab', 'term'); document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
+  await page.until("!!document.querySelector('.sheet [data-act=\"tab\"][data-tab=\"term\"]')");
+  await page.js(`document.querySelector('.sheet [data-act="tab"][data-tab="term"]').click(); true`);
+  await until(page, '.sheet');
+  const whole = await shot(kit, page, 'phone-term-sheet.png', '.sheet');
+  await page.js(`document.querySelector('.sheet .term-line input').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
+  await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('.sheet .xterm-rows'); return Boolean(s && s.rows < ${whole.rows || 999} && r && r.children.length === s.rows); })()`, 20000);
+  const typing = await shot(kit, page, 'phone-term-sheet-keyboard.png', '.sheet', { rows: whole.rows });
+  await page.js(`window.__keyboard(0); document.activeElement.blur(); document.querySelector('.sheet [data-act="close"]').click(); true`);
+  await page.until('!document.querySelector(".sheet")');
+  await page.js(`document.querySelector('[data-act="orb"][data-orb="1"]').click(); true`);
+  await page.until("!!document.querySelector('.sheet .sheet-meta')");
+  await page.wait(SETTLE_MS);
+  await page.shot('phone-term-theirs.png');
+  const theirs = await page.js("({ parts: document.querySelectorAll('.sheet [role=\"tablist\"], .sheet .term-slot, .sheet .term-box, .sheet .term-pad, .sheet [data-act=\"tell\"]').length, "
+    + "owner: (document.querySelector('.sheet .sheet-meta .owner') || {}).textContent || '' })");
+  if (theirs.parts !== 0 || theirs.owner !== 'Brady') kit.fail(`phone-term-theirs.png: a teammate's orb shows Plain only, with no tabs, terminal, keys or box: ${JSON.stringify(theirs)}.`);
+  page.close();
+  return [whole, typing, { file: 'phone-term-theirs.png', ...theirs }];
+}
+
+module.exports = async function phoneTerminal(kit) {
+  routes(kit);
+  const inject = [`(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()});`];
+  const shots = [...await home(kit, inject), ...await sheets(kit, inject)];
+  kit.write('phone-terminal.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, shots });
+  return { shots };
+};
