@@ -19,6 +19,7 @@ const mw = require('../lib/memory-watch');
 const settingsModel = require('../lib/settings-model');
 
 const BYTES_PER_MB = 1024 * 1024;
+const LOCK_WAIT_MS = 200;               // the app's own wait for the gate's lock: this runs on the main process
 const SECTION = Object.freeze({ id: 'memory', title: 'Memory', group: 'preferences', order: 35 });
 // Until lib/hook-ram.js is here, the part runs with nothing held: no keep line, no tickets, no waiters, no override.
 const PASSIVE = Object.freeze({
@@ -59,7 +60,8 @@ function heldOrbs(ctx) {
 
 // The gate's own answer for one orb's start: its reservation taken, or why not.
 function gateFor(state, rec, settings) {
-  const got = state.ram.admit(state.ctx.dataDir, { kind: 'orb', mb: settings.orbMb, orb: String(rec.orbId || ''), now: state.deps.now() }, state.gateDeps);
+  const ask = { kind: 'orb', mb: settings.orbMb, orb: String(rec.orbId || ''), now: state.deps.now() };
+  const got = state.ram.admit(state.ctx.dataDir, ask, { ...state.gateDeps, settings });   // the same settings the app holds by
   if (!isObj(got) || got.ok !== false) return { ok: true };
   const reading = { freeMb: Number.isFinite(got.freeMb) ? got.freeMb : state.reading.freeMb, keepFreeMb: Number.isFinite(got.keepFreeMb) ? got.keepFreeMb : settings.keepFreeMb };
   return { ok: false, say: mw.heldSay(reading) };
@@ -198,7 +200,7 @@ function start(ctx, deps = {}) {
   const said = new Set();
   const once = line => { if (said.has(line)) return; said.add(line); if (Array.isArray(ctx.problems) && !ctx.problems.includes(line)) ctx.problems.push(line); };
   const ram = deps.ram === undefined ? loadRam(once) : deps.ram || PASSIVE;
-  const state = { ctx, deps: use, ram, once, gateDeps: { osx: use.os, fsx: use.fsx, now: use.now }, reading: { freeMb: NaN, totalMb: NaN },   // NaN until a reading works: nothing is held on no reading
+  const state = { ctx, deps: use, ram, once, gateDeps: { osx: use.os, fsx: use.fsx, now: use.now, lockWaitMs: LOCK_WAIT_MS }, reading: { freeMb: NaN, totalMb: NaN },   // NaN until a reading works: nothing is held on no reading
     level: 'ok', waiters: [], spell: null, told: new Map(), homeSig: 'null' };
   read(state);
   const memory = Object.freeze({
