@@ -409,6 +409,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/remote-routes.test.js` | The remote's routes: matches, refusals, limits per device, ids by shape, ETag, the 202, phone access off, orbs through a fake module, and the settings event. |
 | `test/remote-orbs.test.js` | The remote's orb actions with a made-up computer: a new orb, its account and the started-from mail, the chip, the account pill, Stop, Close, Start again, the space, and a teammate's orb. |
 | `test/remote-helper-routes.test.js` | The helper routes: their matches, every refusal and limit, masking, ETags and Stop's answers. |
+| `test/remote-needs.test.js` | Needs you on the remote: Yes and Go ahead anyway only on a detail shown whole, words only with Answer and Reword, the main orb's press, sheets that never post, and a device named by its browser. |
 | `test/remote-server.test.js` | The remote through the real phone listener: every route refuses Funnel, a wrong Host, no cookie, a removed device, another site and a bad body, answers its happy path, and shares one budget a device. |
 | `test/remote-page.test.js` | The remote put together on the phone page: Settings, New orb, an orb's controls and helpers asking for their own views, a slider sent once, and Open orb on Terminal. |
 | `test/place-windows.test.js` | Where windows go, and the window factory. |

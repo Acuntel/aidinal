@@ -168,6 +168,16 @@ function routes(kit, how) {
   kit.route('GET /api/phone/orb/o1/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.SUB) }));
   kit.route('GET /api/phone/orb/main/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.MAIN_BUSY) }));
   kit.route('GET /api/phone/orb/o2/term', () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.WIDE) }));
+  // What an orb's controls ask for (the remote's routes): its model chip's menu and its account pill's.
+  const menu = current => ({ current, items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' },
+    { id: 'opus', name: 'Claude Opus 5.5', short: 'Opus', color: '#7c3aed', kind: 'claude', on: true, say: '' }] });
+  for (const orb of ['o1', 'o2', 'o3', 'main']) kit.route(`GET /api/phone/orb/${orb}/model`, () => menu(orb === 'main' ? 'opus' : 'fable'));
+  for (const orb of ['o1', 'o2', 'o3']) {
+    kit.route(`GET /api/phone/orb/${orb}/account`, () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],
+      usage: { account: { id: 'sam-main' }, week: { used: 0.41 } } }));
+  }
+  kit.route('GET /api/phone/models', () => ({ v: 1, space: { id: 'restomo', name: 'Restomo', view: 'everyone' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
+    memory: { used: 0, total: 0 }, items: [], accounts: [] }));
   // The finished line's mock, as an orb would have made it: a page of its own, light, in the sandbox.
   kit.route('GET /api/phone/mock/l2', () => '<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>'
     + 'body{margin:0;padding:28px 22px;font:16px/1.5 Georgia,serif;background:#f7f5f0;color:#1f2a24}h1{margin:0 0 6px;font-weight:normal;font-size:26px}'
@@ -175,7 +185,7 @@ function routes(kit, how) {
     + '</style></head><body><h1>Calendar</h1><p>Your calendar syncs with Google every five minutes, or now.</p><button>Sync now</button></body></html>');
   kit.route('GET /api/phone/state', () => {
     if (how.mode === 'offline') return { status: 503, body: { error: 'Covort cannot be reached right now.' } };
-    if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this phone first: make a code in Covort on the computer and type it here.' } };
+    if (how.mode === 'pair') return { status: 401, body: { error: 'Pair this device first: make a code in Covort on the computer and type it here.' } };
     return how.mode === 'same' ? sameState(Date.now()) : boardState(Date.now(), how.asks === true);
   });
 }
@@ -509,7 +519,7 @@ async function same(kit, how) {
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const r = await shoot(kit, page, 'phone-same.png');
   judge(kit, r, ['Estimates', 'Fable 2', 'Fable 3', 'Owner report', 'Brady']);
-  const labels = await page.js("[...document.querySelectorAll('.orb')].map(o => (o.querySelector('.owner') || {}).textContent || '')");
+  const labels = await page.js("[...document.querySelectorAll('.orb:not(.rm-new-orb)')].map(o => (o.querySelector('.owner') || {}).textContent || '')");
   if (JSON.stringify(labels) !== JSON.stringify(['', '', '', 'Brady'])) kit.fail('phone-same.png: only the teammate\'s orb should carry its owner\'s name: ' + JSON.stringify(labels));
   // Brady's orb opened: its sheet names him in his colour too.
   const theirs = await sheet(kit, page, '[data-act="orb"][data-orb="3"]', 'phone-theirs.png', ['Owner report', 'Brady', '2 of 6', 'Close'], false, 'Writing the owner report');
@@ -528,7 +538,7 @@ async function pair(kit, how) {
   const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
   await page.until(modeIs('pair'));
   const r = await shoot(kit, page, 'phone-pair.png');
-  judge(kit, r, ['Pair this phone', 'Pair']);
+  judge(kit, r, ['Pair this device', 'Pair']);
   page.close();
   return r;
 }
