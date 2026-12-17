@@ -215,6 +215,24 @@ test('a message sent again with the id it went with is typed once and answered a
   assert.equal(calls.length, 3, 'a fresh id is a new message');
 });
 
+// Security review fix 3: an id the say route took names those words only.
+test('an id sent again with other words is refused with 409 and nothing is typed; the same words still get the first answer', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const own = { text: 'Use the second price column.', to: 'pc1_orb_estimates', id: ID_ONE };
+  const first = await post('/api/phone/say', own);
+  const other = await post('/api/phone/say', { ...own, text: 'Delete the price book.' });
+  assert.deepEqual([other.status, other.json], [409, { error: phoneServer.SAY.reused }]);
+  assert.equal(calls.length, 1, 'the other words were not typed');
+  const again = await post('/api/phone/say', own);
+  assert.deepEqual([again.status, again.json], [first.status, first.json], 'the same words: the first answer, typed once');
+  assert.equal(calls.length, 1);
+  await post('/api/phone/say', { text: '/compact', id: ID_TWO });
+  assert.equal((await post('/api/phone/say', { text: '/model', id: ID_TWO })).status, 409, 'the main orb\'s too');
+  assert.equal(ctx.hub.calls.length, 1);
+  assert.equal(phoneServer.SAY.reused, 'That message id already went with other words, so these were not sent.');
+});
+
 test('a message with a bad or missing id is still typed, each time, as a new message', async t => {
   const { ctx, calls } = remoteCtx(t);
   const { post } = await paired(t, ctx);
@@ -241,7 +259,8 @@ test('the ids the say route took are kept for two minutes and at most 200 at a t
   let now = 1000;
   const seen = phoneServer.createSayMemory({ now: () => now });
   const answer = { ok: true, queued: false };
-  seen.add('dev1', ID_ONE, answer);
+  seen.add('dev1', ID_ONE, answer, 'Go on.');
+  assert.deepEqual([seen.sameWords('dev1', ID_ONE, 'Go on.'), seen.sameWords('dev1', ID_ONE, 'Stop.'), seen.sameWords('dev2', ID_ONE, 'Go on.')], [true, false, false]);
   answer.queued = true;
   assert.deepEqual(seen.get('dev1', ID_ONE), { ok: true, queued: false }, 'a copy, so nothing changes what was kept');
   assert.equal(seen.get('dev2', ID_ONE), null, 'one device\'s id is its own');
