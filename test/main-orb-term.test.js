@@ -62,7 +62,7 @@ test('show starts its Claude Code in a terminal: no -p, on the main orb\'s folde
 
 test('say before Claude Code is ready answers queued true, and the message is typed once this start\'s session.json appears', async t => {
   const { hub, rec, cc } = startMain(t);
-  for (const bad of ['', '   ', undefined, null, 7, {}, 'x'.repeat(4001), '/clear', 'Go\u001b[A']) {
+  for (const bad of ['', '   ', undefined, null, 7, {}, 'x'.repeat(4001), '!rm -rf build', 'Go\u001b[A']) {
     const r = hub.say(bad, { from: 'phone' });
     assert.equal(r.ok, false);
     assert.ok(isFullSentence(r.error), r.error);
