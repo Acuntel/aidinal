@@ -1,7 +1,7 @@
 'use strict';
 // An orb with a step waiting for free memory (CTX decision 12): its Plain feed's foot says "Waiting for free memory."
 // beside the jiggling drop, and nothing else: the running step it stands for is not drawn as well, and no other status
-// words are added. Once the step runs, the foot names it again. web/plain-feed.js footOf, the page's drop included.
+// words are added. Once the step runs, the foot names it again. web/plain-feed.js createView's draw, on a fake page.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const FEED = require('../web/plain-feed.js');
@@ -12,20 +12,6 @@ const items = [
   { id: 's1', t: 2, k: 'step', dot: 'ok', text: 'Read the test plan' },
   { id: 's2', t: 3, k: 'step', dot: 'run', text: 'Running the tests' },
 ];
-
-test('the foot while a step waits for memory: the one sentence, the drop, and the step it stands for left out', () => {
-  assert.equal(FEED.WORDS.memoryWait, 'Waiting for free memory.');
-  assert.deepEqual(FEED.footOf(items, { working: true, memoryWait: true }), { shown: true, words: 'Waiting for free memory.', skip: 's2' });
-  assert.deepEqual(FEED.footOf(items, { working: false, memoryWait: true }), { shown: true, words: 'Waiting for free memory.', skip: 's2' }, 'a wait shows even before a status says working');
-  assert.deepEqual(FEED.footOf([], { memoryWait: true }), { shown: true, words: 'Waiting for free memory.', skip: '' });
-});
-
-test('the foot without a memory wait is as before: the running step while it works, nothing when it is done', () => {
-  assert.deepEqual(FEED.footOf(items, { working: true }), { shown: true, words: 'Running the tests', skip: 's2' });
-  assert.deepEqual(FEED.footOf(items, { working: false }), { shown: false, words: '', skip: '' });
-  assert.deepEqual(FEED.footOf([...items, { id: 'e', t: 4, k: 'end', dot: 'ok', text: 'Done.' }], { working: true }), { shown: false, words: '', skip: '' });
-  assert.deepEqual(FEED.footOf(items, null), { shown: false, words: '', skip: '' });
-});
 
 // A page just big enough for createView: the elements it reads, a frame clock that records, and no drawing.
 function fakePage() {
@@ -39,15 +25,36 @@ function fakePage() {
   return { el, doc, parts, frames };
 }
 
-test('in the page the drop jiggles beside the memory sentence while the orb shows Plain', () => {
+const viewOn = page => FEED.createView({ el: page.el, doc: page.doc, water: WATER, still: () => false, color: () => [159, 180, 172], jiggle: () => 0.4 });
+
+test('while a step waits for memory the foot says only that, beside the jiggling drop, and the waiting step is not drawn twice', () => {
   const page = fakePage();
-  const view = FEED.createView({ el: page.el, doc: page.doc, water: WATER, still: () => false, color: () => [159, 180, 172], jiggle: () => 0.4 });
+  const view = viewOn(page);
   view.set(items);
   view.draw({ working: true, memoryWait: true, visible: true });
+  assert.equal(FEED.WORDS.memoryWait, 'Waiting for free memory.');
   assert.equal(page.parts['.fd-now'].hidden, false);
   assert.equal(page.parts['.fd-doing'].textContent, 'Waiting for free memory.');
-  assert.doesNotMatch(page.parts['.fd'].innerHTML, /Running the tests/, 'the waiting step is not drawn twice');
+  assert.doesNotMatch(page.parts['.fd'].innerHTML, /Running the tests/);
+  assert.match(page.parts['.fd'].innerHTML, /Read the test plan/);
   assert.equal(page.frames.length, 1, 'the drop runs its frames');
+});
+
+test('a wait shows even before a status says working, and with nothing in the feed', () => {
+  const page = fakePage();
+  const view = viewOn(page);
+  view.draw({ working: false, memoryWait: true, visible: true });
+  assert.equal(page.parts['.fd-now'].hidden, false);
+  assert.equal(page.parts['.fd-doing'].textContent, 'Waiting for free memory.');
+});
+
+test('without a memory wait the foot is as before: the running step while it works, nothing once it is done', () => {
+  const page = fakePage();
+  const view = viewOn(page);
+  view.set(items);
   view.draw({ working: true, memoryWait: false, visible: true });
   assert.equal(page.parts['.fd-doing'].textContent, 'Running the tests');
+  view.draw({ working: false, visible: true });
+  assert.equal(page.parts['.fd-now'].hidden, true);
+  assert.equal(page.parts['.fd-doing'].textContent, '');
 });
