@@ -469,6 +469,7 @@ function beforeHook() {
 
 const median = xs => { const s = [...xs].sort((a, b) => a - b); const mid = s.length / 2; return Math.round(((s[Math.floor(mid - 0.5)] + s[Math.ceil(mid - 0.5)]) / 2) * 10) / 10; };
 const BENCH_NOISE_MS = 5;
+const BENCH_BUSY_MS = 460;   // twice the 230 ms one precheck took on this computer when the brief was written
 const clearTickets = data => { for (const n of memFiles(data, 'tickets')) fs.rmSync(path.join(data, 'memory', 'tickets', n)); };
 
 // Each new run is compared with the old run just before it, so a busy computer slows both alike; the median of those
@@ -510,6 +511,7 @@ test('the bench: a light command within 10 ms of the old precheck, a heavy one w
   t.diagnostic(`medians in ms: ${JSON.stringify(m)}; added by the gate, median of paired runs: ${JSON.stringify(added)}; noise ${noise} ms`);
   assert.equal(memFiles(dirs.data, 'tickets').length, 1, 'the heavy runs went through the gate');
   if (noise > BENCH_NOISE_MS) { t.skip(`this computer is too busy for a fair bench: the same old precheck measured ${noise} ms apart from itself`); return; }
+  if (m.oldLight > BENCH_BUSY_MS) { t.skip(`this computer is too busy for a fair bench: the old precheck took ${m.oldLight} ms, and file work slows with it`); return; }
   assert.ok(added.light <= 10, `a light command added ${added.light} ms (${m.newLight} ms against ${m.oldLight} ms)`);
   assert.ok(added.heavy <= 20, `a heavy one added ${added.heavy} ms (${m.newHeavy} ms against ${m.oldHeavy} ms)`);
 });
