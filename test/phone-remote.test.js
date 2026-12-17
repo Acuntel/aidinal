@@ -192,8 +192,8 @@ test('a slash command to one of your orbs is typed into it as one paste with Ent
 
 // ---------- the same message twice: a phone that gave up and tapped Try again ----------
 
-const ID_ONE = '3f2b8c1e-9a4d-4e7b-8f10-2c6d5e4a1b90';
-const ID_TWO = '7a1c2d3e-4b5f-4a6b-9c7d-8e9f0a1b2c3d';
+const ID_ONE = '00000000-0000-4000-8000-000000000001';
+const ID_TWO = '00000000-0000-4000-8000-000000000002';
 
 test('a message sent again with the id it went with is typed once and answered as the first time, to your orb and to the main orb', async t => {
   const { ctx, calls } = remoteCtx(t);
@@ -211,7 +211,7 @@ test('a message sent again with the id it went with is typed once and answered a
   assert.equal(ctx.hub.calls.length, 1, 'the main orb took it once');
   assert.equal((await post('/api/phone/say', { ...own, id: ID_TWO })).status, 200, 'an id the main orb\'s message used is its own: another message with it to an orb is typed');
   assert.equal(calls.length, 2);
-  await post('/api/phone/say', { ...own, id: '0c0c0c0c-1d1d-4e4e-8f8f-a0a0a0a0a0a0' });
+  await post('/api/phone/say', { ...own, id: '00000000-0000-4000-8000-000000000003' });
   assert.equal(calls.length, 3, 'a fresh id is a new message');
 });
 

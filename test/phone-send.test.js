@@ -33,7 +33,7 @@ test('a slash command and a shell command are told apart; words with a slash or 
 });
 
 test('a pending line is made, marked, dropped and capped without changing the list it came from', () => {
-  const cid = '3f2b8c1e-9a4d-4e7b-8f10-2c6d5e4a1b90';
+  const cid = '00000000-0000-4000-8000-000000000001';
   const one = sheetPage.pendingLine({ id: 'p1', key: 'o1', text: '  /compact  ', box: 'tell', seen: ['y1', 7, 'y2'], cid });
   assert.deepEqual(one, { id: 'p1', key: 'o1', text: '/compact', box: 'tell', slash: true, seen: ['y1', 'y2'], cid, state: 'sending' });
   for (const bad of ['short', '../../x', 'x'.repeat(65), 7]) assert.equal(sheetPage.pendingLine({ id: 'p1', text: 'Go.', cid: bad }).cid, '', String(bad));
