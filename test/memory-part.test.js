@@ -306,3 +306,45 @@ test('the home\'s Let them run now door is the computer\'s only, and the timer s
   ctx.bus.emit('quit');
   assert.equal(stopped, 7);
 });
+
+// ---------- with lib/hook-ram.js as CTG built it (build/CTG c694a76, d148976) ----------
+
+test('a held orb queues fairly with the hooks\' waiters: a stable id, and since fixed at when it was first held', () => {
+  const t = setup({ freeGb: 3 });
+  const rec = t.add(fakeRec(1, { orbId: 'pc_mf3k2_ab12cd' }));
+  const firstAt = t.clock.now;
+  hold(t.ctx, rec);
+  assert.deepEqual([t.ram.admits[0].id, t.ram.admits[0].since], ['orb-pc_mf3k2_ab12cd', firstAt]);
+  rec.held = { ...rec.held, at: firstAt };
+  t.tick(); t.tick();
+  assert.deepEqual(t.ram.admits.slice(1).map(a => [a.id, a.since]), [['orb-pc_mf3k2_ab12cd', firstAt], ['orb-pc_mf3k2_ab12cd', firstAt]], 'each sample is its heartbeat');
+});
+
+test('a held orb\'s own place in the gate\'s queue is not counted twice, nor shown as a step waiting, nor told to Needs you', () => {
+  const t = setup({ freeGb: 3 });
+  const rec = t.add(fakeRec(1));
+  hold(t.ctx, rec);
+  t.ram.waiters = [{ id: 'orb-pc-orb1', kind: 'orb', orb: 'pc-orb1', since: 1 }];
+  t.tick();
+  assert.equal(t.ctx.memory.now().waiting, 1, 'the held orb once');
+  assert.deepEqual(t.ctx.seams.extendState[0](rec).memory.waiting, false);
+  for (let i = 0; i < 200; i += 1) t.tick();
+  assert.equal(t.lines.length, 0, 'held orbs alone are not agents and builds');
+});
+
+test('the rule text is the gate\'s own sentence while the hold is on (says.thisComputer)', () => {
+  const t = setup({ freeGb: 18 });
+  t.ram.says = { thisComputer: (totalMb, threads, keepMb) => `Gate words for ${totalMb} MB, ${threads} threads, ${keepMb} MB.` };
+  assert.equal(t.ctx.memory.ruleText(), `Gate words for ${32 * GB} MB, 8 threads, ${4 * GB} MB.`);
+  t.setConfig({ ...t.ctx.config, memory: { hold: false } });
+  assert.equal(t.ctx.memory.ruleText(), mw.ruleText({ totalMb: 32 * GB, threads: 8, keepFreeMb: 4 * GB, hold: false }));
+});
+
+test('with no os given, free memory comes from the gate\'s own source (made-up memory in the self-check)', () => {
+  const t = setup({ freeGb: 18 });
+  const ram = { ...t.ram, memorySource: () => ({ freemem: () => 2 * GB * BYTES, totalmem: () => 16 * GB * BYTES }) };
+  const ctx = fakeCtx({ dataDir: 'data', orbs: new Map() });
+  part.start(ctx, { ram, every: () => 0, stop: () => {} });
+  assert.deepEqual([ctx.memory.now().freeMb, ctx.memory.now().totalMb], [2 * GB, 16 * GB]);
+  assert.match(ctx.memory.ruleText(), /threads/, 'threads still come from this computer');
+});

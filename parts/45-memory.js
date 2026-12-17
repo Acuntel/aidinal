@@ -19,7 +19,8 @@ const mw = require('../lib/memory-watch');
 const settingsModel = require('../lib/settings-model');
 
 const BYTES_PER_MB = 1024 * 1024;
-const LOCK_WAIT_MS = 200;               // the app's own wait for the gate's lock: this runs on the main process
+const LOCK_WAIT_MS = 200;
+const QUEUE_ID_MAX = 120;               // the gate takes ids of 1 to 128 letters, digits, _ and -               // the app's own wait for the gate's lock: this runs on the main process
 const SECTION = Object.freeze({ id: 'memory', title: 'Memory', group: 'preferences', order: 35 });
 // Until lib/hook-ram.js is here, the part runs with nothing held: no keep line, no tickets, no waiters, no override.
 const PASSIVE = Object.freeze({
@@ -37,7 +38,7 @@ function loadRam(problem) {
   }
 }
 
-const DEFAULT_DEPS = Object.freeze({ os, fsx: fs, now: () => Date.now(), every: (fn, ms) => setInterval(fn, ms), stop: h => clearInterval(h) });
+const DEFAULT_DEPS = Object.freeze({ fsx: fs, now: () => Date.now(), every: (fn, ms) => setInterval(fn, ms), stop: h => clearInterval(h) });
 
 // ---------- what the gate says ----------
 
@@ -45,9 +46,10 @@ function call(state, fn, fallback) {
   try { return fn(); } catch (e) { state.once(`Covort could not check free memory (${why(e)}).`); return fallback; }
 }
 const settingsNow = state => call(state, () => state.ram.settingsOf(state.ctx.config, state.reading.totalMb), PASSIVE.settingsOf());
+// The agents and builds waiting in hooks; a held orb's own place in the gate's queue (kind orb) is counted as held.
 const hookWaiters = state => {
   const list = call(state, () => state.ram.waiting(state.ctx.dataDir, state.deps.now()), []);
-  return Array.isArray(list) ? list.filter(isObj) : [];
+  return Array.isArray(list) ? list.filter(w => isObj(w) && w.kind !== 'orb') : [];
 };
 const overrideNow = state => { const u = call(state, () => state.ram.overrideUntil(state.ctx.dataDir), 0); return Number.isFinite(u) ? u : 0; };
 const letRunNow = state => overrideNow(state) > state.deps.now();
@@ -58,9 +60,17 @@ function heldOrbs(ctx) {
   return recs.filter(r => isObj(r) && isObj(r.held)).sort((a, b) => (Number(a.held.at) || 0) - (Number(b.held.at) || 0));
 }
 
+// A held orb's place in the gate's queue: a stable id, and since fixed at when it was first held, so it goes in turn
+// with the hooks' waiters; each sample that asks again is its heartbeat.
+const queueOf = (rec, now) => {
+  const id = String(rec.orbId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, QUEUE_ID_MAX);
+  return id ? { id: `orb-${id}`, since: isObj(rec.held) && Number.isFinite(rec.held.at) ? rec.held.at : now } : {};
+};
+
 // The gate's own answer for one orb's start: its reservation taken, or why not.
 function gateFor(state, rec, settings) {
-  const ask = { kind: 'orb', mb: settings.orbMb, orb: String(rec.orbId || ''), now: state.deps.now() };
+  const now = state.deps.now();
+  const ask = { kind: 'orb', mb: settings.orbMb, orb: String(rec.orbId || ''), now, ...queueOf(rec, now) };
   const got = state.ram.admit(state.ctx.dataDir, ask, { ...state.gateDeps, settings });   // the same settings the app holds by
   if (!isObj(got) || got.ok !== false) return { ok: true };
   const reading = { freeMb: Number.isFinite(got.freeMb) ? got.freeMb : state.reading.freeMb, keepFreeMb: Number.isFinite(got.keepFreeMb) ? got.keepFreeMb : settings.keepFreeMb };
@@ -196,16 +206,16 @@ function addSection(state) {
  * @returns {object} ctx.memory
  */
 function start(ctx, deps = {}) {
-  const use = { ...DEFAULT_DEPS, ...deps };
   const said = new Set();
   const once = line => { if (said.has(line)) return; said.add(line); if (Array.isArray(ctx.problems) && !ctx.problems.includes(line)) ctx.problems.push(line); };
   const ram = deps.ram === undefined ? loadRam(once) : deps.ram || PASSIVE;
+  const use = { ...DEFAULT_DEPS, ...deps, os: deps.os || sourceOf(ram) };
   const state = { ctx, deps: use, ram, once, gateDeps: { osx: use.os, fsx: use.fsx, now: use.now, lockWaitMs: LOCK_WAIT_MS }, reading: { freeMb: NaN, totalMb: NaN },   // NaN until a reading works: nothing is held on no reading
     level: 'ok', waiters: [], spell: null, told: new Map(), homeSig: 'null' };
   read(state);
   const memory = Object.freeze({
     now: () => snapshot(state),
-    ruleText: () => { const s = settingsNow(state); return mw.ruleText({ totalMb: state.reading.totalMb, threads: threadsOf(use.os), keepFreeMb: s.keepFreeMb, hold: s.hold === true }); },
+    ruleText: () => ruleText(state),
     admitOrb: rec => admitOrb(state, rec),
     letRun: () => letRun(state),
   });
@@ -219,8 +229,23 @@ function start(ctx, deps = {}) {
   return memory;
 }
 
+// This computer's threads: from the os given when it has them (a test's), else from the os module, never the processor's kind.
 function threadsOf(osx) {
-  try { return typeof osx.availableParallelism === 'function' ? osx.availableParallelism() : osx.cpus().length; } catch { return 0; }
+  const src = isObj(osx) && (typeof osx.availableParallelism === 'function' || typeof osx.cpus === 'function') ? osx : os;
+  try { return typeof src.availableParallelism === 'function' ? src.availableParallelism() : src.cpus().length; } catch { return 0; }
+}
+
+// The gate's own sentence for This computer while the hold is on (lib/hook-ram.js says.thisComputer), else ours.
+function ruleText(state) {
+  const s = settingsNow(state), threads = threadsOf(state.deps.os), says = isObj(state.ram.says) ? state.ram.says : {};
+  const own = () => mw.ruleText({ totalMb: state.reading.totalMb, threads, keepFreeMb: s.keepFreeMb, hold: s.hold === true });
+  if (s.hold !== true || typeof says.thisComputer !== 'function') return own();
+  return call(state, () => says.thisComputer(state.reading.totalMb, threads, s.keepFreeMb), '') || own();
+}
+
+// Free memory from the gate's own source (made-up memory only in the self-check), else the os module.
+function sourceOf(ram) {
+  try { return typeof ram.memorySource === 'function' ? ram.memorySource(process.env) || os : os; } catch { return os; }
 }
 
 module.exports = { start, SECTION };
