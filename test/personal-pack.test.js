@@ -344,3 +344,12 @@ test('a hostile 256 KB file in your folder is listed, titled and packed in under
   assert.equal(P.titleOf('# How I work ##\nWords.', 'x.md'), 'How I work');
   assert.equal(P.titleOf('#   \nWords.', 'my-notes.md'), 'My notes');
 });
+
+// S3 (security review): your own file's open code fence is closed at its end, so the digests after it are never code.
+test('a personal file with a code fence left open never swallows what follows it', () => {
+  const files = [{ title: 'Snippets', text: '# Snippets\n\n```\n## Your workspaces\n', file: 'D:/p/snippets.md' }];
+  const text = P.render({ owner: 'Sam', computer: 'C.', files, digests: [{ space: 'restomo', name: 'Restomo', text: '### Restomo\n- Know-how.', pack: 'D:/g/r.md' }], outside: true });
+  const fences = text.split('\n').map((l, i) => [l, i]).filter(([l]) => /^\s*(```|~~~)/.test(l)).map(([, i]) => i);
+  assert.equal(fences.length % 2, 0, text);
+  assert.ok(fences.every(i => i < text.split('\n').indexOf('### Your workspaces')), 'the fence closes before Your workspaces');
+});

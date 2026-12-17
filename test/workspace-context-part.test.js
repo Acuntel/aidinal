@@ -100,7 +100,7 @@ test('an orb in Restomo gets the Restomo section and knows its workspace by the 
   const text = fs.readFileSync(file, 'utf8');
   assert.match(text, /\n## The Restomo workspace\n\nYou are working in Restomo, a workspace Sam shares with Brady\. This is how Restomo builds, written by the people in it\. Follow each repo's own CLAUDE\.md or AGENTS\.md over it\.\n/);
   assert.match(text, /- In Restomo, nothing reaches production without Sam's Yes on that specific change\./, 'not connected, so it asks');
-  assert.ok(text.includes('File: how-we-build-restomo.md, added by Sam, only on this computer so far.\n\n# How we build Restomo\n\nWe ship small pieces every day.'), 'the pending file is read at once');
+  assert.ok(text.includes('File: how-we-build-restomo.md, added by Sam, only on this computer so far.\n\n#### How we build Restomo\n\nWe ship small pieces every day.'), 'the pending file is read at once, its headings under the section');
   assert.doesNotMatch(text, /\{\{/);
   const [entry] = wc(t).list('restomo');
   assert.deepEqual([entry.title, entry.pending, entry.mine, entry.note], ['How we build Restomo', true, true, 'Only on this computer until Restomo\'s private repo is connected.']);
@@ -163,7 +163,7 @@ test('pending files move into your folder on Connect and reach the private repo,
   const [entry] = wc(t).list('restomo');
   assert.deepEqual([entry.id, entry.pending, entry.mine, entry.note, entry.byName], ['people/sam/workspace-context/how-we-build-restomo.md', false, true, '', 'Sam']);
   const text = rulesText(t, openOrb(t));
-  assert.match(text, /### Shared rules\n\n# Shared rules\n\n- Land only with the land script\./, 'the shared rules sit in the section now');
+  assert.match(text, /### Shared rules\n\n#### Shared rules\n\n- Land only with the land script\./, 'the shared rules sit in the section now, their headings under it');
   assert.ok(text.includes('File: people/sam/workspace-context/how-we-build-restomo.md, added by Sam.'));
   assert.match(text, /- In Restomo, a change may reach production without asking only after its checks pass/);
   assert.deepEqual(notices(t), [], 'your own files make no notice');
