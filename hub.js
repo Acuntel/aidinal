@@ -22,6 +22,7 @@ const settingsModel = require('./lib/settings-model');
 const resize = require('./lib/resize');
 const identity = require('./lib/orb-identity');
 const { isFullSentence, plain } = require('./lib/copy');
+const termSizes = require('./lib/term-size');
 
 const TERM_COLS = 53, TERM_ROWS = 18;      // the grid an orb's Claude Code starts with before its page opens
 const SIDE = 580;                          // the window's side by default, a square; hub.html draws the glass inside it
@@ -495,6 +496,7 @@ module.exports = function startHub(S) {
     Promise.resolve(win.loadURL(S.url('/hub'))).catch(e => { if (!/ERR_ABORTED/.test(String(e && e.message))) tellOnce(S, `The main orb could not load its page (${why(e)}).`); });
     win.once('ready-to-show', () => { if (!SMOKE && live()) win.showInactive(); });
     win.on('closed', () => { if (hub.win === win) Object.assign(hub, { win: null, resizing: null }); });
+    win.on('focus', () => sizes().used(termSizes.MAIN));   // the computer used again: a phone showing its terminal gives the size back
     // Windows restarting, shutting down or signing out ends the app without its quit; the main orb stops as it would
     // for one, so every message not yet typed stays in hub.json for the next start.
     win.on('session-end', () => stopForQuit());
@@ -509,8 +511,10 @@ module.exports = function startHub(S) {
     return r;
   }
   // The page's start. In the self-check Claude Code starts only through ctx.hub.start(); until then the page's size is kept.
+  // The page's size is the computer's own: a paired phone showing its terminal gives it back.
   function pageStart(p) {
     const g = gridOf(p);
+    if (g) sizes().computer(termSizes.MAIN, g);
     if (!SMOKE || hub.asked) return start(g || {});
     if (g) session.resize(g.cols, g.rows);
     return { ok: true, started: false };
@@ -644,6 +648,9 @@ module.exports = function startHub(S) {
     return orbSpace === 'personal' || orbSpace === t.space ? { main: hubChat.clip(t.text, DOING_MAX) } : null;
   }
 
+  // Its terminal's size and a paired phone's keys into it (lib/term-size.js, PT): the computer's page and window, or a phone.
+  const sizes = () => termSizes.sizesIn(S);
+  if (isObj(S.termSize) && typeof S.termSize.attach === 'function') S.termSize.attach(termSizes.MAIN, termSizes.mainDoor(session, k => mainModel.keys(k)));
   // ---------- doors, settings and the bus ----------
   const mine = caller => !isObj(caller) || !caller.win || caller.win === hub.win;
   function door(name, fn) {
@@ -656,8 +663,8 @@ module.exports = function startHub(S) {
   door('hub.feed', () => session.feed());
   door('hub.tab', p => setTab(p));
   door('hub.term.start', p => pageStart(p));
-  door('hub.term.write', p => { const k = keysOf(p); if (!k) return { error: SAY.keys }; const r = session.write(k); if (r && r.ok) mainModel.keys(k); return r; });   // keys its model switch counts (MS)
-  door('hub.term.resize', p => { const g = gridOf(p); return g ? session.resize(g.cols, g.rows) : { error: SAY.grid }; });
+  door('hub.term.write', p => { const k = keysOf(p); if (!k) return { error: SAY.keys }; sizes().used(termSizes.MAIN, k); const r = session.write(k); if (r && r.ok) mainModel.keys(k); return r; });   // keys its model switch counts (MS)
+  door('hub.term.resize', p => { const g = gridOf(p); return g ? sizes().computer(termSizes.MAIN, g) || session.resize(g.cols, g.rows) : { error: SAY.grid }; });
   door('hub.term.replay', () => session.replay());
   door('hub.act', p => press(p));
   door('hub.space', p => setSpace(p));
