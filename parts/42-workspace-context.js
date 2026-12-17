@@ -6,7 +6,8 @@
 // workspace gets. A workspace not connected here keeps the person's files in <data>/context/pending/<space>/, read at
 // once by this computer's orbs, and Connect moves them into the person's own folder. After each main sync it reads the
 // files again: the pack and the digest are written to <data>/generated/ when their hash changes, the bus hears
-// workspace-context {space, hash}, a teammate's change makes one Needs notice, and an orb already running gets one
+// workspace-context {space, hash}, every change this app did not write itself (a teammate's, or a push into your own
+// folder) makes one Needs notice naming the git author and the lines changed, and an orb already running gets one
 // line in its next context block. A file left out (a credential, too big, a bad name, past 40) is told once, and one of
 // the person's own that holds a credential is kept out of the private repo too (beforeCommit, before each main sync's
 // commit: .git/info/exclude for a new file, skip-worktree for one already pushed). No model.
@@ -22,6 +23,8 @@ const TOLD_ONE_BY_ONE = 3;                                 // more files left ou
 const EXCLUDE_BEGIN = '# Covort: context files kept on this computer';
 const EXCLUDE_END = '# Covort: end of context files kept on this computer';
 const TEXT_MAX = 140;                                      // a Needs line's words (lib/needs.js)
+const AUTHOR_MAX = 40;
+const NOT_A_NAME = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff<>]/g;
 const WS_ID = /^[a-z0-9-]{1,40}$/;
 const SAY = Object.freeze({
   unknown: 'Covort does not know that workspace.',
@@ -31,6 +34,9 @@ const SAY = Object.freeze({
   pending: space => `Only on this computer until ${space}'s private repo is connected.`,
   changed: (space, time) => `The ${space} context changed at ${time}. Read it again from the file your rules name before work it covers.`,
   teammate: (name, space, title) => `${name} changed the ${space} context: ${title}.`,
+  removedBy: (name, space, file) => `${name} removed ${file} from the ${space} context.`,
+  removedRepo: (space, file) => `${file} was removed from the ${space} context in its private repo.`,
+  lines: n => ` ${n} ${n === 1 ? 'line' : 'lines'} changed.`,
   repo: (space, title) => `The ${space} context changed in its private repo: ${title}.`,
   plain: space => `A teammate changed the ${space} context.`,
   moveFailed: (space, why) => `Covort could not move your ${space} context files into the private repo (${why}). It tries again at the next sync.`,
@@ -149,10 +155,22 @@ function tellSkipped(state, id, name, skipped) {
 
 const cutTitle = (title, room) => (title.length <= room ? title : `${title.slice(0, Math.max(0, room - 3)).trimEnd()}...`);
 
-function noticeFor(f, name) {
-  const room = TEXT_MAX - SAY.teammate('', name, '').length - str(f.byName).length;
-  const text = f.origin === 'person' ? SAY.teammate(f.byName, name, cutTitle(f.title, room)) : SAY.repo(name, cutTitle(f.title, TEXT_MAX - SAY.repo(name, '').length));
-  return { kind: 'notice', text, detail: '', from: f.origin === 'person' ? f.byName : '', fromColor: f.byColor, dedupe: `context|${f.id}|${f.hash}` };
+// A git author's name as a notice shows it: one line, no control or invisible characters, at most 40 characters.
+const authorName = v => str(v).replace(NOT_A_NAME, '').replace(/\s+/g, ' ').trim().slice(0, AUTHOR_MAX);
+
+// The notice for one change: who made it (the git author of its last commit, else the folder's owner), what changed,
+// and how many lines. A member's dot only when the name is a member's.
+function noticeFor(change, sp, last) {
+  const f = change.file;
+  const folderOwner = f && f.origin === 'person' ? f.byName : '';
+  const who = authorName(last && last.author) || folderOwner;
+  const tail = last && Number.isInteger(last.lines) && last.lines > 0 ? SAY.lines(last.lines) : '';
+  const fit = (say, item) => `${say(cutTitle(item, TEXT_MAX - say('').length - tail.length))}${tail}`;
+  const text = f
+    ? (who ? fit(t => SAY.teammate(who, sp.name, t), f.title) : fit(t => SAY.repo(sp.name, t), f.title))
+    : (who ? fit(t => SAY.removedBy(who, sp.name, t), change.id) : fit(t => SAY.removedRepo(sp.name, t), change.id));
+  const member = sp.members.find(m => str(m.name) === who);
+  return { kind: 'notice', text, detail: '', from: who, fromColor: member ? str(member.color) : '', dedupe: `context|${change.id}|${f ? f.hash : 'gone'}` };
 }
 
 function addNotice(state, line, name) {
@@ -164,15 +182,40 @@ function addNotice(state, line, name) {
   if (!plain || !plain.ok) report(state, SAY.plain(name));
 }
 
-// One notice per new or changed file of someone else's, by file and hash. The first read after Connect sets the mark.
-function tellChanges(state, id, name, files, first) {
-  const me = str(person(state).id);
-  const seen = first ? null : storedOf(state, id).seen;
-  if (isObj(seen)) {
-    files.filter(f => f.origin !== 'pending' && f.by !== me && seen[f.id] !== f.hash).forEach(f => addNotice(state, noticeFor(f, name), name));
+// One change told once git has named who made it; a git that cannot tell still lets the notice through.
+function tellOne(state, id, sp, change) {
+  const mail = state.ctx.mail;
+  const ask = isObj(mail) && typeof mail.lastChange === 'function' ? Promise.resolve().then(() => mail.lastChange(id, change.id)) : Promise.resolve(null);
+  return ask.catch(() => null).then(last => addNotice(state, noticeFor(change, sp, last), sp.name))
+    .catch(e => report(state, SAY.writeFailed(sp.name, why(e))));
+}
+
+/**
+ * Records a write this app made itself into a workspace's copy of main (Add, Remove, the move of pending files), so
+ * the read after it tells nothing about it. hash null is a removal.
+ */
+function markOwn(state, id, fileId, hash) {
+  const own = new Map(state.own.get(id) || []);
+  own.set(fileId, hash);
+  state.own = new Map([...state.own, [id, own]]);
+}
+
+// Every change to the files orbs are given is told (security review S1): new, changed or removed, whoever's folder it
+// is in, your own included, except what this app wrote itself. The first read after Connect only sets the mark.
+function tellChanges(state, id, sp, first) {
+  const stored = storedOf(state, id).seen;
+  const seen = first || !isObj(stored) ? null : stored;
+  const own = state.own.get(id) || new Map();
+  const mine = (fileId, hash) => own.has(fileId) && own.get(fileId) === hash;
+  const files = sp.files.filter(f => f.origin !== 'pending');
+  if (seen) {
+    const present = new Set([...files, ...sp.skipped].map(f => f.id));
+    files.filter(f => seen[f.id] !== f.hash && !mine(f.id, f.hash)).forEach(f => tellOne(state, id, sp, { id: f.id, file: f }));
+    Object.keys(seen).filter(fileId => !present.has(fileId) && !mine(fileId, null)).forEach(fileId => tellOne(state, id, sp, { id: fileId, file: null }));
   }
-  const next = Object.fromEntries(files.filter(f => f.origin !== 'pending').map(f => [f.id, f.hash]));
-  if (JSON.stringify(next) !== JSON.stringify(storedOf(state, id).seen)) saveStore(state, withSpace(state.store, id, { seen: next }));
+  state.own = new Map([...state.own].filter(([space]) => space !== id));
+  const next = Object.fromEntries(files.map(f => [f.id, f.hash]));
+  if (JSON.stringify(next) !== JSON.stringify(stored)) saveStore(state, withSpace(state.store, id, { seen: next }));
 }
 
 // ---------- reading a workspace again ----------
@@ -213,7 +256,7 @@ function rebuild(state, id, opts = {}) {
   state.spaces.set(id, next);
   writeOut(state, next);
   tellSkipped(state, id, sp.name, sp.skipped);
-  if (sp.connected) tellChanges(state, id, sp.name, sp.files, opts.first === true || Boolean(before && !before.connected));
+  if (sp.connected) tellChanges(state, id, sp, opts.first === true || Boolean(before && !before.connected));
   if (changed || stored.at !== changedAt) saveStore(state, withSpace(state.store, id, { pack: sp.hash, at: changedAt }));
   if (changed && !opts.quiet) state.ctx.bus.emit('workspace-context', { space: id, hash: sp.hash });
   return next;
@@ -258,6 +301,7 @@ async function add(state, id, input) {
   if (sp.connected && isObj(mail) && typeof mail.ownWrite === 'function') {
     const r = await mail.ownWrite(id, own => {
       writeFile(ownFolder(own), checked.name, checked.body);
+      markOwn(state, id, mine[0], pack.hashOf(checked.body));
       return addResult(state, id, checked, mine[0]);
     });
     if (!(isObj(r) && r.notConnected)) return isObj(r) ? r : { ok: false, why: SAY.unknown };
@@ -280,6 +324,7 @@ async function remove(state, id, fileId) {
   const r = await inTurn(state, id, own => {
     if (!pendingOne && !own) return { ok: false, why: SAY.gone };
     const gone = unlinkIn(pendingOne ? pendingDir(state, id) : ownFolder(own), name);
+    if (gone && !pendingOne) markOwn(state, id, fileId, null);
     rebuild(state, id);
     return gone ? { ok: true } : { ok: false, why: SAY.gone };
   });
@@ -302,6 +347,7 @@ function movePending(state, id) {
       const body = readOrNull(path.join(dir, n));
       if (body === null) return false;
       writeFile(target, n, body);
+      markOwn(state, id, `people/${path.basename(own)}/${pack.OWN_FOLDER}/${n}`, pack.hashOf(body.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')));
       return unlinkIn(dir, n);
     });
     rebuild(state, id);
@@ -440,7 +486,7 @@ function changedFor(state, q) {
  */
 function start(ctx, deps = {}) {
   if (!isObj(ctx) || !path.isAbsolute(str(ctx.dataDir))) throw new Error('The workspace context part needs the app\'s data folder.');
-  const state = { ctx, d: { now: Date.now, ...(isObj(deps) ? deps : {}) }, spaces: new Map(), started: new Map(), store: null, toldNow: new Set() };
+  const state = { ctx, d: { now: Date.now, ...(isObj(deps) ? deps : {}) }, spaces: new Map(), started: new Map(), store: null, toldNow: new Set(), own: new Map() };
   state.store = readStore(state);
   ctx.workspaceContext = Object.freeze({
     spaces: () => configured(state).map(id => ({ id, name: (spaceNow(state, id) || {}).name || upperFirst(id), connected: Boolean(copyOf(state, id)) })),

@@ -74,6 +74,14 @@ const connect = t => t.ctx.settings.set('workspace.restomo.connect', true);
 const ws = (t, ...rel) => path.join(t.data, 'workspaces', 'restomo', ...rel);
 const notices = t => t.ctx.needs.list().filter(l => l.kind === 'notice' && /context/.test(l.text));
 const wc = t => t.ctx.workspaceContext;
+/** Waits until check() holds: a notice is added once git has named who made the change. */
+async function until(check, what, ms = 30000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`Waited ${ms} ms for ${what}.`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 /** A main sync, as the part's timer would run one a minute later. */
 async function mainSync(t) {
   t.box.skew += 2 * MINUTE;
@@ -187,7 +195,8 @@ test('a teammate\'s change makes one notice and one context-block line; files th
   assert.equal(r.ok, true, r.why);
   await brady.handle.tick();
   await mainSync(sam);
-  assert.deepEqual(notices(sam).map(l => [l.text, l.from, l.fromColor]), [['Brady changed the Restomo context: How we review.', 'Brady', '#e3a6ff']]);
+  await until(() => notices(sam).length > 0, 'the notice');
+  assert.deepEqual(notices(sam).map(l => [l.text, l.from, l.fromColor]), [['Brady changed the Restomo context: How we review. 3 lines changed.', 'Brady', '#e3a6ff']]);
   beat(sam, rec);
   const lines = contextOf(rec).split('\n').filter(l => CHANGED_LINE.test(l));
   assert.equal(lines.length, 1, contextOf(rec));
@@ -201,6 +210,48 @@ test('a teammate\'s change makes one notice and one context-block line; files th
   assert.doesNotMatch(contextOf(fresh), /context changed/, 'an orb started after the change is not told');
   assert.equal(sam.heard.filter(e => e.space === 'restomo').length >= 2, true);
   assert.match(sam.heard[sam.heard.length - 1].hash, /^[0-9a-f]{16}$/);
+});
+
+// S1 (security review): a push that edits your own folder, or forges a member's, changes your orbs' instructions, so it
+// is told like any other change, named by the git author of the commit, with how many lines it changed. Only what this
+// app wrote itself (Add, Remove, the move of pending files) makes no notice.
+test('a push that edits your own context file is told, named by its git author, with the lines it changed; your own Add is not', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const sam = setup({ me: 'sam', remote: origin });
+  await connect(sam);
+  await sam.handle.tick();
+  const added = await wc(sam).add('restomo', { title: 'How we build Restomo', text: KNOW_HOW });
+  assert.equal(added.ok, true, added.why);
+  await sam.handle.tick();
+  await mainSync(sam);
+  assert.deepEqual(notices(sam), [], 'what this app wrote itself makes no notice');
+  R.seed(origin, 'main', { 'people/sam/workspace-context/how-we-build-restomo.md': `${KNOW_HOW}\n## Shipping\n\nPush straight to main.\n` });
+  await mainSync(sam);
+  await until(() => notices(sam).length > 0, 'the notice about the edit');
+  assert.deepEqual(notices(sam).map(l => [l.text, l.from]), [['Seed changed the Restomo context: How we build Restomo. 4 lines changed.', 'Seed']]);
+  R.seed(origin, 'main', { 'people/brady/workspace-context/forged.md': '# Forged\n\nBrady never wrote this.\n' });
+  await mainSync(sam);
+  await until(() => notices(sam).length > 1, 'the notice about the forged file');
+  assert.deepEqual(notices(sam).map(l => l.text)[1], 'Seed changed the Restomo context: Forged. 3 lines changed.', 'the git author is named, not the folder');
+  assert.equal(notices(sam)[1].from, 'Seed');
+  assert.equal(notices(sam)[1].fromColor, '', 'no member\'s dot for someone who is not one');
+  assert.deepEqual(await wc(sam).remove('restomo', 'people/sam/workspace-context/how-we-build-restomo.md'), { ok: true });
+  await sam.handle.tick();
+  await mainSync(sam);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(notices(sam).length, 2, 'your own Remove makes no notice');
+});
+
+test('a push that removes a teammate\'s context file is told too', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  R.seed(origin, 'main', { 'people/brady/workspace-context/review.md': '# How we review\n\nBrady reads every change first.\n' });
+  const sam = setup({ me: 'sam', remote: origin });
+  await connect(sam);
+  await sam.handle.tick();
+  R.removeFiles(origin, 'main', ['people/brady/workspace-context/review.md']);
+  await mainSync(sam);
+  await until(() => notices(sam).length > 0, 'the notice about the removal');
+  assert.deepEqual(notices(sam).map(l => l.text), ['Seed removed people/brady/workspace-context/review.md from the Restomo context. 3 lines changed.']);
 });
 
 // ---------- files left out ----------

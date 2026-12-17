@@ -655,6 +655,28 @@ function ownWrite(state, spaceGiven, fn) {
   });
 }
 
+// A context file in the copy of main, as git names it: in the repo's context/ folder or a member's own folder.
+const CONTEXT_FILE = /^(?:context|people\/[a-z][a-z0-9-]{0,31}\/workspace-context)\/[a-z0-9][a-z0-9-]{0,60}\.(?:md|txt)$/;
+const STAT_LINE = /^(\d+|-)\t(\d+|-)\t/;
+
+/**
+ * Who made the last commit that touched a context file in a workspace's copy of main, by git's author name, and how
+ * many lines it added and removed there: for the workspace context part's notices (security review S1). Read-only.
+ * @returns {Promise<{author: string, lines: number|null}|null>} null when not connected, the name is not a context
+ *   file's, or git cannot tell
+ */
+async function lastChange(state, spaceGiven, rel) {
+  const space = str(spaceGiven);
+  if (!CONTEXT_FILE.test(str(rel)) || !(wsConfig(state, space) && wsOf(state, space))) return null;
+  const r = await gitFor(state)(['log', '-1', '--no-color', '--no-renames', '--format=%an', '--numstat', '--', rel], { cwd: spaceOf(state, space).main });
+  if (!isObj(r) || r.code !== 0) return null;
+  const lines = str(r.stdout).split('\n');
+  const author = lines[0].trim();
+  const stat = lines.slice(1).map(l => STAT_LINE.exec(l)).find(Boolean);
+  const count = stat && stat[1] !== '-' ? Number(stat[1]) + Number(stat[2]) : null;
+  return author ? { author, lines: count } : null;
+}
+
 // The copy of a workspace's main branch and its workspace.json, or null when it is not connected here or not its own.
 // Read it only in a workspace-main listener or an ownWrite, when no git runs in it.
 function mainCopy(state, spaceGiven) {
@@ -758,7 +780,7 @@ function start(ctx, deps = {}) {
   ctx.mail = Object.freeze({
     peers: space => peersOf(state, space), send: msg => send(state, msg), ack: (id, a, text, space) => ackFor(state, id, a, text, space),
     note: (n, space) => writeNote(state, n, space), stuck: space => stuckOf(state, space), startFrom: (view, ownerName) => suggest.startFrom(view, ownerName),
-    ownWrite: (space, fn) => ownWrite(state, space, fn), mainCopy: space => mainCopy(state, space),
+    ownWrite: (space, fn) => ownWrite(state, space, fn), mainCopy: space => mainCopy(state, space), lastChange: (space, rel) => lastChange(state, space, rel),
   });
   addSettings(state);
   ctx.bus.on('orb-open', rec => { if (isObj(rec)) state.orbSpaces.set(rec.key, spaceNow(state)); });

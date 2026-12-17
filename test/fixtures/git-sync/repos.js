@@ -64,8 +64,8 @@ function writeFiles(dir, files) {
   }
 }
 
-/** Commits files on a branch of a bare origin from a seed clone of its own, as a teammate's computer would. */
-function seed(originDir, branch, files) {
+// A seed clone of a branch of a bare origin, as a teammate's computer would have it.
+function seedClone(originDir, branch) {
   const dir = tempDir('seed');
   gitRaw(dir, 'init', '-q');
   gitRaw(dir, 'symbolic-ref', 'HEAD', `refs/heads/${branch}`);
@@ -74,9 +74,23 @@ function seed(originDir, branch, files) {
     gitRaw(dir, 'fetch', '-q', originDir, `refs/heads/${branch}`);
     gitRaw(dir, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
   }
+  return dir;
+}
+
+/** Commits files on a branch of a bare origin from a seed clone of its own, as a teammate's computer would. */
+function seed(originDir, branch, files) {
+  const dir = seedClone(originDir, branch);
   writeFiles(dir, files);
   gitRaw(dir, 'add', '--', ...Object.keys(files));
   gitRaw(dir, ...SEED, 'commit', '-q', '-m', 'Seed');
+  gitRaw(dir, 'push', '-q', originDir, `HEAD:refs/heads/${branch}`);
+}
+
+/** Removes files from a branch of a bare origin in one commit by Seed, as a teammate's computer would. */
+function removeFiles(originDir, branch, rels) {
+  const dir = seedClone(originDir, branch);
+  gitRaw(dir, 'rm', '-q', '--', ...rels);
+  gitRaw(dir, ...SEED, 'commit', '-q', '-m', 'Seed removes');
   gitRaw(dir, 'push', '-q', originDir, `HEAD:refs/heads/${branch}`);
 }
 
@@ -146,4 +160,4 @@ function publicOrb(over = {}) {
 /** Writes a status for me in a clone, as the part does. */
 const status = (s, now, over = {}) => mailbox.writeStatus(s.dir, s.me, { computer: `${s.me}pc0a1b`, main: { doing: '' }, orbs: [publicOrb({ owner: s.me, ...over })] }, now);
 
-module.exports = { tempDir, ENV, HOOKS, GIT, gitRaw, writeFiles, seed, squash, bareOrigin, headOf, showFile, recordingGit, side, publicOrb, status, ORB };
+module.exports = { tempDir, ENV, HOOKS, GIT, gitRaw, writeFiles, seed, removeFiles, squash, bareOrigin, headOf, showFile, recordingGit, side, publicOrb, status, ORB };

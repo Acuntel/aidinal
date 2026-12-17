@@ -225,6 +225,20 @@ test('a workspace orb\'s rules take its section from ctx.workspaceContext and th
   assert.ok(t.said.some(l => /could not give a Restomo orb its workspace context \(broken\)/.test(l)), 'a failing part is told, and the orb still starts');
 });
 
+test('ctx.mail.lastChange names the git author of the last commit that touched a context file and the lines it changed', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  R.seed(origin, 'main', { 'people/brady/workspace-context/review.md': '# How we review\n\nBrady reads every change first.\n', 'context/ship.md': '# Ship\n' });
+  const t = setup({ remote: origin });
+  assert.equal(await t.ctx.mail.lastChange('restomo', 'context/ship.md'), null, 'not connected yet');
+  await connect(t);
+  assert.deepEqual(await t.ctx.mail.lastChange('restomo', 'people/brady/workspace-context/review.md'), { author: 'Seed', lines: 3 });
+  assert.deepEqual(await t.ctx.mail.lastChange('restomo', 'context/ship.md'), { author: 'Seed', lines: 1 });
+  for (const rel of ['../x.md', '-p', 'people/brady/notes/a.md', 'context/../workspace.json', 'context/A.md', '']) {
+    assert.equal(await t.ctx.mail.lastChange('restomo', rel), null, rel);
+  }
+  assert.equal(await t.ctx.mail.lastChange('elsewhere', 'context/ship.md'), null);
+});
+
 test('ctx.mail.ownWrite writes into the person\'s own folder of main in the sync\'s turn, and the bus hears workspace-main after Connect and each main sync', SLOW, async () => {
   const origin = R.bareOrigin({ 'workspace.json': WS });
   const t = setup({ remote: origin });
