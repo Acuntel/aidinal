@@ -393,8 +393,7 @@ async function sendNeeds() {
 async function sendPlain() {
   const box = $('#box'), text = box.value, how = HT.commandOf(text);
   if (!text.trim() || !(how === 'shell' ? toTerminal(text) : await sendWords(text))) return;
-  box.value = ''; fitBox();
-  if (how === 'slash') setTab({ set: 'terminal' }, true);
+  box.value = ''; fitBox(); if (how === 'slash') setTab({ set: 'terminal' }, true);
 }
 // A ! command runs Claude Code's shell: typed into its prompt in Terminal with no Enter, for you to run there.
 function toTerminal(text) {
