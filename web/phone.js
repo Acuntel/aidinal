@@ -215,7 +215,7 @@
     const tab = stored(win, TAB_KEY, '') === 'term' ? 'term' : 'plain';
     const p = {
       win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, looks: 0, shownLook: 0, events: null, streamFails: 0, broke: 0,
-      timer: 0, ticker: 0, opener: '', seenAsks: new Set(), keptSay: kept ? kept.say : '',
+      timer: 0, ticker: 0, opener: '', seenAsks: new Set(), keptSay: kept ? kept.say : '', keptLines: kept && isObj(kept.lines) ? kept.lines : {},
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
         say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab, pending: [] },
       space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0, pendingSeq: 0, chain: Promise.resolve(),
@@ -272,14 +272,15 @@
     return registered;
   }
 
-  // What a reload for a new shell would lose: a message, a code or a tap still on its way (its answer would never be
-  // read, and the main orb's words, kept for after the reload, would go twice), a message that was not sent and cannot
-  // be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in marks its own with
-  // data-keep). One message from the home's box that was not sent is kept in that box when it is empty (keptOf).
+  // What a reload for a new shell would lose: a message, a code, a tap or a terminal's keys still on its way (its
+  // answer would never be read, and the main orb's words, kept for after the reload, would go twice), a message that was
+  // not sent and cannot be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in
+  // marks its own with data-keep). One message from the home's box that was not sent is kept in that box when it is
+  // empty (keptOf), and so are the words left in a terminal's one-line box.
   function heldWords(p) {
     const unsent = list(p.ui.pending).filter(l => l.state === 'failed');
     const kept = unsent.length === 1 && unsent[0].box === 'say' && !draftIn(p, BOXES.composer).trim();
-    if (p.posting > 0 || (unsent.length > 0 && !kept)) return true;
+    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy())) return true;
     const at = p.doc.activeElement;
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
@@ -298,9 +299,11 @@
   }
 
   // What comes back after that reload: the main orb's box (or, when it is empty, the words of the one message from it
-  // that was not sent, which heldWords lets the reload keep), reply drafts and the open sheet.
+  // that was not sent, which heldWords lets the reload keep), reply drafts, the open sheet, and the words left in a
+  // terminal's one-line box, by orb (those put back already, and the terminal that shows now).
   const unsentSay = p => list(p.ui.pending).filter(l => l.state === 'failed' && l.box === 'say').map(l => l.text).pop() || '';
-  const keptOf = p => ({ say: draftIn(p, BOXES.composer) || unsentSay(p), drafts: p.ui.drafts, sheet: p.ui.sheet });
+  const termLine = p => (p.term && p.term.view.words().trim() ? { [p.term.key]: p.term.view.words() } : {});
+  const keptOf = p => ({ say: draftIn(p, BOXES.composer) || unsentSay(p), drafts: p.ui.drafts, sheet: p.ui.sheet, lines: { ...p.keptLines, ...termLine(p) } });
 
   // A line on its way is let go once its real "you" item shows in its orb's Plain (web/phone-sheet.js settlePending).
   function setUi(p, patch) {
@@ -363,7 +366,12 @@
     p.feeds.follow(view && view.tab === 'plain' ? view.key : '');
     const key = view && view.tab === 'term' && termPage && typeof p.doc.createElement === 'function' ? view.key : '';
     if (p.term && p.term.key !== key) { p.term.view.stop(); p.term = null; }
-    if (key && !p.term) p.term = { key, view: termPage.createTermView({ win: p.win, doc: p.doc, orb: key, main: key === sheetPage.MAIN }) };
+    if (key && !p.term) {
+      // Words kept in its one-line box across a reload go back the first time its terminal opens.
+      const { [key]: line, ...rest } = p.keptLines;
+      p.keptLines = rest;
+      p.term = { key, view: termPage.createTermView({ win: p.win, doc: p.doc, orb: key, main: key === sheetPage.MAIN, line: str(line) }) };
+    }
     const part = p.ui.sheet ? p.el.sheet : p.el.chat;
     if (p.term && part) p.term.view.mount(part.querySelector('.term-slot'));
     p.drop.place(part ? part.querySelector('[data-drop-slot]') : null, live);

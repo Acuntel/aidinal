@@ -480,3 +480,59 @@ test('a link carrying a name or password before its host never opens', () => {
   assert.equal(term.openLink(win, 'https://claude.ai/artifact/0f3b'), true);
   assert.deepEqual(opened.map(a => a[0]), ['https://claude.ai/artifact/0f3b']);
 });
+
+// PT-INT fix 3: a slash command sent from Plain switches to Terminal (web/phone.js toTerminal) and says so on the
+// document; the view of that orb comes into sight even with no tap, and fits again, so the picker shows whole.
+test('a slash command sent from Plain brings that orb\'s view into sight and fits it; another orb\'s, or a view not on the page, stays as it is', async () => {
+  const page = require('../web/phone.js');
+  assert.equal(term.SLASH_EVENT, page.SLASH_EVENT, 'the terminal hears the event the page sends');
+  const b = fakeBrowser();
+  const heard = {};
+  b.doc.addEventListener = (n, fn) => { heard[n] = [...(heard[n] || []), fn]; };
+  b.doc.removeEventListener = (n, fn) => { heard[n] = (heard[n] || []).filter(f => f !== fn); };
+  const say = orb => (heard[term.SLASH_EVENT] || []).forEach(fn => fn({ type: term.SLASH_EVENT, detail: { orb } }));
+  b.win.navigator = { userActivation: { isActive: false } };
+  const scrolled = [];
+  const slot = element('div');
+  slot.closest = sel => (sel === '.main-card' ? { scrollIntoView: o => scrolled.push(o) } : null);
+  const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'main', main: true });
+  await b.load();
+  const t = b.terms[0], box = v.el.children[0];
+  say('main');
+  assert.deepEqual(scrolled, [], 'not on the page yet: nothing to bring into sight');
+  v.mount(slot);
+  assert.deepEqual(scrolled, [], 'opened by the page itself, with no tap: the home stays where it is');
+  box.clientWidth = 358;
+  box.clientHeight = 600;
+  b.sources[0].fire('replay', { data: '> ', running: true, cols: 60, rows: 30 });
+  box.clientHeight = 450;
+  say('pc1_other');
+  assert.deepEqual(scrolled, [], 'another orb\'s slash command');
+  const before = t.calls.length;
+  say('main');
+  assert.deepEqual(scrolled, [{ block: 'end', behavior: 'smooth' }], 'its own: the card comes into sight');
+  assert.deepEqual(t.calls.slice(before), [['resize', 60, 33]], 'and the terminal fits its room again');
+  v.stop();
+  assert.deepEqual(heard[term.SLASH_EVENT], [], 'stopped, it listens no more');
+});
+
+// PT-INT fix 6: words left in the one-line box survive a reload for a new shell, put back by the page.
+test('the one-line box can be read and is given back the words kept across a reload; the view says while keys are on their way', async () => {
+  const posts = [];
+  const b = fakeBrowser({ posts });
+  const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'pc1_x', line: 'git log --oneline' });
+  const input = v.el.children[2].children[1].children[1];
+  assert.equal(input.value, 'git log --oneline');
+  assert.equal(v.words(), 'git log --oneline');
+  input.value = '/model';
+  assert.equal(v.words(), '/model');
+  assert.equal(v.busy(), false);
+  const empty = term.createTermView({ win: b.win, doc: b.doc, orb: 'pc1_y' });
+  assert.equal(empty.words(), '', 'nothing kept: an empty box');
+  await b.load();
+  b.terms[0].type('q');
+  assert.equal(v.busy(), true, 'a key on its way');
+  posts[0].answer(200, { ok: true });
+  await settle();
+  assert.equal(v.busy(), false);
+});

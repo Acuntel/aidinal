@@ -4,8 +4,8 @@
 // else as soon as the held words are sent or emptied (the page calls check() after each paint, input and focus change,
 // and it looks again every second while they hold it back, since a phone does not always say when a box lets go).
 // held() is the page's own judgement: a box being typed in, or a reply or sheet box holding words. What is cheap to
-// keep (the main orb's box, reply drafts, the open sheet) goes to sessionStorage first and comes back once, after the
-// reload (takeKept). The page also asks the worker to look for a new shell when it comes back to the foreground, when
+// keep (the main orb's box, reply drafts, the open sheet, a terminal's one-line box by orb) goes to sessionStorage
+// first and comes back once, after the reload (takeKept). The page also asks the worker to look for a new shell when it comes back to the foreground, when
 // it is shown again from the back-forward cache, and every 10 minutes while it is seen. No loop: one reload a page, and
 // none within 30 s of the last one, which waits those out instead. In a page this is window.AidinalPhoneUpdate; Node
 // loads it with require, for tests on a made-up navigator and window.
@@ -35,7 +35,7 @@
   /**
    * Reloads the page once for a new shell, when no words would be lost.
    * @param {{win: Window, held: () => boolean, keep?: () => object|null, now?: () => number}} o held: whether words are
-   *   held now; keep: what to put back after the reload ({say, drafts, sheet})
+   *   held now; keep: what to put back after the reload ({say, drafts, sheet, lines})
    * @returns {{watch: (registration: Promise<object>|object) => void, check: () => boolean, pending: () => boolean, stop: () => void}}
    *   check() reloads now if a new shell waits and nothing is held, and says whether it did
    */
@@ -122,15 +122,16 @@
     return { kind: v.kind, id: v.id, ...(v.kind === 'orb' ? { owner: within(v.owner, MOST.owner) } : {}), title: within(v.title, MOST.title), tab: v.tab === 'term' ? 'term' : 'plain' };
   }
 
+  // Words by id (a reply's line, or a terminal's orb): a safe id each, none longer than a box takes, at most 30.
   const draftsOf = v => Object.fromEntries((isObj(v) ? Object.entries(v) : [])
     .filter(([id, text]) => LINE_ID.test(id) && typeof text === 'string' && text.length <= MOST.draft).slice(0, MOST.drafts));
 
   /**
-   * What was kept before the last reload for a new shell, taken once: the main orb's box, reply drafts and the open
-   * sheet, each checked; null when nothing fresh was kept.
+   * What was kept before the last reload for a new shell, taken once: the main orb's box, reply drafts, the open sheet
+   * and the words in a terminal's one-line box by orb (lines), each checked; null when nothing fresh was kept.
    * @param {Window} win
    * @param {number} now ms
-   * @returns {{say: string, drafts: object, sheet: object|null}|null}
+   * @returns {{say: string, drafts: object, sheet: object|null, lines: object}|null}
    */
   function takeKept(win, now) {
     const store = storeOf(win);
@@ -140,7 +141,7 @@
     let v = null;
     try { v = JSON.parse(str(raw)); } catch { return null; }
     if (!isObj(v) || !Number.isFinite(v.at) || now - v.at > KEPT_MS || now < v.at - KEPT_MS) return null;
-    return { say: within(v.say, MOST.say), drafts: draftsOf(v.drafts), sheet: sheetOf(v.sheet) };
+    return { say: within(v.say, MOST.say), drafts: draftsOf(v.drafts), sheet: sheetOf(v.sheet), lines: draftsOf(v.lines) };
   }
 
   return Object.freeze({ createUpdater, takeKept, EVERY_MS, HELD_MS, CALM_MS, KEPT_MS, KEYS });

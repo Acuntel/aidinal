@@ -159,14 +159,15 @@ test('what was kept comes back once, checked, and only while it is fresh', () =>
   const m = madeUpPage();
   const at = m.clock();
   m.store.set(update.KEYS.kept, JSON.stringify({ at, say: 'Check the tax table', drafts: { l1: 'The second column', 'bad id!': 'x', l2: 7 },
-    sheet: { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates', tab: 'term', extra: 'dropped' } }));
+    sheet: { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates', tab: 'term', extra: 'dropped' },
+    lines: { main: '/model', pc1_x: 'git log', '../x': 'no', o2: 'y'.repeat(4001), o3: 3 } }));
   assert.deepEqual(update.takeKept(m.win, at + 1000), { say: 'Check the tax table', drafts: { l1: 'The second column' },
-    sheet: { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates', tab: 'term' } });
+    sheet: { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates', tab: 'term' }, lines: { main: '/model', pc1_x: 'git log' } }, 'a terminal\'s box words by orb, each checked');
   assert.equal(update.takeKept(m.win, at + 1000), null, 'once');
   m.store.set(update.KEYS.kept, JSON.stringify({ at, say: 'Old words' }));
   assert.equal(update.takeKept(m.win, at + update.KEPT_MS + 1), null, 'too old to put back');
   m.store.set(update.KEYS.kept, JSON.stringify({ at, say: 'x'.repeat(5000), sheet: { kind: 'mock', id: 'l2' }, drafts: 'nonsense' }));
-  assert.deepEqual(update.takeKept(m.win, at), { say: '', drafts: {}, sheet: null }, 'nothing that is not ours comes back');
+  assert.deepEqual(update.takeKept(m.win, at), { say: '', drafts: {}, sheet: null, lines: {} }, 'nothing that is not ours comes back');
   m.store.set(update.KEYS.kept, '{ not json');
   assert.equal(update.takeKept(m.win, at), null);
   assert.equal(update.takeKept({}, at), null, 'no session storage');

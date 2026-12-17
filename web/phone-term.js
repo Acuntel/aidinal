@@ -15,7 +15,10 @@
 // pad under it (web/phone-keys.js) has the key bar and a one-line box; each goes to POST .../keys in order, with the grid
 // this phone asked for, so typing takes the size again. A terminal's own answers to Claude Code are never sent. A link
 // in its output opens in a page of its own when tapped (web addresses only). A stream that cannot open says so in a
-// sentence and is tried again, 5 s later, then longer. In a page this is window.AidinalPhoneTerm.
+// sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js SLASH_EVENT
+// on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings it. Words left
+// in its one-line box can be read (words) and put back (line), so a reload for a new shell keeps them. In a page this
+// is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -48,6 +51,7 @@
   const RATIO = Object.freeze({ low: 0.3, high: 1, guess: 0.6, sample: 'MMMMMMMMMM' });
   const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: 'rgba(0,0,0,0)', cursorAccent: 'rgba(0,0,0,0)', selectionBackground: '#3b5346' });
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
+  const SLASH_EVENT = 'aidinal-phone-slash';   // web/phone.js SLASH_EVENT
   const WORDS = Object.freeze({
     opening: 'Opening the terminal.', notRunning: 'Claude Code is not running in this orb.', mainNotRunning: 'The main orb\'s Claude Code has not started yet.',
     ended: 'Claude Code ended in this orb.', mainEnded: 'The main orb\'s Claude Code ended.', gone: 'This orb closed.',
@@ -212,17 +216,20 @@
     };
   }
 
-  // Brought on screen by a tap (Terminal chosen on the home), the main orb's card scrolls so the whole terminal shows.
-  function reveal(win, slot) {
-    const tapped = isObj(win.navigator) && isObj(win.navigator.userActivation) && win.navigator.userActivation.isActive === true;
+  // Brought on screen by a tap (Terminal chosen on the home) or by a slash command sent from Plain (asked), the main
+  // orb's card scrolls so the whole terminal shows.
+  function reveal(win, slot, asked = false) {
+    const tapped = asked || (isObj(win.navigator) && isObj(win.navigator.userActivation) && win.navigator.userActivation.isActive === true);
     const card = tapped && has(slot, 'closest') ? slot.closest('.main-card') : null;
     if (has(card, 'scrollIntoView')) card.scrollIntoView({ block: 'end', behavior: 'smooth' });
   }
 
   /**
    * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
-   * @param {{win: Window, doc: Document, orb: string, main?: boolean}} o orb is the orb's id, or 'main'
-   * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, stop: () => void}}
+   * @param {{win: Window, doc: Document, orb: string, main?: boolean, line?: string}} o orb is the orb's id, or 'main';
+   *   line: words to put back in its one-line box
+   * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, words: () => string,
+   *   busy: () => boolean, stop: () => void}} words: what its one-line box holds; busy: keys are still on their way
    */
   function createTermView(o) {
     if (!isObj(o) || !isObj(o.win) || !isObj(o.doc) || typeof o.doc.createElement !== 'function') throw new Error('The terminal view needs the page it is drawn in.');
@@ -231,7 +238,7 @@
     const p = parts(doc, main);
     // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its way
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
-      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false };
+      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null };
     const say = text => { p.note.textContent = text; p.note.hidden = !text; };
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
@@ -241,6 +248,7 @@
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pad = keys.createPad({ doc, onKey: id => type(keys.seqOf(id, appCursor())), onLine: words => (sender ? sender.line(words) : Promise.resolve(false)) });
     p.el.append(pad.el);
+    if (str(o.line)) pad.input.value = o.line;
 
     function size(rows) {
       if (v.shown.cols === v.grid.cols && v.shown.rows === rows) return;
@@ -358,6 +366,8 @@
     }
 
     if (has(p.box, 'addEventListener')) p.box.addEventListener('scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
+    const onSlash = e => { if (!v.stopped && v.slot && isObj(e) && isObj(e.detail) && e.detail.orb === o.orb) { reveal(win, v.slot, true); fit(); } };
+    if (has(doc, 'addEventListener')) doc.addEventListener(SLASH_EVENT, onSlash);
     const unwatch = watchRoom(win, doc, p.box, fit);
     loadXterm(win, doc).then(start, () => start(false));
     return {
@@ -367,11 +377,14 @@
         // Moved to the new slot, the field typed in keeps the focus, so a phone's keyboard stays up.
         const had = has(p.el, 'contains') && isObj(doc.activeElement) && p.el.contains(doc.activeElement) ? doc.activeElement : null;
         if (p.el.parentNode !== slot) slot.append(p.el);
+        v.slot = slot;
         if (had && has(had, 'focus') && doc.activeElement !== had) had.focus({ preventScroll: true });
         if (!v.mounted) { v.mounted = true; reveal(win, slot); }
         fit();
       },
       fit,
+      words: () => str(pad.input && pad.input.value),
+      busy: () => Boolean(sender && sender.busy()),
       stop() {
         if (v.stopped) return;
         v.stopped = true;
@@ -383,8 +396,9 @@
         if (v.term) v.term.dispose();
         p.el.remove();
         unwatch();
+        if (has(doc, 'removeEventListener')) doc.removeEventListener(SLASH_EVENT, onSlash);
       },
     };
   }
-  return Object.freeze({ fontFor, rowsFor, gridFor, termUrl, routeOf, openLink, createTermView, WORDS, SIZE });
+  return Object.freeze({ fontFor, rowsFor, gridFor, termUrl, routeOf, openLink, createTermView, WORDS, SIZE, SLASH_EVENT });
 }));
