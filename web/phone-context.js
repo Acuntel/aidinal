@@ -4,7 +4,10 @@
 // read only on both sides: Open in editor and Show in folder stay on the computer. A file is shown as escaped plain text,
 // never as Markdown or HTML, and no link in it is made live, since a project's CLAUDE.md or a teammate's notes are other
 // people's words (S14). The remote never shows a full path: a path that starts with a drive letter or two slashes is
-// cut to its last two parts here too. html() is pure; act() and load() take the remote's page ({ui, setUi, get, load}),
+// cut to its last two parts here too. Both layers of context show (CTX decision 6): This computer, your own context files
+// and what you know about each workspace under Only you; each workspace's context files with "Added by <Name>" and
+// that person's dot, yours kept on this computer with its note, and a file Covort leaves out tagged so. Adding,
+// removing and opening a folder stay on the computer: nothing here offers them. html() is pure; act() and load() take the remote's page ({ui, setUi, get, load}),
 // and this view's state lives in ui.rm.context. It also draws the other read-only list, every key (the Commands list from
 // R3, keysHtml and loadKeys), and lends web/phone-settings.js the remote's small kit: escaping, short paths, numbers in
 // Consolas, a QR code, a look that never throws (ask), a state patch under ui.rm (patcher), and a view's place kept
@@ -26,6 +29,8 @@
   const ID = /^[a-f0-9]{12}$/;
   const PART = /^\d{1,4}$/;
   const HEX = /^#[0-9a-f]{6}$/i;
+  // The tag lib/context-files.js gives a file its orbs do not get.
+  const LEFT_OUT = 'Left out';
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const WORDS = Object.freeze({
     looking: 'Looking at what your orbs are told.', reading: 'Reading the file.', empty: 'This file is empty.',
@@ -192,7 +197,7 @@
   const whoDot = p => (isObj(p) && HEX.test(str(p.color)) ? `<i class="rc-who" style="--who:${p.color}" aria-hidden="true"></i>` : '');
 
   function itemHtml(item) {
-    const label = `<span class="rc-label">${whoDot(item.person)}${esc(item.label)}${str(item.who) ? `<span class="rc-tag">${esc(item.who)}</span>` : ''}</span>`;
+    const label = `<span class="rc-label">${whoDot(item.person)}${esc(item.label)}${str(item.who) ? `<span class="rc-tag${item.who === LEFT_OUT ? ' is-out' : ''}">${esc(item.who)}</span>` : ''}</span>`;
     const note = str(item.note) ? `<span class="rc-note">${esc(shortPaths(item.note))}</span>` : '';
     if (item.kind === 'missing' || !ID.test(str(item.id))) {
       return `<li class="rc-item rc-missing"><div class="rc-doc"><span class="rc-main">${label}${note}</span></div></li>`;
@@ -340,6 +345,7 @@
     '.rc-meta .num{font-size:12px;color:#a9bbb2;font-variant-numeric:tabular-nums}',
     '.rc-chev{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;color:#6f847a}',
     '.rc-tag{padding:2px 8px 3px;border:1px solid var(--edge,#3b5346);border-radius:999px;color:var(--soft,#b4c9bc);font:600 11px/1.2 "Segoe UI",system-ui,sans-serif}',
+    '.rc-tag.is-out{border-color:#6b4a40;color:var(--bad,#ffa9a0)}',
     '.rc-who{width:8px;height:8px;flex:none;border-radius:50%;background:var(--who)}',
     '.rc-orbs{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:2px;font-size:12.5px;color:#c9d7d0}',
     '.rc-orb{display:inline-flex;align-items:center;gap:6px}',

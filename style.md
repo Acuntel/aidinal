@@ -54,3 +54,4 @@ say why in one sentence. Challenge an idea that will not reach the goal, and nam
 - {{SHIP_RULE}}
 - Never ask {{OWNER}} to paste a secret into the chat. Say where to type it.
 - A browser run is muted before a page opens.
+{{WORKSPACE_CONTEXT}}{{PERSONAL_CONTEXT}}

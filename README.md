@@ -184,6 +184,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/overlap.js` | Whether another orb already touches what an orb is about to change. |
 | `lib/parts.js` | Parts, the bus, and the tables of pages and routes that parts fill. |
 | `lib/paths.js` | The tools and folders Covort needs, found on whatever computer it runs on. |
+| `lib/personal-pack.js` | Personal context: your own Covort context files kept on this computer, their checks, and the "Only you" section every orb is given, with This computer and, outside a workspace, each workspace's digest. |
 | `lib/phone-connect.js` | Connect your phone: which setup step the phone is on, and only the next one, as settings rows. |
 | `lib/phone-file.js` | The file of paired phones, phone.json: each phone as a hash, the pairing code and the setup state, read and written in its own shape. |
 | `lib/phone-auth.js` | Pairing a phone with a six-digit code, and each phone's own token, kept only as hashes. |
@@ -259,6 +260,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/65-devices.js` | Devices in settings: this computer, and teammates' computers from the workspace mailbox. |
 | `parts/70-settings.js` | The settings page, its sections, the door that opens it at a section, and the keys. |
 | `parts/72-context.js` | Settings, Context: the doors that list what every orb is told, read a file in parts, and open it or its folder, for the settings page only. |
+| `parts/73-personal.js` | Personal context reaching every orb: the two rules values, a personal orb's own rules file at its start, and the rules written again when the pack changes. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/77-model.js` | An open orb's model switched from its chip: the doors orb.models and orb.switchModel, the switch held, typed, confirmed or restarted, and the orb's records following it. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
@@ -331,6 +333,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/context-pack.test.js` | Context files found, checked and rendered as the pack, the section cut at a file or heading boundary, and the digest. |
 | `test/context-page.test.js` | Settings, Context drawn from data, its clicks, and its place in the settings page. |
 | `test/context-part.test.js` | The context doors: open only to the settings page, keys hidden, nothing logged, nothing opened in the self-check. |
+| `test/context-doors.test.js` | The doors that add context: settings page only, pieces under the door's limit, refusals of type, size and secrets, only your own files removed, no dialog or folder in the self-check. |
+| `test/context-layers.test.js` | The two layers of context in the list: This computer, your own files and digests, each person's workspace files with their dot, files kept until the repo is connected, and what Covort adds. |
+| `test/context-page-add.test.js` | Settings, Context adding: the three buttons, the Paste box kept through redraws and sent in pieces, and Remove asked once more. |
 | `test/context-text.test.js` | Keys hidden from a line, long files in parts, times and sizes in words, and the settings in words. |
 | `test/copy.test.js` | Every string the app shows keeps the copy rule. |
 | `test/doctor.test.js` | The start gate and npm run doctor. |
@@ -434,6 +439,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-nav.test.js` | The remote's navigation: the layout by width, one history entry a sheet, a reload by its address, the settings event and the modules' taps. |
 | `test/phone-settings-page.test.js` | Settings on the remote: each row kind, escaping, reasons, one-way rows, confirms, and the route calls. |
 | `test/phone-context-page.test.js` | Context on the remote: the list, the reader as plain text with keys hidden, no full path, and keeping place through a repaint. |
+| `test/phone-context-layers.test.js` | Context on the remote with both layers: the new rows from the real list, Added by with the dot, Left out, and nothing to add or remove. |
 | `test/phone-new-page.test.js` | New orb on the remote: the models in order with their words, downloads asked first, Joins, ready accounts only, the first message checked, and Start opening the new orb. |
 | `test/phone-orb-tools.test.js` | An orb's controls on the remote: the chip and its menu, the account pill and its usage, Stop, Start again, Close with its confirm, the main orb's space and view, and a teammate's Suggest and Start my own. |
 | `test/phone-helpers.test.js` | The helpers sheet: escaping, each helper and answer, the output and its asking, the way in. |
@@ -460,6 +466,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/resize.test.js` | An open orb's glass resized from its corners and from its menu. |
 | `test/routes-auth.test.js` | The checks every request passes, and the route table. |
 | `test/rules-file.test.js` | The rules files filled in. |
+| `test/personal-pack.test.js` | Your own context files and the "Only you" section: names, checks, the forty-file limit, and the 8,000-character cap. |
+| `test/personal-part.test.js` | Personal context in every rules file: nothing left unfilled whichever packages are present, digests only outside a workspace, and the rules written again when the pack changes. |
 | `test/sat-sprites.test.js` | The satellites' water drops drawn in a page. |
 | `test/satellite-model.test.js` | Satellites as water drops. |
 | `test/satellite-tools.test.js` | Satellites in the status, their transcripts, and how one is stopped. |
