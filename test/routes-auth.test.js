@@ -113,6 +113,13 @@ test('rateLimiter allows max uses in each window, per key', () => {
   assert.equal(plain.take(), true, 'bad options fall back to the defaults');
 });
 
+test('rateLimiter can weigh a use, as a budget of bytes; a bad weight counts as one', () => {
+  const bytes = auth.rateLimiter({ max: 10, windowMs: 1000, now: () => 0 });
+  assert.deepEqual([bytes.take('a', 6), bytes.take('a', 5), bytes.take('a', 4), bytes.take('a', 1)], [true, false, true, false], 'six, then five is too many, four fills it');
+  const odd = auth.rateLimiter({ max: 2, now: () => 0 });
+  assert.deepEqual([odd.take('a', 0), odd.take('a', -3), odd.take('a', 1.5)], [true, true, false], 'each of those counts as one');
+});
+
 // ---------- lib/routes.js ----------
 
 function tempRoot(t) {

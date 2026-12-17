@@ -175,6 +175,26 @@ test('at most 50 posts a second from one phone; the rest wait', async t => {
   assert.equal(sub.writes.length, 50);
 });
 
+// Security review fix 5: a budget of bytes besides the count, and a loose limit on leaving.
+test('at most 64 KB of keys a second from one phone, whatever the count; the rest wait and are not typed', async t => {
+  const { sub, post } = await setUp(t);
+  const piece = 'x'.repeat(8 * 1024);
+  const answers = [];
+  for (let i = 0; i < 8; i++) answers.push((await post(`${ORB}/keys`, { d: piece })).status);
+  assert.deepEqual(answers, Array(8).fill(200), '64 KB in eight posts');
+  const over = await post(`${ORB}/keys`, { d: '\u00e9' });
+  assert.deepEqual([over.status, over.json.error], [429, 'Keys are coming too fast, so the phone waits a moment.']);
+  assert.equal(sub.writes.length, 8, 'the ninth was not typed');
+});
+
+test('a phone that leaves is heard at most 5 times a second, apart from the keys\' budget', async t => {
+  const { post } = await setUp(t);
+  const answers = [];
+  for (let i = 0; i < 6; i++) answers.push((await post(`${ORB}/size`, { leave: true })).status);
+  assert.deepEqual(answers, [200, 200, 200, 200, 200, 429]);
+  assert.equal((await post(`${ORB}/keys`, { d: 'a' })).status, 200, 'keys still go');
+});
+
 test('without the terminal doors, or with no main orb, the routes say so', async t => {
   const { post } = await setUp(t, { termSize: false });
   const r = await post(`${ORB}/keys`, { d: 'x' });
