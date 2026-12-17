@@ -425,7 +425,7 @@ test('an orb writing the memory files, your context or the workspace context is 
   for (const file of [path.join(dirs.data, 'memory', 'override.json'), path.join(dirs.data, 'memory', 'tickets', 't.json'), path.join(dirs.data, 'memory'),
     path.join(dirs.data, 'context', 'personal', 'how-i-work.md'), path.join(dirs.data, 'context', 'pending', 'restomo', 'x.md'),
     path.join(ws, 'context', 'restomo-know-how.md'), path.join(ws, 'rules', 'shared.md'), path.join(ws, 'people', 'sam', 'workspace-context', 'designs.md'),
-    path.join(ws, 'people', 'sam', 'workspace-context')]) {
+    path.join(ws, 'people', 'sam', 'workspace-context'), path.join(ws, 'workspace.json'), path.join(ws, '.git', 'config'), path.join(ws, '.git', 'info', 'exclude')]) {
     assert.equal(sent(file), true, file);
   }
   for (const file of [path.join(dirs.data, 'memoryx.md'), path.join(ws, 'people', 'sam', 'notes', 'idea.md'), path.join(dirs.work, 'context', 'a.md')]) assert.equal(sent(file), false, file);
