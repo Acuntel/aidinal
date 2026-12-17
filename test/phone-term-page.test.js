@@ -3,8 +3,8 @@
 // asks of it). A slash command sent from Plain switches that orb to its Terminal, on the home's main orb and on your own
 // orb's sheet: the terminal view for that orb is made and put in the slot that shows, and only then is the slash event
 // sent, so the view can come into sight and fit (web/phone-term.js hears it). Words left in a terminal's one-line box are
-// kept by orb for a reload for a new shell and go back in that orb's box when its terminal opens again, and a reload
-// waits while the terminal's keys are on their way. Every word and id here is made up; nothing is drawn or sent.
+// kept by orb, when its tab changes and for a reload for a new shell, and go back in that orb's box when its terminal
+// opens again, and a reload waits while the terminal's keys are on their way. Every word and id here is made up; nothing is drawn or sent.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -112,9 +112,24 @@ test('after the reload the words go back in their orb\'s box the first time its 
   const k = kit({ tab: 'term', stored: { [update.KEYS.kept]: kept } });
   await online(k.b);
   assert.deepEqual(views.map(v => [v.orb, v.line]), [['main', 'git log --oneline']]);
+  views[0].words = '';   // sent from its box
   k.b.tap({ act: 'main-tab', tab: 'plain' });
   k.b.tap({ act: 'main-tab', tab: 'term' });
   assert.deepEqual(views.map(v => [v.orb, v.line]), [['main', 'git log --oneline'], ['main', '']], 'put back once');
   k.change();
   assert.deepEqual(JSON.parse(k.store.get(update.KEYS.kept)).lines, { o1: '/model' }, 'the orb not opened yet keeps its words; the main orb\'s box is empty now');
+});
+
+test('words left in a terminal\'s box when its tab changes go back the next time that orb\'s terminal opens', async () => {
+  const { b } = kit({ tab: 'term' });
+  await online(b);
+  views[0].words = 'git status';
+  b.tap({ act: 'main-tab', tab: 'plain' });
+  assert.equal(views[0].stopped, true);
+  b.tap({ act: 'main-tab', tab: 'term' });
+  assert.deepEqual(views.map(v => [v.orb, v.line]), [['main', ''], ['main', 'git status']]);
+  views[1].words = '   ';
+  b.tap({ act: 'main-tab', tab: 'plain' });
+  b.tap({ act: 'main-tab', tab: 'term' });
+  assert.equal(views[2].line, '', 'an empty box keeps nothing');
 });

@@ -501,7 +501,10 @@ test('a slash command sent from Plain brings that orb\'s view into sight and fit
   say('main');
   assert.deepEqual(scrolled, [], 'not on the page yet: nothing to bring into sight');
   v.mount(slot);
-  assert.deepEqual(scrolled, [], 'opened by the page itself, with no tap: the home stays where it is');
+  assert.deepEqual(scrolled, [{ block: 'end', behavior: 'smooth' }], 'heard before it was on the page (its part waited): it comes into sight once it is, with no tap');
+  v.mount(slot);
+  assert.equal(scrolled.length, 1, 'once');
+  scrolled.length = 0;
   box.clientWidth = 358;
   box.clientHeight = 600;
   b.sources[0].fire('replay', { data: '> ', running: true, cols: 60, rows: 30 });

@@ -238,7 +238,7 @@
     const p = parts(doc, main);
     // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its way
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
-      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null };
+      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false };
     const say = text => { p.note.textContent = text; p.note.hidden = !text; };
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
@@ -366,7 +366,13 @@
     }
 
     if (has(p.box, 'addEventListener')) p.box.addEventListener('scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
-    const onSlash = e => { if (!v.stopped && v.slot && isObj(e) && isObj(e.detail) && e.detail.orb === o.orb) { reveal(win, v.slot, true); fit(); } };
+    // Heard before the view is on the page (its part waited under a field being typed in), it comes into sight once it is.
+    const onSlash = e => {
+      if (v.stopped || !isObj(e) || !isObj(e.detail) || e.detail.orb !== o.orb) return;
+      if (!v.slot) { v.slashed = true; return; }
+      reveal(win, v.slot, true);
+      fit();
+    };
     if (has(doc, 'addEventListener')) doc.addEventListener(SLASH_EVENT, onSlash);
     const unwatch = watchRoom(win, doc, p.box, fit);
     loadXterm(win, doc).then(start, () => start(false));
@@ -379,7 +385,7 @@
         if (p.el.parentNode !== slot) slot.append(p.el);
         v.slot = slot;
         if (had && has(had, 'focus') && doc.activeElement !== had) had.focus({ preventScroll: true });
-        if (!v.mounted) { v.mounted = true; reveal(win, slot); }
+        if (!v.mounted) { v.mounted = true; reveal(win, slot, v.slashed); }
         fit();
       },
       fit,

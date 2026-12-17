@@ -365,7 +365,13 @@
     const view = live ? shownView(p) : null;
     p.feeds.follow(view && view.tab === 'plain' ? view.key : '');
     const key = view && view.tab === 'term' && termPage && typeof p.doc.createElement === 'function' ? view.key : '';
-    if (p.term && p.term.key !== key) { p.term.view.stop(); p.term = null; }
+    if (p.term && p.term.key !== key) {
+      // Words left in its one-line box wait for the next time that orb's terminal opens, or a reload.
+      const left = p.term.view.words();
+      if (left.trim()) p.keptLines = { ...p.keptLines, [p.term.key]: left };
+      p.term.view.stop();
+      p.term = null;
+    }
     if (key && !p.term) {
       // Words kept in its one-line box across a reload go back the first time its terminal opens.
       const { [key]: line, ...rest } = p.keptLines;
