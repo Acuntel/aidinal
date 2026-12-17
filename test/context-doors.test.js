@@ -108,7 +108,7 @@ test('the doors refuse a wrong type, a long title, a large text and a secret, ea
     [null, /personal or one of your workspaces/], [{ scope: 'elsewhere', title: 'x', text: 'y' }, /personal or one of your workspaces/],
     [{ scope: '../x', title: 'x', text: 'y' }, /personal or one of your workspaces/], [{ scope: 7 }, /personal or one of your workspaces/],
     [{ scope: 'personal', title: 5, text: 'y' }, /title and the text/], [{ scope: 'personal', title: 'x'.repeat(81), text: 'y' }, /80 characters/],
-    [{ scope: 'personal', title: 'x', text: `token=${KEY}` }, /looks like it holds a key/], [{ scope: 'personal', title: 'x', text: `Mail ${MAIL} today.` }, /looks like it holds a key/],
+    [{ scope: 'personal', title: 'x', text: `token=${KEY}` }, /looks like a key, a token or a password/],
     [{ scope: 'personal', title: 'x', text: 'y'.repeat(30000) }, /pieces/], [{ scope: 'personal', title: 'x', text: 'y', piece: { id: 'bad', at: 0, of: 1 } }, /pieces/],
   ];
   for (const [payload, why] of cases) {
@@ -118,6 +118,13 @@ test('the doors refuse a wrong type, a long title, a large text and a secret, ea
   }
   assert.equal(fs.existsSync(P.folderOf(data)), false, 'nothing was kept');
   assert.ok(!JSON.stringify([ctx.problems, ctx.notices]).includes(KEY));
+});
+
+test('your own text keeps an email address and the word password in a sentence: it never leaves this computer', async t => {
+  const { ctx, data } = app(t);
+  const r = await door(ctx, 'context.paste', { scope: 'personal', title: 'My accounts', text: `Mail ${MAIL} today. Never ask me for a password: say where to type it.` });
+  assert.deepEqual(r, { ok: true, say: 'Saved. Every orb on this computer reads it from its next start.' });
+  assert.match(fs.readFileSync(path.join(P.folderOf(data), 'my-accounts.md'), 'utf8'), new RegExp(MAIL.replace('.', '\\.')));
 });
 
 test('a long text comes in pieces of at most 24,000 characters and is kept once the last one arrives; a gap starts over', async t => {
@@ -158,7 +165,7 @@ test('Paste text to a workspace goes to its part with the title and the text, an
   assert.equal((await door(ctx, 'context.paste', { scope: 'restomo', title: 'x', text: `password: ${KEY}` })).error, 'Line 1 looks like a key, a token or a password, so Covort did not keep it.',
     'the workspace part judges a workspace\'s text, and its sentence is shown');
   assert.equal((await door(ctx, 'context.paste', { scope: 'restomo', title: 'Team', text: `Ask ${MAIL} about the field app.` })).ok, true, 'an email address is fine in a workspace\'s text');
-  assert.match((await door(ctx, 'context.paste', { scope: 'personal', title: 'x', text: `password: ${KEY}` })).error, /looks like it holds a key/, 'your own text is still judged here');
+  assert.match((await door(ctx, 'context.paste', { scope: 'personal', title: 'x', text: `password: ${KEY}` })).error, /looks like a key, a token or a password/, 'your own text is still judged here');
   assert.match((await door(ctx, 'context.paste', { scope: 'restomo', title: 'x'.repeat(81), text: 'y' })).error, /80 characters/, 'type and size are still checked before the part');
 });
 
@@ -213,7 +220,7 @@ test('Add a file opens the dialog, reads the .md or .txt file picked and keeps i
     [write(path.join(root, 'picked', 'run.js'), 'x'), /\.md or \.txt/],
     [write(path.join(root, 'picked', 'big.md'), 'x'.repeat(P.LIMITS.FILE_BYTES + 1)), /256 KB/],
     [write(path.join(root, 'picked', 'bin.md'), Buffer.from([0, 1, 2, 0])), /not plain text/],
-    [write(path.join(root, 'picked', 'keys.txt'), `token=${KEY}`), /looks like it holds a key/],
+    [write(path.join(root, 'picked', 'keys.txt'), `token=${KEY}`), /looks like a key, a token or a password/],
     [path.join(root, 'picked', 'missing.md'), /could not read/],
   ];
   for (const [file, why] of refusals) {

@@ -58,7 +58,7 @@ test('Paste text opens a box with the title, the text, Save and Cancel, its size
   assert.match(ws, /data-ctx="pasteCancel"[^>]*>Cancel<\/button>/);
   assert.match(ws, /<span class="num ctx-size" data-id="[a-f0-9]{12}">1 KB of 256 KB<\/span>/);
   assert.match(ws, /Everyone in Restomo gets it at the next sync\./);
-  assert.match(ws, /Covort does not keep text that looks like a key, a password or an email address\./);
+  assert.match(ws, /Covort does not keep text that holds a key, a token or a password\./);
   const shop = groupHtml(C.paneHtml({ list: LIST, paste: { scope: 'shop', title: '', text: '' } }), 'workspace-shop');
   assert.match(shop, /It stays on this computer until Shop&#39;s private repo is connected\./);
   const mine = groupHtml(C.paneHtml({ list: LIST, paste: { scope: 'personal', title: '', text: '' } }), 'personal');

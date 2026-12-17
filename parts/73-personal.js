@@ -20,7 +20,7 @@ const RULES_NAME = 'style-personal.md';
 const WS_ID = /^[a-z0-9-]{1,40}$/;
 const BYTES_PER_MB = 1024 * 1024;
 const LEFT_OUT = Object.freeze({
-  secret: 'it looks like it holds a key, a password or an email address',
+  secret: 'a line in it looks like a key, a token or a password',
   size: 'it is more than 256 KB',
   text: 'it is not plain text',
   many: 'you have more than 40 personal context files',

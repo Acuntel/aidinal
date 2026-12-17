@@ -196,7 +196,7 @@ test('a secret file in your folder is left out of the pack and told once, by its
   assert.match(text, /#### Habits/);
   ctx.personal.packFor('personal');
   const told = ctx.notices.filter(n => /keys\.md/.test(n));
-  assert.deepEqual(told, ['Covort leaves your context file keys.md out because it looks like it holds a key, a password or an email address.']);
+  assert.deepEqual(told, ['Covort leaves your context file keys.md out because a line in it looks like a key, a token or a password.']);
   assert.ok(!JSON.stringify([ctx.notices, ctx.problems]).includes(KEY));
 });
 

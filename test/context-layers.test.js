@@ -71,7 +71,7 @@ test('Only you: your instructions, This computer, your own files, what you know 
   assert.equal(habits.file, path.join(data, 'context', 'personal', 'habits.md'));
   assert.match(habits.say, /^Every orb on this computer reads it, in every workspace\.$/);
   assert.deepEqual([keys.tag, keys.own.name], ['Left out', 'keys.md']);
-  assert.match(keys.say, /looks like it holds a key, a password or an email address/);
+  assert.match(keys.say, /^Covort leaves this file out because a line in it looks like a key, a token or a password\.$/);
   assert.equal(digest.file, path.join(data, 'generated', 'digest-restomo.md'));
   assert.match(digest.say, /^A short digest of the Restomo context\. Your orbs outside every workspace and the main orb are given it\.$/);
   assert.equal(groupOf(F.gather({ ...facts, adds: undefined }), 'personal').adds, undefined, 'no buttons unless the part says they work');

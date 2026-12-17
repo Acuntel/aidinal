@@ -59,7 +59,8 @@ test('an entry is refused for a wrong type, an empty or long title, an empty or 
     [{ title: 'Bad\u0007title', text: 'x' }, /letters/],
     [{ title: 'x', text: '  \n ' }, /empty/], [{ title: 'x', text: 'a\u0000b' }, /not plain text/],
     [{ title: 'x', text: 'é'.repeat(P.LIMITS.FILE_BYTES / 2 + 1) }, /256 KB/],
-    [{ title: 'x', text: `The key is ${KEY}.` }, /looks like it holds a key/], [{ title: `Mail ${MAIL}`, text: 'x' }, /looks like it holds a key/],
+    [{ title: 'x', text: `The key is ${KEY}.` }, /^Line \d+ looks like a key, a token or a password, so Covort did not keep it\./],
+    [{ title: `Key ${KEY}`, text: 'x' }, /^The title looks like a key, a token or a password, so Covort did not keep it\./],
   ];
   for (const [entry, why] of refused) {
     const r = P.checkEntry(entry);
@@ -285,4 +286,41 @@ test('secrets false leaves the secret check to whoever keeps the text, and every
   assert.equal(P.checkEntry({ title: 'x', text: `token=${KEY}` }, { secrets: false }).ok, true);
   assert.match(P.checkEntry({ title: 'x', text: '' }, { secrets: false }).why, /empty/);
   assert.equal(P.checkEntry({ title: 'x', text: `token=${KEY}` }).ok, false);
+});
+
+// Item 17 (CTX-INT): your own text takes the same narrower check as a workspace's. Personal context never leaves this
+// computer, and your notes name your own accounts: a credential is refused, an email address or the word password in a
+// sentence is kept. Secrets are built here at run time, so this file holds none.
+const RANDOM_KEY = ['aB3xK9mQ2p', 'L7vR4tZ8wN', '1cY6hJ5gF0', 'dS2kE7uP4q'].join('');
+const CREDENTIALS = Object.freeze({
+  'a known prefix': `The key is ${'sk'}-ant-${'api03'}-${'x'.repeat(30)} for now.`,
+  'a GitHub token': `Use ${'gh'}p_${'A1b2C3d4'.repeat(4)} in CI.`,
+  'a private key block': `-----BEGIN ${'RSA PRIVATE'} KEY-----`,
+  'a connection string with a password': `postgres://app:${'S3cret'}Pass9@db.example.com:5432/restomo`,
+  'a secret in an environment line': `DB_${'PASSWORD'}=hunter2hunter2`,
+  'a key-like run': `token ${RANDOM_KEY}`,
+});
+const OWN_PROSE = Object.freeze({
+  'an email address': `My work account is ${MAIL}, and my own is ${['sam', 'example.com'].join('@')}.`,
+  'the word password in prose': 'Never ask me for a password: say where to type it.',
+  'a password label with no secret': 'password: the one in 1Password, under my admin login.',
+  'a placeholder connection string': 'Point it at postgres://user:password@localhost/estimates when you test.',
+});
+
+test('your own text is refused only for a credential: keys, tokens, private keys, connection strings and secret lines', () => {
+  for (const [name, line] of Object.entries(CREDENTIALS)) {
+    const r = P.checkEntry({ title: 'Notes', text: `First line.\n${line}\n` });
+    assert.equal(r.ok, false, name);
+    assert.equal(r.why, 'Line 2 looks like a key, a token or a password, so Covort did not keep it. Take that line out and try again.', name);
+  }
+});
+
+test('your own text keeps email addresses and the word password in a sentence, in the title too, and on read', t => {
+  for (const [name, line] of Object.entries(OWN_PROSE)) assert.equal(P.checkEntry({ title: 'Accounts', text: line }).ok, true, name);
+  assert.equal(P.checkEntry({ title: `Accounts for ${MAIL}`, text: 'Words.' }).ok, true, 'an email address in the title');
+  const dir = data(t);
+  put(dir, 'accounts.md', `# Accounts\n\n${Object.values(OWN_PROSE).join('\n')}\n`);
+  put(dir, 'keys.md', `# Keys\n\n${CREDENTIALS['a GitHub token']}\n`);
+  assert.deepEqual(P.list(dir).map(f => [f.name, f.skip]), [['accounts.md', ''], ['keys.md', 'secret']]);
+  assert.match(P.render({ owner: 'Sam', computer: 'C.', files: P.list(dir), digests: [], outside: true }), new RegExp(MAIL.replace('.', '\\.')));
 });

@@ -34,7 +34,7 @@
     working: 'One moment.',
     saved: 'Saved.',
     removed: 'Removed.',
-    secretNote: 'Covort does not keep text that looks like a key, a password or an email address.',
+    secretNote: 'Covort does not keep text that holds a key, a token or a password.',
     personalNote: 'Only you have it, in every orb on this computer and in every workspace.',
     sharedNote: name => `Everyone in ${name} gets it at the next sync.`,
     pendingNote: name => `It stays on this computer until ${name}'s private repo is connected.`,

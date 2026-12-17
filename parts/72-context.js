@@ -13,9 +13,10 @@
 //                   pieces of at most 24,000 characters ({id, at, of}) since a door carries at most 64 KB
 //   context.remove  {id} one of your own files, and nothing else
 //   context.folder  {scope} your own folder in Explorer, made when missing
-// scope is 'personal' or one of your workspaces. Your own files refuse anything that looks like a key or an email
-// address; a workspace's take what its own check takes (lib/context-pack.js: a key, a token or a password is refused,
-// an email address or the word password in a sentence is not), and Remove names a workspace file by its repo path. The same look and read are ctx.contextView {list(), read({id, part})}, for the remote's own routes (RM,
+// scope is 'personal' or one of your workspaces. Both layers take the same credential check (lib/context-pack.js): a
+// key, a token or a password is refused, an email address or the word password in a sentence is not; a workspace's
+// part judges its own text, and Remove names a workspace file by its repo path. The same look and read are
+// ctx.contextView {list(), read({id, part})}, for the remote's own routes (RM,
 // D5), which give them only to the person's own paired devices, read-only: nothing a paired device sends reaches the
 // doors that add, remove or open. Nothing read goes into a notice, a problem, a log or any message but the answer to
 // the settings page or to that route. Your own files are in the .claude folder of your home folder, or where
