@@ -140,6 +140,17 @@ test('a heavy command behind a wrapper or inside quotes is a build, while a quot
   assert.deepEqual(wrong, []);
   const env = { AIDINAL_CHECKS: JSON.stringify(['npm run land']) };
   assert.equal(ram.classify(shell('rw "npm run land"'), env, s), 'build', "a workspace's listed check inside quotes is a build too");
+  assert.equal(ram.classify(shell('rw "a" "b" "c" "d" "e" "f" "g" "h" "npm test"'), {}, s), 'build', 'many quotes before it');
+  assert.equal(ram.classify(shell('rw -m "npm test"'), {}, s), 'build', 'a -m flag is a message only for git and its kind');
+  assert.equal(ram.classify(shell('hg commit -m "npm test"'), {}, s), 'light');
+});
+
+test('a line of many quotes is read quickly: what a pattern sees is cut before the quotes are looked at', () => {
+  const s = ram.settingsOf({}, 32768);
+  const t0 = performance.now();
+  assert.equal(ram.classify(shell('" '.repeat(50000)), {}, s), 'light');
+  assert.equal(ram.classify(shell(`git commit ${'-m "x" '.repeat(20000)}`), {}, s), 'light');
+  assert.ok(performance.now() - t0 < 500, `${Math.round(performance.now() - t0)} ms`);
 });
 
 test("a workspace's listed check is a build, alone or inside a longer line; memory.heavy replaces the default list", () => {

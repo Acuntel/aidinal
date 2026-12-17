@@ -16,6 +16,9 @@ const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 const KILL_WAIT_MS = 5000;
 const LOG_KEEP_CHARS = 4000;
 const LOG_TAIL_LINES = 5;
+// Made-up free memory for the app and the memory step (lib/hook-ram.js reads it only with AIDINAL_SMOKE=1, inside the
+// temp folder): plenty, so a computer low on memory never holds the main orb's start or a tell during the check.
+const FAKE_MEMORY = Object.freeze({ freeMb: 24 * 1024, totalMb: 32 * 1024 });
 // Inherited settings that would point the app at real state, at a key that can spend money, or make Electron act as
 // plain Node. Git Bash's path stays, since Claude Code on Windows needs it.
 const DROP = /^(ELECTRON_RUN_AS_NODE|CLAUDECODE|CLAUDE_CODE_\w*|CLAUDE_CONFIG_DIR|ANTHROPIC_\w*|AIDINAL_\w*|TEMP|TMP)$/i;
@@ -59,11 +62,13 @@ function plan(opts, env, claude) {
   const dirs = { userData: at('userData'), work: at('work'), config: at('claude-config'), claudeTmp: at('claude-tmp'), tmp: at('tmp') };
   Object.values(dirs).forEach(d => fs.mkdirSync(d, { recursive: true }));
   fs.writeFileSync(path.join(dirs.userData, 'config.json'), JSON.stringify({ v: 1, workdir: dirs.work }));
+  const fakeMemory = path.join(dirs.tmp, 'fake-memory.json');
+  fs.writeFileSync(fakeMemory, JSON.stringify(FAKE_MEMORY));
   const base = Object.fromEntries(Object.entries(env).filter(([key]) => KEEP.test(key) || !DROP.test(key)));
   const smoke = {
     AIDINAL_SMOKE: '1', AIDINAL_SMOKE_DIR: out, AIDINAL_USERDATA: dirs.userData, AIDINAL_BOARD_FILE: at('board.json'), AIDINAL_HUB_KEEP: at('hub.json'),
     AIDINAL_VOICE_FILE: at('voice.json'), AIDINAL_SMOKE_CLAUDE_CONFIG: dirs.config, CLAUDE_CONFIG_DIR: dirs.config, CLAUDE_CODE_TMPDIR: dirs.claudeTmp,
-    TEMP: dirs.tmp, TMP: dirs.tmp, AIDINAL_CLAUDE: claude,
+    TEMP: dirs.tmp, TMP: dirs.tmp, AIDINAL_CLAUDE: claude, AIDINAL_FAKE_MEMORY: fakeMemory,
     // The running LocalFlow's warm door is real state too: the check's status poll reads this file instead, which never exists.
     LOCALFLOW_SERVE_FILE: at('serve.json'),
   };

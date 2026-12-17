@@ -1,7 +1,8 @@
 'use strict';
 // The hook settings orbs start with (formats.md, Generated hook settings): the file on disk is the one the app builds
 // now, every hook is in exec form with a program that is there, hook.js runs on every step word, the precheck that
-// takes a check's snapshot first is synchronous with no onFailure, and the status line's node is the hooks' own. Then
+// takes a check's snapshot first is synchronous with no onFailure (with memory.hold on it is the memory gate too: it
+// runs on Agent, Task and Workflow as well, with gate=<longest wait> and a timeout a minute past it, lib/hook-ram.js), and the status line's node is the hooks' own. Then
 // hook.js runs once, as Claude Code's SessionStart would run it, in a temp orb folder: it writes session.json and its
 // event line, and never the board or a state word, which belong to the main process. Nothing here starts Claude Code,
 // so the step runs the same with the real one.
@@ -13,8 +14,38 @@ const { spawn } = require('child_process');
 const HOOK_MS = 30000;
 const STEP_WORDS = Object.freeze(['pre', 'precheck', 'prewrite', 'post', 'fail', 'stopfail', 'notify', 'session', 'substart', 'substop', 'task', 'prompt', 'stop']);
 const PRECHECK = Object.freeze({ event: 'PreToolUse', matcher: 'Bash|PowerShell', timeout: 60 });
+const GATE_MATCHER = 'Bash|PowerShell|Agent|Task|Workflow';
 // Inherited settings that would point hook.js at the app's own orb, board or checks.
 const DROP = /^(AIDINAL_\w*|CLAUDE_\w*|ELECTRON_RUN_AS_NODE)$/i;
+
+/**
+ * The precheck the settings must hold for this config: the plain one with memory.hold off, else the memory gate's.
+ * @param {object} config
+ * @param {string} root the app folder
+ * @returns {{event: string, matcher: string, timeout: number, words: string[]}}
+ */
+function precheckWanted(config, root) {
+  const ram = require(path.join(root, 'lib', 'hook-ram.js'));
+  const words = ram.gateArgs(config);
+  if (!words.length) return { ...PRECHECK, words: [] };
+  return { event: PRECHECK.event, matcher: GATE_MATCHER, timeout: ram.gateTimeoutS(config), words };
+}
+
+/**
+ * Why a precheck hook is not the one this config wants, or '' when it is.
+ * @param {{event: string, matcher: string, hook: object}} pre
+ * @param {object} config
+ * @param {string} root
+ * @returns {string}
+ */
+function precheckProblem(pre, config, root) {
+  const want = precheckWanted(config, root);
+  if (!pre) return 'There is no precheck hook.';
+  const sync = pre.hook.async !== true && pre.hook.onFailure === undefined;
+  const words = JSON.stringify(pre.hook.args.slice(2)) === JSON.stringify(want.words);
+  if (pre.event === want.event && pre.matcher === want.matcher && pre.hook.timeout === want.timeout && sync && words) return '';
+  return `The precheck is ${pre.event} ${pre.matcher} ${pre.hook.timeout} s ${JSON.stringify(pre.hook.args.slice(2))}, not the synchronous ${want.matcher} hook of ${want.timeout} s ${JSON.stringify(want.words)} the settings name.`;
+}
 
 const everyHook = settings => Object.entries(settings.hooks || {})
   .flatMap(([event, groups]) => groups.flatMap(g => g.hooks.map(hook => ({ event, matcher: g.matcher, hook }))));
@@ -39,8 +70,8 @@ function checkSettings(h) {
   const missing = STEP_WORDS.filter(w => !words.has(w));
   h.assert(!missing.length, `hook.js does not run on ${missing.join(', ')}.`);
   const pre = all.find(x => x.hook.args[1] === 'precheck');
-  const sync = pre.hook.async !== true && pre.hook.onFailure === undefined;
-  h.assert(pre.event === PRECHECK.event && pre.matcher === PRECHECK.matcher && pre.hook.timeout === PRECHECK.timeout && sync, 'The precheck is not the synchronous Bash|PowerShell hook formats.md names.');
+  const problem = precheckProblem(pre, ctx.config, ctx.ROOT);
+  h.assert(!problem, problem);
   return { settings, all, words };
 }
 
@@ -101,6 +132,7 @@ async function sessionHook(h) {
 }
 
 module.exports = {
+  precheckWanted, precheckProblem,
   timeout: 60000,
   async run(h) {
     const { settings, all, words } = checkSettings(h);

@@ -349,7 +349,8 @@ test('tools/smoke.js makes temp userData, board, hub, voice file, work folder an
   let during = null;
   const { spawn, seen } = fakeSpawn((child, env) => {
     const root = path.dirname(env.AIDINAL_USERDATA);
-    during = { root, config: JSON.parse(fs.readFileSync(path.join(env.AIDINAL_USERDATA, 'config.json'), 'utf8')), dirs: [env.AIDINAL_USERDATA, env.CLAUDE_CONFIG_DIR, env.AIDINAL_SMOKE_CLAUDE_CONFIG, env.CLAUDE_CODE_TMPDIR, env.TEMP].map(d => fs.statSync(d).isDirectory()) };
+    during = { root, config: JSON.parse(fs.readFileSync(path.join(env.AIDINAL_USERDATA, 'config.json'), 'utf8')), dirs: [env.AIDINAL_USERDATA, env.CLAUDE_CONFIG_DIR, env.AIDINAL_SMOKE_CLAUDE_CONFIG, env.CLAUDE_CODE_TMPDIR, env.TEMP].map(d => fs.statSync(d).isDirectory()),
+      memory: JSON.parse(fs.readFileSync(env.AIDINAL_FAKE_MEMORY, 'utf8')) };
     writeResult(env, GOOD);
     exitWith(child, 0);
   });
@@ -370,7 +371,9 @@ test('tools/smoke.js makes temp userData, board, hub, voice file, work folder an
   assert.equal(env.AIDINAL_SMOKE_NO_PROMPT, undefined);
   assert.equal(env.AIDINAL_SMOKE_REAL, undefined);
   assert.equal(env.CLAUDE_CONFIG_DIR, env.AIDINAL_SMOKE_CLAUDE_CONFIG);
-  for (const key of ['AIDINAL_USERDATA', 'AIDINAL_BOARD_FILE', 'AIDINAL_HUB_KEEP', 'AIDINAL_VOICE_FILE', 'LOCALFLOW_SERVE_FILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', 'TEMP', 'TMP']) {
+  assert.ok(env.AIDINAL_FAKE_MEMORY.startsWith(env.TEMP + path.sep), 'the made-up free memory sits in the temp folder the app reads it from');
+  assert.ok(during.memory.freeMb >= 16 * 1024 && during.memory.totalMb > during.memory.freeMb, 'plenty free, so nothing in the check waits for memory');
+  for (const key of ['AIDINAL_USERDATA', 'AIDINAL_BOARD_FILE', 'AIDINAL_HUB_KEEP', 'AIDINAL_VOICE_FILE', 'LOCALFLOW_SERVE_FILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR', 'TEMP', 'TMP', 'AIDINAL_FAKE_MEMORY']) {
     assert.ok(env[key].startsWith(during.root + path.sep), `${key} is inside the temp folder`);
   }
   assert.ok(during.root.startsWith(os.tmpdir()));

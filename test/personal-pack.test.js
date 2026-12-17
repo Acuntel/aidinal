@@ -215,6 +215,10 @@ test('a title in Spanish, Polish or another script keeps a readable name; only o
   assert.equal(P.nameFor('Łączenie gałęzi, ręczne'), 'laczenie-galezi-reczne.md');
   assert.equal(P.nameFor('Заметки о работе'), 'заметки-о-работе.md', 'letters with no plain form are kept as they are');
   assert.equal(P.nameFor('Заметки'), P.nameFor(' Заметки '), 'the same title gives the same name');
+  assert.equal(P.nameFor('हिन्दी नोट'), 'हिन्दी-नोट.md', 'marks that are part of a letter stay with it');
+  const wide = P.nameFor('\u{20BB7}'.repeat(80));
+  assert.ok(wide.length <= 61 + '.md'.length, `${wide.length} units`);
+  assert.equal(P.checkEntry({ title: 'x', text: 'y' }).ok, true);
   assert.match(P.nameFor('?!  ...'), /^note-[0-9a-f]{8}\.md$/);
   assert.equal(P.nameFor('?!  ...'), P.nameFor(' ?!  ... '));
   assert.deepEqual(P.checkEntry({ title: '!!!', text: 'Words.' }), { ok: true, title: '!!!', text: 'Words.' }, 'a title of signs alone is kept under note-<hash>');
@@ -260,4 +264,12 @@ test('pasted text that starts below its title keeps the title it was given on to
   const r = P.add(dir, { title: 'How I work', text: '## Landing\nSmall pieces.' });
   assert.equal(fs.readFileSync(r.file, 'utf8'), '# How I work\n\n## Landing\nSmall pieces.\n');
   assert.equal(P.list(dir)[0].title, 'How I work');
+});
+
+test('a file named from a title of wide letters is listed and removed like any other', t => {
+  const dir = data(t);
+  const r = P.add(dir, { title: '\u{20BB7}'.repeat(40), text: 'Words.' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(P.list(dir).map(f => f.name), [r.name]);
+  assert.deepEqual(P.remove(dir, r.name), { ok: true });
 });
