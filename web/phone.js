@@ -572,6 +572,7 @@
     if (what === 'tab') { setTab(p, t.dataset.tab); return; }
     if (what === 'main-tab') { setTab(p, t.dataset.tab, 'home'); return; }
     if (what === 'main') { openSheet(p, { kind: 'main', id: sheetPage.MAIN, title: SHEET.mainTitle, tab: p.tab }, '[data-act="main"]'); return; }
+    if (what === 'mock-file') { needsPage.openFile(p.page, id); return; }   // a picture or a PDF: its keyed address in a new tab
     if (what === 'mock') {
       const line = list(p.ui.state && p.ui.state.needs).find(l => l.id === id);
       openSheet(p, { kind: 'mock', id, title: line ? line.title : '' }, `[data-act="mock"][data-id="${safeId(id)}"]`);

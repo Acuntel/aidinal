@@ -57,6 +57,19 @@ const ORB_FEED = Object.freeze({ v: 1, orb: 'o1', earlier: [], items: phoneFeed(
     links: [PUBLIC, 'https://example.com/restomo/estimate-4471.pdf'] },
 ]) });
 
+// Open picture in the page: the start answers as the listener does (sent on to the keyed address), window.open hands
+// back a stand-in tab, and what the tab was sent to is read back. Nothing opens.
+const KEYED_SHOT = /^http:\/\/127\.0\.0\.1:\d+\/api\/phone\/mock\/f1\/[A-Za-z0-9_-]{22}\/sync-states\.png$/;
+const openPicture = page => page.js(`new Promise(resolve => {
+  const tab = { opener: window, location: { replace: url => resolve({ url, opener: tab.opener, asked }) }, close: () => resolve({ url: '', closed: true, asked }) };
+  let asked = '';
+  window.open = () => tab;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (url, init) => { if (String(url).startsWith('/api/phone/mock/')) { asked = String(url);
+    return Promise.resolve({ ok: true, redirected: true, url: location.origin + '/api/phone/mock/f1/AbCdEfGhIjKlMnOpQrStUv/sync-states.png' }); } return realFetch(url, init); };
+  document.querySelector('[data-act="mock-file"][data-id="f1"]').click();
+})`);
+
 function phoneRoutes(kit, now) {
   const file = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: file('web/phone.js') }));
@@ -86,7 +99,7 @@ function judgeNeeds(kit, file, seen) {
   const want = ['Calendar made a page for you to review.', 'The main orb made a page for you to review.', 'It opens on claude.ai.', 'The picture is ready to open.', 'Open picture', 'Done'];
   want.forEach(w => { if (!seen.text.includes(w)) kit.fail(`${file}: Needs you does not say ${JSON.stringify(w)}.`); });
   const hrefs = seen.links.map(l => l.href);
-  if (JSON.stringify(hrefs) !== JSON.stringify([PUBLIC, SHORT, '/api/phone/mock/f1'])) kit.fail(`${file}: the links are ${JSON.stringify(hrefs)}.`);
+  if (JSON.stringify(hrefs) !== JSON.stringify([PUBLIC, SHORT])) kit.fail(`${file}: the links are ${JSON.stringify(hrefs)}.`);
   seen.links.forEach(l => {
     if (l.target !== '_blank' || l.rel !== 'noopener noreferrer') kit.fail(`${file}: ${l.text} opens with target ${l.target} and rel ${l.rel}.`);
     if (l.h < 44 || l.line !== 'none' || !/Segoe UI/.test(l.face)) kit.fail(`${file}: ${l.text} is ${l.h} px high, underline ${l.line}, in ${l.face}.`);
@@ -102,6 +115,8 @@ async function phoneViews(kit) {
   await page.wait(SETTLE_MS);
   const needsShot = await page.shot('pta-phone-needs.png');
   judgeNeeds(kit, 'pta-phone-needs.png', needs);
+  const opened = await openPicture(page);
+  if (!KEYED_SHOT.test(opened.url) || opened.opener !== null || opened.asked !== '/api/phone/mock/f1') kit.fail(`pta-phone-needs.png: Open picture opened ${JSON.stringify(opened)}.`);
   await page.js(`window.scrollTo(0, 0); document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
   await page.until(`!!document.querySelector('.sheet .plain .fd-end')`);
   await page.wait(SETTLE_MS);
