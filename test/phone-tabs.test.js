@@ -36,10 +36,10 @@ test('MO5\'s words: a message before Claude Code started goes in as soon as it h
   assert.doesNotMatch(JSON.stringify(page.WORDS), /waits? for its turn|waiting for its turn/i);
 });
 
-test('the main orb waiting for a key on the computer says so in place of the home\'s box, and a refused start is said under it', () => {
+test('the main orb waiting for a key says its Terminal answers it, in place of the home\'s box, and a refused start is said under it', () => {
   const s = madeUpState({ hub: { busy: false, chat: [], waiting: 'keys' } });
   const out = page.render(deepFreeze(onlineUi(s)));
-  assert.match(out.composer, /The main orb is waiting for a key on the computer, so press it there\./);
+  assert.match(out.composer, /The main orb is waiting for a key, so answer it in its Terminal\./);
   assert.doesNotMatch(out.composer, /id="say-text"/);
   const said = page.render(deepFreeze(onlineUi(madeUpState(), { say: { error: '', busy: false, said: 'It did not start. Your message goes in once the main orb starts.' } }))).composer;
   assert.match(said, /<p class="say-error muted" role="status">It did not start\. Your message goes in once the main orb starts\.<\/p>/);

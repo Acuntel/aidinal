@@ -171,11 +171,11 @@ test('no words go to a teammate\'s orb, an unknown one, a key press or a menu, a
   await refused({ text: '/clear', to: 'bradypc1_room_scan' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Stop that.', to: 'nowhere_orb' }, 404, 'That orb is not open any more.');
   await refused({ text: 'Stop that.', to: '../../config' }, 404, 'That orb is not open any more.');
-  await refused({ text: 'Yes.', to: 'pc1_orb_keys' }, 409, 'This orb is waiting for a key on the computer, so press it there.');
-  await refused({ text: 'Keep it', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it on the computer.');
+  await refused({ text: 'Yes.', to: 'pc1_orb_keys' }, 409, 'This orb is waiting for a key, so answer it in its Terminal.');
+  await refused({ text: 'Keep it', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it in its Terminal.');
   await refused({ text: '!rm -rf build', to: 'pc1_orb_estimates' }, 400, SHELL);
   await refused({ text: '  !ls', to: 'pc1_orb_estimates' }, 400, SHELL);
-  await refused({ text: '/model', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it on the computer.');
+  await refused({ text: '/model', to: 'pc1_orb_picker' }, 409, 'This orb is waiting for a choice in a menu, so pick it in its Terminal.');
   await refused({ text: `two${String.fromCharCode(27)}[201~ lines`, to: 'pc1_orb_estimates' }, 400, 'This message holds a control or hidden character, so it was not sent.');
   await refused({ text: '', to: 'pc1_orb_estimates' }, 400, 'Type a message first.');
   assert.deepEqual(calls, [], 'nothing was typed');
@@ -341,7 +341,7 @@ test('your own orb\'s sheet has a message box; one waiting for a key says so; a 
   const own = sheetOf('pc1_orb_estimates', 'sam');
   assert.match(own, /<form class="composer" data-act="tell" data-orb="pc1_orb_estimates">/);
   assert.match(own, /placeholder="Message Estimates"/);
-  assert.match(sheetOf('pc1_orb_keys', 'sam'), /waiting for a key on the computer/);
+  assert.match(sheetOf('pc1_orb_keys', 'sam'), /This orb is waiting for a key, so answer it in its Terminal\./);
   assert.doesNotMatch(sheetOf('pc1_orb_keys', 'sam'), /data-act="tell"/);
   assert.doesNotMatch(sheetOf('bradypc1_room_scan', 'brady'), /data-act="tell"|tell-bar/);
   const sent = sheetOf('pc1_orb_estimates', 'sam', { tell: { orb: 'pc1_orb_estimates', busy: false, error: '', said: 'Sent. It reaches the orb as its next prompt.' } });

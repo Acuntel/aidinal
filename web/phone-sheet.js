@@ -45,8 +45,8 @@
     toldMain: 'Sent to the main orb.', queued: 'Goes in as soon as the main orb has started.',
     // read out only, never shown: the drop says it on screen
     working: 'It is working.', mainWorking: 'The main orb is working.',
-    keysWait: 'This orb is waiting for a key on the computer, so press it there.', pickWait: 'This orb is waiting for a choice in a menu, so pick it on the computer.',
-    mainKeys: 'The main orb is waiting for a key on the computer, so press it there.', mainPick: 'The main orb is waiting for a choice in a menu, so pick it on the computer.',
+    keysWait: 'This orb is waiting for a key, so answer it in its Terminal.', pickWait: 'This orb is waiting for a choice in a menu, so pick it in its Terminal.',
+    mainKeys: 'The main orb is waiting for a key, so answer it in its Terminal.', mainPick: 'The main orb is waiting for a choice in a menu, so pick it in its Terminal.',
     mainAuth: 'The main orb needs you to sign in again on the computer.', keptMain: 'Your message goes in once the main orb starts.',
     notSent: 'Not sent. Tap to try again.', shell: 'Words that start with ! run as a shell command, so type them in the Terminal.',
   });
@@ -265,7 +265,7 @@
   const routed = (u, key) => (isObj(u.feed) && u.feed.key === key ? u.feed : null);
 
   // A message box for your own orb or the main orb: what is typed goes in as its next prompt. An orb waiting for a key
-  // or a choice in a menu says so instead.
+  // or a choice in a menu says so instead, and that its Terminal (with its key bar) answers it.
   function tellHtml(id, name, waits, u, live) {
     if (waits) return `<div class="tell-bar"><p class="line-note">${waits}</p></div>`;
     const t = isObj(u.tell) && u.tell.orb === id ? u.tell : {};
@@ -299,11 +299,12 @@
     return meta + tabsHtml(view.tab) + panel + tellHtml(orb.id, orb.name, waitsOf(orb), u, live);
   }
 
-  // The main orb waiting for a key, a menu or a sign-in can only be answered on the computer, so its box says so instead.
+  // The main orb waiting for a key or a menu is answered in its Terminal, and a sign-in on the computer, so its box says
+  // so instead.
   const MAIN_WAITS = Object.freeze({ keys: WORDS.mainKeys, picker: WORDS.mainPick, auth: WORDS.mainAuth });
 
   /**
-   * What the main orb waits for on the computer, as the sentence its box says instead, or ''.
+   * What the main orb waits for, as the sentence its box says instead, or ''.
    * @param {object} main the state's main
    * @returns {string}
    */

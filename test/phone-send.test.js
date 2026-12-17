@@ -191,11 +191,11 @@ test('in a page: a post that fails keeps the words with Not sent, and a tap send
   await online(b);
   b.say('Check the tax table.');
   await flushAll(b);
-  says(b)[0].answer(409, { error: 'The main orb is waiting for a key on the computer, so press it there first.' });
+  says(b)[0].answer(409, { error: 'The main orb is waiting for a key, so answer it in its Terminal first.' });
   await flushAll(b);
   assert.deepEqual(b.p.ui.pending.map(l => [l.text, l.state]), [['Check the tax table.', 'failed']]);
   assert.match(b.parts.chat.innerHTML, /data-act="resend" data-pending="p1">Not sent\. Tap to try again\./);
-  assert.equal(b.p.ui.say.error, 'The main orb is waiting for a key on the computer, so press it there first.', 'the computer\'s reason is said under the box');
+  assert.equal(b.p.ui.say.error, 'The main orb is waiting for a key, so answer it in its Terminal first.', 'the computer\'s reason is said under the box');
   b.tap({ act: 'resend', pending: 'p1' });
   assert.match(b.parts.chat.innerHTML, /fd-pending is-sending/, 'on its way again at once');
   await flushAll(b);

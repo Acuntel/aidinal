@@ -111,7 +111,7 @@ test('nothing is typed while it waits for a key, a picker or a sign-in, and the 
   const m = readyMain(t);
   m.cc.lines({ t: Date.now(), e: 'prompt', task: 'Go' }, { t: Date.now() + 1, e: 'notify', kind: 'permission_prompt' });
   m.cc.beat();
-  assert.deepEqual(m.hub.say('Hello.', { from: 'phone' }), { ok: false, error: 'The main orb is waiting for a key on the computer, so press it there first.' });
+  assert.deepEqual(m.hub.say('Hello.', { from: 'phone' }), { ok: false, error: 'The main orb is waiting for a key, so answer it in its Terminal first.' });
   const r = m.hub.say('Hello.', { from: 'person' });
   assert.deepEqual(r, { ok: false, error: 'The main orb is waiting for a key in Terminal, so answer it there first.' });
   assert.equal((await hubDoor(m.S, 'hub.state')).waiting, 'keys');

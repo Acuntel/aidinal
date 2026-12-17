@@ -26,7 +26,7 @@
   const HALO = Object.freeze({ gap: 5, blur: 18 });   // the state's ring and light, close to the drop as on the board
   const FRAME_MS = 16.667, FRAME_MOST_MS = 100;       // the water moves by the time that passed, a tenth of a second at most
   const WORDS = Object.freeze({ noOrbs: 'No orbs are open in this space.', theirs: 'orb', teammate: 'A teammate' });
-  const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key on the computer.',
+  const STATE_WORDS = Object.freeze({ working: 'Working.', question: 'It has a question for you.', keys: 'It waits for a key.',
     failed: 'It stopped.', done: 'Done.', idle: 'Ready.' });
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
