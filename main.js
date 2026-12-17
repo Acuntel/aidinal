@@ -262,7 +262,7 @@ function setConfig(next) {
 function writeGenerated() {
   try {
     const settings = hookSettings.write(DATA, hookSettings.build({ root: ROOT, tools, dataDir: DATA, config, smoke: SMOKE }));
-    const vars = { ...ctx.rulesVars.all(), ...rulesFile.baseVars({ owner: config.person.name, root: ROOT }) };
+    const vars = { WORKSPACE_CONTEXT: '', PERSONAL_CONTEXT: '', ...ctx.rulesVars.all(), ...rulesFile.baseVars({ owner: config.person.name, root: ROOT }) };   // parts fill the two (CTP, CTW)
     const rules = name => rulesFile.write(DATA, name, rulesFile.build({ template: fs.readFileSync(path.join(ROOT, name), 'utf8'), vars }));
     generated = { settings, rules: rules('style.md'), hubRules: rules('hub.md') };
   } catch (e) {
@@ -600,7 +600,7 @@ function stopTerm(rec, { quiet = false } = {}) {
  * @returns {boolean} whether it is running again
  */
 function restartTerm(rec) {
-  if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed()) return false;
+  if (!rec || !orbs.has(rec.key) || rec.win.isDestroyed() || rec.held) return false;   // a held start waits for memory or Enter
   const grid = rec.grid || DEFAULT_GRID, waiting = { queued: rec.queued, queuedAt: rec.queuedAt };
   stopTerm(rec, { quiet: true });
   Object.assign(rec, waiting, { triedResume: false });

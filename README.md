@@ -379,6 +379,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/memory-main.test.js` | How main.js holds a fresh start while memory is low: the words kept, Enter starting it anyway, restarts never waiting, a stop calling it off. |
 | `test/memory-part.test.js` | The memory part on a fake ctx and a stand-in gate: the sample, admitting and holding orb starts, one by one, Let them run now, Needs you, the orb's line and Settings. |
 | `test/memory-phone.test.js` | The phone's home line while memory is low, read-only. |
+| `test/memory-remote.test.js` | A paired device and the memory guard: the phone's read-only line, the hold that may go on but never off, no route that lets held work run, and Start again leaving a held orb held. |
 | `test/memory-plain.test.js` | Plain's foot while a step waits for free memory: the one sentence beside the drop. |
 | `test/memory-watch.test.js` | The memory guard's level, home line, held sentence, Needs you timing, rule text and Settings rows. |
 | `test/model-part.test.js` | An open orb's model switched from its chip on a fake ctx: typed, held, confirmed, given up, restarted on an account that has it, fresh after a lost chat, and followed. |

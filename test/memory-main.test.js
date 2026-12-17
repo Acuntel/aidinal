@@ -141,13 +141,37 @@ test('with no memory part, or memory to spare, a start that may wait starts at o
   });
 });
 
-test('ctx.rewriteRules writes the rules every orb starts with again', TIMEOUT, async t => {
+test('ctx.rewriteRules writes the rules every orb starts with again, reading the parts\' values each time', TIMEOUT, async t => {
   await withApp(t, {}, async app => {
     const { ctx, state } = app;
     assert.equal(typeof ctx.rewriteRules, 'function');
     const builds = state.rulesBuilds.length;
     ctx.rewriteRules();
     assert.equal(state.rulesBuilds.length, builds + 2, 'style.md and hub.md were not written again');
+    ctx.rulesVars.add('MEMORY_PROBE', 'A value a part added after the start.');
+    ctx.rewriteRules();
+    assert.ok(state.rulesBuilds.at(-1).includes('MEMORY_PROBE'), 'the values were not read again');
+  });
+});
+
+test('the two context values have empty defaults, so the rules are written with no part to fill them', TIMEOUT, async t => {
+  await withApp(t, {}, async app => {
+    const keys = app.state.rulesBuilds.at(-1);
+    assert.ok(keys.includes('WORKSPACE_CONTEXT') && keys.includes('PERSONAL_CONTEXT'), keys.join(', '));
+  });
+});
+
+test('a restart of a held orb leaves it held: its words wait and nothing starts', TIMEOUT, async t => {
+  await withApp(t, {}, async app => {
+    const { ctx, pty } = app;
+    fakeMemory(ctx);
+    const rec = ctx.openOrb('sonnet', { quiet: true });
+    ctx.startTerm(rec, 80, 24, { mayHold: true });
+    ctx.typeWhenReady(rec, 'Go.', { enter: true });
+    assert.equal(ctx.restartTerm(rec), false);
+    assert.equal(pty.spawned.length, 0);
+    assert.ok(rec.held);
+    assert.deepEqual(rec.queued, [{ words: 'Go.', enter: true }]);
   });
 });
 
