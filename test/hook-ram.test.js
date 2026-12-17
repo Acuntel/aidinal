@@ -241,6 +241,22 @@ test('waiting lists only whole, live waiter files, oldest first', () => {
   assert.deepEqual(ram.waiting(dataDir(), now), []);
 });
 
+// S5 (security review): a waiter file dated in the future would hold every start back for ever and never go stale.
+test('a waiter whose heartbeat is in the future holds nobody back, is not listed, and is removed', () => {
+  const data = dataDir();
+  const dir = path.join(data, 'memory', 'waiting');
+  fs.mkdirSync(dir, { recursive: true });
+  const d = fakeDeps({ free: 4800 });
+  const now = d.now();
+  atomic.writeJsonAtomic(path.join(dir, 'planted.json'), { v: 1, kind: 'build', orb: 'o9', since: 0, beat: now + 3600 * 1000 });
+  atomic.writeJsonAtomic(path.join(dir, 'soon.json'), { v: 1, kind: 'agent', orb: 'o8', since: now - 1000, beat: now + 2000 });
+  assert.deepEqual(ram.waiting(data, now).map(w => w.id), ['soon'], 'a beat a little ahead (another clock) still counts; an hour ahead does not');
+  assert.equal(ram.admit(data, { kind: 'agent', id: 'toolu_next', since: now, now }, d).ok, false, 'the live waiter ahead still goes first');
+  assert.equal(fs.existsSync(path.join(dir, 'planted.json')), false, 'the planted file is removed');
+  fs.rmSync(path.join(dir, 'soon.json'));
+  assert.equal(ram.admit(data, { kind: 'agent', id: 'toolu_after', since: now, now }, d).ok, true, 'with only the planted one gone, the start fits');
+});
+
 test('the override lets every start run until it ends; with hold off nothing waits and nothing is reserved', () => {
   const data = dataDir();
   const d = fakeDeps({ free: 1000 });
