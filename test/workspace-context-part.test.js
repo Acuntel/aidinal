@@ -264,3 +264,41 @@ test('spaces lists each configured workspace with whether it is connected', SLOW
   assert.deepEqual(wc(t).list('nope'), []);
   assert.equal(wc(t).digest('nope').text, '');
 });
+
+// ---------- review fixes (CTW review, 2026-12-17) ----------
+
+test('many files left out at once are told in one line, and only once', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  R.seed(origin, 'main', Object.fromEntries(['A', 'B', 'C', 'D', 'E'].map(n => [`context/${n}.md`, `# ${n}\n`])));
+  const t = setup({ remote: origin });
+  await connect(t);
+  await mainSync(t);
+  assert.deepEqual(t.said.filter(l => /out of the Restomo context/.test(l)), ['Covort left 5 files out of the Restomo context, such as context/A.md. Check their names, sizes and what they hold.']);
+  assert.equal(wc(t).list('restomo').filter(f => f.skipped).length, 5, 'each says why in the list');
+});
+
+test('Connect heard twice moves the pending files once and tells no failure', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await wc(t).add('restomo', { title: 'Twice', text: 'Moved once.' });
+  await connect(t);
+  t.ctx.bus.emit('workspace-main', { space: 'restomo', connected: true });
+  await t.handle.tick();
+  assert.deepEqual(t.said.filter(l => /could not move/.test(l)), []);
+  assert.match(R.showFile(origin, 'main', 'people/sam/workspace-context/twice.md'), /Moved once\./);
+  assert.deepEqual(wc(t).list('restomo').map(f => f.id), ['people/sam/workspace-context/twice.md']);
+});
+
+test('a person\'s folder in the copy of main that is a link is never written into or opened', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await connect(t);
+  const outside = R.tempDir('outside');
+  fs.mkdirSync(ws(t, 'main', 'people', 'sam'), { recursive: true });
+  fs.symlinkSync(outside, ws(t, 'main', 'people', 'sam', 'workspace-context'), 'junction');
+  const r = await wc(t).add('restomo', { title: 'Linked', text: 'Never written.' });
+  assert.equal(r.ok, false);
+  assert.match(r.why, /is a link to another folder/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+  assert.equal(wc(t).folder('restomo'), '');
+});

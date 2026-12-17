@@ -632,7 +632,7 @@ function ownWrite(state, spaceGiven, fn) {
 function mainCopy(state, spaceGiven) {
   const space = str(spaceGiven);
   const ws = wsConfig(state, space) ? wsOf(state, space) : null;
-  return ws ? { dir: spaceOf(state, space).main, workspace: ws, me: me(state) } : null;
+  return ws ? { dir: spaceOf(state, space).main, workspace: ws, me: mailbox.PERSON.test(me(state)) ? me(state) : '' } : null;
 }
 
 function ackFor(state, id, answerWord, text, spaceGiven) {

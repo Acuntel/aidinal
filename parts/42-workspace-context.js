@@ -16,7 +16,7 @@ const rulesFile = require('../lib/rules-file');
 const workspace = require('../lib/workspace');
 
 const HASHES_FILE = 'context-hashes.json';
-const TOLD_KEPT = 200;
+const TOLD_ONE_BY_ONE = 3;                                 // more files left out at once than this are told in one line
 const TEXT_MAX = 140;                                      // a Needs line's words (lib/needs.js)
 const WS_ID = /^[a-z0-9-]{1,40}$/;
 const SAY = Object.freeze({
@@ -30,9 +30,13 @@ const SAY = Object.freeze({
   repo: (space, title) => `The ${space} context changed in its private repo: ${title}.`,
   plain: space => `A teammate changed the ${space} context.`,
   moveFailed: (space, why) => `Covort could not move your ${space} context files into the private repo (${why}). It tries again at the next sync.`,
+  linked: 'Your folder in the copy of the private repo is a link to another folder, so Covort did not write into it.',
+  leftMany: (n, space, first) => `Covort left ${n} files out of the ${space} context, such as ${first}. Check their names, sizes and what they hold.`,
+  noCopy: (space, why) => `Covort could not read the copy of the ${space} private repo (${why}), so its orbs get only the files on this computer.`,
   writeFailed: (space, why) => `Covort could not write the ${space} context for orbs (${why}).`,
 });
 const LEFT_OUT = Object.freeze({
+  link: 'because it is a link to another folder.',
   name: 'because its name is not lowercase letters, digits and dashes ending in .md or .txt. Rename it to use it.',
   big: 'because it is larger than 256 KB. Split it into smaller files.',
   hidden: 'because it holds characters no one can see.',
@@ -66,6 +70,12 @@ function report(state, line) {
   try { state.ctx.notice(line); } catch { /* a notice that cannot be shown never stops the context */ }
 }
 
+function reportOnce(state, key, line) {
+  if (state.toldNow.has(key)) return;
+  state.toldNow = new Set([...state.toldNow, key]);
+  report(state, line);
+}
+
 // The copy of main from the workspace part, or null when it is not connected here or the part is not there.
 function copyOf(state, id) {
   const mail = state.ctx.mail;
@@ -73,9 +83,18 @@ function copyOf(state, id) {
   try {
     const c = mail.mainCopy(id);
     return isObj(c) && path.isAbsolute(str(c.dir)) && isObj(c.workspace) ? c : null;
-  } catch {
+  } catch (e) {
+    reportOnce(state, `copy|${id}`, SAY.noCopy(upperFirst(id), why(e)));
     return null;
   }
+}
+
+// The person's own context folder under people/<me> in the copy of main, refused when a folder on the way is a link.
+function ownFolder(own) {
+  const main = path.dirname(path.dirname(own));
+  const rel = path.join('people', path.basename(own), pack.OWN_FOLDER);
+  if (!pack.linkFree(main, rel)) throw new Error(SAY.linked);
+  return path.join(own, pack.OWN_FOLDER);
 }
 
 // This person as the workspace knows them: its name and color when they are a member, else config's.
@@ -90,7 +109,7 @@ function meIn(state, members) {
 function readStore(state) {
   const raw = atomic.readJson(generated(state, HASHES_FILE), null);
   const ok = isObj(raw) && raw.v === 1;
-  return { v: 1, spaces: ok && isObj(raw.spaces) ? raw.spaces : {}, told: ok ? list(raw.told).filter(k => typeof k === 'string') : [] };
+  return { v: 1, spaces: ok && isObj(raw.spaces) ? raw.spaces : {} };
 }
 
 function saveStore(state, store) {
@@ -109,13 +128,16 @@ function leftOutLine(skip, name) {
   return `Covort left ${shown} out of the ${name} context ${words.replace('{line}', String(skip.line || 1)).replace('{error}', str(skip.error) || 'unknown')}`;
 }
 
-// Each file left out is told once, across restarts, for as long as it stays the same.
+// Each file left out is told once, across restarts, for as long as it stays left out and the same; many at once are
+// told in one line. The store keeps the keys of the files left out now, so it never outgrows them.
 function tellSkipped(state, id, name, skipped) {
-  const keys = skipped.map(s => [`${id}|${s.id}|${s.why}|${str(s.hash)}`, s]);
-  const fresh = keys.filter(([key]) => !state.store.told.includes(key));
-  if (!fresh.length) return;
-  fresh.forEach(([, s]) => report(state, leftOutLine(s, name)));
-  saveStore(state, { ...state.store, told: [...state.store.told, ...fresh.map(([key]) => key)].slice(-TOLD_KEPT) });
+  const keyOf = s => `${s.id}|${s.why}|${str(s.hash)}`;
+  const had = list(storedOf(state, id).told);
+  const now = skipped.map(keyOf);
+  const fresh = skipped.filter(s => !had.includes(keyOf(s)));
+  if (fresh.length > TOLD_ONE_BY_ONE) report(state, SAY.leftMany(fresh.length, name, fresh[0].origin === 'pending' ? fresh[0].name : fresh[0].rel));
+  else fresh.forEach(s => report(state, leftOutLine(s, name)));
+  if (JSON.stringify(now) !== JSON.stringify(had)) saveStore(state, withSpace(state.store, id, { told: now }));
 }
 
 const cutTitle = (title, room) => (title.length <= room ? title : `${title.slice(0, Math.max(0, room - 3)).trimEnd()}...`);
@@ -190,9 +212,19 @@ function rebuild(state, id, opts = {}) {
   return next;
 }
 
+// What was read last. A workspace is read at the app's start and then only in the sync's turn (workspace-main, an
+// ownWrite); the one read here is one configured since the start, which is not connected yet, so only pending is read.
 function spaceNow(state, id) {
   if (!knows(state, id)) return null;
   return state.spaces.get(id) || rebuild(state, id, { quiet: true });
+}
+
+// fn in the sync's turn when the workspace is connected here, so it may read the copy of main; else at once.
+function inTurn(state, id, fn) {
+  const mail = state.ctx.mail;
+  const sp = spaceNow(state, id);
+  if (!sp || !sp.connected || !isObj(mail) || typeof mail.ownWrite !== 'function') return Promise.resolve(fn(''));
+  return mail.ownWrite(id, own => fn(own)).then(r => (isObj(r) && r.notConnected ? fn('') : r));
 }
 
 // ---------- adding, removing and moving ----------
@@ -218,7 +250,7 @@ async function add(state, id, input) {
   const mail = state.ctx.mail;
   if (sp.connected && isObj(mail) && typeof mail.ownWrite === 'function') {
     const r = await mail.ownWrite(id, own => {
-      writeFile(path.join(own, pack.OWN_FOLDER), checked.name, checked.body);
+      writeFile(ownFolder(own), checked.name, checked.body);
       return addResult(state, id, checked, mine[0]);
     });
     if (!(isObj(r) && r.notConnected)) return isObj(r) ? r : { ok: false, why: SAY.unknown };
@@ -237,35 +269,36 @@ async function remove(state, id, fileId) {
   const m = /^(?:pending|people\/([a-z0-9-]+)\/workspace-context)\/([^/\\]+)$/.exec(str(fileId));
   if (!m || !pack.NAME.test(m[2]) || (m[1] !== undefined && m[1] !== me)) return { ok: false, why: SAY.notYours };
   const name = m[2];
-  if (m[1] === undefined) {
-    const gone = unlinkIn(pendingDir(state, id), name);
-    rebuild(state, id);
-    return gone ? { ok: true } : { ok: false, why: SAY.gone };
-  }
-  const mail = state.ctx.mail;
-  if (!isObj(mail) || typeof mail.ownWrite !== 'function') return { ok: false, why: SAY.gone };
-  const r = await mail.ownWrite(id, own => {
-    const gone = unlinkIn(path.join(own, pack.OWN_FOLDER), name);
+  const pendingOne = m[1] === undefined;
+  const r = await inTurn(state, id, own => {
+    if (!pendingOne && !own) return { ok: false, why: SAY.gone };
+    const gone = unlinkIn(pendingOne ? pendingDir(state, id) : ownFolder(own), name);
     rebuild(state, id);
     return gone ? { ok: true } : { ok: false, why: SAY.gone };
   });
   return isObj(r) ? r : { ok: false, why: SAY.gone };
 }
 
+const pendingNames = dir => { try { return fs.readdirSync(dir).filter(n => pack.NAME.test(n)); } catch { return []; } };
+const readOrNull = file => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return null; throw e; } };
+
 // Pending files go into the person's own folder in the copy of main, in the sync's turn; a file there of the same name
-// is replaced, as the pending one is newer. Each is taken from the pending folder only once it is written.
+// is replaced, as the pending one is newer. The folder is listed again in that turn, so a move asked for twice moves
+// each file once, and each leaves the pending folder only once it is written.
 function movePending(state, id) {
   const dir = pendingDir(state, id);
-  const names = (() => { try { return fs.readdirSync(dir).filter(n => pack.NAME.test(n)); } catch { return []; } })();
   const mail = state.ctx.mail;
-  if (!names.length || !isObj(mail) || typeof mail.ownWrite !== 'function') return Promise.resolve({ ok: true, moved: 0 });
+  if (!pendingNames(dir).length || !isObj(mail) || typeof mail.ownWrite !== 'function') return Promise.resolve({ ok: true, moved: 0 });
   return mail.ownWrite(id, own => {
-    names.forEach(n => {
-      writeFile(path.join(own, pack.OWN_FOLDER), n, fs.readFileSync(path.join(dir, n), 'utf8'));
-      unlinkIn(dir, n);
+    const target = ownFolder(own);
+    const moved = pendingNames(dir).filter(n => {
+      const body = readOrNull(path.join(dir, n));
+      if (body === null) return false;
+      writeFile(target, n, body);
+      return unlinkIn(dir, n);
     });
     rebuild(state, id);
-    return { ok: true, moved: names.length };
+    return { ok: true, moved: moved.length };
   }).then(r => {
     if (isObj(r) && !r.ok && !r.notConnected) report(state, SAY.moveFailed(upperFirst(id), why(r.why)));
     return r;
@@ -322,9 +355,15 @@ function listOf(state, id) {
 function folderOf(state, id) {
   if (!knows(state, id)) return '';
   const copy = copyOf(state, id);
-  const dir = copy ? path.join(copy.dir, 'people', str(copy.me || person(state).id), pack.OWN_FOLDER) : pendingDir(state, id);
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { report(state, SAY.writeFailed(upperFirst(id), why(e))); }
-  return dir;
+  const me = copy ? str(copy.me) : '';
+  try {
+    const dir = me ? ownFolder(path.join(copy.dir, 'people', me)) : pendingDir(state, id);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  } catch (e) {
+    report(state, e && e.message === SAY.linked ? SAY.linked : SAY.writeFailed(upperFirst(id), why(e)));
+    return '';
+  }
 }
 
 function digestOf(state, id) {
@@ -348,7 +387,7 @@ function changedFor(state, q) {
  */
 function start(ctx, deps = {}) {
   if (!isObj(ctx) || !path.isAbsolute(str(ctx.dataDir))) throw new Error('The workspace context part needs the app\'s data folder.');
-  const state = { ctx, d: { now: Date.now, ...(isObj(deps) ? deps : {}) }, spaces: new Map(), started: new Map(), store: null };
+  const state = { ctx, d: { now: Date.now, ...(isObj(deps) ? deps : {}) }, spaces: new Map(), started: new Map(), store: null, toldNow: new Set() };
   state.store = readStore(state);
   ctx.workspaceContext = Object.freeze({
     spaces: () => configured(state).map(id => ({ id, name: (spaceNow(state, id) || {}).name || upperFirst(id), connected: Boolean(copyOf(state, id)) })),

@@ -61,29 +61,30 @@ test('find reads the root context folder by name, then each member in workspace.
 
 test('a secret, a file over 256 KB, a hidden character, a bad name and the 41st file are each skipped with why, and nothing else is', () => {
   const main = tempDir('main-skip');
-  const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`context/file-${String(i).padStart(2, '0')}.md`, `# File ${i}\n`]));
+  const root = Object.fromEntries(Array.from({ length: 38 }, (_, i) => [`context/file-${String(i).padStart(2, '0')}.md`, `# File ${i}\n`]));
   writeAll(main, {
-    ...many,
+    ...root,
     'people/pat/workspace-context/keys.md': '# Keys\n\nThe deploy notes.\nexport API_KEY=abcdefghijklmnopqrstuvwxyz123456\n',
     'people/pat/workspace-context/huge.md': `# Huge\n\n${'x'.repeat(P.LIMITS.fileBytes)}`,
     'people/pat/workspace-context/hidden.md': `# Hidden\n\nLooks fine${String.fromCodePoint(0xE0041)} here.\n`,
     'people/kim/workspace-context/Bad Name.md': '# Bad\n',
+    'people/kim/workspace-context/a.md': '# Thirty-nine\n',
+    'people/kim/workspace-context/b.md': '# Forty\n',
+    'people/kim/workspace-context/c.md': '# Forty-one\n',
   });
   const { files, skipped } = P.find({ main, members: MEMBERS, pending: '', me: ME });
   assert.equal(files.length, 40);
-  assert.deepEqual(skipped.map(s => [s.id, s.why]).sort(), [
-    ['people/kim/workspace-context/Bad Name.md', 'name'],
+  assert.deepEqual(files.slice(-2).map(f => f.title), ['Thirty-nine', 'Forty']);
+  assert.deepEqual(skipped.map(s => [s.id, s.why]), [
     ['people/pat/workspace-context/hidden.md', 'hidden'],
     ['people/pat/workspace-context/huge.md', 'big'],
     ['people/pat/workspace-context/keys.md', 'secret'],
-  ].sort());
+    ['people/kim/workspace-context/Bad Name.md', 'name'],
+    ['people/kim/workspace-context/c.md', 'many'],
+  ]);
   const secret = skipped.find(s => s.why === 'secret');
   assert.equal(secret.line, 4, 'the line that looks secret');
   assert.ok(!('text' in secret), 'a skipped file keeps no text');
-  const dir = tempDir('main-many');
-  writeAll(dir, { ...many, 'people/kim/workspace-context/extra.md': '# Extra\n' });
-  const over = P.find({ main: dir, members: MEMBERS, pending: '', me: ME });
-  assert.deepEqual(over.skipped.map(s => [s.id, s.why]), [['people/kim/workspace-context/extra.md', 'many']], 'the file past 40 in pack order');
 });
 
 test('find with no copy of main reads only the pending folder, and folders that are not there give nothing', () => {
@@ -232,4 +233,43 @@ test('titles and headings skip fenced code, and a title comes from the name when
   assert.equal(P.titleOf('no heading', 'how-we-ship.md'), 'How we ship');
   assert.equal(P.hashOf('a'), P.hashOf('a'));
   assert.notEqual(P.hashOf('a'), P.hashOf('b'));
+});
+
+// Review fixes (CTW review, 2026-12-17): a folder a teammate commits as a link is never followed, a flood of files is
+// not read past the limit, and a cut that lands on a space keeps its last word.
+test('a context folder that is a link to another folder is left out, not followed', () => {
+  const main = tempDir('main-link');
+  const outside = tempDir('outside');
+  writeAll(outside, { 'private.md': '# Private\n\nThis computer only.\n' });
+  writeAll(main, { 'people/kim/workspace-context/ok.md': '# Fine\n' });
+  fs.symlinkSync(outside, path.join(main, 'context'), 'junction');
+  fs.mkdirSync(path.join(main, 'people', 'pat'), { recursive: true });
+  fs.symlinkSync(outside, path.join(main, 'people', 'pat', 'workspace-context'), 'junction');
+  const { files, skipped } = P.find({ main, members: MEMBERS, pending: '', me: ME });
+  assert.deepEqual(files.map(f => f.id), ['people/kim/workspace-context/ok.md']);
+  assert.deepEqual(skipped.map(s => [s.id, s.why]), [['context/', 'link'], ['people/pat/workspace-context/', 'link']]);
+  assert.equal(P.linkFree(main, 'context'), false);
+  assert.equal(P.linkFree(main, path.join('people', 'kim', 'workspace-context')), true);
+  assert.equal(P.linkFree(main, path.join('people', 'nobody', 'workspace-context')), true, 'a folder not there yet is no link');
+});
+
+test('find reads no file past the 40th and looks at no more than 200 names in a folder', () => {
+  const names = Array.from({ length: 300 }, (_, i) => `f-${String(i).padStart(3, '0')}.md`);
+  const root = path.join(path.parse(os.tmpdir()).root, 'virtual-flood');
+  let reads = 0;
+  const fsx = {
+    readdirSync: d => (d === path.join(root, 'context') ? names.map(name => ({ name, isFile: () => true })) : []),
+    statSync: () => ({ isFile: () => true, size: 10 }),
+    readFileSync: () => { reads += 1; return '# A file\n'; },
+  };
+  const { files, skipped } = P.find({ main: root, members: [], pending: '', me: ME }, fsx);
+  assert.equal(files.length, 40);
+  assert.equal(reads, 40, 'nothing past the 40th is read');
+  assert.equal(skipped.length, 160, 'the rest of the first 200 names are left out as too many');
+  assert.ok(skipped.every(s => s.why === 'many'));
+});
+
+test('a cut that lands on a space keeps the word before it', () => {
+  const text = P.renderDigest({ name: 'Restomo', sharedRules: '', files: [fileOf('context/a.md', `# A\n\n${'word '.repeat(40)}end.\n`)], packFile: PACK });
+  assert.match(text, /- A: (?:word ){15,}/);
 });
