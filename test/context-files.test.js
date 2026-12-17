@@ -87,16 +87,16 @@ test('the groups come in order: Only you, where your orbs work, each workspace, 
   assert.ok(!items.some(i => /Above the ceiling/.test(i.label) || i.file === path.join(facts.ceiling, 'CLAUDE.md')), 'nothing at or above the ceiling');
 });
 
-test('Only you: your instructions, what they pull in, your Covort preferences, Claude\'s memory for the work folder and every rule', t => {
+test('Only you: your instructions, what they pull in, This computer, your Covort preferences, Claude\'s memory for the work folder and every rule', t => {
   const { facts, claude, home, data } = tree(t);
   const g = groupOf(F.gather(facts), 'personal');
-  assert.deepEqual(labels(g), ['Your instructions', 'Pulled in: more.md', 'Pulled in: deeper.md', 'Pulled in: notes.md', 'Your Covort preferences', 'Claude\'s memory for work', 'Rule: a.md', 'Rule: sub/b.md']);
+  assert.deepEqual(labels(g), ['Your instructions', 'Pulled in: more.md', 'Pulled in: deeper.md', 'Pulled in: notes.md', 'This computer', 'Your Covort preferences', 'Claude\'s memory for work', 'Rule: a.md', 'Rule: sub/b.md']);
   const by = Object.fromEntries(g.items.map(i => [i.label, i]));
   assert.equal(by['Your instructions'].file, path.join(claude, 'CLAUDE.md'));
   assert.equal(by['Pulled in: notes.md'].file, path.join(home, 'notes.md'), 'a ~ path starts at the home folder');
   assert.equal(by['Pulled in: deeper.md'].file, path.join(claude, 'deeper.md'), 'a relative path starts at the file that pulls it in');
   assert.deepEqual([by['Your Covort preferences'].kind, by['Your Covort preferences'].file], ['prefs', path.join(data, 'config.json')]);
-  for (const i of g.items) {
+  for (const i of g.items.filter(x => x.kind !== 'computer')) {
     assert.equal(i.changed, 'Changed just now', i.label);
     assert.match(i.size, /^\d+ bytes?$/, i.label);
   }
@@ -129,10 +129,10 @@ test('a workspace\'s shared files are Everyone in it; one not connected says how
   assert.deepEqual(none.groups.filter(x => x.id.startsWith('workspace')).map(x => [x.id, x.title, x.items.length]), [['workspace', 'Everyone in a workspace', 0]]);
 });
 
-test('From Covort: the rules every orb, the main orb and a workspace orb start with, and the newest context block an orb was given', t => {
+test('From Covort: the rules a workspace orb, a personal orb and the main orb start with, and the newest context block an orb was given', t => {
   const { facts } = tree(t);
   const g = groupOf(F.gather(facts), 'covort');
-  assert.deepEqual(labels(g), ['What every orb is told first', 'What the main orb is told first', 'What a Restomo orb is told first', 'What an orb hears about the others']);
+  assert.deepEqual(labels(g), ['What a Restomo orb is told first', 'What a personal orb is told first', 'What the main orb is told first', 'What an orb hears about the others']);
   assert.match(g.items[3].say, /^The orb "Estimates" was given this with its last message\. Each orb gets its own, at most 1,500 characters\.$/);
 });
 
@@ -155,8 +155,8 @@ test('where a file lives is short under the home folder, starting with ~, and wh
   const { facts, home, data } = tree(t);
   const items = F.gather(facts).groups.flatMap(g => g.items);
   assert.equal(items.find(i => i.label === 'Your instructions').where, ['~', '.claude', 'CLAUDE.md'].join(path.sep));
-  assert.equal(items.find(i => i.label === 'What every orb is told first').where, path.join(data, 'generated', 'style.md'));
-  assert.ok(items.filter(i => i.kind !== 'missing').every(i => typeof i.where === 'string' && i.where));
+  assert.equal(items.find(i => i.label === 'What a personal orb is told first').where, path.join(data, 'generated', 'style.md'));
+  assert.ok(items.filter(i => !['missing', 'computer'].includes(i.kind)).every(i => typeof i.where === 'string' && i.where));
   assert.equal(F.whereOf(home, home), home, 'the home folder itself is shown whole');
   assert.equal(F.whereOf('', path.join(home, 'x.md')), path.join(home, 'x.md'));
   assert.equal(F.whereOf(home, path.join(`${home}-other`, 'x.md')), path.join(`${home}-other`, 'x.md'), 'a folder that only starts like home is not under it');
@@ -166,7 +166,7 @@ test('what is not there yet says so instead of being a file', t => {
   const { root } = tree(t);
   const bare = F.gather({ home: root, claudeDir: '', workdir: '', ceiling: root, dataDir: '', now: NOW, orbs: [], spaces: [], generated: {} });
   const personal = groupOf(bare, 'personal');
-  assert.deepEqual(personal.items.map(i => [i.label, i.kind]), [['Your instructions', 'missing'], ['Your Covort preferences', 'prefs']]);
+  assert.deepEqual(personal.items.map(i => [i.label, i.kind]), [['Your instructions', 'missing'], ['This computer', 'computer'], ['Your Covort preferences', 'prefs']]);
   assert.match(personal.items[0].note, /^You have not written any yet\./);
   assert.deepEqual(groupOf(bare, 'projects').items, []);
   assert.match(groupOf(bare, 'projects').empty, /^None of the folders/);

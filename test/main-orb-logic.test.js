@@ -432,9 +432,10 @@ test('hub.md names no Codex orb, says what Needs you is, and treats a teammate\'
   assert.match(md, /teammate/i);
   assert.match(md, /information/);
   assert.match(md, /Yes/);
-  // Every boot fills hub.md, the seams' and the rules file's tests with the base values only, so it holds no other
-  // placeholder: what each model is good at and costs is written in it, and each message's brief says what can start.
-  assert.deepEqual([...new Set(md.match(/{{[A-Z_]+}}/g))].sort(), ['{{COPY_RULE}}', '{{HUBCTL}}', '{{OWNER}}']);
+  // Every boot fills hub.md with the base values and the personal context (parts/73-personal.js, empty by default), so
+  // it holds no other placeholder: what each model is good at and costs is written in it, and each message's brief says
+  // what can start.
+  assert.deepEqual([...new Set(md.match(/{{[A-Z_]+}}/g))].sort(), ['{{COPY_RULE}}', '{{HUBCTL}}', '{{OWNER}}', '{{PERSONAL_CONTEXT}}']);
 });
 
 test('hub.md gives every model in models.json by its id with what it is good at and its cost, exactly', () => {

@@ -144,7 +144,7 @@ test('in the self-check nothing is opened or shown, and your own Claude folder i
   const { ctx, opened, shown } = app(t, { ctx: { SMOKE: true }, deps: { claudeDir: undefined, env: {} } });
   const list = await door(ctx, 'context.list');
   assert.equal(byLabel(list, 'Your instructions').kind, 'missing', 'no Claude folder is read without one named for the check');
-  const rules = byLabel(list, 'What every orb is told first');
+  const rules = byLabel(list, 'What a personal orb is told first');
   assert.equal((await door(ctx, 'context.open', { id: rules.id })).error, 'The self-check never opens files.');
   assert.equal((await door(ctx, 'context.show', { id: rules.id })).error, 'The self-check never opens files.');
   assert.deepEqual([opened, shown], [[], []]);

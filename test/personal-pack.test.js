@@ -1,0 +1,239 @@
+'use strict';
+// lib/personal-pack.js: your own Covort context files in <data>/context/personal, kept on this computer, and the
+// "## Only <Owner>" section every orb is given: This computer, your files whole up to the cap (the rest by path) and,
+// only outside every workspace, a digest of each workspace. Every file is made in a temp folder that is removed after.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const P = require('../lib/personal-pack');
+
+// A made-up address that is not example.com, built at run time so the repo's own scan finds none here.
+const MAIL = ['pat', 'gmail.com'].join('@');
+const KEY = `s${'k'}-${'Qr7x'.repeat(8)}`;
+
+function data(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'covort-personal-pack-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function put(dir, name, text) {
+  const file = path.join(P.folderOf(dir), name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+test('the limits are the ones the brief names', () => {
+  assert.deepEqual({ ...P.LIMITS }, { TITLE: 80, FILE_BYTES: 256 * 1024, FILES: 40, CAP: 8000, DIGEST: 1500, COMPUTER: 1000 });
+  assert.equal(P.folderOf(path.join('D:', 'data')), path.join('D:', 'data', 'context', 'personal'));
+  assert.equal(P.folderOf(''), '');
+});
+
+test('a title comes from the first heading, else from the name', () => {
+  assert.equal(P.titleOf('\n# How I like to work\nWords.', 'x.md'), 'How I like to work');
+  assert.equal(P.titleOf('Words first.\n# Later heading', 'coding-habits.md'), 'Coding habits');
+  assert.equal(P.titleOf('', 'ram_rule.txt'), 'Ram rule');
+  const long = P.titleOf(`# ${'Long '.repeat(30)}`, 'x.md');
+  assert.ok(long.length <= 80 && long.startsWith('Long Long'), long);
+  assert.equal(P.titleOf('# \u0007\n', 'bell.md'), 'Bell', 'a heading with a control character is not a title');
+});
+
+test('a name is made from a title: lower case letters, digits and dashes, accents dropped, at most 61 before .md', () => {
+  assert.equal(P.nameFor('How I like to work'), 'how-i-like-to-work.md');
+  assert.equal(P.nameFor('Cómo trabajamos, 2026'), 'como-trabajamos-2026.md');
+  assert.equal(P.nameFor('  --  '), '');
+  assert.equal(P.nameFor('ab'.repeat(50)).length, 61 + '.md'.length);
+  assert.match(P.nameFor('x'.repeat(200)), /^[a-z0-9][a-z0-9-]{0,60}\.md$/);
+});
+
+test('an entry is refused for a wrong type, an empty or long title, an empty or large text, and anything that looks secret', () => {
+  const ok = P.checkEntry({ title: '  Habits ', text: 'Plain words.\n' });
+  assert.deepEqual(ok, { ok: true, title: 'Habits', text: 'Plain words.\n' });
+  const refused = [
+    [null, /title and the text/], [{ title: 7, text: 'x' }, /title and the text/], [{ title: 'x', text: ['x'] }, /title and the text/],
+    [{ title: '   ', text: 'x' }, /needs a title/], [{ title: 'x'.repeat(81), text: 'x' }, /80 characters/],
+    [{ title: 'Bad\u0007title', text: 'x' }, /letters/], [{ title: '!!!', text: 'x' }, /letters or digits/],
+    [{ title: 'x', text: '  \n ' }, /empty/], [{ title: 'x', text: 'a\u0000b' }, /not plain text/],
+    [{ title: 'x', text: 'é'.repeat(P.LIMITS.FILE_BYTES / 2 + 1) }, /256 KB/],
+    [{ title: 'x', text: `The key is ${KEY}.` }, /looks like it holds a key/], [{ title: `Mail ${MAIL}`, text: 'x' }, /looks like it holds a key/],
+  ];
+  for (const [entry, why] of refused) {
+    const r = P.checkEntry(entry);
+    assert.equal(r.ok, false, JSON.stringify(entry).slice(0, 60));
+    assert.match(r.why, why);
+    assert.doesNotMatch(r.why, /\u2014|!/);
+  }
+  assert.equal(P.checkEntry({ title: 'x', text: 'é'.repeat(P.LIMITS.FILE_BYTES / 2) }).ok, true, 'exactly 256 KB is allowed');
+});
+
+test('an upload is refused unless it is a .md or .txt file of at most 256 KB', () => {
+  assert.equal(P.checkUpload('notes.md', 10).ok, true);
+  assert.equal(P.checkUpload('NOTES.TXT', P.LIMITS.FILE_BYTES).ok, true);
+  for (const [name, size, why] of [['run.js', 1, /\.md or \.txt/], ['notes.md.exe', 1, /\.md or \.txt/], ['notes', 1, /\.md or \.txt/], ['big.md', P.LIMITS.FILE_BYTES + 1, /256 KB/], ['x.md', -1, /could not/]]) {
+    const r = P.checkUpload(name, size);
+    assert.equal(r.ok, false, name);
+    assert.match(r.why, why, name);
+  }
+});
+
+test('add keeps a file in the personal folder with its title as its first heading, and the same title replaces it', t => {
+  const dir = data(t);
+  const r = P.add(dir, { title: 'How I like to work', text: 'Ship small pieces.' });
+  assert.deepEqual([r.ok, r.name, r.replaced], [true, 'how-i-like-to-work.md', false]);
+  assert.equal(fs.readFileSync(r.file, 'utf8'), '# How I like to work\n\nShip small pieces.\n');
+  const again = P.add(dir, { title: 'How I like to work', text: '# How I like to work\n\nShip it live.' });
+  assert.deepEqual([again.ok, again.replaced], [true, true]);
+  assert.equal(fs.readFileSync(again.file, 'utf8'), '# How I like to work\n\nShip it live.\n', 'a text that starts with a heading is kept as it is');
+  const upload = P.add(dir, { title: 'Notes', text: 'Plain.', name: 'My Notes.TXT' });
+  assert.deepEqual([upload.ok, upload.name], [true, 'my-notes.txt']);
+  assert.equal(fs.readFileSync(upload.file, 'utf8'), 'Plain.\n', 'a file added whole keeps its own text');
+  assert.equal(P.add(dir, { title: 'x', text: `token=${KEY}` }).ok, false);
+  assert.equal(P.add('', { title: 'x', text: 'y' }).ok, false);
+});
+
+test('add refuses a forty-first file, but still replaces one of the forty', t => {
+  const dir = data(t);
+  for (let i = 0; i < P.LIMITS.FILES; i += 1) put(dir, `f${String(i).padStart(2, '0')}.md`, `# F${i}\nWords.`);
+  const more = P.add(dir, { title: 'One more', text: 'x' });
+  assert.equal(more.ok, false);
+  assert.match(more.why, /40 personal context files/);
+  assert.equal(P.add(dir, { title: 'f00', text: 'New words.' }).ok, true);
+});
+
+test('list gives each .md and .txt file by name with its title, and says why one is left out', t => {
+  const dir = data(t);
+  put(dir, 'b-habits.md', '# Habits\nShip small pieces.');
+  put(dir, 'a notes.txt', 'Plain notes.');
+  put(dir, 'c-secret.md', `# Keys\nThe key is ${KEY}.`);
+  put(dir, 'd-big.md', 'x'.repeat(P.LIMITS.FILE_BYTES + 1));
+  put(dir, 'e-binary.md', Buffer.from([0, 1, 2, 3, 0, 255]));
+  put(dir, 'script.js', 'never read');
+  put(dir, '.hidden.md', 'never read');
+  fs.mkdirSync(path.join(P.folderOf(dir), 'sub.md'));
+  const got = P.list(dir);
+  assert.deepEqual(got.map(f => [f.name, f.title, f.skip]), [
+    ['a notes.txt', 'A notes', ''], ['b-habits.md', 'Habits', ''], ['c-secret.md', 'Keys', 'secret'], ['d-big.md', 'D big', 'size'], ['e-binary.md', 'E binary', 'text'],
+  ]);
+  assert.equal(got[1].text, '# Habits\nShip small pieces.');
+  assert.equal(got[2].text, '', 'a secret file\'s text is never kept');
+  assert.equal(got[0].file, path.join(P.folderOf(dir), 'a notes.txt'));
+  assert.ok(got.every(f => Number.isFinite(f.size) && Number.isFinite(f.changedAt)));
+  assert.deepEqual(P.list(path.join(dir, 'none')), []);
+  assert.deepEqual(P.list(''), []);
+});
+
+test('list counts only forty files; the rest are left out as too many', t => {
+  const dir = data(t);
+  for (let i = 0; i < P.LIMITS.FILES + 2; i += 1) put(dir, `f${String(i).padStart(2, '0')}.md`, 'Words.');
+  const got = P.list(dir);
+  assert.equal(got.filter(f => !f.skip).length, P.LIMITS.FILES);
+  assert.deepEqual(got.filter(f => f.skip).map(f => [f.name, f.skip]), [['f40.md', 'many'], ['f41.md', 'many']]);
+});
+
+test('remove deletes only a file the list gives, by its name', t => {
+  const dir = data(t);
+  const file = put(dir, 'habits.md', '# Habits');
+  const outside = path.join(dir, 'outside.md');
+  fs.writeFileSync(outside, 'Keep me.');
+  for (const bad of ['../outside.md', 'missing.md', '', null, 'sub/../habits.md']) assert.equal(P.remove(dir, bad).ok, false, String(bad));
+  assert.ok(fs.existsSync(outside));
+  assert.deepEqual(P.remove(dir, 'habits.md'), { ok: true });
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('the fallback for This computer names its memory and threads from the numbers given', () => {
+  assert.equal(P.computerText({ totalMb: 32 * 1024 - 300, threads: 8 }), 'This computer has 31.7 GB of memory and 8 threads.');
+  assert.equal(P.computerText({ totalMb: 16 * 1024, threads: 1 }), 'This computer has 16 GB of memory and 1 thread.');
+  assert.equal(P.computerText({}), '');
+});
+
+const FILES = [{ title: 'Habits', text: '# Habits\n\n## Shipping\nShip small pieces.\n```\n# not a heading\n```', file: path.join('D:', 'p', 'habits.md') }];
+const DIGESTS = [
+  { space: 'restomo', name: 'Restomo', text: '#### Restomo\n- Know-how: Designs, Landing. Land only with the land script.\nRead the whole Restomo context at D:/g/context-restomo.md before work on Restomo.', pack: path.join('D:', 'g', 'context-restomo.md') },
+  { space: 'shop', name: 'Shop', text: '#### Shop\n- Pricing: Tiers.\nRead the whole Shop context at D:/g/context-shop.md before work on Shop.', pack: path.join('D:', 'g', 'context-shop.md') },
+];
+
+test('the pack starts and ends with a new line: Only <Owner>, This computer, the files with their headings moved under it, then every digest', () => {
+  const text = P.render({ owner: 'Sam', computer: 'This computer has 31.7 GB of memory and 8 threads.', files: FILES, digests: DIGESTS, outside: true });
+  assert.ok(text.startsWith('\n## Only Sam\n\n'));
+  assert.ok(text.endsWith('\n') && !text.endsWith('\n\n'));
+  assert.match(text, /### This computer\n\nThis computer has 31\.7 GB of memory and 8 threads\.\n/);
+  assert.match(text, /#### Habits\n\n##### Shipping\nShip small pieces\.\n```\n# not a heading\n```/);
+  assert.match(text, /### Your workspaces\n\n/);
+  assert.ok(text.indexOf('#### Restomo') > text.indexOf('### Your workspaces') && text.indexOf('#### Shop') > text.indexOf('#### Restomo'));
+  assert.ok(text.indexOf('### This computer') < text.indexOf('#### Habits') && text.indexOf('#### Habits') < text.indexOf('### Your workspaces'));
+  assert.doesNotMatch(text, /\u2014|!/);
+});
+
+test('inside a workspace the pack has no digest at all', () => {
+  const text = P.render({ owner: 'Sam', computer: 'Big.', files: FILES, digests: DIGESTS, outside: false });
+  assert.doesNotMatch(text, /Your workspaces|Restomo|Shop/);
+  assert.match(text, /#### Habits/);
+});
+
+test('a file with no heading of its own gets its title as one', () => {
+  const text = P.render({ owner: 'Sam', computer: '', files: [{ title: 'Notes', text: 'Plain notes.', file: path.join('D:', 'n.txt') }], digests: [], outside: true });
+  assert.match(text, /#### Notes\n\nPlain notes\.\n/);
+  assert.doesNotMatch(text, /### This computer|### Your workspaces/, 'an empty part is left out');
+});
+
+test('the pack keeps to 8,000 characters: files that do not fit are named with their path, digests first', () => {
+  const big = n => ({ title: `Big ${n}`, text: `# Big ${n}\n${'Plain words in a long file. '.repeat(120)}`, file: path.join('D:', 'p', `big-${n}.md`) });
+  const files = [big(1), big(2), big(3), big(4)];
+  const text = P.render({ owner: 'Sam', computer: 'C.', files, digests: DIGESTS, outside: true });
+  assert.ok(text.length <= P.LIMITS.CAP, `${text.length} characters`);
+  assert.match(text, /#### Big 1\n/);
+  assert.match(text, new RegExp(`- "Big 4" is left out here to keep this short\\. Read it at ${path.join('D:', 'p', 'big-4.md').replace(/\\/g, '\\\\')} before work it covers\\.`));
+  assert.match(text, /#### Shop/, 'every digest is kept');
+});
+
+test('a digest is cut to 1,500 characters and digests that do not fit are named by their whole context file', () => {
+  const long = { space: 'x', name: 'X', text: `#### X\n${'- A line about X.\n'.repeat(200)}`, pack: path.join('D:', 'g', 'context-x.md') };
+  const many = Array.from({ length: 8 }, (_, i) => ({ ...long, space: `s${i}`, name: `Space ${i}`, pack: path.join('D:', 'g', `context-s${i}.md`) }));
+  const text = P.render({ owner: 'Sam', computer: 'C.', files: [], digests: many, outside: true });
+  assert.ok(text.length <= P.LIMITS.CAP, `${text.length} characters`);
+  assert.match(text, /- Space 7: read its whole context at .*context-s7\.md before work on Space 7\./);
+  const one = P.render({ owner: 'Sam', computer: 'C.', files: [], digests: [long], outside: true });
+  const block = one.split('### Your workspaces\n\n')[1];
+  assert.ok(block.length < P.LIMITS.DIGEST + 400, `${block.length}`);
+});
+
+test('a missing owner still gives a heading, and nonsense input gives a pack of the heading alone', () => {
+  assert.match(P.render({ owner: '  ', computer: 'C.', files: [], digests: [] }), /^\n## Only the owner\n/);
+  const odd = P.render({ owner: 'Pat', computer: 7, files: 'x', digests: [null, { text: 5 }] });
+  assert.match(odd, /^\n## Only Pat\n/);
+  assert.doesNotMatch(odd, /undefined|null|\[object/);
+});
+
+test('a title in another script still makes a name, and Polish letters become plain ones', () => {
+  assert.match(P.nameFor('Заметки'), /^note-[0-9a-f]{8}\.md$/);
+  assert.equal(P.nameFor('Заметки'), P.nameFor(' Заметки '), 'the same title gives the same name');
+  assert.equal(P.nameFor('Zasady łódzkie, Straße'), 'zasady-lodzkie-strasse.md');
+  assert.deepEqual(P.checkEntry({ title: '日本語', text: 'Words.' }), { ok: true, title: '日本語', text: 'Words.' });
+});
+
+test('forty files left out never block a new one; forty used ones do', t => {
+  const dir = data(t);
+  for (let i = 0; i < P.LIMITS.FILES; i += 1) put(dir, `bin${String(i).padStart(2, '0')}.md`, Buffer.from([0, 1, 0]));
+  assert.equal(P.add(dir, { title: 'Habits', text: 'Small pieces.' }).ok, true);
+});
+
+test('with very many workspaces and files the cap still holds, every part keeps its heading, and what is left out is counted', () => {
+  const digests = Array.from({ length: 90 }, (_, i) => ({ space: `w${i}`, name: `Workspace number ${i}`, text: `#### W${i}\n${'- A line.\n'.repeat(20)}`, pack: path.join('D:', 'generated', `context-w${i}.md`) }));
+  const files = Array.from({ length: 40 }, (_, i) => ({ title: `File ${i}`, text: `# File ${i}\n${'Words. '.repeat(400)}`, file: path.join('D:', 'a', 'long', 'folder', 'name', `file-${i}.md`) }));
+  const text = P.render({ owner: 'Sam', computer: 'C.', files, digests, outside: true });
+  assert.ok(text.length <= P.LIMITS.CAP, `${text.length} characters`);
+  assert.match(text, /### Sam's context files/);
+  assert.match(text, /### Your workspaces/);
+  assert.match(text, /- \d+ more workspaces keep a context of their own\./);
+  const named = (text.match(/^- "File \d+" is left out here/gm) || []).length + (text.match(/^#### File \d+$/gm) || []).length;
+  const counted = Number((/- (\d+) more of Sam's context files are left out here\./.exec(text) || [0, 0])[1]);
+  assert.equal(named + counted, files.length, 'every file is given whole, named or counted');
+  const tight = P.render({ owner: 'Sam', computer: 'C.', files, digests, outside: true, cap: 3000 });
+  assert.ok(tight.length <= 3000, `${tight.length}`);
+  assert.match(tight, /- \d+ more of Sam's context files are left out here\. Read them in .* before work they cover\./);
+  assert.ok(text.endsWith('\n'));
+});

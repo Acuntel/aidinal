@@ -111,3 +111,4 @@ actions through.
 5. Never print, copy, store or move a key, password or sign-in token. Never ask {{OWNER}} to paste one into a chat.
 6. Never force-push, skip a check, or delete {{OWNER}}'s work to get something through.
 7. Pass rules 1 to 6 to every worker you start. A worker that breaks one is stopped, and you tell {{OWNER}}.
+{{PERSONAL_CONTEXT}}
