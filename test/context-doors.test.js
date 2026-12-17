@@ -36,6 +36,7 @@ function workspaceStandIn(data) {
     asked,
     add: async (space, entry) => {
       asked.push(['add', space, entry]);
+      if (/password: \S|sk-/.test(entry.text)) return { ok: false, why: 'Line 1 looks like a key, a token or a password, so Covort did not keep it.' };
       const pending = !fs.existsSync(path.join(data, 'workspaces', space, 'main', 'workspace.json'));
       return { ok: true, id: `${pending ? 'pending' : 'people/pat/workspace-context'}/${P.nameFor(entry.title)}`, title: entry.title, pending };
     },
@@ -154,8 +155,11 @@ test('Paste text to a workspace goes to its part with the title and the text, an
   const r = await door(ctx, 'context.paste', { scope: 'restomo', title: 'Restomo know-how', text: 'Land only with the land script.' });
   assert.deepEqual(r, { ok: true, say: 'Saved. Everyone in Restomo has it after the next sync, within about a minute.' });
   assert.deepEqual(wc.asked, [['add', 'restomo', { title: 'Restomo know-how', text: 'Land only with the land script.' }]]);
-  assert.match((await door(ctx, 'context.paste', { scope: 'restomo', title: 'x', text: `password: ${KEY}` })).error, /looks like it holds a key/);
-  assert.equal(wc.asked.length, 1, 'a secret never reaches the workspace part');
+  assert.equal((await door(ctx, 'context.paste', { scope: 'restomo', title: 'x', text: `password: ${KEY}` })).error, 'Line 1 looks like a key, a token or a password, so Covort did not keep it.',
+    'the workspace part judges a workspace\'s text, and its sentence is shown');
+  assert.equal((await door(ctx, 'context.paste', { scope: 'restomo', title: 'Team', text: `Ask ${MAIL} about the field app.` })).ok, true, 'an email address is fine in a workspace\'s text');
+  assert.match((await door(ctx, 'context.paste', { scope: 'personal', title: 'x', text: `password: ${KEY}` })).error, /looks like it holds a key/, 'your own text is still judged here');
+  assert.match((await door(ctx, 'context.paste', { scope: 'restomo', title: 'x'.repeat(81), text: 'y' })).error, /80 characters/, 'type and size are still checked before the part');
 });
 
 test('a workspace not connected keeps it on this computer, and says so, as the workspace part answers', async t => {

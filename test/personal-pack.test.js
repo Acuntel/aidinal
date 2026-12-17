@@ -244,3 +244,9 @@ test('a digest as the workspace part writes it, starting with ### <Space>, sits 
   assert.match(text, /### Your workspaces\n\n[^\n]+\n\n#### Restomo\n- Restomo know-how/);
   assert.doesNotMatch(text, /\n### Restomo/);
 });
+
+test('secrets false leaves the secret check to whoever keeps the text, and every other check still holds', () => {
+  assert.equal(P.checkEntry({ title: 'x', text: `token=${KEY}` }, { secrets: false }).ok, true);
+  assert.match(P.checkEntry({ title: 'x', text: '' }, { secrets: false }).why, /empty/);
+  assert.equal(P.checkEntry({ title: 'x', text: `token=${KEY}` }).ok, false);
+});

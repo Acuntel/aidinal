@@ -232,7 +232,8 @@ async function keep(state, scope, entry) {
     return { ok: true, say: r.replaced ? SAY.replacedHere : SAY.savedHere };
   }
   const { name } = scope.space;
-  const checked = personalPack.checkEntry(entry);
+  // The workspace part judges secrets in a workspace's text itself (more narrowly: an email address is fine there).
+  const checked = personalPack.checkEntry(entry, { secrets: false });
   if (!checked.ok) return { error: checked.why };
   const wc = workspacePart(state.ctx, 'add');
   if (!wc) return { error: `${SAY.noPart(name)} Connect it under Workspace first.` };
