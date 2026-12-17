@@ -109,7 +109,7 @@ test('Settings adds to both layers through the real workspace part: CTW\'s own c
   assert.deepEqual(restomo.adds, { scope: 'restomo', name: 'Restomo', connected: false });
   const know = restomo.items.find(i => i.label === 'Restomo know-how');
   assert.ok(know, JSON.stringify(restomo.items.map(i => i.label)));
-  assert.deepEqual([know.tag, know.person, know.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'restomo', name: 'restomo-know-how.md', id: 'pending/restomo-know-how.md', where: 'pending' }]);
+  assert.deepEqual([know.tag, know.person, know.own], ['Added by Sam', { name: 'Sam', color: '#8ccbff' }, { scope: 'restomo', name: 'pending/restomo-know-how.md', where: 'pending' }]);
   assert.equal(know.note, 'Only on this computer until Restomo\'s private repo is connected.');
   const personal = list.groups.find(g => g.id === 'personal');
   assert.deepEqual(personal.items.filter(i => /^What you know about/.test(i.label)).map(i => i.label), ['What you know about Restomo', 'What you know about Shop']);

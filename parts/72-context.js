@@ -63,6 +63,7 @@ const SAY = Object.freeze({
   savedPending: name => `Saved on this computer. It goes to ${name}'s private repo once this computer is connected.`,
   removedRepo: name => `Removed. It leaves everyone's ${name} context at the next sync.`,
   folder: name => `Opened your folder. A file you put there reaches everyone in ${name} at the next sync.`,
+  noFolder: name => `Covort could not find your folder for ${name}, so nothing was opened.`,
   folderPending: name => `Opened your folder. A file you put there stays on this computer until ${name}'s private repo is connected.`,
 });
 
@@ -122,23 +123,21 @@ function meOf(ctx) {
   return { id: str(p.id), name: str(p.name).trim(), color: str(p.color) };
 }
 
-// Each workspace with CTW's own list of its context files, as its orbs get them, when the workspace part is there.
-function spacesFor(ctx) {
+// The workspace part's own list of each workspace's context files, when it gives one; a list it cannot give is left to
+// lib/context-files.js to find on disk.
+function workspaceFilesOf(ctx) {
   const wc = workspacePart(ctx, 'list');
-  return spaceIds(ctx).map(id => {
-    if (!wc) return { id };
-    try {
-      const files = wc.list(id);
-      return Array.isArray(files) ? { id, files } : { id };
-    } catch { return { id }; }
-  });
+  if (!wc) return undefined;
+  return Object.fromEntries(spaceIds(ctx).flatMap(id => {
+    try { const got = wc.list(id); return Array.isArray(got) ? [[id, got]] : []; } catch { return []; }
+  }));
 }
 
 function factsOf(ctx, d) {
   return {
     home: str(d.home), claudeDir: claudeDirOf(ctx, d), workdir: str(ctx.workdir), dataDir: str(ctx.dataDir), now: d.now(),
-    ceiling: isAbs(d.ceiling) ? d.ceiling : ctx.SMOKE ? d.tmpdir() : '', orbs: orbsOf(ctx), spaces: spacesFor(ctx), generated: generatedOf(ctx),
-    me: meOf(ctx), adds: { personal: true, spaces: Boolean(workspacePart(ctx, 'add')) },
+    ceiling: isAbs(d.ceiling) ? d.ceiling : ctx.SMOKE ? d.tmpdir() : '', orbs: orbsOf(ctx), spaces: spaceIds(ctx).map(id => ({ id })), generated: generatedOf(ctx),
+    me: meOf(ctx), adds: { personal: true, spaces: Boolean(workspacePart(ctx, 'add')) }, workspaceFiles: workspaceFilesOf(ctx),
   };
 }
 
@@ -220,10 +219,10 @@ function scopeOf(state, payload) {
 
 const tellChanged = state => { state.ctx.bus.emit('personal-context'); };
 
-// What a workspace part answered, as the page reads it.
+// What a workspace part answered, as the page reads it: {ok: true, pending?} or {error}.
 function partAnswer(r, fallback) {
   if (isObj(r) && (r.ok === false || typeof r.error === 'string')) return { error: str(r.why) || str(r.error) || fallback };
-  return { ok: true };
+  return { ok: true, ...(isObj(r) && typeof r.pending === 'boolean' ? { pending: r.pending } : {}) };
 }
 
 async function keep(state, scope, entry) {
@@ -234,12 +233,15 @@ async function keep(state, scope, entry) {
     return { ok: true, say: r.replaced ? SAY.replacedHere : SAY.savedHere };
   }
   const { name } = scope.space;
-  if (!isObj(entry) || typeof entry.title !== 'string' || typeof entry.text !== 'string') return { error: personalPack.SAY.shape };
+  // The workspace part judges secrets in a workspace's text itself (more narrowly: an email address is fine there).
+  const checked = personalPack.checkEntry(entry, { secrets: false });
+  if (!checked.ok) return { error: checked.why };
   const wc = workspacePart(state.ctx, 'add');
   if (!wc) return { error: `${SAY.noPart(name)} Connect it under Workspace first.` };
   try {
-    const r = partAnswer(await wc.add(scope.space.id, { title: entry.title.trim(), text: entry.text }), `Covort could not keep it in the ${name} context.`);
-    return r.error ? r : { ok: true, say: scope.space.connected ? SAY.saved(name) : SAY.savedPending(name) };
+    const r = partAnswer(await wc.add(scope.space.id, { title: checked.title, text: checked.text }), `Covort could not keep it in the ${name} context.`);
+    const pending = typeof r.pending === 'boolean' ? r.pending : !scope.space.connected;
+    return r.error ? r : { ok: true, say: pending ? SAY.savedPending(name) : SAY.saved(name) };
   } catch (e) { return { error: `Covort could not keep it in the ${name} context (${why(e)}).` }; }
 }
 
@@ -308,8 +310,7 @@ async function remove(state, payload) {
   const wc = workspacePart(state.ctx, 'remove');
   if (!wc) return { error: SAY.noPart(scope.space.name) };
   try {
-    const fileId = str(own.id) || `${own.where === 'pending' ? 'pending' : `people/${meOf(state.ctx).id}/workspace-context`}/${own.name}`;
-    const r = partAnswer(await wc.remove(scope.space.id, fileId), `Covort could not remove it from the ${scope.space.name} context.`);
+    const r = partAnswer(await wc.remove(scope.space.id, own.name), `Covort could not remove it from the ${scope.space.name} context.`);
     return r.error ? r : { ok: true, say: own.where === 'pending' ? SAY.removedHere : SAY.removedRepo(scope.space.name) };
   } catch (e) { return { error: `Covort could not remove it from the ${scope.space.name} context (${why(e)}).` }; }
 }
@@ -326,7 +327,7 @@ async function openFolder(state, payload) {
   if (state.ctx.SMOKE) return { error: SAY.smokeFolder };
   let dir;
   try { dir = await folderOf(state, scope); } catch (e) { return { error: `Covort could not find your folder (${why(e)}).` }; }
-  if (!dir && scope.space) return { error: SAY.noPart(scope.space.name) };
+  if (!dir && scope.space) return { error: SAY.noFolder(scope.space.name) };
   if (!isAbs(dir) || !isAbs(state.ctx.dataDir) || !isInside(dir, state.ctx.dataDir)) return { error: SAY.notOurs };
   try {
     fs.mkdirSync(dir, { recursive: true });
