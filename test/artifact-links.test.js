@@ -13,8 +13,8 @@ const needs = require('../lib/needs.js');
 const { createBus } = require('../lib/parts.js');
 
 const SHORT = 'https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReM';
-const PUBLIC = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
-const SITE = 'https://claude.site/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
+const SITE = 'https://claude.site/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 const ESC = '\u001b';
 
 const temps = [];
@@ -34,11 +34,11 @@ test('artifactLink knows the three real shapes and gives each in one written for
   assert.equal(A.artifactLink(SHORT), SHORT);
   assert.equal(A.artifactLink(PUBLIC), PUBLIC);
   assert.equal(A.artifactLink(SITE), SITE);
-  assert.equal(A.artifactLink('http://www.Claude.AI/Public/Artifacts/0B6A1F2E-7C4D-4E8A-9B1C-2D3E4F5A6B7C/?utm=x#top'), PUBLIC, 'https, no www, lower case, no query');
+  assert.equal(A.artifactLink('http://www.Claude.AI/Public/Artifacts/00000000-0000-4E8A-9B1C-2D3E4F5A6B7C/?utm=x#top'), PUBLIC, 'https, no www, lower case, no query');
   assert.equal(A.artifactLink(`${SHORT}?via=share`), SHORT, 'the short id keeps its case');
-  for (const bad of ['https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJARe', 'https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReMx', 'https://claude.ai/chat/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c',
+  for (const bad of ['https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJARe', 'https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReMx', 'https://claude.ai/chat/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c',
     'https://evil.example.com/claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReM', 'https://claude.ai.example.com/artifact/XWVaU5EF6df1Z3nTMJAReM', 'ftp://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReM',
-    'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7', '', null, 42, `${SHORT} and more`]) {
+    'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7', '', null, 42, `${SHORT} and more`]) {
     assert.equal(A.artifactLink(bad), '', String(bad));
   }
   assert.equal(A.isArtifactLink(PUBLIC), true);
@@ -63,7 +63,7 @@ test('real artifact links survive the secret checks and path cutting once spared
   }
   const key = 'sk-ant-' + 'a'.repeat(30);
   assert.equal(A.looksSecretBut(`${PUBLIC} ${key}`), true, 'a real key beside a link is still caught');
-  assert.equal(A.looksSecretBut('https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7cZZZZ'), true, 'only whole links are spared');
+  assert.equal(A.looksSecretBut('https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7cZZZZ'), true, 'only whole links are spared');
 });
 
 test('webLinksIn gives the https and http links of an answer, cut of trailing marks, capped', () => {

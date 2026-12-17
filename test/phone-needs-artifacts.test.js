@@ -7,8 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const needsPage = require('../web/phone-needs.js');
 
-const PUBLIC = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
-const SITE = 'https://claude.site/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
+const SITE = 'https://claude.site/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 const base = { kind: 'artifact', title: 'Calendar', tone: '', color: '#5ad1c8', text: 'Calendar made a page for you to review.', detail: '', options: [], buttons: ['dismiss'], opens: [], mock: false, note: '' };
 const html = (lines, live = true) => needsPage.needsHtml({ needs: lines, asks: [], orbs: [] }, {}, live);
 

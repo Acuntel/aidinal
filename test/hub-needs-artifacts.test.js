@@ -9,7 +9,7 @@ const chat = require('../lib/hub-chat.js');
 const NEEDS = require('../web/hub-needs.js');
 const { lineFor } = require('../lib/artifact-links.js');
 
-const PUBLIC = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 
 test('an artifact line on the computer: its orb, its sentence, where it opens below, Open and Done, and its own link', () => {
   const v = chat.lineView({ ...lineFor({ orb: 'o1', orbName: 'Calendar', link: PUBLIC }), id: 'a1', at: 5 });

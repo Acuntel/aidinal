@@ -348,7 +348,7 @@ test('the list is capped and a save that fails keeps the line in memory', () => 
 
 test('an artifact line keeps its place after Open and leaves at Done, and one link makes one line', () => {
   const { store } = makeStore();
-  const link = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+  const link = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
   const line = { kind: 'artifact', orb: 'o1', orbName: 'Calendar', text: 'Calendar made a page for you to review.', detail: link, data: { link }, dedupe: `artifact|${link}` };
   const first = store.add(line);
   assert.deepEqual(first.line.buttons, ['open-link', 'dismiss']);

@@ -11,7 +11,7 @@ const orbs = require('../lib/phone-orbs');
 
 const KEY = ['s', 'k-ant-', 'api03-', 'Z9'.repeat(24)].join('');
 const SHORT = 'https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReM';
-const PUBLIC = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 const userPath = (...parts) => ['C:', 'Users', 'pat', ...parts].join('\\');
 
 function withOrb(t) {
@@ -22,7 +22,7 @@ function withOrb(t) {
 }
 
 test('webLinks keeps real artifact links, written one way, and still keeps files, secrets and scripts out', () => {
-  assert.deepEqual(orbs.webLinks([PUBLIC, SHORT, 'http://www.claude.ai/public/artifacts/0B6A1F2E-7C4D-4E8A-9B1C-2D3E4F5A6B7C', userPath('x.html'),
+  assert.deepEqual(orbs.webLinks([PUBLIC, SHORT, 'http://www.claude.ai/public/artifacts/00000000-0000-4E8A-9B1C-2D3E4F5A6B7C', userPath('x.html'),
     `https://example.com/?key=${KEY}`, `${PUBLIC}?k=${KEY}`, 'javascript:alert(1)', 'https://example.com/a']), [PUBLIC, SHORT, 'https://example.com/a']);
 });
 

@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const S = require('../lib/phone-state');
 const { lineFor } = require('../lib/artifact-links');
 
-const PUBLIC = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 const SHORT = 'https://claude.ai/artifact/XWVaU5EF6df1Z3nTMJAReM';
 const own = [{ id: 'o1', name: 'Calendar', model: { id: 'fable', name: 'Fable' }, color: '#5ad1c8', state: 'idle' }];
 

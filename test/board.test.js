@@ -192,9 +192,9 @@ test('a written picture or PDF becomes the orb\'s mock too, so the phone can ope
 });
 
 test('a Stop keeps the web links of its answer with the Stop\'s time, for the phone, newest 10 answers', () => {
-  const artifact = 'https://claude.ai/public/artifacts/0b6a1f2e-7c4d-4e8a-9b1c-2d3e4f5a6b7c';
+  const artifact = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
   const before = twoOrbs();
-  const one = board.apply(before, 'k1', status('Shop'), { t: T + 5, e: 'stop', reply: `Here: http://www.claude.ai/public/artifacts/0B6A1F2E-7C4D-4E8A-9B1C-2D3E4F5A6B7C, and https://example.com/a.\n\n**For the team**\n- Note.` });
+  const one = board.apply(before, 'k1', status('Shop'), { t: T + 5, e: 'stop', reply: `Here: http://www.claude.ai/public/artifacts/00000000-0000-4E8A-9B1C-2D3E4F5A6B7C, and https://example.com/a.\n\n**For the team**\n- Note.` });
   assert.deepEqual(one.orbs.k1.answers, [{ at: T + 5, links: [artifact, 'https://example.com/a'] }]);
   assert.equal(before.orbs.k1.answers, undefined, 'the board given is not changed');
   const none = board.apply(one, 'k1', status('Shop'), { t: T + 6, e: 'stop', reply: 'No links this time.' });
