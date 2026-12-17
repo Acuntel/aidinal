@@ -1,0 +1,369 @@
+'use strict';
+// The workspace context part: how the company builds, shared by everyone in a workspace through its private repo
+// (lib/context-pack.js finds, checks and renders it). ctx.workspaceContext lists each workspace's files, adds and
+// removes the person's own (through the sync queue, ctx.mail.ownWrite, so they reach a teammate's computer within
+// about a minute), gives the section a workspace orb's rules file ends with, and the digest an orb outside every
+// workspace gets. A workspace not connected here keeps the person's files in <data>/context/pending/<space>/, read at
+// once by this computer's orbs, and Connect moves them into the person's own folder. After each main sync it reads the
+// files again: the pack and the digest are written to <data>/generated/ when their hash changes, the bus hears
+// workspace-context {space, hash}, a teammate's change makes one Needs notice, and an orb already running gets one
+// line in its next context block. A file left out (a secret, too big, a bad name, past 40) is told once. No model.
+const fs = require('fs');
+const path = require('path');
+const atomic = require('../lib/atomic');
+const pack = require('../lib/context-pack');
+const rulesFile = require('../lib/rules-file');
+const workspace = require('../lib/workspace');
+
+const HASHES_FILE = 'context-hashes.json';
+const TOLD_KEPT = 200;
+const TEXT_MAX = 140;                                      // a Needs line's words (lib/needs.js)
+const WS_ID = /^[a-z0-9-]{1,40}$/;
+const SAY = Object.freeze({
+  unknown: 'Covort does not know that workspace.',
+  many: 'A workspace uses at most 40 context files, so it was not added. Remove one first.',
+  notYours: 'You can remove only your own context files. To change a teammate\'s, add your own or suggest a change.',
+  gone: 'That context file is not there anymore.',
+  pending: space => `Only on this computer until ${space}'s private repo is connected.`,
+  changed: (space, time) => `The ${space} context changed at ${time}. Read it again from the file your rules name before work it covers.`,
+  teammate: (name, space, title) => `${name} changed the ${space} context: ${title}.`,
+  repo: (space, title) => `The ${space} context changed in its private repo: ${title}.`,
+  plain: space => `A teammate changed the ${space} context.`,
+  moveFailed: (space, why) => `Covort could not move your ${space} context files into the private repo (${why}). It tries again at the next sync.`,
+  writeFailed: (space, why) => `Covort could not write the ${space} context for orbs (${why}).`,
+});
+const LEFT_OUT = Object.freeze({
+  name: 'because its name is not lowercase letters, digits and dashes ending in .md or .txt. Rename it to use it.',
+  big: 'because it is larger than 256 KB. Split it into smaller files.',
+  hidden: 'because it holds characters no one can see.',
+  secret: 'because line {line} looks like a key, a password or an email address.',
+  many: 'because a workspace uses at most 40 context files.',
+  unreadable: 'because it could not be read ({error}).',
+});
+
+const str = v => (typeof v === 'string' ? v : '');
+const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const list = v => (Array.isArray(v) ? v : []);
+const why = e => String((e && e.message) || e).replace(/[.\s]+$/, '');
+const upperFirst = t => (t ? `${t[0].toUpperCase()}${t.slice(1)}` : t);
+const clock = ms => {
+  const d = new Date(ms);
+  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+// ---------- config, folders and the copy of main ----------
+
+const cfg = state => (isObj(state.ctx.config) ? state.ctx.config : {});
+const person = state => (isObj(cfg(state).person) ? cfg(state).person : {});
+const configured = state => list(cfg(state).workspaces).filter(w => isObj(w) && WS_ID.test(str(w.id))).map(w => w.id);
+const knows = (state, id) => configured(state).includes(str(id));
+const generated = (state, name) => path.join(state.ctx.dataDir, 'generated', name);
+const pendingDir = (state, id) => path.join(state.ctx.dataDir, 'context', 'pending', id);
+const packFile = (state, id) => generated(state, `context-${id}.md`);
+const digestFile = (state, id) => generated(state, `digest-${id}.md`);
+
+function report(state, line) {
+  try { state.ctx.notice(line); } catch { /* a notice that cannot be shown never stops the context */ }
+}
+
+// The copy of main from the workspace part, or null when it is not connected here or the part is not there.
+function copyOf(state, id) {
+  const mail = state.ctx.mail;
+  if (!isObj(mail) || typeof mail.mainCopy !== 'function') return null;
+  try {
+    const c = mail.mainCopy(id);
+    return isObj(c) && path.isAbsolute(str(c.dir)) && isObj(c.workspace) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+// This person as the workspace knows them: its name and color when they are a member, else config's.
+function meIn(state, members) {
+  const p = person(state);
+  const m = members.find(x => x.id === str(p.id));
+  return { id: str(p.id), name: str(m ? m.name : p.name) || upperFirst(str(p.id)), color: str(m ? m.color : p.color) };
+}
+
+// ---------- the store of hashes ----------
+
+function readStore(state) {
+  const raw = atomic.readJson(generated(state, HASHES_FILE), null);
+  const ok = isObj(raw) && raw.v === 1;
+  return { v: 1, spaces: ok && isObj(raw.spaces) ? raw.spaces : {}, told: ok ? list(raw.told).filter(k => typeof k === 'string') : [] };
+}
+
+function saveStore(state, store) {
+  state.store = store;
+  try { atomic.writeJsonAtomic(generated(state, HASHES_FILE), store); } catch (e) { report(state, SAY.writeFailed('workspace', why(e))); }
+}
+
+const storedOf = (state, id) => (isObj(state.store.spaces[id]) ? state.store.spaces[id] : {});
+const withSpace = (store, id, changes) => ({ ...store, spaces: { ...store.spaces, [id]: { ...(isObj(store.spaces[id]) ? store.spaces[id] : {}), ...changes } } });
+
+// ---------- telling ----------
+
+function leftOutLine(skip, name) {
+  const words = LEFT_OUT[skip.why] || LEFT_OUT.unreadable;
+  const shown = skip.origin === 'pending' ? skip.name : skip.rel;
+  return `Covort left ${shown} out of the ${name} context ${words.replace('{line}', String(skip.line || 1)).replace('{error}', str(skip.error) || 'unknown')}`;
+}
+
+// Each file left out is told once, across restarts, for as long as it stays the same.
+function tellSkipped(state, id, name, skipped) {
+  const keys = skipped.map(s => [`${id}|${s.id}|${s.why}|${str(s.hash)}`, s]);
+  const fresh = keys.filter(([key]) => !state.store.told.includes(key));
+  if (!fresh.length) return;
+  fresh.forEach(([, s]) => report(state, leftOutLine(s, name)));
+  saveStore(state, { ...state.store, told: [...state.store.told, ...fresh.map(([key]) => key)].slice(-TOLD_KEPT) });
+}
+
+const cutTitle = (title, room) => (title.length <= room ? title : `${title.slice(0, Math.max(0, room - 3)).trimEnd()}...`);
+
+function noticeFor(f, name) {
+  const room = TEXT_MAX - SAY.teammate('', name, '').length - str(f.byName).length;
+  const text = f.origin === 'person' ? SAY.teammate(f.byName, name, cutTitle(f.title, room)) : SAY.repo(name, cutTitle(f.title, TEXT_MAX - SAY.repo(name, '').length));
+  return { kind: 'notice', text, detail: '', from: f.origin === 'person' ? f.byName : '', fromColor: f.byColor, dedupe: `context|${f.id}|${f.hash}` };
+}
+
+function addNotice(state, line, name) {
+  const needs = state.ctx.needs;
+  if (!isObj(needs) || typeof needs.add !== 'function') return;
+  const r = needs.add(line);
+  if (r && r.ok) return;
+  const plain = needs.add({ ...line, text: SAY.plain(name) });
+  if (!plain || !plain.ok) report(state, SAY.plain(name));
+}
+
+// One notice per new or changed file of someone else's, by file and hash. The first read after Connect sets the mark.
+function tellChanges(state, id, name, files, first) {
+  const me = str(person(state).id);
+  const seen = first ? null : storedOf(state, id).seen;
+  if (isObj(seen)) {
+    files.filter(f => f.origin !== 'pending' && f.by !== me && seen[f.id] !== f.hash).forEach(f => addNotice(state, noticeFor(f, name), name));
+  }
+  const next = Object.fromEntries(files.filter(f => f.origin !== 'pending').map(f => [f.id, f.hash]));
+  if (JSON.stringify(next) !== JSON.stringify(storedOf(state, id).seen)) saveStore(state, withSpace(state.store, id, { seen: next }));
+}
+
+// ---------- reading a workspace again ----------
+
+function readSpace(state, id) {
+  const copy = copyOf(state, id);
+  const members = workspace.membersOf(copy ? copy.workspace : null);
+  const me = meIn(state, members);
+  const found = pack.find({ main: copy ? copy.dir : '', members, pending: pendingDir(state, id), me });
+  const name = copy ? copy.workspace.name : upperFirst(id);
+  const shared = copy ? workspace.rules(copy.dir, rulesFile.SHARED_CAP) : '';
+  const text = pack.renderPack({ name, sharedRules: shared, files: found.files });
+  const digest = pack.renderDigest({ name, sharedRules: shared, files: found.files, packFile: packFile(state, id) });
+  return { id, name, connected: Boolean(copy), members, me, files: found.files, skipped: found.skipped, shared, text, hash: pack.hashOf(text), digest };
+}
+
+function writeOut(state, sp) {
+  const stale = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  try {
+    if (stale(packFile(state, sp.id)) !== sp.text) atomic.writeTextAtomic(packFile(state, sp.id), sp.text);
+    if (stale(digestFile(state, sp.id)) !== sp.digest) atomic.writeTextAtomic(digestFile(state, sp.id), sp.digest);
+  } catch (e) {
+    report(state, SAY.writeFailed(sp.name, why(e)));
+  }
+}
+
+/**
+ * Reads a workspace's context again, writes the pack and the digest when they changed and tells what is new.
+ * opts.first marks the first read after Connect (no notices); opts.quiet hears no bus event (the app's start).
+ */
+function rebuild(state, id, opts = {}) {
+  const before = state.spaces.get(id);
+  const sp = readSpace(state, id);
+  const stored = storedOf(state, id);
+  const changed = stored.pack !== sp.hash;
+  const changedAt = changed || !Number.isFinite(stored.at) ? state.d.now() : stored.at;
+  const next = { ...sp, changedAt };
+  state.spaces.set(id, next);
+  writeOut(state, next);
+  tellSkipped(state, id, sp.name, sp.skipped);
+  if (sp.connected) tellChanges(state, id, sp.name, sp.files, opts.first === true || Boolean(before && !before.connected));
+  if (changed || stored.at !== changedAt) saveStore(state, withSpace(state.store, id, { pack: sp.hash, at: changedAt }));
+  if (changed && !opts.quiet) state.ctx.bus.emit('workspace-context', { space: id, hash: sp.hash });
+  return next;
+}
+
+function spaceNow(state, id) {
+  if (!knows(state, id)) return null;
+  return state.spaces.get(id) || rebuild(state, id, { quiet: true });
+}
+
+// ---------- adding, removing and moving ----------
+
+function writeFile(dir, name, body) {
+  fs.mkdirSync(dir, { recursive: true });
+  atomic.writeTextAtomic(path.join(dir, name), body);
+}
+
+function addResult(state, id, checked, idOf) {
+  rebuild(state, id);
+  return { ok: true, id: idOf, title: checked.title, pending: idOf.startsWith('pending/') };
+}
+
+async function add(state, id, input) {
+  if (!knows(state, id)) return { ok: false, why: SAY.unknown };
+  const checked = pack.checkAdd(input);
+  if (!checked.ok) return checked;
+  const sp = spaceNow(state, id);
+  const me = str(person(state).id);
+  const mine = [`people/${me}/${pack.OWN_FOLDER}/${checked.name}`, `pending/${checked.name}`];
+  if (sp.files.filter(f => !mine.includes(f.id)).length >= pack.LIMITS.files) return { ok: false, why: SAY.many };
+  const mail = state.ctx.mail;
+  if (sp.connected && isObj(mail) && typeof mail.ownWrite === 'function') {
+    const r = await mail.ownWrite(id, own => {
+      writeFile(path.join(own, pack.OWN_FOLDER), checked.name, checked.body);
+      return addResult(state, id, checked, mine[0]);
+    });
+    if (!(isObj(r) && r.notConnected)) return isObj(r) ? r : { ok: false, why: SAY.unknown };
+  }
+  writeFile(pendingDir(state, id), checked.name, checked.body);
+  return addResult(state, id, checked, mine[1]);
+}
+
+function unlinkIn(dir, name) {
+  try { fs.unlinkSync(path.join(dir, name)); return true; } catch (e) { if (e && e.code === 'ENOENT') return false; throw e; }
+}
+
+async function remove(state, id, fileId) {
+  if (!knows(state, id)) return { ok: false, why: SAY.unknown };
+  const me = str(person(state).id);
+  const m = /^(?:pending|people\/([a-z0-9-]+)\/workspace-context)\/([^/\\]+)$/.exec(str(fileId));
+  if (!m || !pack.NAME.test(m[2]) || (m[1] !== undefined && m[1] !== me)) return { ok: false, why: SAY.notYours };
+  const name = m[2];
+  if (m[1] === undefined) {
+    const gone = unlinkIn(pendingDir(state, id), name);
+    rebuild(state, id);
+    return gone ? { ok: true } : { ok: false, why: SAY.gone };
+  }
+  const mail = state.ctx.mail;
+  if (!isObj(mail) || typeof mail.ownWrite !== 'function') return { ok: false, why: SAY.gone };
+  const r = await mail.ownWrite(id, own => {
+    const gone = unlinkIn(path.join(own, pack.OWN_FOLDER), name);
+    rebuild(state, id);
+    return gone ? { ok: true } : { ok: false, why: SAY.gone };
+  });
+  return isObj(r) ? r : { ok: false, why: SAY.gone };
+}
+
+// Pending files go into the person's own folder in the copy of main, in the sync's turn; a file there of the same name
+// is replaced, as the pending one is newer. Each is taken from the pending folder only once it is written.
+function movePending(state, id) {
+  const dir = pendingDir(state, id);
+  const names = (() => { try { return fs.readdirSync(dir).filter(n => pack.NAME.test(n)); } catch { return []; } })();
+  const mail = state.ctx.mail;
+  if (!names.length || !isObj(mail) || typeof mail.ownWrite !== 'function') return Promise.resolve({ ok: true, moved: 0 });
+  return mail.ownWrite(id, own => {
+    names.forEach(n => {
+      writeFile(path.join(own, pack.OWN_FOLDER), n, fs.readFileSync(path.join(dir, n), 'utf8'));
+      unlinkIn(dir, n);
+    });
+    rebuild(state, id);
+    return { ok: true, moved: names.length };
+  }).then(r => {
+    if (isObj(r) && !r.ok && !r.notConnected) report(state, SAY.moveFailed(upperFirst(id), why(r.why)));
+    return r;
+  });
+}
+
+function onMain(state, e) {
+  const id = isObj(e) ? str(e.space) : '';
+  if (!knows(state, id)) return;
+  try {
+    const sp = rebuild(state, id, { first: e.connected === true });
+    if (sp.connected && sp.files.some(f => f.origin === 'pending')) movePending(state, id);
+  } catch (err) {
+    report(state, SAY.writeFailed(upperFirst(id), why(err)));
+  }
+}
+
+// A workspace that stops being connected here keeps only its pending files; one no longer configured is forgotten.
+function onConfig(state) {
+  const ids = configured(state);
+  [...state.spaces.keys()].filter(id => !ids.includes(id)).forEach(id => state.spaces.delete(id));
+  ids.filter(id => state.spaces.has(id) && state.spaces.get(id).connected && !copyOf(state, id)).forEach(id => rebuild(state, id));
+}
+
+// ---------- what orbs and the settings get ----------
+
+function others(sp, owner) {
+  return sp.members.filter(m => m.id !== sp.me.id).map(m => str(m.name)).filter(n => n && n !== owner);
+}
+
+function section(state, id, rec) {
+  const sp = spaceNow(state, id);
+  if (!sp) return '';
+  if (isObj(rec) && rec.key !== undefined) state.started.set(rec.key, { space: id, hash: sp.hash });
+  const owner = str(person(state).name).trim() || sp.me.name;
+  return pack.renderSection({ name: sp.name, owner, others: others(sp, owner), sharedRules: sp.shared, files: sp.files, packFile: packFile(state, id) });
+}
+
+function entryOf(state, sp, f) {
+  const me = str(person(state).id);
+  const pending = f.origin === 'pending';
+  return {
+    id: f.id, title: str(f.title) || f.name, headings: list(f.headings).map(h => h.text), rel: f.rel, file: f.file, by: f.by, byName: f.byName, byColor: f.byColor,
+    mine: pending || (f.origin === 'person' && f.by === me), pending, note: pending ? SAY.pending(sp.name) : '', size: Number(f.size) || 0, hash: str(f.hash),
+    skipped: f.why ? leftOutLine(f, sp.name) : '',
+  };
+}
+
+function listOf(state, id) {
+  const sp = spaceNow(state, id);
+  return sp ? [...sp.files, ...sp.skipped].map(f => entryOf(state, sp, f)) : [];
+}
+
+function folderOf(state, id) {
+  if (!knows(state, id)) return '';
+  const copy = copyOf(state, id);
+  const dir = copy ? path.join(copy.dir, 'people', str(copy.me || person(state).id), pack.OWN_FOLDER) : pendingDir(state, id);
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { report(state, SAY.writeFailed(upperFirst(id), why(e))); }
+  return dir;
+}
+
+function digestOf(state, id) {
+  const sp = spaceNow(state, id);
+  return sp ? { text: sp.digest, file: digestFile(state, id), hash: sp.hash } : { text: '', file: '', hash: '' };
+}
+
+// The line an orb already running gets once its workspace's context changed after its rules were written.
+function changedFor(state, q) {
+  const started = isObj(q) ? state.started.get(q.key) : null;
+  const sp = started ? state.spaces.get(started.space) : null;
+  return sp && sp.hash !== started.hash ? { changed: SAY.changed(sp.name, clock(sp.changedAt)) } : {};
+}
+
+/**
+ * Starts the workspace context part: ctx.workspaceContext, a context source for the changed line, and the listeners
+ * for workspace-main (after a main sync or Connect), config and closed orbs. Each configured workspace is read at once.
+ * @param {object} ctx the shell context
+ * @param {{now?: Function}} [deps] the clock, for tests
+ * @returns {{rebuild: (id: string) => object|null}}
+ */
+function start(ctx, deps = {}) {
+  if (!isObj(ctx) || !path.isAbsolute(str(ctx.dataDir))) throw new Error('The workspace context part needs the app\'s data folder.');
+  const state = { ctx, d: { now: Date.now, ...(isObj(deps) ? deps : {}) }, spaces: new Map(), started: new Map(), store: null };
+  state.store = readStore(state);
+  ctx.workspaceContext = Object.freeze({
+    spaces: () => configured(state).map(id => ({ id, name: (spaceNow(state, id) || {}).name || upperFirst(id), connected: Boolean(copyOf(state, id)) })),
+    list: id => listOf(state, id), add: (id, input) => add(state, id, input), remove: (id, fileId) => remove(state, id, fileId),
+    folder: id => folderOf(state, id), section: (id, rec) => section(state, id, rec), digest: id => digestOf(state, id),
+    packFile: id => (knows(state, id) ? packFile(state, id) : ''),
+  });
+  ctx.context.addSource(q => changedFor(state, q));
+  ctx.bus.on('workspace-main', e => onMain(state, e));
+  ctx.bus.on('config', () => onConfig(state));
+  ctx.bus.on('orb-closed', rec => { if (isObj(rec)) state.started.delete(rec.key); });
+  configured(state).forEach(id => {
+    try { rebuild(state, id, { quiet: true }); } catch (e) { report(state, SAY.writeFailed(upperFirst(id), why(e))); }
+  });
+  return { rebuild: id => (knows(state, id) ? rebuild(state, id) : null) };
+}
+
+module.exports = { start };

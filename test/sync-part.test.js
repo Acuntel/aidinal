@@ -195,6 +195,53 @@ test('the rules file of a workspace holds its shared rules, cut at 6,000 charact
   assert.equal(rulesOf(t, openOrb(t)), '', 'a personal orb keeps the rules main.js writes');
 });
 
+// CTX decision 3: the workspace's section and the person's own context reach a workspace orb through its rules file,
+// at style.md's slot when it has one, else at the end; a workspace not connected here still gets one, asking first.
+test('a workspace orb\'s rules take its section from ctx.workspaceContext and the personal pack for that workspace from ctx.personal', SLOW, async () => {
+  const t = setup({ remote: '' });
+  const root = R.tempDir('root');
+  fs.writeFileSync(path.join(root, 'style.md'), 'Rules for {{OWNER}}.\n\n- {{SHIP_RULE}}\n\n{{WORKSPACE_CONTEXT}}\n\n{{PERSONAL_CONTEXT}}\n');
+  const asked = [];
+  t.ctx.workspaceContext = { section: (space, rec) => { asked.push([space, rec.key]); return '## The Restomo workspace\n\nYou are working in Restomo.'; } };
+  t.ctx.personal = { packFor: space => `## Only Sam\n\nFor ${space}.` };
+  const realRoot = t.ctx.ROOT;
+  t.ctx.ROOT = root;
+  const rec = openOrb(t);
+  assert.equal(fs.readFileSync(rulesOf(t, rec), 'utf8'), 'Rules for Sam.\n\n- In Restomo, nothing reaches production without Sam\'s Yes on that specific change. Follow each repo\'s own CLAUDE.md or AGENTS.md over anything else.\n\n## The Restomo workspace\n\nYou are working in Restomo.\n\n## Only Sam\n\nFor restomo.\n');
+  assert.deepEqual(asked, [['restomo', rec.key]], 'the section knows which orb it was written for');
+  t.ctx.ROOT = realRoot;
+  const atEnd = fs.readFileSync(rulesOf(t, openOrb(t)), 'utf8');
+  assert.ok(atEnd.endsWith('\n## The Restomo workspace\n\nYou are working in Restomo.\n'), 'with no slot in style.md, at the end');
+  t.ctx.workspaceContext = { section: () => { throw new Error('broken'); } };
+  assert.doesNotMatch(fs.readFileSync(rulesOf(t, openOrb(t)), 'utf8'), /## The Restomo workspace/);
+  assert.ok(t.said.some(l => /could not give a Restomo orb its workspace context \(broken\)/.test(l)), 'a failing part is told, and the orb still starts');
+});
+
+test('ctx.mail.ownWrite writes into the person\'s own folder of main in the sync\'s turn, and the bus hears workspace-main after Connect and each main sync', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  const heard = [];
+  t.ctx.bus.on('workspace-main', e => heard.push(e));
+  assert.deepEqual(await t.ctx.mail.ownWrite('restomo', () => 'never'), { ok: false, why: 'Connect the workspace in Settings first.', notConnected: true });
+  assert.equal(t.ctx.mail.mainCopy('restomo'), null);
+  assert.equal((await t.ctx.mail.ownWrite('restomo', 'not a function')).ok, false);
+  await connect(t);
+  assert.deepEqual(heard, [{ space: 'restomo', connected: true }]);
+  const copy = t.ctx.mail.mainCopy('restomo');
+  assert.deepEqual([copy.dir, copy.workspace.id, copy.me], [ws(t, 'main'), 'restomo', 'sam']);
+  const r = await t.ctx.mail.ownWrite('restomo', own => {
+    fs.mkdirSync(path.join(own, 'workspace-context'), { recursive: true });
+    fs.writeFileSync(path.join(own, 'workspace-context', 'how.md'), '# How\n');
+    return { ok: true, at: own };
+  });
+  assert.deepEqual(r, { ok: true, at: ws(t, 'main', 'people', 'sam') });
+  await t.handle.tick();
+  assert.equal(R.showFile(origin, 'main', 'people/sam/workspace-context/how.md'), '# How\n', 'marked to sync at once');
+  assert.deepEqual(heard.slice(1), [{ space: 'restomo' }], 'after the main sync');
+  assert.match((await t.ctx.mail.ownWrite('restomo', () => { throw new Error('disk full'); })).why, /disk full/);
+  assert.deepEqual(await t.ctx.mail.ownWrite('personal', () => 'never'), { ok: false, why: 'Connect the workspace in Settings first.', notConnected: true });
+});
+
 test('with two projects and no repo found for the orb, it gets no checks and no self-checking commands, so it asks', SLOW, async () => {
   const two = { ...WS, projects: [...WS.projects, { id: 'stolenmule', remotes: ['github.com/example/stolen-mule'], checks: ['npm run lint'], selfChecking: ['npm run ship'] }] };
   const origin = R.bareOrigin({ 'workspace.json': two });
