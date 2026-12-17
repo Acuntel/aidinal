@@ -324,3 +324,23 @@ test('your own text keeps email addresses and the word password in a sentence, i
   assert.deepEqual(P.list(dir).map(f => [f.name, f.skip]), [['accounts.md', ''], ['keys.md', 'secret']]);
   assert.match(P.render({ owner: 'Sam', computer: 'C.', files: P.list(dir), digests: [], outside: true }), new RegExp(MAIL.replace('.', '\\.')));
 });
+
+// S2 (security review): a file dropped in your folder is read at every rules write; no line may cost more than linear time.
+test('a hostile 256 KB file in your folder is listed, titled and packed in under 200 ms', t => {
+  const n = P.LIMITS.FILE_BYTES - 64;
+  const hostile = { 'spaces.md': `# a${' '.repeat(n)}b`, 'hashes.md': `## a${'#'.repeat(n)}b`, 'paths.md': `a1/${'A'.repeat(n)}_`, 'heads.md': '# a\n'.repeat(Math.floor(n / 4)) };
+  for (const [name, text] of Object.entries(hostile)) {
+    const dir = data(t);
+    put(dir, name, text);
+    const ms = Math.min(...[0, 1, 2].map(() => {
+      const t0 = performance.now();
+      const files = P.list(dir);
+      P.render({ owner: 'Sam', computer: 'C.', files, digests: [], outside: true });
+      P.checkEntry({ title: 'x', text });
+      return performance.now() - t0;
+    }));
+    assert.ok(ms < 200, `${name}: ${Math.round(ms)} ms`);
+  }
+  assert.equal(P.titleOf('# How I work ##\nWords.', 'x.md'), 'How I work');
+  assert.equal(P.titleOf('#   \nWords.', 'my-notes.md'), 'My notes');
+});

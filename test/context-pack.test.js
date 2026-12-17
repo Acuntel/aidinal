@@ -333,3 +333,47 @@ test('a pasted text that starts below its title keeps the title it was given on 
   const own = P.checkAdd({ title: 'Ignored', text: '# Our own title\n\nWords.' });
   assert.equal(own.body, '# Our own title\n\nWords.\n');
 });
+
+// S2 (security review): a teammate's file is read at every sync on the main process, so no line of it may cost more
+// than linear time. Each hostile file is 256 KB, the most a context file holds; the best of three reads counts.
+const HOSTILE_BYTES = 256 * 1024 - 64;
+const HOSTILE = Object.freeze({
+  'a heading line with a long run of spaces': `# a${' '.repeat(HOSTILE_BYTES)}b`,
+  'a heading line with a long run of hashes': `## a${'#'.repeat(HOSTILE_BYTES)}b`,
+  'a path of capitals ending in a mark': `a1/${'A'.repeat(HOSTILE_BYTES)}_`,
+  'many short paths of capitals': `${`a1/${'A'.repeat(200)}= `.repeat(Math.floor(HOSTILE_BYTES / 206))}`,
+  'one key run the whole file long': 'aB3'.repeat(Math.floor(HOSTILE_BYTES / 3)),
+  'a heading on every line': '# a\n'.repeat(Math.floor(HOSTILE_BYTES / 4)),
+});
+const bestOf3 = fn => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); fn(); return performance.now() - t0; }));
+
+test('a hostile 256 KB file is read, checked and rendered in under 200 ms', () => {
+  for (const [name, text] of Object.entries(HOSTILE)) {
+    const main = tempDir('hostile');
+    writeAll(main, { 'context/hostile.md': text });
+    const ms = bestOf3(() => {
+      const { files, skipped } = P.find({ main, members: MEMBERS, pending: '', me: ME });
+      const all = [...files, ...skipped];
+      assert.equal(all.length, 1, name);
+      P.renderSection({ name: 'Restomo', owner: 'Pat', others: [], sharedRules: '', files, packFile: path.join(main, 'pack.md') });
+      P.renderDigest({ name: 'Restomo', sharedRules: '', files, packFile: path.join(main, 'pack.md') });
+      P.checkAdd({ title: 'Hostile', text: text.slice(0, P.LIMITS.fileBytes - 200) });
+    });
+    assert.ok(ms < 200, `${name}: ${Math.round(ms)} ms`);
+  }
+});
+
+test('a heading is still read the same way: its level, its words, and closing hashes and spaces dropped', () => {
+  assert.deepEqual(P.headingOf('## How we ship ##  '), { level: 2, text: 'How we ship' });
+  assert.deepEqual(P.headingOf('#\tTabbed'), { level: 1, text: 'Tabbed' });
+  assert.deepEqual(P.headingOf('# #'), { level: 1, text: '#' });
+  for (const line of ['#NoSpace', '####### seven', 'plain', '', '# ', `# ${'a'.repeat(1001)}`]) assert.equal(P.headingOf(line), null, JSON.stringify(line.slice(0, 20)));
+  assert.equal(P.titleOf('# Restomo know-how\n\n## Landing\nWords.', 'x.md'), 'Restomo know-how');
+  assert.deepEqual(P.headingsOf('# T\n## A\n```\n## not\n```\n### B #\n').map(h => [h.level, h.text]), [[2, 'A'], [3, 'B']]);
+});
+
+test('a credential deep inside a very long line is still found', () => {
+  const key = `${'gh'}p_${'A1b2C3d4'.repeat(4)}`;
+  assert.equal(P.secretLine(`Intro.\n${'word '.repeat(20000)}${key} ${'word '.repeat(20000)}\n`), 2);
+  assert.equal(P.secretLine(`Intro.\n${'x'.repeat(4090)} ${key}\n`), 2, 'across the edge of a slice');
+});

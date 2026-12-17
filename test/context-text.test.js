@@ -164,3 +164,15 @@ test('prefsText writes the settings out in words, group by group, and leaves out
   assert.equal(T.prefsText('nope', groups), '');
   assert.equal(T.prefsText([{ id: 'x', title: 'X', group: 'account', rows: [{ key: 'on', label: 'On one', kind: 'toggle', value: true }] }], groups), '# Account\n\n## X\nOn one: On\n');
 });
+
+// S2 (security review): a teammate's file is read in Settings line by line; a long run of spaces after a named value
+// must cost linear time, not freeze the window.
+test('a line with a named value and a long run of spaces after it is masked in linear time', () => {
+  const T = require('../lib/context-text');
+  const line = `password = hunter2hunter2${' '.repeat(200000)}x`;
+  const t0 = performance.now();
+  T.maskLine(line);
+  assert.ok(performance.now() - t0 < 200, `${Math.round(performance.now() - t0)} ms`);
+  assert.doesNotMatch(T.maskLine('password = hunter2hunter2 ,  ').text, /hunter2/, 'a value alone on its line still hides');
+  assert.doesNotMatch(T.maskLine('"password": "longvaluewords";').text, /longvaluewords/);
+});
