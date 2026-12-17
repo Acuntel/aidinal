@@ -126,7 +126,9 @@ test('checkAdd names the file from its title, puts the title on top, and refuses
   assert.equal(P.checkAdd({ title: '', text: 'T.' }).ok, false);
   assert.equal(P.checkAdd({ title: 'T', text: '   ' }).ok, false);
   assert.equal(P.checkAdd(null).ok, false);
-  assert.match(P.checkAdd({ title: 'Keys', text: 'One.\nTwo.\npassword: hunter2hunter2\n' }).why, /^Line 3 looks like a key, a password or an email address/);
+  assert.match(P.checkAdd({ title: 'Keys', text: 'One.\nTwo.\nDB_PASSWORD=hunter2hunter2\n' }).why, /^Line 3 looks like a key, a token or a password, so it was not added\./);
+  const gmail = ['brady', 'gmail.com'].join('@');
+  assert.equal(P.checkAdd({ title: `Accounts: ${gmail}`, text: `Brady is ${gmail}.\nNever ask for a password: say where to type it.` }).ok, true, 'emails and the word password are fine');
   assert.match(P.checkAdd({ title: 'Hidden', text: `Fine${String.fromCodePoint(0x200B)} text.` }).why, /characters no one can see/);
   assert.match(P.checkAdd({ title: 'Big', text: 'y'.repeat(P.LIMITS.fileBytes) }).why, /256 KB/);
   for (const name of [ok.name, 'a.txt', 'a-b-1.md']) assert.ok(P.NAME.test(name), name);
@@ -272,4 +274,54 @@ test('find reads no file past the 40th and looks at no more than 200 names in a 
 test('a cut that lands on a space keeps the word before it', () => {
   const text = P.renderDigest({ name: 'Restomo', sharedRules: '', files: [fileOf('context/a.md', `# A\n\n${'word '.repeat(40)}end.\n`)], packFile: PACK });
   assert.match(text, /- A: (?:word ){15,}/);
+});
+
+// Lead follow-up (2026-12-17): context files are refused only for real credential shapes, never for an email address
+// or the word password in prose, since a know-how file names accounts and emails. Secrets are built here at run time,
+// so this file holds none.
+const RANDOM_KEY = ['aB3xK9mQ2p', 'L7vR4tZ8wN', '1cY6hJ5gF0', 'dS2kE7uP4q'].join('');
+const EMAILS = [['brady', 'restomo.com'], ['sam.goldfeder', 'gmail.com']].map(p => p.join('@'));
+const SECRETS = Object.freeze({
+  'a known prefix': `The key is ${'sk'}-ant-${'api03'}-${'x'.repeat(30)} for now.`,
+  'a GitHub token': `Use ${'gh'}p_${'A1b2C3d4'.repeat(4)} in CI.`,
+  'a private key block': `-----BEGIN ${'RSA PRIVATE'} KEY-----`,
+  'an AWS access key': `id ${'AK'}IA${'ABCDEFGHIJKLMNOP'}`,
+  'a connection string with a password': `postgres://app:${'S3cret'}Pass9@db.example.com:5432/restomo`,
+  'a secret in an environment line': `DB_${'PASSWORD'}=hunter2hunter2`,
+  'a key-like run': `token ${RANDOM_KEY}`,
+});
+const PROSE = Object.freeze({
+  'an email address': `Ask ${EMAILS[0]} or ${EMAILS[1]} before a release.`,
+  'the word password in prose': 'Never ask for a password: say where to type it.',
+  'a password label with no secret': 'password: the one in 1Password, under Restomo admin.',
+  'a token label': 'token: the session cookie the app sets.',
+  'a commit hash': 'The fix landed in 8c0f3a2e9b1d4c5f6a7b8c9d0e1f2a3b4c5d6e7f.',
+  'a page id': `The approved mock is claude.ai/artifact/${['3f2a1b4c', '5d6e', '4f70', '8a9b', '0c1d2e3f4a5b'].join('-')}.`,
+  'a long name in code': 'The renderer is WorkspaceContextPackRenderer2024 in the estimates folder.',
+  'a repo path': 'See github.com/Restomo/restomo/pull/1234/files for the change.',
+  'a placeholder connection string': 'Point it at postgres://user:password@localhost/restomo when you test.',
+  'a placeholder environment line': 'Set API_KEY=${API_KEY} in the shell, never in a file.',
+});
+
+test('the context check refuses real credential shapes and names the line', () => {
+  for (const [name, line] of Object.entries(SECRETS)) {
+    assert.equal(P.secretLine(`# Notes\n\nFirst line.\n${line}\n`), 4, name);
+  }
+});
+
+test('the context check never refuses an email address, the word password in prose, hashes, ids, names or placeholders', () => {
+  for (const [name, line] of Object.entries(PROSE)) assert.equal(P.secretLine(line), 0, name);
+  const main = tempDir('main-prose');
+  writeAll(main, { 'context/restomo-know-how.md': `# Restomo know-how\n\n${Object.values(PROSE).join('\n')}\n` });
+  const { files, skipped } = P.find({ main, members: MEMBERS, pending: '', me: ME });
+  assert.deepEqual([files.map(f => f.id), skipped], [['context/restomo-know-how.md'], []], 'a know-how file naming accounts and emails is read');
+});
+
+test('refused lists the files in a folder the check refuses, by name, and a file too big to check', () => {
+  const dir = tempDir('own');
+  writeAll(dir, { 'fine.md': `# Fine\n\n${EMAILS[0]}\n`, 'keys.md': `# Keys\n\n${SECRETS['a GitHub token']}\n`, 'Odd Name.MD': `${SECRETS['a key-like run']}\n`,
+    'notes.json': SECRETS['a GitHub token'], 'huge.txt': 'y '.repeat(P.LIMITS.checkBytes) });
+  assert.deepEqual(P.refused(dir), ['Odd Name.MD', 'huge.txt', 'keys.md']);
+  assert.deepEqual(P.refused(path.join(dir, 'missing')), []);
+  assert.deepEqual(P.refused('relative'), []);
 });

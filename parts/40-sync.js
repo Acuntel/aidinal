@@ -289,8 +289,24 @@ function readBack(state, sp) {
   }
 }
 
+// The person's own files the workspace context part keeps on this computer are kept out of the commit first. When that
+// fails, main waits for the next round, so nothing it would keep out is ever pushed.
+async function holdOut(state, sp) {
+  const wc = state.ctx.workspaceContext;
+  if (!isObj(wc) || typeof wc.beforeCommit !== 'function') return true;
+  const git = gitFor(state);
+  try {
+    await wc.beforeCommit(sp.id, args => git(args, { cwd: sp.main }));
+    return true;
+  } catch (e) {
+    reportOnce(state, `hold|${sp.id}|${why(e)}`, `Covort did not sync the notes and context of ${titleOf(state, sp.id)} this round, as it could not keep a file out of the private repo (${why(e)}).`);
+    return false;
+  }
+}
+
 // The bus hears workspace-main in the sync's turn, so a part reading the copy of main never meets git at work in it.
 async function syncMain(state, sp) {
+  if (!(await holdOut(state, sp))) return;
   const r = await sp.mainSync.cycle();
   put(state, sp.id, { mainAt: state.d.now(), mainDirty: r.ok ? false : sp.mainDirty, ws: readOwn(sp.main, sp.id) || sp.ws, wsRead: true });
   if (r.ok) state.ctx.bus.emit('workspace-main', { space: sp.id });

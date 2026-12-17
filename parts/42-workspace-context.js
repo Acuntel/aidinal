@@ -7,7 +7,9 @@
 // once by this computer's orbs, and Connect moves them into the person's own folder. After each main sync it reads the
 // files again: the pack and the digest are written to <data>/generated/ when their hash changes, the bus hears
 // workspace-context {space, hash}, a teammate's change makes one Needs notice, and an orb already running gets one
-// line in its next context block. A file left out (a secret, too big, a bad name, past 40) is told once. No model.
+// line in its next context block. A file left out (a credential, too big, a bad name, past 40) is told once, and one of
+// the person's own that holds a credential is kept out of the private repo too (beforeCommit, before each main sync's
+// commit: .git/info/exclude for a new file, skip-worktree for one already pushed). No model.
 const fs = require('fs');
 const path = require('path');
 const atomic = require('../lib/atomic');
@@ -17,6 +19,8 @@ const workspace = require('../lib/workspace');
 
 const HASHES_FILE = 'context-hashes.json';
 const TOLD_ONE_BY_ONE = 3;                                 // more files left out at once than this are told in one line
+const EXCLUDE_BEGIN = '# Covort: context files kept on this computer';
+const EXCLUDE_END = '# Covort: end of context files kept on this computer';
 const TEXT_MAX = 140;                                      // a Needs line's words (lib/needs.js)
 const WS_ID = /^[a-z0-9-]{1,40}$/;
 const SAY = Object.freeze({
@@ -40,7 +44,7 @@ const LEFT_OUT = Object.freeze({
   name: 'because its name is not lowercase letters, digits and dashes ending in .md or .txt. Rename it to use it.',
   big: 'because it is larger than 256 KB. Split it into smaller files.',
   hidden: 'because it holds characters no one can see.',
-  secret: 'because line {line} looks like a key, a password or an email address.',
+  secret: 'because line {line} looks like a key, a token or a password.',
   many: 'because a workspace uses at most 40 context files.',
   unreadable: 'because it could not be read ({error}).',
 });
@@ -122,10 +126,12 @@ const withSpace = (store, id, changes) => ({ ...store, spaces: { ...store.spaces
 
 // ---------- telling ----------
 
-function leftOutLine(skip, name) {
-  const words = LEFT_OUT[skip.why] || LEFT_OUT.unreadable;
+// Why a file is left out. One of the person's own that holds a credential is also kept out of the private repo.
+function leftOutLine(skip, name, me) {
+  const words = (LEFT_OUT[skip.why] || LEFT_OUT.unreadable).replace('{line}', String(skip.line || 1)).replace('{error}', str(skip.error) || 'unknown');
   const shown = skip.origin === 'pending' ? skip.name : skip.rel;
-  return `Covort left ${shown} out of the ${name} context ${words.replace('{line}', String(skip.line || 1)).replace('{error}', str(skip.error) || 'unknown')}`;
+  if (skip.why === 'secret' && skip.origin === 'person' && skip.by && skip.by === me) return `Covort kept ${shown} on this computer, out of the private repo and the ${name} context, ${words}`;
+  return `Covort left ${shown} out of the ${name} context ${words}`;
 }
 
 // Each file left out is told once, across restarts, for as long as it stays left out and the same; many at once are
@@ -135,8 +141,9 @@ function tellSkipped(state, id, name, skipped) {
   const had = list(storedOf(state, id).told);
   const now = skipped.map(keyOf);
   const fresh = skipped.filter(s => !had.includes(keyOf(s)));
+  const me = str(person(state).id);
   if (fresh.length > TOLD_ONE_BY_ONE) report(state, SAY.leftMany(fresh.length, name, fresh[0].origin === 'pending' ? fresh[0].name : fresh[0].rel));
-  else fresh.forEach(s => report(state, leftOutLine(s, name)));
+  else fresh.forEach(s => report(state, leftOutLine(s, name, me)));
   if (JSON.stringify(now) !== JSON.stringify(had)) saveStore(state, withSpace(state.store, id, { told: now }));
 }
 
@@ -323,6 +330,52 @@ function onConfig(state) {
   ids.filter(id => state.spaces.has(id) && state.spaces.get(id).connected && !copyOf(state, id)).forEach(id => rebuild(state, id));
 }
 
+// ---------- keeping the person's own refused files out of the private repo ----------
+
+const escaped = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const EXCLUDE_BLOCK = new RegExp(`${escaped(EXCLUDE_BEGIN)}\\n[\\s\\S]*?${escaped(EXCLUDE_END)}\\n?`, 'g');
+
+// The copy's .git/info/exclude with Covort's block naming the files kept here, and every other line as it was.
+function writeExclude(main, paths) {
+  const file = path.join(main, '.git', 'info', 'exclude');
+  const old = readOrNull(file) || '';
+  const rest = old.replace(EXCLUDE_BLOCK, '').replace(/\n*$/, '');
+  const block = paths.length ? `${EXCLUDE_BEGIN}\n${paths.map(p => `/${p}`).join('\n')}\n${EXCLUDE_END}\n` : '';
+  const next = [rest, block].filter(Boolean).join('\n') + (block || !rest ? '' : '\n');
+  if (next !== old) writeFile(path.dirname(file), path.basename(file), next);
+}
+
+async function must(git, args) {
+  const r = await git(args);
+  if (!isObj(r) || r.code !== 0) throw new Error(`git ${args[0]} failed${isObj(r) && str(r.stderr).trim() ? `: ${str(r.stderr).trim().split('\n')[0]}` : ''}`);
+  return r;
+}
+
+/**
+ * Before each main sync commits people/<me>, the person's own context files the credential check refuses are kept out
+ * of it: a new one through .git/info/exclude, one already pushed through skip-worktree (its last good version stays in
+ * the private repo); a file fixed since goes out again. Runs in the sync's turn; a failure throws, and the workspace
+ * part then syncs nothing that round.
+ * @param {object} state
+ * @param {string} id
+ * @param {(args: string[]) => Promise<{code: number, stdout: string, stderr: string}>} git runs in the copy of main
+ */
+async function beforeCommit(state, id, git) {
+  const copy = copyOf(state, id);
+  if (!copy || !str(copy.me) || typeof git !== 'function') return { held: [] };
+  const rel = `people/${copy.me}/${pack.OWN_FOLDER}`;
+  const held = pack.refused(path.join(copy.dir, 'people', copy.me, pack.OWN_FOLDER)).map(n => `${rel}/${n}`);
+  writeExclude(copy.dir, held);
+  const tracked = new Set(str((await must(git, ['ls-files', '-z', '--', rel])).stdout).split('\0').filter(Boolean));
+  const was = list(storedOf(state, id).held);
+  const on = held.filter(p => tracked.has(p));
+  const off = was.filter(p => !held.includes(p) && tracked.has(p));
+  if (on.length) await must(git, ['update-index', '--skip-worktree', '--', ...on]);
+  if (off.length) await must(git, ['update-index', '--no-skip-worktree', '--', ...off]);
+  if (JSON.stringify(held) !== JSON.stringify(was)) saveStore(state, withSpace(state.store, id, { held }));
+  return { held };
+}
+
 // ---------- what orbs and the settings get ----------
 
 function others(sp, owner) {
@@ -343,7 +396,7 @@ function entryOf(state, sp, f) {
   return {
     id: f.id, title: str(f.title) || f.name, headings: list(f.headings).map(h => h.text), rel: f.rel, file: f.file, by: f.by, byName: f.byName, byColor: f.byColor,
     mine: pending || (f.origin === 'person' && f.by === me), pending, note: pending ? SAY.pending(sp.name) : '', size: Number(f.size) || 0, hash: str(f.hash),
-    skipped: f.why ? leftOutLine(f, sp.name) : '',
+    skipped: f.why ? leftOutLine(f, sp.name, me) : '',
   };
 }
 
@@ -394,6 +447,7 @@ function start(ctx, deps = {}) {
     list: id => listOf(state, id), add: (id, input) => add(state, id, input), remove: (id, fileId) => remove(state, id, fileId),
     folder: id => folderOf(state, id), section: (id, rec) => section(state, id, rec), digest: id => digestOf(state, id),
     packFile: id => (knows(state, id) ? packFile(state, id) : ''),
+    beforeCommit: (id, git) => (knows(state, id) ? beforeCommit(state, id, git) : Promise.resolve({ held: [] })),
   });
   ctx.context.addSource(q => changedFor(state, q));
   ctx.bus.on('workspace-main', e => onMain(state, e));

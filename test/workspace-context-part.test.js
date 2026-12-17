@@ -108,7 +108,7 @@ test('an orb in Restomo gets the Restomo section and knows its workspace by the 
 
 test('Add refuses a secret, hidden characters and an unknown workspace; the same title replaces your own file; Remove takes only your own', SLOW, async () => {
   const t = setup();
-  assert.match((await wc(t).add('restomo', { title: 'Keys', text: 'Use it.\npassword: hunter2hunter2' })).why, /^Line 2 looks like a key/);
+  assert.match((await wc(t).add('restomo', { title: 'Keys', text: 'Use it.\nDB_PASSWORD=hunter2hunter2' })).why, /^Line 2 looks like a key, a token or a password/);
   assert.match((await wc(t).add('other', { title: 'X', text: 'Y.' })).why, /does not know that workspace/);
   assert.match((await wc(t).add('restomo', { title: 'X', text: `Y${String.fromCodePoint(0x200B)}.` })).why, /no one can see/);
   await wc(t).add('restomo', { title: 'Review', text: 'First.' });
@@ -216,7 +216,7 @@ test('a secret file is skipped, kept out of every orb and told once', SLOW, asyn
   await t.handle.tick();
   await mainSync(t);
   const told = t.said.filter(l => /keys\.md/.test(l));
-  assert.deepEqual(told, ['Covort left context/keys.md out of the Restomo context because line 4 looks like a key, a password or an email address.']);
+  assert.deepEqual(told, ['Covort left context/keys.md out of the Restomo context because line 4 looks like a key, a token or a password.']);
   const text = rulesText(t, openOrb(t));
   assert.ok(text.includes('We ship small pieces every day.'));
   assert.doesNotMatch(text, /API_KEY|deploy notes/);
@@ -301,4 +301,47 @@ test('a person\'s folder in the copy of main that is a link is never written int
   assert.match(r.why, /is a link to another folder/);
   assert.deepEqual(fs.readdirSync(outside), []);
   assert.equal(wc(t).folder('restomo'), '');
+});
+
+// ---------- lead follow-up (2026-12-17): a narrower check, and nothing it refuses is pushed ----------
+
+const TOKEN_LINE = () => `CI uses ${'gh'}p_${'A1b2C3d4'.repeat(4)} to read the repo.`;
+
+test('Add takes a know-how file that names accounts and emails and says password in plain sentences', SLOW, async () => {
+  const t = setup();
+  const emails = [['brady', 'restomo.com'], ['sam', 'gmail.com']].map(p => p.join('@'));
+  const text = `Accounts: Brady is ${emails[0]}, Sam is ${emails[1]}.\nNever ask for a password: say where to type it.\npassword: the one in 1Password.\n`;
+  const r = await wc(t).add('restomo', { title: 'Restomo know-how', text });
+  assert.equal(r.ok, true, r.why);
+  assert.ok(wc(t).section('restomo').includes(emails[0]), 'and every orb in Restomo reads it');
+  assert.deepEqual(t.said.filter(l => /left|kept/.test(l)), []);
+});
+
+test('a file of yours the check refuses stays on this computer, out of the private repo, and is told once; fixed, it goes out', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await connect(t);
+  const own = ws(t, 'main', 'people', 'sam', 'workspace-context');
+  fs.mkdirSync(own, { recursive: true });
+  fs.writeFileSync(path.join(own, 'fine.md'), '# Fine\n\nWe ship small.\n');
+  fs.writeFileSync(path.join(own, 'keys.md'), `# Keys\n\n${TOKEN_LINE()}\n`);
+  await t.handle.tick();
+  await mainSync(t);
+  assert.match(R.showFile(origin, 'main', 'people/sam/workspace-context/fine.md'), /We ship small/);
+  assert.equal(R.showFile(origin, 'main', 'people/sam/workspace-context/keys.md'), null, 'a new file the check refuses never goes out');
+  assert.ok(fs.existsSync(path.join(own, 'keys.md')), 'and stays on this computer');
+  const told = () => t.said.filter(l => /keys\.md|fine\.md/.test(l));
+  assert.deepEqual(told(), ['Covort kept people/sam/workspace-context/keys.md on this computer, out of the private repo and the Restomo context, because line 3 looks like a key, a token or a password.']);
+  fs.writeFileSync(path.join(own, 'fine.md'), `# Fine\n\nWe ship small.\n${TOKEN_LINE()}\n`);
+  await mainSync(t);
+  await mainSync(t);
+  assert.doesNotMatch(R.showFile(origin, 'main', 'people/sam/workspace-context/fine.md'), /CI uses/, 'a pushed file edited to hold a key keeps its last good version out there');
+  assert.match(fs.readFileSync(path.join(own, 'fine.md'), 'utf8'), /CI uses/, 'while the edit stays here');
+  assert.equal(told().length, 2, 'each told once');
+  fs.writeFileSync(path.join(own, 'fine.md'), '# Fine\n\nWe ship small, every day.\n');
+  fs.writeFileSync(path.join(own, 'keys.md'), '# Keys\n\nThe token is in the password manager.\n');
+  await mainSync(t);
+  assert.match(R.showFile(origin, 'main', 'people/sam/workspace-context/fine.md'), /every day/, 'fixed, it goes out again');
+  assert.match(R.showFile(origin, 'main', 'people/sam/workspace-context/keys.md'), /password manager/);
+  assert.equal(t.ctx.mail.stuck(), '');
 });

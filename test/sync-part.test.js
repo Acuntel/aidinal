@@ -243,6 +243,30 @@ test('ctx.mail.ownWrite writes into the person\'s own folder of main in the sync
   assert.deepEqual(await t.ctx.mail.ownWrite('personal', () => 'never'), { ok: false, why: 'Connect the workspace in Settings first.', notConnected: true });
 });
 
+// Lead follow-up (2026-12-17): the workspace context part keeps refused files out of each commit of people/<me>; when
+// it cannot, main syncs nothing that round, so nothing it would keep out is pushed.
+test('main syncs only after ctx.workspaceContext.beforeCommit ran in the copy of main, and not at all while it fails', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  await connect(t);
+  const ran = [];
+  let fail = true;
+  t.ctx.workspaceContext = { beforeCommit: async (space, git) => {
+    const top = await git(['rev-parse', '--show-toplevel']);
+    ran.push([space, path.resolve(top.stdout.trim()) === path.resolve(ws(t, 'main'))]);
+    if (fail) throw new Error('the index is locked');
+  } };
+  await t.ctx.mail.note(NOTE);
+  await t.handle.tick();
+  await t.handle.tick();
+  assert.equal(R.showFile(origin, 'main', 'people/sam/notes/project-estimate-tab.md'), null, 'nothing went out');
+  assert.deepEqual(t.said.filter(l => /could not keep a file out/.test(l)), ['Covort did not sync the notes and context of Restomo this round, as it could not keep a file out of the private repo (the index is locked).'], 'told once');
+  fail = false;
+  await t.handle.tick();
+  assert.match(R.showFile(origin, 'main', 'people/sam/notes/project-estimate-tab.md'), /^---\nname: project-estimate-tab\n/);
+  assert.deepEqual(ran.slice(-1), [['restomo', true]], 'with git in the copy of main');
+});
+
 test('with two projects and no repo found for the orb, it gets no checks and no self-checking commands, so it asks', SLOW, async () => {
   const two = { ...WS, projects: [...WS.projects, { id: 'stolenmule', remotes: ['github.com/example/stolen-mule'], checks: ['npm run lint'], selfChecking: ['npm run ship'] }] };
   const origin = R.bareOrigin({ 'workspace.json': two });
