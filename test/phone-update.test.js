@@ -284,6 +284,37 @@ test('in a page: a message that could not go keeps its words for after the reloa
   assert.equal(JSON.parse(k.store.get(update.KEYS.kept)).say, 'Ship the tax fix', 'not sent, so its words are kept');
 });
 
+test('in a page: words that were not sent and cannot all be kept hold the reload: two failed messages, or one from a sheet (PT decision 4)', async () => {
+  const k = workerKit();
+  const b = await onlineWith(k);
+  for (const words of ['Ship the tax fix', 'And the summary']) {
+    submit(b, 'say', typeInComposer(b, words));
+    await b.flush();
+    b.pending('/api/phone/say')[0].answer(503, { error: 'Covort cannot be reached right now.' });
+    await b.flush();
+  }
+  k.change();
+  await b.flush();
+  assert.equal(k.reloads(), 0, 'one box cannot keep two messages, so the page waits');
+  b.tap({ act: 'resend', pending: 'p1' });
+  await b.flush();
+  b.pending('/api/phone/say')[0].answer(200, { ok: true, id: 3, queued: false });
+  await b.flush();
+  assert.equal(k.reloads(), 1, 'one left, kept in the empty box: the page reloads');
+  assert.equal(JSON.parse(k.store.get(update.KEYS.kept)).say, 'And the summary');
+  const sheet = workerKit();
+  const s = await onlineWith(sheet);
+  s.tap({ act: 'orb', orb: '0' });
+  await s.flush();
+  s.tell('o1', 'Use the second column');
+  await s.flush();
+  s.pending('/api/phone/say')[0].answer(503, { error: 'Covort cannot be reached right now.' });
+  await s.flush();
+  sheet.change();
+  await s.flush();
+  assert.equal(sheet.reloads(), 0, 'a sheet\'s words have no box kept for them, so the page waits');
+});
+
 test('in a page: a pairing code, a Yes and an Approve on their way each hold the reload until their answer is read', async () => {
   const k = workerKit();
   const b = bootPage({ win: k.win });

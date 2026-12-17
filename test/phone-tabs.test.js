@@ -178,7 +178,7 @@ test('in a page: a message from the main orb\'s sheet before Claude Code started
   await flushAll(b);
   b.fetches.filter(c => c.url === '/api/phone/say' && !c.settled)[0].answer(200, { ok: true, id: 4, queued: false });
   await flushAll(b);
-  assert.equal(b.p.ui.tell.said, 'Sent to the main orb.');
+  assert.equal(b.p.ui.tell.said, '', 'taken at once: its line in Plain shows it, so no word under the box says so (PT decision 4)');
   b.tell('main', 'One more.');
   await flushAll(b);
   b.fetches.filter(c => c.url === '/api/phone/say' && !c.settled)[0].answer(200, { ok: true, id: 5, queued: true, refused: 'The start check found a problem, so no orb starts.' });

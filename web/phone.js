@@ -3,8 +3,10 @@
 // part of the page, every word escaped. Needs you, the asks waiting for Approve first, is drawn by web/phone-needs.js
 // and the orbs row's water drops by web/phone-drops.js. The main orb leads with its Plain and Terminal tabs right on the
 // home (web/phone-main.js), its box at the foot of the page; tapping its name opens it full screen. Your own orb's sheet
-// and the main orb's have the same tabs (web/phone-sheet.js; web/phone-term.js is the live, read-only terminal) and a
-// box that texts it. Nothing says an orb is working: its drop jiggles at the foot of its Plain. A plug-in
+// and the main orb's have the same tabs (web/phone-sheet.js; web/phone-term.js is the live terminal) and a box that
+// texts it: what is sent shows in that orb's Plain at once and goes to the computer in order; a slash command runs
+// there and its Terminal shows (PT decisions 4 and 5). Nothing says an orb is working: its drop jiggles at the foot of
+// its Plain. A plug-in
 // (window.AidinalPhoneRemote, web/phone-nav.js) may add to the head, the orbs row and an orb's sheet, draw its own
 // sheets, and take taps, forms, changes and inputs whose data-act starts rm-; without one the page is as it was. boot()
 // runs only in a page: it registers the service worker and reloads for a new shell when no words would be lost
@@ -166,6 +168,9 @@
   const STREAM_RETRY_MS = 1000;   // after the event stream breaks, the page looks again this soon
   const STREAM_CLOSED = 2;        // EventSource.CLOSED: the browser gave up on the stream and will not try again
   const ASK_WAKE_MS = 700;       // a new ask's Approve wakes this long after it first shows, as the computer's window does
+  // On the document after a slash command sent from Plain went in and its orb's Terminal tab shows, with {orb}: the
+  // terminal code may listen for it (web/phone-term.js is the phone terminal's own).
+  const SLASH_EVENT = 'aidinal-phone-slash';
 
   function seenStore(win, mode, fn) {
     return new Promise(resolve => {
@@ -212,8 +217,8 @@
       win, doc, app, el, reduced, shown: {}, deferred: false, failures: 0, lastOkAt: 0, looks: 0, shownLook: 0, events: null, streamFails: 0, broke: 0,
       timer: 0, ticker: 0, opener: '', seenAsks: new Set(), keptSay: kept ? kept.say : '',
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
-        say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab },
-      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0,
+        say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab, pending: [] },
+      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0, pendingSeq: 0, chain: Promise.resolve(),
     };
     p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, feed.key === sheetPage.MAIN ? { feed, mainFeed: feed } : { feed }),
       onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS, headers: phoneView.PAGE_HEADERS });
@@ -268,10 +273,13 @@
   }
 
   // What a reload for a new shell would lose: a message, a code or a tap still on its way (its answer would never be
-  // read, and the main orb's words, kept for after the reload, would go twice), a box being typed in, or an open
-  // reply's or a sheet's box holding words (the plug-in marks its own with data-keep).
+  // read, and the main orb's words, kept for after the reload, would go twice), a message that was not sent and cannot
+  // be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in marks its own with
+  // data-keep). One message from the home's box that was not sent is kept in that box when it is empty (keptOf).
   function heldWords(p) {
-    if (p.posting > 0) return true;
+    const unsent = list(p.ui.pending).filter(l => l.state === 'failed');
+    const kept = unsent.length === 1 && unsent[0].box === 'say' && !draftIn(p, BOXES.composer).trim();
+    if (p.posting > 0 || (unsent.length > 0 && !kept)) return true;
     const at = p.doc.activeElement;
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
@@ -289,11 +297,15 @@
     }
   }
 
-  // What comes back after that reload: the main orb's box, reply drafts and the open sheet.
-  const keptOf = p => ({ say: draftIn(p, BOXES.composer), drafts: p.ui.drafts, sheet: p.ui.sheet });
+  // What comes back after that reload: the main orb's box (or, when it is empty, the words of the one message from it
+  // that was not sent, which heldWords lets the reload keep), reply drafts and the open sheet.
+  const unsentSay = p => list(p.ui.pending).filter(l => l.state === 'failed' && l.box === 'say').map(l => l.text).pop() || '';
+  const keptOf = p => ({ say: draftIn(p, BOXES.composer) || unsentSay(p), drafts: p.ui.drafts, sheet: p.ui.sheet });
 
+  // A line on its way is let go once its real "you" item shows in its orb's Plain (web/phone-sheet.js settlePending).
   function setUi(p, patch) {
-    p.ui = { ...p.ui, ...patch };
+    const next = { ...p.ui, ...patch };
+    p.ui = list(next.pending).length ? { ...next, pending: sheetPage.settlePending(next.state, next, Date.now()) } : next;
     paint(p);
   }
 
@@ -370,7 +382,6 @@
   // orb's is in the composer part, an orb's in its sheet.
   const BOXES = Object.freeze({ composer: ['composer', '#say-text'], sheet: ['sheet', '#tell-text'] });
   const boxOf = (p, [part, sel]) => (p.el[part] ? p.el[part].querySelector(sel) : null);
-  const sayBox = p => boxOf(p, BOXES.composer);
   const draftIn = (p, box) => { const input = boxOf(p, box); return input ? input.value : ''; };
   function restoreDraft(p, box, text) {
     const input = boxOf(p, box);
@@ -459,39 +470,78 @@
 
   // ---------- what the person does ----------
 
-  async function say(p, input) {
+  // A message shows the instant it is sent (PT decision 4): its line goes in its orb's Plain at once, marked while it is
+  // on its way, with the drop under it, and the box clears. The home's box texts the main orb (say), a sheet's box its
+  // orb (tell). A shell command (!) is refused here with the computer's own sentence, its words left in the box.
+  const say = (p, input) => send(p, sheetPage.MAIN, 'say', input);
+  const tell = (p, orb, input) => send(p, str(orb), 'tell', input);
+
+  // The line under a box: the computer's reason a message did not go, or what a message that went says.
+  const toldPatch = (line, patch) => (line.box === 'say' ? { say: { error: '', busy: false, said: '', ...patch } }
+    : { tell: { orb: line.key, busy: false, error: '', said: '', ...patch } });
+
+  function send(p, key, box, input) {
     const text = input.value.trim();
-    if (!text) return;
-    setUi(p, { say: { error: '', busy: true, said: '' } });
-    const got = await post(p.win, '/api/phone/say', { text });
-    if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
-    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
-    // The box Send was tapped in was written over while the message went; the one on the page now holds its words.
-    const box = ok ? sayBox(p) : null;
-    if (box) box.value = '';
-    // A message kept because the main orb's Claude Code did not start says why; one waiting for it, the home says.
-    const said = ok && str(got.json.refused) ? `${got.json.refused} ${SHEET.keptMain}` : '';
-    setUi(p, { say: { error: ok ? '' : errorOf(got, WORDS.notSent), busy: false, said } });
-    if (ok) load(p);
+    if (!text) return Promise.resolve();
+    if (sheetPage.commandOf(text) === 'shell') { setUi(p, toldPatch({ key, box }, { error: SHEET.shell })); return Promise.resolve(); }
+    p.pendingSeq += 1;
+    const line = sheetPage.pendingLine({ id: `p${p.pendingSeq}`, key, text, box, seen: sheetPage.youIdsOf(p.ui.state, p.ui, key) });
+    [input, boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet)].forEach(el => { if (el) el.value = ''; });
+    setUi(p, { pending: sheetPage.addPending(p.ui.pending, line), ...toldPatch(line, {}) });
+    return inTurn(p, () => deliver(p, line));
   }
 
-  // What a sent message says: the main orb takes it at once unless its Claude Code has not started; an orb once it is ready.
-  const toldOf = (orb, queued) => (orb === sheetPage.MAIN ? (queued ? SHEET.queued : SHEET.toldMain) : queued ? SHEET.toldLater : SHEET.told);
+  // A failed line tapped: the same words go again, from the same box, to the same orb.
+  function resend(p, id) {
+    const line = list(p.ui.pending).find(l => l.id === id && l.state === 'failed');
+    if (!line) return;
+    setUi(p, { pending: sheetPage.markPending(p.ui.pending, id, 'sending') });
+    sending(p, () => inTurn(p, () => deliver(p, line)));
+  }
 
-  // A message from an orb's sheet, or the main orb's, typed into it as its next prompt.
-  async function tell(p, orb, input) {
-    const text = input.value.trim();
-    if (!text) return;
-    setUi(p, { tell: { orb, busy: true, error: '', said: '' } });
-    const got = await post(p.win, '/api/phone/say', { text, to: orb });
-    if (got.status === 401) { settle(p, phoneView.decide({ httpStatus: 401 }), null); return; }
+  // Messages go to the computer one at a time, in the order they were sent, so two quick ones never cross.
+  function inTurn(p, run) {
+    const turn = p.chain.then(run);
+    p.chain = turn.catch(() => {});
+    return turn;
+  }
+
+  // What a sent message says: a message kept because the main orb's Claude Code did not start says why, and one that
+  // waits for its orb to be ready says so. A message that went says nothing: its line in Plain shows it.
+  function saidOf(line, json) {
+    const refused = line.key === sheetPage.MAIN ? str(json.refused) : '';
+    if (refused) return `${refused} ${SHEET.keptMain}`;
+    if (line.box === 'say' || json.queued !== true) return '';
+    return line.key === sheetPage.MAIN ? SHEET.queued : SHEET.toldLater;
+  }
+
+  // One line to the computer. Taken: its mark goes, or for a slash command its line goes and its orb's Terminal shows.
+  // Not taken: the line stays with its words and Not sent, and the computer's reason, when it gave one, is said.
+  async function deliver(p, line) {
+    const got = await post(p.win, '/api/phone/say', line.box === 'say' ? { text: line.text } : { text: line.text, to: line.key });
     const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
-    const box = ok ? boxOf(p, BOXES.sheet) : null;
-    if (box) box.value = '';
-    const refused = ok && orb === sheetPage.MAIN ? str(got.json.refused) : '';
-    const said = refused ? `${refused} ${SHEET.keptMain}` : ok ? toldOf(orb, got.json.queued === true) : '';
-    setUi(p, { tell: { orb, busy: false, error: ok ? '' : errorOf(got, WORDS.notSent), said } });
-    if (ok) load(p);
+    if (!ok) {
+      const error = isObj(got.json) && str(got.json.error) ? got.json.error : '';
+      setUi(p, { pending: sheetPage.markPending(p.ui.pending, line.id, 'failed'), ...toldPatch(line, { error }) });
+      if (got.status === 401) settle(p, phoneView.decide({ httpStatus: 401 }), null);
+      return;
+    }
+    const pending = line.slash ? sheetPage.dropPending(p.ui.pending, line.id) : sheetPage.markPending(p.ui.pending, line.id, 'sent', Date.now());
+    setUi(p, { pending, ...toldPatch(line, { said: saidOf(line, got.json) }) });
+    if (line.slash) toTerminal(p, line.key);
+    load(p);
+    p.feeds.refresh();
+  }
+
+  // A slash command's picker or panel answers in the terminal, so the orb's Terminal tab shows, when that orb still
+  // shows. The terminal code hears it as SLASH_EVENT on the document, with the orb, and the plug-in as 'slash'.
+  function toTerminal(p, key) {
+    const view = shownView(p);
+    if (!view || view.key !== key) return;
+    setTab(p, 'term', p.ui.sheet ? 'sheet' : 'home', false);
+    emit(p, 'slash', { orb: key });
+    if (typeof p.doc.dispatchEvent !== 'function' || typeof p.win.CustomEvent !== 'function') return;
+    try { p.doc.dispatchEvent(new p.win.CustomEvent(SLASH_EVENT, { detail: { orb: key } })); } catch { /* the tab switched all the same */ }
   }
 
   const errorOf = (got, fallback) => (isObj(got.json) && str(got.json.error) ? got.json.error : got.status ? WORDS.error : fallback);
@@ -530,12 +580,13 @@
   }
 
   // Plain or Terminal, on a sheet or the home's main orb: one choice, kept, that the home and the next sheet open on.
-  // The tab chosen takes the focus, as a tab list's does.
-  function setTab(p, tab, scope = 'sheet') {
+  // The tab chosen takes the focus, as a tab list's does, unless the page switched it by itself (focus false).
+  function setTab(p, tab, scope = 'sheet', focus = true) {
     if (scope === 'sheet' && !isObj(p.ui.sheet)) return;
     p.tab = tab === 'term' ? 'term' : 'plain';
     try { p.win.localStorage.setItem(TAB_KEY, p.tab); } catch { /* the tab is only not kept */ }
     setUi(p, { tab: p.tab, ...(isObj(p.ui.sheet) ? { sheet: { ...p.ui.sheet, tab: p.tab } } : {}) });
+    if (!focus) return;
     const part = scope === 'sheet' ? p.el.sheet : p.el.chat;
     const chosen = part.querySelector(`#${scope}-tab-${p.tab}`);
     if (chosen) chosen.focus();
@@ -564,6 +615,7 @@
     if (ownsIt(t)) { call('onClick', p.page, t, e); return; }
     const { act: what, id, button } = t.dataset;
     if (what === 'retry') { setUi(p, { mode: p.ui.state ? p.ui.mode : 'loading' }); load(p); return; }
+    if (what === 'resend') { resend(p, str(t.dataset.pending)); return; }
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
     if (what === 'send') { sending(p, () => needsPage.press(p.page, id, button)); return; }
@@ -636,5 +688,5 @@
     p.win.addEventListener('resize', () => { if (!remote()) return; markLayout(p); emit(p, 'resize'); });
   }
 
-  return Object.freeze({ render, boot, esc, dropColor, WORDS, MODES, PARTS });
+  return Object.freeze({ render, boot, esc, dropColor, WORDS, MODES, PARTS, SLASH_EVENT });
 }));

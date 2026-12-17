@@ -334,6 +334,13 @@
     '.fd-link:hover{border-color:#b9f4cf;color:#eef2ed;background:rgba(255,255,255,.06)}',
     '.fd-link:focus-visible{outline:2px solid #c2efd0;outline-offset:2px}',
     '.fd-earlier{margin:0 0 12px;padding-bottom:12px;border-bottom:1px solid #22302a}',
+    // A message on its way from the phone (web/phone-sheet.js): dimmed until the computer takes it; one that failed keeps
+    // its words, and Try again under them is a full-size tap target.
+    '.fd-pending.is-sending{opacity:.6}',
+    '.fd-pending.is-failed{margin:14px 0 4px}.fd-pending.is-failed:first-child{margin-top:0}.fd-pending.is-failed .fd-you{margin:0}',
+    '.fd-retry{display:flex;align-items:center;gap:7px;min-height:44px;margin:-6px 0 -10px;padding:0;border:0;background:none;color:#ffc79a;font:inherit;font-size:calc(12px * var(--k, 1));text-align:left;cursor:pointer}',
+    '.fd-retry::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#ff8a1f}',
+    '.fd-retry:hover{color:#ffe0c4}.fd-retry:focus-visible{outline:2px solid #c2efd0;outline-offset:2px;border-radius:4px}',
     '.fd-head{margin:0 0 4px !important;color:#8fa59a;font-size:calc(11px * var(--k, 1))}',
   ].join('');
 
