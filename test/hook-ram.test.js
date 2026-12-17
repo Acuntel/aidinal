@@ -125,6 +125,23 @@ test('a heavy Bash or PowerShell command is a build, read through separators, en
   assert.deepEqual(wrong, []);
 });
 
+test('a heavy command behind a wrapper or inside quotes is a build, while a quoted message or a printed line stays light', () => {
+  const s = ram.settingsOf({}, 32768);
+  const heavy = ['rw "npm test"', "~/bin/rw 'npm run build'", 'RW_DIR=~/x rw "npm ci"', 'wsl.exe -d Ubuntu -- npm run build', 'cmd /c npm test',
+    'bash -lc "npx playwright test"', 'ssh box "cd app && npm test"', 'runner --quiet "node --test"', 'bash -c "node --test"',
+    `bash -lc "rw 'npm test'"`];
+  const light = ['git commit -m "fix npm test"', 'git commit -am "npm test is green now"', 'git commit --message="npm run build passes"',
+    'echo npm test', 'echo "npm test"', "printf 'npm run build\\n'", 'Write-Host "npm test"', 'gh pr create --title "npm test" --body "npm ci"',
+    'git log --grep "npm test"', 'rg "npm run build" docs'];
+  const wrong = [
+    ...heavy.filter(c => ram.classify(shell(c), {}, s) !== 'build').map(c => `heavy: ${c}`),
+    ...light.filter(c => ram.classify(shell(c), {}, s) !== 'light').map(c => `light: ${c}`),
+  ];
+  assert.deepEqual(wrong, []);
+  const env = { AIDINAL_CHECKS: JSON.stringify(['npm run land']) };
+  assert.equal(ram.classify(shell('rw "npm run land"'), env, s), 'build', "a workspace's listed check inside quotes is a build too");
+});
+
 test("a workspace's listed check is a build, alone or inside a longer line; memory.heavy replaces the default list", () => {
   const s = ram.settingsOf({}, 32768);
   const env = { AIDINAL_CHECKS: JSON.stringify(['npm run land', 'make all']) };
