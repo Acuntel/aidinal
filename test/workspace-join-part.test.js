@@ -115,9 +115,9 @@ test('a pending invitation and a reachable repo with no invitation each make one
   const lines = joinLines(s);
   assert.deepEqual(lines.map(l => [l.text, l.buttons, l.data.repo]), [
     [INVITED, ['join', 'dismiss'], REPO],
-    ['GitHub user lee-dev invited you to Field Ops in other-org.', ['join', 'dismiss'], 'other-org/field-covort'],
+    ['Lee invited you to Field Ops in other-org.', ['join', 'dismiss'], 'other-org/field-covort'],
   ]);
-  assert.match(lines[0].detail, /^Join connects this computer to example-org\/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos\./);
+  assert.match(lines[0].detail, /^Join connects this computer to example-org\/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos in example-org\. Press it only if you know who invited you/);
   assert.deepEqual(hubChat.lineView(lines[0]).buttons, [{ id: 'join', label: 'Join', words: false }, { id: 'dismiss', label: 'Dismiss', words: false }]);
   assert.ok(!routes(s).includes(WS_ROUTE), 'a repo still behind an invitation is not read');
   assert.ok(!routes(s).some(r2 => /ops-covort|open-covort/.test(r2)), 'a connected or public repo is never read');
@@ -148,10 +148,11 @@ test('Join accepts, sets the config, connects, accepts the code repo\'s invitati
   assert.equal(s.box.ws.members.length, 2, 'the member is added once');
 });
 
-test('a repo an org owner reaches with no invitation joins too, named by who invited that login', async () => {
+test('a repo an org owner reaches with no invitation joins too, named by who invited that login, by name only', async () => {
   const s = setup({ gh: github({ [INVITES_ROUTE]: { status: 200, body: [] }, [REPOS_ROUTE]: { status: 200, body: [{ full_name: REPO, private: true }] } }) });
   await s.handle.look();
-  assert.deepEqual(joinLines(s).map(l => l.text), [INVITED]);
+  assert.deepEqual(joinLines(s).map(l => l.text), ['Sam invited you to Restomo in example-org.']);
+  assert.match(joinLines(s)[0].detail, /This computer's own Restomo workspace connects to it, with any context files waiting in it\./, 'it says what of this computer goes along');
   press(s, joinLines(s)[0]);
   await s.handle.joined();
   assert.ok(!routes(s).some(x => x.startsWith('PATCH ')), 'no invitation, nothing to accept');
@@ -349,4 +350,58 @@ test('a paired device sees the Join line without Join, and its press of Join is 
   assert.equal((await post({ button: 'dismiss' })).status, 200);
   await handle.look();
   assert.deepEqual(ctx.needs.list(), [], 'dismissed from the phone, it stays hidden');
+});
+
+test('a look that waited on GitHub while Join or Dismiss was pressed never brings that line back, and Join never runs twice', async () => {
+  const field = { v: 1, id: 'field', name: 'Field Ops', members: [{ id: 'lee', name: 'Lee', color: '#c2efd0' }] };
+  const gh = github({ [REPOS_ROUTE]: { status: 200, body: [{ full_name: 'other-org/field-covort', private: true }] }, 'GET repos/other-org/field-covort/contents/workspace.json?ref=main': raw(field) });
+  const s = setup({ gh });
+  await s.handle.look();
+  assert.equal(joinLines(s).length, 2);
+  let open;
+  s.box.connectGate = new Promise(resolve => { open = resolve; });
+  const pending = s.handle.look();
+  const [restomo, fieldLine] = joinLines(s);
+  assert.equal(press(s, restomo).ok, true);
+  assert.equal(press(s, fieldLine, 'dismiss').ok, true);
+  await pending;
+  assert.equal(joinLines(s).length, 0, 'neither came back');
+  s.store.add({ ...restomo, id: undefined });
+  const again = press(s, joinLines(s)[0]);
+  assert.deepEqual([again.ok, again.did], [true, 'joining'], 'a line that slipped back answers, and starts nothing');
+  open();
+  await s.handle.joined();
+  assert.equal(routes(s).filter(x => x === 'PATCH user/repository_invitations/7').length, 1);
+  assert.deepEqual(s.box.connected, ['restomo']);
+});
+
+test('Join acts only on a line this part made since it started; a line GitHub could not be asked about stays', async () => {
+  const stale = { kind: 'notice', text: INVITED, buttons: ['join', 'dismiss'], dedupe: `join|${REPO}`, data: { repo: REPO } };
+  const code = { kind: 'notice', text: 'Join this.', buttons: ['join', 'dismiss'], dedupe: 'join|example-org/restomo', data: { repo: 'example-org/restomo' } };
+  const s = setup({ lines: [stale, code] });
+  for (const line of s.ctx.needs.list()) {
+    const r = press(s, line);
+    assert.deepEqual([r.ok, r.why], [false, 'Covort is still checking this invitation with GitHub. Press Join again in a minute.']);
+  }
+  assert.equal(s.ctx.needs.list().length, 2, 'the lines stay');
+  assert.deepEqual(routes(s), [], 'nothing was asked of GitHub');
+
+  const slow = setup({ lines: [{ ...stale, text: 'Lee invited you to Field Ops in other-org.', dedupe: 'join|other-org/field-covort', data: { repo: 'other-org/field-covort' } }],
+    gh: github({ [INVITES_ROUTE]: { status: 200, body: [] }, [REPOS_ROUTE]: { status: 200, body: [{ full_name: 'other-org/field-covort', private: true }] },
+      'GET repos/other-org/field-covort/contents/workspace.json?ref=main': { code: -1, timedOut: true } }) });
+  const r = await slow.handle.look();
+  assert.deepEqual([r.ok, joinLines(slow).length], [true, 1], 'a read GitHub did not answer keeps the line as it was');
+});
+
+test('a listed code repo of another owner is never accepted by Join; the joined notice says it waits on GitHub', async () => {
+  const ws = wsOf({ projects: [...wsOf().projects, { id: 'tool', remotes: ['github.com/evil-org/tool'], checks: [], selfChecking: [] }] });
+  const gh = github({
+    [WS_ROUTE]: raw(ws),
+    [INVITES_ROUTE]: { status: 200, body: [{ id: 7, repository: { full_name: REPO }, inviter: { login: 'sam-dev' } }, { id: 10, repository: { full_name: 'evil-org/tool' }, inviter: { login: 'x-dev' } }] },
+  });
+  const s = setup({ gh });
+  const done = await joinAndRead(s);
+  assert.equal(done.text, JOINED);
+  assert.equal(done.detail, 'The invitation to evil-org/tool waits on GitHub, as that repo is outside example-org. Accept it there only if you expected it.');
+  assert.deepEqual(routes(s).filter(x => x.startsWith('PATCH ')), ['PATCH user/repository_invitations/7']);
 });

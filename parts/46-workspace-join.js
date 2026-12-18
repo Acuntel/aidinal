@@ -20,6 +20,7 @@ const WS_FILE = 'workspace.json';
 const STOPS = Object.freeze(['noGh', 'signedOut', 'scope', 'sso', 'timeout', 'refused', 'shape', 'failed']);
 // The look stays silent and takes its lines away while gh cannot be used at all.
 const SILENT = Object.freeze(['noGh', 'signedOut', 'scope']);
+const SAY_QUIT = 'Covort is quitting.';
 
 const str = v => (typeof v === 'string' ? v : '');
 const isObj = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -67,15 +68,15 @@ function removeOne(state, dedupe) {
 // ---------- the look ----------
 
 // workspace.json of a repo Covort can read, read once per repo while Covort runs; none (or one Covort cannot read) is
-// tried again at the next look.
+// tried again at the next look. failed: GitHub did not answer, so a line already shown for it stays as it is.
 async function wsFor(state, gh, cand) {
   const key = lower(cand.repo);
-  if (state.wsCache.has(key)) return state.wsCache.get(key);
+  if (state.wsCache.has(key)) return { ws: state.wsCache.get(key), failed: false };
   const r = github.parseRepo(cand.repo);
   const file = await github.readFile(gh, r.owner, r.name, WS_FILE, { button: BUTTON });
   const ws = file.ok && file.exists ? checked(file.text) : null;
   if (ws) state.wsCache.set(key, ws);
-  return ws;
+  return { ws, failed: !file.ok };
 }
 
 function checked(text) {
@@ -87,6 +88,9 @@ function checked(text) {
   }
 }
 
+// The repos no line may show for now: dismissed since Covort started, or joining.
+const held = state => [...state.dismissed, ...state.joining];
+
 async function lookOnce(state) {
   const gh = ghOf(state);
   const who = await github.me(gh, { button: BUTTON });
@@ -97,24 +101,29 @@ async function lookOnce(state) {
   const invited = await github.myInvitations(gh);
   const reached = invited.ok ? await github.myRepos(gh, { suffix: github.REPO_SUFFIX }) : invited;
   if (!reached.ok) return { ok: false, why: reached.why };
-  const skip = [...state.dismissed, ...state.joining];
-  const cands = guide.candidates({ invitations: invited.invitations, repos: reached.repos.filter(r => r.private), connected: join.remotesOf(cfg(state)), dismissed: skip });
+  const cands = guide.candidates({ invitations: invited.invitations, repos: reached.repos.filter(r => r.private), connected: join.remotesOf(cfg(state)), dismissed: held(state) });
   const me = { id: str(personOf(state).id), login: who.login };
   const shown = [];
+  const kept = new Set();
   for (const cand of cands) {
-    const ws = cand.invitation ? null : await wsFor(state, gh, cand);
-    if (!cand.invitation && !ws) continue;
+    const read = cand.invitation ? { ws: null, failed: false } : await wsFor(state, gh, cand);
+    if (read.failed) kept.add(cand.dedupe);
+    if (!cand.invitation && !read.ws) continue;
     state.cands.set(lower(cand.repo), cand);
-    shown.push(join.lineFor(cand, { ws, me }));
+    shown.push(join.lineFor(cand, { ws: read.ws, me, config: cfg(state) }));
   }
-  if (state.stopped) return { ok: false, why: 'Covort is quitting.' };
-  for (const line of shown) addLine(state, line);
-  removeLines(state, new Set(shown.map(l => l.dedupe)));
-  return { ok: true, lines: shown.length };
+  if (state.stopped) return { ok: false, why: SAY_QUIT };
+  // A line pressed or dismissed while this look waited on GitHub stays away.
+  const now = new Set(held(state));
+  const fresh = shown.filter(l => !now.has(lower(l.data.repo)));
+  for (const line of fresh) addLine(state, line);
+  removeLines(state, new Set([...fresh.map(l => l.dedupe), ...kept]));
+  return { ok: true, lines: fresh.length };
 }
 
 // One look at a time: a look asked for while one runs runs once more after it. The next look is 10 minutes after.
 function look(state) {
+  if (state.stopped) return Promise.resolve({ ok: false, why: SAY_QUIT });
   if (state.looking) {
     state.again = true;
     return state.looking;
@@ -148,7 +157,9 @@ async function reach(state, gh, cand) {
   if (!who.ok) return fail(who.why);
   const pending = await github.myInvitations(gh, { button: BUTTON });
   if (!pending.ok) return fail(pending.why);
-  const { owner, name } = github.parseRepo(cand.repo);
+  const named = github.parseRepo(cand.repo);
+  if (!named || !lower(named.name).endsWith(github.REPO_SUFFIX)) return fail(join.SAY.notRepo);
+  const { owner, name } = named;
   const own = pending.invitations.find(i => lower(i.repo) === lower(cand.repo));
   const inviter = own ? own.inviter : isObj(cand.invitation) ? cand.invitation.inviter : null;
   if (own) {
@@ -165,7 +176,8 @@ async function reach(state, gh, cand) {
   const by = join.whoWords(inviter || join.whoInvited(cand, ws, { id: str(personOf(state).id), login: who.login }));
   if (!file.exists) return fail(join.SAY.noWorkspace(cand.repo, by));
   if (!ws) return fail(join.SAY.unreadable(cand.repo));
-  return { ok: true, ws, login: who.login, pending: pending.invitations };
+  state.wsCache.set(lower(cand.repo), ws);
+  return { ok: true, ws, login: who.login, pending: pending.invitations, repo: `${owner}/${name}` };
 }
 
 // The workspace set in this computer's config and connected; the config put back when Connect does not finish.
@@ -204,8 +216,9 @@ function putBack(state, id, before, repo) {
 
 // After Connect: the code repos' invitations, and you in workspace.json's members. Each one that fails is a sentence.
 async function finish(state, gh, reached) {
-  const notes = [];
-  for (const inv of join.codeInvitations(reached.pending, reached.ws)) {
+  const owner = reached.repo.split('/')[0];
+  const notes = join.outsideInvitations(reached.pending, reached.ws, owner).map(i => join.SAY.outside(i.repo, owner));
+  for (const inv of join.codeInvitations(reached.pending, reached.ws, owner)) {
     const r = await github.acceptInvitation(gh, inv.id, { button: BUTTON });
     if (!r.ok) notes.push(join.SAY.codeInvite(inv.repo, str(r.said) || why(r.why)));
   }
@@ -262,20 +275,22 @@ function enqueue(state, fn) {
   return run;
 }
 
-// Join and Dismiss on a Join line act here; every other press goes on as it was.
+// Join and Dismiss on a Join line act here; every other press goes on as it was. Join acts only on a line this part's
+// own look made since Covort started, for a Covort repo, and never twice for one repo: any other line shaped like one
+// (left from before a start, or added by something else) waits for the next look and joins nothing.
 function act(state, id, button, words) {
   const line = list(state.base.list()).find(l => isObj(l) && l.id === id);
   if (!isJoinLine(line) || (button !== 'join' && button !== 'dismiss')) return state.base.act(id, button, words);
+  const key = lower(line.data.repo);
+  const cand = state.cands.get(key);
+  if (button === 'join' && !cand) return { ok: false, why: join.SAY.checking };
   const r = state.base.act(id, button, words);
   if (!isObj(r) || !r.ok) return r;
-  const r0 = github.parseRepo(line.data.repo);
-  const repo = `${r0.owner}/${r0.name}`;
-  const key = lower(repo);
   if (button === 'dismiss') {
     state.dismissed.add(key);
     return r;
   }
-  const cand = state.cands.get(key) || { repo, owner: r0.owner, name: guide.nameFromRepo(r0.name), invitation: null };
+  if (state.joining.has(key)) return { ...r, did: 'joining' };
   state.joining.add(key);
   state.last = enqueue(state, () => runJoin(state, cand));
   return { ...r, did: 'joining' };

@@ -43,26 +43,33 @@ test('a pending invitation makes a line naming the inviter by GitHub login and t
   const line = valid(J.lineFor(candidate({ id: 7, inviter: { login: 'sam-dev', name: 'Sam' } }), { me: { id: 'pat', login: LOGIN } }));
   assert.equal(line.kind, 'notice');
   assert.equal(line.text, 'GitHub user sam-dev invited you to Restomo in example-org.');
-  assert.equal(line.detail, 'Join connects this computer to example-org/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos. Press it only if you know who invited you and expected a workspace in example-org.');
+  assert.equal(line.detail, 'Join connects this computer to example-org/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos in example-org. Press it only if you know who invited you and expected a workspace in example-org.');
   assert.deepEqual(line.buttons, ['join', 'dismiss']);
   assert.equal(line.dedupe, 'join|example-org/restomo-covort');
   assert.deepEqual(line.data, { repo: REPO });
 });
 
-test('a repo reached with no invitation names the member who invited this login, else the first member', () => {
+test('a repo reached with no invitation names the member who invited this login by name only, else the first member', () => {
   const me = { id: 'pat', login: LOGIN };
-  assert.equal(J.lineFor(candidate(), { ws: wsOf(), me }).text, 'GitHub user sam-dev invited you to Restomo in example-org.');
+  assert.equal(J.lineFor(candidate(), { ws: wsOf(), me }).text, 'Sam invited you to Restomo in example-org.', 'workspace.json is the team\'s to write, so a login there is never shown as GitHub\'s');
   const two = wsOf({ members: [{ id: 'sam', name: 'Sam', color: '#8ccbff', github: 'sam-dev' }, { id: 'lee', name: 'Lee', color: '#c2efd0' }], invites: [{ github: 'PAT-DEV', by: 'lee', at: 2, granted: [] }] });
   assert.equal(J.lineFor(candidate(), { ws: two, me }).text, 'Lee invited you to Restomo in example-org.', 'a member with no login is named by name, the login matched case aside');
   const none = wsOf({ invites: [] });
-  assert.equal(J.lineFor(candidate(), { ws: none, me }).text, 'GitHub user sam-dev invited you to Restomo in example-org.');
+  assert.equal(J.lineFor(candidate(), { ws: none, me }).text, 'Sam invited you to Restomo in example-org.');
   const named = wsOf({ name: 'Lincoln Park Field' });
-  assert.equal(J.lineFor(candidate(), { ws: named, me }).text, 'GitHub user sam-dev invited you to Lincoln Park Field in example-org.', 'the workspace\'s own name once read');
+  assert.equal(J.lineFor(candidate(), { ws: named, me }).text, 'Sam invited you to Lincoln Park Field in example-org.', 'the workspace\'s own name once read');
+  assert.equal(J.lineFor({ ...candidate(), repo: 'example-org/restomo' }, { ws: named, me }), null, 'only a Covort repo becomes a line');
+  const waiting = J.lineFor(candidate(), { ws: wsOf(), me, config: configOf([{ id: 'restomo', remote: '' }]) });
+  assert.match(waiting.detail, / in example-org\. This computer's own Restomo workspace connects to it, with any context files waiting in it\. Press it only/);
+  assert.doesNotMatch(J.lineFor(candidate(), { ws: wsOf(), me, config: configOf([{ id: 'field', remote: '' }]) }).detail, /This computer's own/);
 });
 
-test('your own workspace, reached from another computer, says to connect it here', () => {
-  const line = valid(J.lineFor(candidate(), { ws: wsOf({ invites: [] }), me: { id: 'sam', login: 'sam-dev' } }));
+test('your own workspace, reached from another computer, says to connect it here, only with your id and your login', () => {
+  const line = valid(J.lineFor(candidate(), { ws: wsOf({ invites: [] }), me: { id: 'sam', login: 'Sam-Dev' } }));
   assert.equal(line.text, 'Connect Restomo in example-org on this computer.');
+  assert.equal(J.lineFor(candidate(), { ws: wsOf({ invites: [] }), me: { id: 'sam', login: 'someone-else' } }).text, 'Sam invited you to Restomo in example-org.', 'your id alone is not enough');
+  const noLogin = wsOf({ members: [{ id: 'sam', name: 'Sam', color: '#8ccbff' }], invites: [] });
+  assert.equal(J.lineFor(candidate(), { ws: noLogin, me: { id: 'sam', login: 'sam-dev' } }).text, 'Sam invited you to Restomo in example-org.');
 });
 
 test('with nothing read yet the name comes from the repo, and hostile or long words still make a line the list takes', () => {
@@ -140,7 +147,7 @@ test('memberEdit adds you once with your login, fills a login you lacked, and re
   assert.throws(() => add(structuredClone(crowd)), /already has 20 members/);
 });
 
-test('codeInvitations keeps only the waiting invitations to code repos the workspace lists, case aside', () => {
+test('codeInvitations keeps only the waiting invitations to listed code repos of the Covort repo\'s owner, case aside', () => {
   const invitations = [
     { id: 1, repo: REPO, inviter: { login: 'sam-dev', name: '' } },
     { id: 2, repo: 'example-org/restomo', inviter: { login: 'sam-dev', name: '' } },
@@ -148,8 +155,14 @@ test('codeInvitations keeps only the waiting invitations to code repos the works
     { id: 4, repo: 'example-org/secret', inviter: { login: 'sam-dev', name: '' } },
     { id: 'x', repo: 'example-org/restomo', inviter: {} },
   ];
-  assert.deepEqual(J.codeInvitations(invitations, wsOf()).map(i => i.id), [2, 3]);
-  assert.deepEqual(J.codeInvitations(invitations, null), []);
+  assert.deepEqual(J.codeInvitations(invitations, wsOf(), 'Example-Org').map(i => i.id), [2, 3]);
+  assert.deepEqual(J.codeInvitations(invitations, null, 'example-org'), []);
+  const ws = wsOf({ projects: [...wsOf().projects, { id: 'tool', remotes: ['github.com/evil-org/tool'], checks: [], selfChecking: [] }] });
+  const more = [...invitations, { id: 5, repo: 'evil-org/tool', inviter: { login: 'x-dev', name: '' } }];
+  assert.deepEqual(J.codeInvitations(more, ws, 'example-org').map(i => i.id), [2, 3], 'a listed repo of another owner is never accepted unasked');
+  assert.deepEqual(J.outsideInvitations(more, ws, 'example-org').map(i => i.id), [5]);
+  assert.deepEqual(J.codeInvitations(more, ws, '').map(i => i.id), []);
+  assert.equal(J.SAY.outside('evil-org/tool', 'example-org'), 'The invitation to evil-org/tool waits on GitHub, as that repo is outside example-org. Accept it there only if you expected it.');
   assert.deepEqual(J.codeRepos(wsOf()), ['example-org/restomo', 'example-org/restomo-ios']);
 });
 
