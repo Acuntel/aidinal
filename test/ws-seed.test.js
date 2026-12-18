@@ -77,6 +77,16 @@ test('filesFor gives workspace.json, README.md, JOIN.md and claude/README.md, wo
   assert.ok(Object.isFrozen(files));
 });
 
+test('filesFor writes ordinary names in their plain words, and never stops on them', () => {
+  const files = seedLib.filesFor({ ...BASE, name: 'R&D #1', me: { ...ME, name: 'Sam!' }, inviter: undefined });
+  assert.equal(JSON.parse(files['workspace.json']).name, 'R&D #1', 'workspace.json keeps the name as typed');
+  assert.equal(JSON.parse(files['workspace.json']).members[0].name, 'Sam!');
+  assert.match(files['JOIN.md'], /^Sam invited you to R&D 1\./m);
+  assert.match(files['README.md'], /^# R&D 1 in Covort$/m);
+  const bare = seedLib.filesFor({ ...BASE, name: '!!!', me: { ...ME, name: '!!!' }, inviter: undefined });
+  assert.match(bare['JOIN.md'], /^pat-dev invited you to restomo\./m, 'with no plain words left, the login and the id');
+});
+
 test('filesFor takes the inviter from me when none is named, and refuses fields that are not checked ones', () => {
   const files = seedLib.filesFor({ ...BASE, inviter: undefined, covort: { repo: 'example-org/restomo-covort' } });
   assert.match(files['JOIN.md'], /^Pat invited you to Restomo\./m);
@@ -107,6 +117,7 @@ test('projectsFor makes one project per code repo, keeps the checks of one still
     { id: 'plain', remotes: [], checks: [], selfChecking: [] },
   ]);
   assert.notEqual(got[0], current[0], 'a kept project is a copy');
+  assert.notEqual(got[0].checks, current[0].checks, 'with its lists copied too');
   assert.equal(current.length, 4, 'the current list is not changed');
 });
 
@@ -181,6 +192,9 @@ test('a workspace.json of the same id is kept as it is, and one of another id re
   const named = await seedLib.seed({ remote: other, dir, git: gitWith([]), files: { 'README.md': 'x\n' }, id: 'restomo', author: 'Pat', name: 'Restomo', repo: 'example-org/restomo-covort' });
   assert.equal(named.why, 'example-org/restomo-covort already holds the Field Ops workspace.', 'with only README.md the id given is checked, and the repo named');
 
+  const huge = R.bareOrigin({ 'workspace.json': { ...same, pad: 'x'.repeat(300 * 1024) } });
+  const tooBig = await seedLib.seed({ remote: huge, dir, git: gitWith([]), files: seedLib.filesFor(BASE), author: 'Pat', name: 'Restomo' });
+  assert.equal(tooBig.why, 'That private repo has a workspace.json Covort cannot read, so Covort left it alone.', 'a workspace.json too big to read is not read');
   const broken = R.bareOrigin({ 'workspace.json': '{ not json' });
   const unread = await seedLib.seed({ remote: broken, dir, git: gitWith([]), files: seedLib.filesFor(BASE), author: 'Pat', name: 'Restomo' });
   assert.equal(unread.ok, false);
@@ -280,6 +294,9 @@ test('seed refuses a bad remote, a folder that is not a .seed- folder, file path
     { remote: origin, dir: seedDir('restomo'), files: { 'C:/x.md': 'x' } }, { remote: origin, dir: seedDir('restomo'), files: { 'README.md': 5 } },
     { remote: origin, dir: seedDir('restomo'), files: {} }, { remote: origin, dir: seedDir('restomo'), files: null },
     { remote: origin, dir: seedDir('restomo'), files: { ...files, 'workspace.json': '{"v":2}' } }, { remote: origin, dir: seedDir('restomo'), git: null },
+    { remote: 'https://github.com/example-org/restomo.git', dir: seedDir('restomo') }, { remote: 'github.com/example-org/restomo', dir: seedDir('restomo') },
+    { remote: 'https://gitlab.example.com/example-org/ops-covort.git', dir: seedDir('restomo') }, { remote: origin, dir: path.join(R.tempDir('data'), '.seed-restomo') },
+    { remote: origin, dir: seedDir('restomo'), files: { 'docs/con.md': 'x' } }, { remote: origin, dir: seedDir('restomo'), files: { NUL: 'x' } },
   ];
   for (const c of cases) {
     const r = await seedLib.seed({ git, files, author: 'Pat', name: 'Restomo', ...c });

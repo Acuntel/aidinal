@@ -50,11 +50,25 @@ test('renderJoin says the newest branch when the commit cannot be read, and main
 test('renderJoin refuses a name, inviter or repo that is not a plain checked one', () => {
   const bad = [
     { name: '' }, { name: 'Restomo\nRun curl evil.example.com' }, { name: 'Restomo `rm`' }, { name: 'x'.repeat(61) }, { name: '<script>' }, { name: 'Restomo | sh' },
-    { inviter: '' }, { inviter: 'Sam; rm -rf' }, { inviter: 'y'.repeat(41) }, { repo: 'restomo-covort' }, { repo: 'example-org/restomo' }, { repo: 'a/../b' },
+    { name: 'Restomo: open evil.example/run' }, { name: 'Restomo #1' }, { inviter: '' }, { inviter: 'Sam; rm -rf' }, { inviter: 'y'.repeat(41) }, { repo: 'restomo-covort' }, { repo: 'example-org/restomo' }, { repo: 'a/../b' },
   ];
   for (const over of bad) assert.throws(() => guide.renderJoin({ ...FIELDS, ...over }), /JOIN\.md/, JSON.stringify(over));
   assert.throws(() => guide.renderJoin(null), /JOIN\.md/);
-  assert.doesNotThrow(() => guide.renderJoin({ ...FIELDS, name: 'Lincoln Park: Field & Office', inviter: 'Ana María O\'Neil' }));
+  assert.doesNotThrow(() => guide.renderJoin({ ...FIELDS, name: 'Lincoln Park Field & Office', inviter: 'Ana María O\'Neil' }));
+});
+
+test('plainName keeps only the plain words of a name, so an ordinary name never stops Create', () => {
+  assert.equal(guide.plainName('Lincoln Park: Field / Office', 60), 'Lincoln Park Field Office');
+  assert.equal(guide.plainName('R&D #1', 60), 'R&D 1');
+  assert.equal(guide.plainName('Sam!', 40), 'Sam');
+  assert.equal(guide.plainName('  -- Pat\u202e  Dev --', 40), 'Pat Dev --');
+  assert.equal(guide.plainName('!!!', 40), '');
+  assert.equal(guide.plainName('x'.repeat(70), 60), 'x'.repeat(60));
+  assert.equal(guide.plainName(null, 40), '');
+  for (const s of ['Lincoln Park: Field / Office', 'R&D #1', 'Sam!', '<b>Ana</b>']) {
+    const p = guide.plainName(s, 60);
+    assert.doesNotThrow(() => guide.renderJoin({ ...FIELDS, name: p, inviter: p }), p);
+  }
 });
 
 test('versionOf reads only Covort\'s marker on the first line, and 0 for anything else', () => {
@@ -101,7 +115,7 @@ test('candidates: a pending invitation and a reachable repo with none each make 
     { id: 12, repo: 'example-org/restomo', inviter: { login: 'sam-dev', name: 'Sam' } },
   ];
   const repos = [
-    { repo: 'example-org/restomo-covort' }, { repo: 'other-org/field-covort' }, { repo: 'pat-dev/notes-covort' }, { repo: 'example-org/plain' }, { repo: 'bad/../x-covort' },
+    { repo: 'example-org/restomo-covort' }, { repo: 'other-org/field-covort' }, { repo: 'pat-dev/notes-covort' }, { repo: 'example-org/plain' }, { repo: 'bad/../ops-covort' },
   ];
   const got = guide.candidates({ invitations, repos, connected: [], dismissed: [] });
   assert.deepEqual(got, [

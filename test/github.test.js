@@ -38,6 +38,8 @@ const ME = { status: 200, headers: SCOPES, body: { login: 'pat-dev', name: 'Pat 
 const NOT_FOUND = { status: 404, body: { message: 'Not Found' } };
 // The at sign is put in at run time, so the repo's scan never reads an address here as an email.
 const AT = '@';
+// What api puts before the method of every call.
+const HEAD = Object.freeze(['api', '-i', '--hostname', 'github.com', '-X']);
 const SSO_URL = 'https://github.com/orgs/example-org/sso?authorization_request=A1B2';
 
 // ---------- finding gh ----------
@@ -97,12 +99,12 @@ test('makeGh runs gh by its full path with an argument list, no window, 30 s and
 test('makeGh starts nothing and says noGh when gh is not on this computer', async () => {
   let ran = 0;
   const runner = gh.makeGh({ run: async () => { ran += 1; return {}; }, env: { PATH: '' } });
-  const r = await runner(['api', 'user']);
+  const r = await runner([...HEAD, 'GET', 'user']);
   assert.equal(r.noGh, true);
   assert.equal(ran, 0);
 });
 
-test('makeGh refuses anything but an api call, a repo delete, graphql, a file read and a token', async () => {
+test('makeGh runs only the layout api builds, for the calls Covort makes: no repo delete, graphql, file read or token', async () => {
   let ran = 0;
   const runner = gh.makeGh({ run: async () => { ran += 1; return { code: 0, stdout: '', stderr: '' }; }, file: GH_FILE, env: {} });
   const refused = [
@@ -110,6 +112,12 @@ test('makeGh refuses anything but an api call, a repo delete, graphql, a file re
     ['api', '-X', 'DELETE', 'repos/example-org/x'], ['api', '-X', 'delete', 'repos/example-org/x/'], ['api', '--method', 'DELETE', 'repos/example-org/x?a=1'],
     ['api', 'graphql', '-f', 'query=x'], ['api', '--input', 'secret.json', 'user'], ['api', '-F', 'body=@secret.txt', 'user'], ['api', '--field', 'a=@x', 'user'],
     ['api', 'user\u0000'], 'api user', [], ['api', 'auth', 'token'],
+    [...HEAD, '-XDELETE', 'repos/example-org/x'], ['api', '-i', '--hostname', 'github.com', '--method=DELETE', 'repos/example-org/x'],
+    [...HEAD, 'GET', '--input=secret.json', 'user'], [...HEAD, 'POST', 'user/repos', '--field=a=@x'], [...HEAD, 'POST', 'user/repos', '-F', 'a=@x'],
+    [...HEAD, 'DELETE', 'repos/example-org/x//'], [...HEAD, 'DELETE', 'REPOS/example-org/x'], [...HEAD, 'DELETE', 'repos/example-org/x'],
+    [...HEAD, 'PATCH', 'repos/example-org/x', '-f', 'visibility=public'], [...HEAD, 'DELETE', 'repos/example-org/x/git/refs/heads/main'],
+    [...HEAD, 'DELETE', 'orgs/example-org/members/pat-dev'], [...HEAD, 'GET', 'repos//x'], [...HEAD, 'GET', 'user', '-f'], [...HEAD, 'GET', 'user', '-q', '.token'],
+    ['api', '-i', '--hostname', 'evil.example.com', '-X', 'GET', 'user'], [...HEAD, 'GET', '-H', 'Accept: text/html', 'user'],
   ];
   for (const args of refused) {
     const r = await runner(args);
@@ -117,6 +125,10 @@ test('makeGh refuses anything but an api call, a repo delete, graphql, a file re
     assert.notEqual(r.code, 0);
   }
   assert.equal(ran, 0, 'none of them started gh');
+  for (const ok of [[...HEAD, 'GET', 'user'], [...HEAD, 'GET', '-H', 'Accept: application/vnd.github.raw', 'repos/example-org/ops-covort/contents/JOIN.md?ref=main'],
+    [...HEAD, 'POST', 'orgs/example-org/repos', '-f', 'name=ops-covort', '-F', 'private=true']]) {
+    assert.equal((await runner(ok)).refused, undefined, JSON.stringify(ok));
+  }
 });
 
 test('lib/github.js never names a token variable or a gh auth command of its own', () => {
@@ -165,12 +177,12 @@ test('scopesOf gives the classic scopes, [] for none, and null when there is no 
 // ---------- api ----------
 
 test('api sends gh api -i --hostname github.com -X <method> <route> with -f for text, -F for true, false and numbers', async () => {
-  const { gh: run, calls } = ghOn({ 'POST orgs/example-org/repos': { status: 201, body: { full_name: 'example-org/x-covort' } } });
-  const r = await gh.api(run, 'post', 'orgs/example-org/repos', { fields: { name: 'x-covort', private: true, per_page: 5 } });
+  const { gh: run, calls } = ghOn({ 'POST orgs/example-org/repos': { status: 201, body: { full_name: 'example-org/ops-covort' } } });
+  const r = await gh.api(run, 'post', 'orgs/example-org/repos', { fields: { name: 'ops-covort', private: true, per_page: 5 } });
   assert.equal(r.ok, true);
   assert.equal(r.status, 201);
-  assert.equal(r.data.full_name, 'example-org/x-covort');
-  assert.deepEqual(calls[0].args, ['api', '-i', '--hostname', 'github.com', '-X', 'POST', 'orgs/example-org/repos', '-f', 'name=x-covort', '-F', 'private=true', '-F', 'per_page=5']);
+  assert.equal(r.data.full_name, 'example-org/ops-covort');
+  assert.deepEqual(calls[0].args, ['api', '-i', '--hostname', 'github.com', '-X', 'POST', 'orgs/example-org/repos', '-f', 'name=ops-covort', '-F', 'private=true', '-F', 'per_page=5']);
   const raw = await gh.api(run, 'GET', 'repos/example-org/x/contents/JOIN.md?ref=main', { accept: 'application/vnd.github.raw' });
   assert.equal(raw.ok, false);
   assert.deepEqual(calls[1].args.slice(4, 9), ['-X', 'GET', '-H', 'Accept: application/vnd.github.raw', 'repos/example-org/x/contents/JOIN.md?ref=main']);
@@ -184,6 +196,8 @@ test('api refuses a method, route, field or Accept it does not know, before gh r
     ['POST', 'user/repos', { fields: { 'bad key': 'x' } }], ['POST', 'user/repos', { fields: { name: 'two\nlines' } }],
     ['POST', 'user/repos', { fields: { name: '@file' } }], ['POST', 'user/repos', { fields: { name: { a: 1 } } }], ['POST', 'user/repos', { fields: { n: 1.5 } }],
     ['GET', 'user', { accept: 'text/html' }], ['GET', 'user', { accept: 'application/vnd.github.raw\nX-Evil: 1' }],
+    ['PATCH', 'repos/example-org/x', { fields: { visibility: 'public' } }], ['DELETE', 'orgs/example-org/members/pat-dev', {}], ['DELETE', 'repos/example-org/x', {}],
+    ['DELETE', 'repos/example-org/x/git/refs/heads/main', {}], ['GET', 'repos//x', {}], ['GET', 'user/repos?affiliation=owner', {}],
   ];
   for (const [method, route, o] of bad) {
     const r = await gh.api(run, method, route, o);
@@ -242,7 +256,14 @@ test('a sign-in without the repo scope is refused before any change, and one wit
   const ok = await gh.me(ghOn({ 'GET user': ME }).gh);
   assert.deepEqual({ ok: ok.ok, login: ok.login, name: ok.name, readOrg: ok.readOrg }, { ok: true, login: 'pat-dev', name: 'Pat Dev', readOrg: true });
   assert.deepEqual(ok.scopes, ['gist', 'read:org', 'repo']);
-  assert.equal(gh.sentences.noReadOrg('example-org', 'example-org/x-covort'), 'Covort could not check who in example-org can read example-org/x-covort, as your GitHub CLI sign-in lacks read:org.');
+  assert.equal(gh.sentences.noReadOrg('example-org', 'example-org/ops-covort'), 'Covort could not check who in example-org can read example-org/ops-covort, as your GitHub CLI sign-in lacks read:org.');
+});
+
+test('the text GitHub sends loses every invisible character, filler and direction mark', async () => {
+  const hidden = ['\u061c', '\u180e', '\u3164', '\uffa0', '\u2800', '\u034f', '\ufe0f', '\u200d', '\u{e0041}', '\u{e0100}'].join('');
+  const r = await gh.me(ghOn({ 'GET user': { ...ME, body: { login: 'pat-dev', name: `Pat${hidden}Dev` } } }).gh);
+  assert.equal(r.name, 'PatDev');
+  assert.equal('a\u3164b'.replace(gh.HIDDEN, ''), 'ab');
 });
 
 test('me refuses a login GitHub sent back that is not a GitHub name, and cleans the name', async () => {
@@ -256,14 +277,14 @@ test('me refuses a login GitHub sent back that is not a GitHub name, and cleans 
 
 test('a 403 with single sign-on asked names the org and shows its address as text', async () => {
   const sso = { status: 403, headers: { 'X-Github-Sso': `required; url=${SSO_URL}` }, body: { message: 'Resource protected by organization SAML enforcement.' } };
-  const r = await gh.repoInfo(ghOn({ 'GET repos/example-org/x-covort': sso }).gh, 'example-org', 'x-covort', { button: 'Create' });
+  const r = await gh.repoInfo(ghOn({ 'GET repos/example-org/ops-covort': sso }).gh, 'example-org', 'ops-covort', { button: 'Create' });
   assert.equal(r.ok, false);
   assert.equal(r.kind, 'sso');
   assert.equal(r.ssoUrl, SSO_URL);
   assert.equal(r.why, `example-org asks for single sign-on. Authorize your GitHub CLI sign-in for example-org on GitHub at ${SSO_URL}, then press Create again.`);
   assert.equal(gh.sentences.sso('example-org', 'Create'), 'example-org asks for single sign-on. Authorize your GitHub CLI sign-in for example-org on GitHub, then press Create again.');
   const evil = { ...sso, headers: { 'X-Github-Sso': 'required; url=https://evil.example.com/login' } };
-  const r2 = await gh.repoInfo(ghOn({ 'GET repos/example-org/x-covort': evil }).gh, 'example-org', 'x-covort', { button: 'Create' });
+  const r2 = await gh.repoInfo(ghOn({ 'GET repos/example-org/ops-covort': evil }).gh, 'example-org', 'ops-covort', { button: 'Create' });
   assert.equal(r2.ssoUrl, '', 'an address that is not on github.com is never shown');
   assert.doesNotMatch(r2.why, /evil/);
 });
@@ -303,11 +324,11 @@ test('owners, logins and repos are checked by GitHub\'s name rules, and ids are 
 test('every call refuses a bad owner, repo, login or id before gh runs', async () => {
   const { gh: run, calls } = ghOn({});
   const results = await Promise.all([
-    gh.ownerKind(run, '-x'), gh.repoInfo(run, 'a/b', 'x'), gh.repoInfo(run, 'pat-dev', '..'), gh.createRepo(run, { owner: '..', name: 'x-covort', org: true }),
+    gh.ownerKind(run, '-x'), gh.repoInfo(run, 'a/b', 'x'), gh.repoInfo(run, 'pat-dev', '..'), gh.createRepo(run, { owner: '..', name: 'ops-covort', org: true }),
     gh.basePermission(run, 'a b'), gh.hasAccess(run, 'example-org', 'x', '-x'), gh.grant(run, 'example-org', 'x', 'a/b'),
     gh.revoke(run, 'example-org', 'x', '..', { me: 'pat-dev' }), gh.invitationsOf(run, 'example-org', '.'), gh.cancelInvitation(run, 'example-org', 'x', '12a'),
     gh.orgMember(run, 'example-org', '..'), gh.collaborators(run, '..', 'x'), gh.acceptInvitation(run, '1; rm'), gh.readFile(run, 'example-org', 'x', '../secret'),
-    gh.readFile(run, 'example-org', 'x', '.git/config'), gh.readFile(run, 'example-org', 'x', 'a//b'), gh.myRepos(run, { suffix: '/x' }),
+    gh.readFile(run, 'example-org', 'x', '.git/config'), gh.readFile(run, 'example-org', 'x', 'a//b'), gh.readFile(run, 'example-org', 'x', 'docs/con.md'), gh.readFile(run, 'example-org', 'x', 'NUL'), gh.myRepos(run, { suffix: '/x' }),
   ]);
   for (const r of results) {
     assert.equal(r.ok, false, JSON.stringify(r));
@@ -344,13 +365,13 @@ test('ownerKind tells an organization from a user, and says when there is no suc
 
 test('repoInfo gives exists, private, admin and push, and a 404 is a repo that is missing or out of reach', async () => {
   const run = ghOn({
-    'GET repos/example-org/x-covort': { status: 200, body: { full_name: 'example-org/x-covort', private: true, permissions: { admin: true, push: true, pull: true }, owner: { login: 'example-org', type: 'Organization' } } },
+    'GET repos/example-org/ops-covort': { status: 200, body: { full_name: 'example-org/ops-covort', private: true, permissions: { admin: true, push: true, pull: true }, owner: { login: 'example-org', type: 'Organization' } } },
     'GET repos/example-org/open': { status: 200, body: { full_name: 'example-org/open', private: false, permissions: { admin: false, push: true } } },
     'GET repos/example-org/view': { status: 200, body: { full_name: 'example-org/view', private: true } },
   }).gh;
-  const a = await gh.repoInfo(run, 'example-org', 'x-covort');
+  const a = await gh.repoInfo(run, 'example-org', 'ops-covort');
   assert.deepEqual({ ok: a.ok, exists: a.exists, private: a.private, admin: a.admin, push: a.push, repo: a.repo, ownerType: a.ownerType },
-    { ok: true, exists: true, private: true, admin: true, push: true, repo: 'example-org/x-covort', ownerType: 'Organization' });
+    { ok: true, exists: true, private: true, admin: true, push: true, repo: 'example-org/ops-covort', ownerType: 'Organization' });
   const b = await gh.repoInfo(run, 'example-org', 'open');
   assert.deepEqual([b.private, b.admin, b.push], [false, false, true]);
   const c = await gh.repoInfo(run, 'example-org', 'view');
@@ -362,17 +383,20 @@ test('repoInfo gives exists, private, admin and push, and a 404 is a repo that i
 test('createRepo makes a private repo in an org or in your own account, with no issues, wiki or projects', async () => {
   const calls = [];
   const run = ghOn({
-    'POST orgs/example-org/repos': { status: 201, body: { full_name: 'example-org/x-covort', private: true } },
-    'POST user/repos': { status: 201, body: { full_name: 'pat-dev/x-covort', private: true } },
+    'POST orgs/example-org/repos': { status: 201, body: { full_name: 'example-org/ops-covort', private: true } },
+    'POST user/repos': { status: 201, body: { full_name: 'pat-dev/ops-covort', private: true } },
   }, calls).gh;
-  const org = await gh.createRepo(run, { owner: 'example-org', name: 'x-covort', org: true, description: 'The private Covort repo of X.' });
-  assert.deepEqual({ ok: org.ok, created: org.created, repo: org.repo }, { ok: true, created: true, repo: 'example-org/x-covort' });
-  assert.deepEqual(calls[0].req.fields, { name: 'x-covort', description: 'The private Covort repo of X.' });
+  const org = await gh.createRepo(run, { owner: 'example-org', name: 'ops-covort', org: true, description: 'The private Covort repo of X.' });
+  assert.deepEqual({ ok: org.ok, created: org.created, repo: org.repo }, { ok: true, created: true, repo: 'example-org/ops-covort' });
+  assert.deepEqual(calls[0].req.fields, { name: 'ops-covort', description: 'The private Covort repo of X.' });
   assert.deepEqual(calls[0].req.typed, { private: 'true', has_issues: 'false', has_wiki: 'false', has_projects: 'false' });
-  const mine = await gh.createRepo(run, { owner: 'pat-dev', name: 'x-covort', org: false, me: 'Pat-Dev' });
-  assert.equal(mine.repo, 'pat-dev/x-covort');
+  const mine = await gh.createRepo(run, { owner: 'pat-dev', name: 'ops-covort', org: false, me: 'Pat-Dev' });
+  assert.equal(mine.repo, 'pat-dev/ops-covort');
   assert.equal(calls[1].req.route, 'user/repos');
   assert.equal(calls[1].req.fields.description, 'The private Covort repo of a workspace. It holds no code.', 'a plain description by default');
+  const at = await gh.createRepo(run, { owner: 'example-org', name: 'ops-covort', org: true, description: '@home team' });
+  assert.equal(at.ok, true);
+  assert.equal(calls[2].req.fields.description, 'home team');
 });
 
 test('createRepo refuses another name than <id>-covort, someone else\'s account, and never makes one twice', async () => {
@@ -386,19 +410,19 @@ test('createRepo refuses another name than <id>-covort, someone else\'s account,
   assert.equal(named.kind, 'shape');
   assert.equal(named.why, 'Covort makes only repos whose name ends in -covort, so teammates\' Covort finds them.');
   assert.equal(gh.sentences.nameIt('restomo'), 'Name it restomo-covort, so teammates\' Covort finds it.');
-  const other = await gh.createRepo(run, { owner: 'someone-else', name: 'x-covort', org: false, me: 'pat-dev' });
+  const other = await gh.createRepo(run, { owner: 'someone-else', name: 'ops-covort', org: false, me: 'pat-dev' });
   assert.equal(other.why, 'Covort makes the repo only in your own account or an organization you belong to.');
-  const noMe = await gh.createRepo(run, { owner: 'pat-dev', name: 'x-covort', org: false });
+  const noMe = await gh.createRepo(run, { owner: 'pat-dev', name: 'ops-covort', org: false });
   assert.equal(noMe.ok, false);
   assert.equal(calls.length, 0, 'refused before gh ran');
-  const twice = await gh.createRepo(run, { owner: 'example-org', name: 'x-covort', org: true });
+  const twice = await gh.createRepo(run, { owner: 'example-org', name: 'ops-covort', org: true });
   assert.equal(twice.ok, false);
   assert.equal(twice.kind, 'exists');
-  assert.equal(twice.why, 'example-org/x-covort is already on GitHub, so Covort did not make it again.');
+  assert.equal(twice.why, 'example-org/ops-covort is already on GitHub, so Covort did not make it again.');
   for (const org of ['locked-org', 'strict-org']) {
-    const refused = await gh.createRepo(run, { owner: org, name: 'x-covort', org: true });
+    const refused = await gh.createRepo(run, { owner: org, name: 'ops-covort', org: true });
     assert.equal(refused.kind, 'refused');
-    assert.equal(refused.why, `GitHub did not let you make a repo in ${org}. An owner of ${org} can make x-covort as a private repo and add you as its admin, then press Create again.`);
+    assert.equal(refused.why, `GitHub did not let you make a repo in ${org}. An owner of ${org} can make ops-covort as a private repo and add you as its admin, then press Create again.`);
   }
 });
 
@@ -427,6 +451,8 @@ test('grant never sends a PUT for someone who has access already, so their permi
 test('grant sends permission=push: 201 is an invitation, 204 is access through the org, and 403 or 422 is refused', async () => {
   const calls = [];
   const run = ghOn({
+    'GET repos/example-org/x/invitations?per_page=100': { status: 200, body: [] },
+    'GET repos/example-org/y/invitations?per_page=100': { status: 200, body: [] },
     'PUT repos/example-org/x/collaborators/new-dev': { status: 201, body: { id: 77, invitee: { login: 'new-dev' } } },
     'PUT repos/example-org/x/collaborators/org-owner': { status: 204 },
     'PUT repos/example-org/x/collaborators/blocked-dev': { status: 422, body: { message: 'Validation Failed', errors: [{ message: 'Outside collaborators are not allowed' }] } },
@@ -436,7 +462,8 @@ test('grant sends permission=push: 201 is an invitation, 204 is access through t
   assert.deepEqual({ ok: invited.ok, invited: invited.invited, already: invited.already, granted: invited.granted, had: invited.had }, { ok: true, invited: true, already: false, granted: true, had: false });
   const put = calls.find(c => c.req.method === 'PUT');
   assert.deepEqual(put.req.fields, { permission: 'push' });
-  assert.equal(calls.indexOf(put), 1, 'the GET comes first');
+  assert.deepEqual(calls.slice(0, 2).map(c => c.req.route), ['repos/example-org/x/collaborators/new-dev', 'repos/example-org/x/invitations?per_page=100'], 'the access and the invitations are looked at first');
+  assert.equal(calls.indexOf(put), 2);
   const owner = await gh.grant(run, 'example-org', 'x', 'org-owner');
   assert.deepEqual([owner.invited, owner.already, owner.granted], [false, true, true]);
   const blocked = await gh.grant(run, 'example-org', 'x', 'blocked-dev', { button: 'Invite' });
@@ -446,6 +473,16 @@ test('grant sends permission=push: 201 is an invitation, 204 is access through t
   const notAdmin = await gh.grant(run, 'example-org', 'y', 'new-dev');
   assert.equal(notAdmin.kind, 'notAdmin');
   assert.equal(notAdmin.why, 'Only an admin of example-org/y can invite or remove people there. An owner of example-org can make you one on GitHub.');
+});
+
+test('grant sends nothing for someone with an invitation waiting, so an invitation a person sent is never changed', async () => {
+  const calls = [];
+  const run = ghOn({ 'GET repos/example-org/x/invitations?per_page=100': { status: 200, body: [{ id: 9, invitee: { login: 'New-Dev' }, permissions: 'admin' }] } }, calls).gh;
+  const r = await gh.grant(run, 'example-org', 'x', 'new-dev');
+  assert.deepEqual({ ok: r.ok, invited: r.invited, already: r.already, granted: r.granted, had: r.had, pending: r.pending }, { ok: true, invited: true, already: false, granted: false, had: false, pending: true });
+  assert.ok(calls.every(c => c.req.method === 'GET'), 'no PUT');
+  const blind = await gh.grant(ghOn({ 'GET repos/example-org/x/invitations?per_page=100': { status: 403, body: { message: 'Must have admin rights to Repository.' } } }).gh, 'example-org', 'x', 'new-dev');
+  assert.equal(blind.kind, 'notAdmin', 'without the invitations look nothing is sent');
 });
 
 test('revoke never takes yourself, needs to know who you are, and a 404 removed nothing', async () => {
@@ -497,7 +534,7 @@ test('myInvitations gives each pending invitation with its repo and inviter, and
   const calls = [];
   const run = ghOn({
     'GET user/repository_invitations?per_page=100': { status: 200, body: [
-      { id: 11, repository: { full_name: 'example-org/x-covort' }, inviter: { login: 'sam-dev', name: 'Sam\u202e Dev' } },
+      { id: 11, repository: { full_name: 'example-org/ops-covort' }, inviter: { login: 'sam-dev', name: 'Sam\u202e Dev' } },
       { id: 12, repository: { full_name: 'example-org/restomo' }, inviter: { login: 'sam-dev' } },
       { id: 13, repository: { full_name: 'bad/../x' }, inviter: { login: 'sam-dev' } }, { id: 'nope', repository: { full_name: 'a/b' } },
     ] },
@@ -505,7 +542,7 @@ test('myInvitations gives each pending invitation with its repo and inviter, and
   }, calls).gh;
   const r = await gh.myInvitations(run);
   assert.deepEqual(r, { ok: true, invitations: [
-    { id: 11, repo: 'example-org/x-covort', inviter: { login: 'sam-dev', name: 'Sam Dev' } },
+    { id: 11, repo: 'example-org/ops-covort', inviter: { login: 'sam-dev', name: 'Sam Dev' } },
     { id: 12, repo: 'example-org/restomo', inviter: { login: 'sam-dev', name: '' } },
   ] });
   assert.deepEqual(await gh.acceptInvitation(run, 11), { ok: true, accepted: true });
@@ -533,14 +570,14 @@ test('myRepos reads at most 3 pages of the repos you reach as a collaborator or 
 test('readFile reads one file on main as raw text, and a missing file is exists: false', async () => {
   const calls = [];
   const run = ghOn({
-    'GET repos/example-org/x-covort/contents/workspace.json?ref=main': { status: 200, headers: { 'Content-Type': 'application/vnd.github.raw' }, body: '\ufeff{"v":1}\n' },
-    'GET repos/example-org/x-covort/contents/claude/README.md?ref=main': { status: 200, body: '# Team' },
+    'GET repos/example-org/ops-covort/contents/workspace.json?ref=main': { status: 200, headers: { 'Content-Type': 'application/vnd.github.raw' }, body: '\ufeff{"v":1}\n' },
+    'GET repos/example-org/ops-covort/contents/claude/README.md?ref=main': { status: 200, body: '# Team' },
   }, calls).gh;
-  const r = await gh.readFile(run, 'example-org', 'x-covort', 'workspace.json');
+  const r = await gh.readFile(run, 'example-org', 'ops-covort', 'workspace.json');
   assert.deepEqual(r, { ok: true, exists: true, text: '{"v":1}\n' });
   assert.equal(calls[0].req.accept, 'application/vnd.github.raw');
-  assert.equal((await gh.readFile(run, 'example-org', 'x-covort', 'claude/README.md')).text, '# Team');
-  assert.deepEqual(await gh.readFile(run, 'example-org', 'x-covort', 'JOIN.md'), { ok: true, exists: false, text: '' });
+  assert.equal((await gh.readFile(run, 'example-org', 'ops-covort', 'claude/README.md')).text, '# Team');
+  assert.deepEqual(await gh.readFile(run, 'example-org', 'ops-covort', 'JOIN.md'), { ok: true, exists: false, text: '' });
   const big = ghOn({ 'GET repos/example-org/x/contents/a.md?ref=main': { status: 200, body: 'x'.repeat(300 * 1024) } }).gh;
   const tooBig = await gh.readFile(big, 'example-org', 'x', 'a.md');
   assert.equal(tooBig.ok, false);
