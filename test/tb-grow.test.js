@@ -83,6 +83,9 @@ test('fit sizes a box to its words, one line at least, and lets it scroll only p
   const empty = box({ need: 0 });
   GROW.fit(empty, win);
   assert.equal(empty.style.height, '48px', 'empty, it is one line high again');
+  const hidden = { ...box({ need: 88 }), getClientRects: () => [] };
+  assert.equal(GROW.fit(hidden, win), false, 'a box not laid out (hidden, or on a tab not shown) is fitted when it shows');
+  assert.equal(hidden.style.height, undefined);
   assert.doesNotThrow(() => GROW.fit(null, win));
   assert.doesNotThrow(() => GROW.fit(one, null));
 });
@@ -131,7 +134,7 @@ test('wired, Enter in a box sends its form with a keyboard and makes a new line 
   assert.deepEqual([sent.length, shift.prevented], [1, false], 'Shift with Enter makes a new line');
   const loose = key(box({ form: null }));
   desk.heard['doc:keydown'](loose);
-  assert.equal(loose.prevented, true, 'a box with no form of its own takes no new line from Enter, and sends nothing');
+  assert.equal(loose.prevented, false, 'a box with no form of its own (Paste text, a page with its own keys) keeps Enter as a new line');
   const other = key({ matches: () => false });
   desk.heard['doc:keydown'](other);
   assert.equal(other.prevented, false, 'a box that does not grow is left alone');

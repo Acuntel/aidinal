@@ -67,7 +67,7 @@ test('ESC, a one-byte CSI, a CR, a tab and every other control or hidden charact
   const refused = [
     `two${ESC}[201~ lines`, `Fine.\n${ESC}[201~\n/logout`, `Fine.\n${CSI}201~rm -rf build`, `Stop ${ESC}[A now`, `${ESC}[200~inside`,
     'Fine.\rRun the deploy', 'Fine.\r\nRun the deploy', 'Tab\there', `Bell${String.fromCharCode(7)}`, 'Look\u200bhere', 'One\u2028two', 'Back\u202eward',
-    `Nul${String.fromCharCode(0)}`, `Del${String.fromCharCode(0x7f)}`,
+    `Nul${String.fromCharCode(0)}`, `Del${String.fromCharCode(0x7f)}`, 'Next\u0085line', 'Half\ud800surrogate', 'Mark\ufeffhere',
   ];
   for (const to of [ORB, '']) {
     for (const text of refused) {

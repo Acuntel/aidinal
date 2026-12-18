@@ -372,7 +372,7 @@
     const win = doc.defaultView;
     const loader = createLoader({ canvas: el.querySelector('.fd-drop'), water: o.water, color: o.color, still: o.still, jiggle: o.jiggle,
       raf: cb => win.requestAnimationFrame(cb), caf: id => win.cancelAnimationFrame(id), dpr: () => win.devicePixelRatio || 1 });
-    let items = [], shown = null, follow = true, dot = false;   // dot: new lines came while it was scrolled up
+    let items = [], shown = null, follow = true, dot = false, tip = '';   // dot: a new line came while it was scrolled up
     const edge = () => { if (el.classList) el.classList.toggle('fd-faded', el.scrollTop > 2); };   // scrolled at all, its top edge fades
     const jumpShows = () => { if (follow) dot = false; if (jump) jump.showJump(pill, { on: !follow, dot }); };
     el.addEventListener('scroll', () => { follow = atEnd(el); jumpShows(); edge(); });
@@ -384,13 +384,13 @@
       const s = isObj(state) ? state : {};
       const waits = s.memoryWait === true, working = waits || (s.working === true && turnOpen(items)), now = working ? nowOf(items) : null;
       const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty, whole: s.whole === true, earlier: s.earlier });
-      const keep = follow;
-      if (html !== shown) { box.innerHTML = html; shown = html; if (!keep) dot = true; }
+      const keep = follow, was = tip;
+      tip = `${items.length}|${items.length ? items[items.length - 1].id : ''}`;   // a line added, or the newest one new
+      if (html !== shown) { box.innerHTML = html; shown = html; if (!keep && tip !== was) dot = true; }
       nowEl.hidden = !working; doing.textContent = waits ? WORDS.memoryWait : now ? now.words : '';
       loader.set(working && s.visible === true);
       if (keep) el.scrollTop = el.scrollHeight;
-      follow = keep || atEnd(el); jumpShows();
-      edge();
+      follow = keep || atEnd(el); jumpShows(); edge();
     }
     return { take: part => { items = merge(items, part); }, set: all => { items = merge([], list(all)); }, draw, items: () => items };
   }

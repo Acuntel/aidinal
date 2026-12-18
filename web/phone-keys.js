@@ -86,7 +86,7 @@
    * @returns {Array<{data: string}|{wait: number}>}
    */
   function lineOf(words) {
-    const clean = str(words).replace(BREAK, '\n').replace(PASTE_MARK, '').replace(CONTROL, '');
+    const clean = str(words).replace(BREAK, '\n').replace(PASTE_MARK, '').replace(CONTROL, '').replace(/^\n+|\n+$/g, '');   // no blank lines at its ends
     if (!clean.trim()) return [{ data: '\r' }];
     return [{ data: `${PASTE_START}${clean}${PASTE_END}` }, { wait: ENTER_AFTER_MS }, { data: '\r' }];
   }

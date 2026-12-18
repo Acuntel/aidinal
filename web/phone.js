@@ -330,8 +330,9 @@
       if (typingIn && p.el[k].contains(typingIn)) { p.deferred = true; continue; }
       const box = BOXES[k];
       const said = box ? draftIn(p, box) || (k === 'composer' ? p.keptSay : '') : null;
-      const feedBox = p.el[k].querySelector('.plain'), follow = !feedBox || !feedPage || feedPage.atEnd(feedBox);
-      const lines = feedBox ? str(feedBox.textContent) : null;
+      // gliding: a tap on Jump to the newest line is still scrolling it down, so it follows
+      const feedBox = p.el[k].querySelector('.plain'), gliding = isObj(p.jumps[k]) && p.jumps[k].glide === true;
+      const follow = !feedBox || !feedPage || gliding || feedPage.atEnd(feedBox), lines = feedBox ? linesOf(feedBox) : null;
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
       if (said !== null) restoreDraft(p, box, said);
@@ -423,7 +424,7 @@
     if (!button || !jumpPage) return;
     liftJump(p, k, box);
     const away = jumpPage.awayOf(box), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
-    if (!away && was.dot) p.jumps = { ...p.jumps, [k]: { ...was, dot: false } };
+    if (!away && (was.dot || was.glide)) p.jumps = { ...p.jumps, [k]: { ...was, dot: false, glide: false } };
     jumpPage.showJump(button, { on: away, dot: away && was.dot });
   }
 
@@ -433,14 +434,21 @@
     p.jumpFrame = p.win.requestAnimationFrame(() => { p.jumpFrame = 0; ['chat', 'sheet'].forEach(k => showJumpIn(p, k)); });
   }
 
+  // What a Plain holds, to tell a new line from a redraw: how many lines and the newest one's words (the drop's row and
+  // the button left out, so a step's words changing beside the drop is not a new line).
+  function linesOf(box) {
+    const kids = box && box.children ? [...box.children].filter(c => !(typeof c.matches === 'function' && c.matches('.fd-now, .jump-bar'))) : [];
+    return `${kids.length}|${kids.length ? str(kids[kids.length - 1].textContent) : ''}`;
+  }
+
   // A part's Plain was written again: words it did not show before, in the same orb's Plain while it was scrolled up
   // (seen: its words then; null while it followed the newest line), put the dot on its button.
   function noteFeed(p, k, seen) {
     const box = typeof p.el[k].querySelector === 'function' ? p.el[k].querySelector('.plain') : null;
     if (!box) return;
     const key = feedKeyOf(p, k), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
-    const fresh = key === was.key && seen !== null && str(box.textContent) !== seen;
-    p.jumps = { ...p.jumps, [k]: { key, dot: key === was.key && (was.dot || fresh) } };
+    const fresh = key === was.key && seen !== null && linesOf(box) !== seen;
+    p.jumps = { ...p.jumps, [k]: { ...was, key, dot: key === was.key && (was.dot || fresh) } };
     showJumpIn(p, k);
   }
 
@@ -449,7 +457,7 @@
     const box = t && typeof t.closest === 'function' ? t.closest('.plain') : null;
     if (!box || !jumpPage) return;
     const k = PARTS.find(part => p.el[part] && typeof p.el[part].contains === 'function' && p.el[part].contains(box));
-    if (k && isObj(p.jumps[k])) p.jumps = { ...p.jumps, [k]: { ...p.jumps[k], dot: false } };
+    if (k && isObj(p.jumps[k])) p.jumps = { ...p.jumps, [k]: { ...p.jumps[k], dot: false, glide: !p.reduced } };
     jumpPage.toEnd(box, p.reduced);
   }
 

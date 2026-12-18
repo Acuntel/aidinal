@@ -87,6 +87,7 @@ test('the terminal box keeps a new line inside its one paste, and takes out ever
   assert.equal(keys.lineOf(`a${ESC}${ESC}[201~[201~b`)[0].data, paste('a[201~b'), 'and what is left of a nested one is only words');
   assert.equal(keys.lineOf(`x${String.fromCharCode(0x9b)}201~y\tz`)[0].data, paste('x201~yz'), 'a one-byte CSI and a tab go too');
   assert.deepEqual(keys.lineOf('\n\n'), [{ data: '\r' }], 'only new lines: Enter alone');
+  assert.equal(keys.lineOf('\nfirst\n\nsecond\n\n')[0].data, paste('first\n\nsecond'), 'no blank lines at its ends, the ones inside kept');
 });
 
 test('the New orb first message is a growing textarea with data-voice in a row of its own; its words still go as one line', () => {

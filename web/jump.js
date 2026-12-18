@@ -177,7 +177,7 @@
       if (typeof o.onJump === 'function') o.onJump();
     }
     function jump() {
-      if (stopped) return;
+      if (stopped || frame) return;   // one glide at a time
       if (box) box.scrollTop = num(box.scrollHeight);
       const b = isObj(term) && isObj(term.buffer) ? term.buffer.active : null;
       if (still() || !b || !has(win, 'requestAnimationFrame') || !has(term, 'scrollToLine')) { finish(); return; }
@@ -220,8 +220,10 @@
     if (!button) return null;
     x.host.append(bar);
     const kept = createTermJump({ ...x, button });
-    if (has(x.host, 'addEventListener')) SCROLL_EVENTS.forEach(name => x.host.addEventListener(name, kept.later, { passive: true }));
-    return kept;
+    const hears = has(x.host, 'addEventListener');
+    if (hears) SCROLL_EVENTS.forEach(name => x.host.addEventListener(name, kept.later, { passive: true }));
+    const quiet = () => { if (hears && has(x.host, 'removeEventListener')) SCROLL_EVENTS.forEach(name => x.host.removeEventListener(name, kept.later)); };
+    return { ...kept, stop() { kept.stop(); quiet(); } };
   }
 
   return Object.freeze({ jumpHtml, showJump, style, awayOf, linesAway, termAway, glidePlan, toEnd, createTermJump, mountTermJump, STYLE, WORDS, LINE_PX, TERM_LINES,

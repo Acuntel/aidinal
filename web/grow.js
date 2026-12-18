@@ -95,6 +95,8 @@
    */
   function fit(el, win) {
     if (!isObj(el) || !isObj(el.style) || !isObj(win)) return false;
+    // A box that is not laid out (hidden, or on a tab not shown) has no height to read: it is fitted when it shows.
+    if (has(el, 'getClientRects') && el.getClientRects().length === 0) return false;
     const m = metricsOf(win, el);
     el.style.height = 'auto';
     const size = heightFor({ content: num(el.scrollHeight) + m.border, least: m.least, most: mostFor(win) });
@@ -127,13 +129,14 @@
     (grows(root) ? [root, ...found] : found).forEach(el => fit(el, win));
   }
 
-  // Enter in a box: with a keyboard it sends the box's form (or nothing, for a box with no form) and never adds a line.
+  // Enter in a box with a form: with a keyboard it sends the form and adds no line. A box with no form of its own (a
+  // page that sends it by its own keys, or one for a whole text such as Paste text) keeps Enter as a new line.
   function onKey(win, e) {
     if (!isObj(e) || !grows(e.target)) return;
-    if (keyAction(e, isTouch(win)) !== 'send') return;
-    if (has(e, 'preventDefault')) e.preventDefault();
     const form = e.target.form;
-    if (has(form, 'requestSubmit')) form.requestSubmit();
+    if (!has(form, 'requestSubmit') || keyAction(e, isTouch(win)) !== 'send') return;
+    if (has(e, 'preventDefault')) e.preventDefault();
+    form.requestSubmit();
   }
 
   // Each box a page draws again (its part written anew, its words put back) is fitted before it is painted.
@@ -147,7 +150,7 @@
 
   /**
    * Wires a page once: a box is fitted as it is typed in, every box when the visible height changes (a phone turned,
-   * its keyboard opened), and every box drawn again; Enter sends with a keyboard.
+   * its keyboard opened), and every box drawn again; with a keyboard Enter sends a box's form.
    * @param {Window} win
    * @returns {boolean} false when the page was wired already, or cannot be
    */
