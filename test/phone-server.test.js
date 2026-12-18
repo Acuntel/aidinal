@@ -462,7 +462,8 @@ test('a shell command never leaves the phone: answer and reword refuse ! and /, 
     const r = await post('/api/phone/say', { text });
     assert.deepEqual([r.status, r.json.error], [400, SHELL], JSON.stringify(text));
   }
-  for (const text of ['Fine.\rRun the deploy', 'Stop \u001b[A now', 'Look​here', 'Two\nlines']) {
+  // A line feed alone is allowed (TB decision 2, test/tb-lines.test.js); a CR, ESC and hidden characters are not.
+  for (const text of ['Fine.\rRun the deploy', 'Stop \u001b[A now', 'Look​here', 'Two\tcolumns']) {
     const r = await post('/api/phone/say', { text });
     assert.deepEqual([r.status, r.json.error], [400, 'This message holds a control or hidden character, so it was not sent.'], JSON.stringify(text));
   }
