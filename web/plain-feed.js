@@ -4,8 +4,8 @@
 // plan as a row of real blocks with "4 of 7", background work in place, a question in orange with its choices, and each
 // turn's summary with the time and tokens it took. merge() takes a newer part of the feed (the event 'feed'). Nothing
 // here reads the page or the clock, so tests run it under Node; everything shown is escaped. In a page, createView()
-// keeps the feed in an element: it follows the newest line unless the person scrolled up (then a Latest pill brings it
-// back), and while the orb works a small drop of its own water (lib/water.js) jiggles at the foot beside the step it is
+// keeps the feed in an element: it follows the newest line unless the person scrolled up (then the round Jump to the
+// newest line button brings it back, with a dot once new lines come: jumpHtml, showJump), and while the orb works a small drop of its own water (lib/water.js) jiggles at the foot beside the step it is
 // on (createLoader; under reduced motion it only swells), or beside only "Waiting for free memory." while a step waits
 // for memory (draw's memoryWait, CTX decision 12). The main orb's page draws it whole (render's whole): each
 // answer in full with its links as buttons (data-link, which the page opens), who sent each message, and Earlier at the
@@ -24,12 +24,12 @@
   const BLOCKS_MOST = 12;                 // a longer plan or workflow is drawn on 12 blocks
   const DONE_SHOWN = 8;                   // a teammate's newest finished lines
   const WORK_SHOWN = 4;                   // a teammate's newest finished helpers
-  const AT_END_PX = 12;                   // this close to the bottom still counts as following the newest line
+  const AT_END_PX = 20;                   // about one screen line: this close to the bottom still follows the newest line
   const RUNNING = 'running';
   const KIND_WORD = Object.freeze({ workflow: 'Workflow', agent: 'Agent' });
   const END_WORD = Object.freeze({ done: 'done', failed: 'failed', stopped: 'stopped' });
   const WORDS = Object.freeze({
-    restart: 'Restart Claude Code', restartSay: 'Start Claude Code in this orb again.', latest: 'Latest', latestSay: 'Go to the newest line',
+    restart: 'Restart Claude Code', restartSay: 'Start Claude Code in this orb again.', jump: 'Jump to the newest line',
     choose: 'Choose an answer in the terminal.', answer: 'Answer in the box below.', plan: 'Plan', log: 'What it did',
     earlier: 'Earlier', phone: 'From your phone', open: 'Open', memoryWait: 'Waiting for free memory.',
   });
@@ -323,11 +323,25 @@
     '.fd-drop.calm{animation:fd-swell 2.4s ease-in-out infinite alternate}',
     '@keyframes fd-swell{from{transform:scale(.9)}to{transform:scale(1.04)}}',
     '.fd-doing{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '.fd-latest{position:sticky;bottom:4px;display:flex;align-items:center;gap:6px;margin:6px auto 0;padding:3px 11px 4px;border-radius:11px;',
-    'border:1px solid #3b5346;background:#0e1513;color:#d5e0d9;font:11px/1.3 "Segoe UI",sans-serif;cursor:pointer;box-shadow:0 6px 14px -6px rgba(0,0,0,.7)}',
-    '.fd-latest::after{content:"";width:5px;height:5px;margin:-3px 1px 0 0;border:solid #9fb4ac;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}',
-    '.fd-latest:hover{border-color:#6f8f80;background:#142019}',
-    '.fd-latest[hidden]{display:none}',
+    // Jump to the newest line (TB decision 3): a round button at the bottom right of a feed or a terminal, there only
+    // while the view is scrolled up. In a feed its bar sticks to the foot of the view and takes no room; over a
+    // terminal it sits in the view's corner. Hidden, it is unseen and out of the tab order; it comes and goes by its
+    // opacity and a small rise, and a mint dot says new output came while it was scrolled up.
+    '.jump-bar{position:sticky;bottom:0;height:0;z-index:3;pointer-events:none}',
+    '.jump-bar.is-over{position:absolute;right:0;bottom:0;width:0}',
+    '.jump{position:absolute;right:6px;bottom:10px;display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:50%;border:1px solid #3b5346;',
+    'background:rgba(14,21,19,.94);color:#d5e0d9;cursor:pointer;pointer-events:auto;touch-action:manipulation;',
+    'box-shadow:0 7px 16px -7px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.06);opacity:0;visibility:hidden;transform:translateY(6px) scale(.9);',
+    'transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.16,1,.3,1),visibility 0s linear .28s,border-color .15s ease,background-color .15s ease}',
+    '.jump::before{content:"";position:absolute;inset:-7px;border-radius:50%}',
+    '.jump.is-on{opacity:1;visibility:visible;transform:none;transition-delay:0s}',
+    '.jump:hover{border-color:#6f8f80;background:#142019;color:#eef2ed}.jump:active{transform:translateY(1px)}',
+    '.jump:focus-visible{outline:2px solid #c2efd0;outline-offset:2px}',
+    '.jump svg{width:15px;height:15px}',
+    '.jump-dot{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:#c2efd0;box-shadow:0 0 0 2px #0a0f0e;',
+    'transform:scale(0);transition:transform .22s cubic-bezier(.16,1,.3,1)}',
+    '.jump.has-dot .jump-dot{transform:scale(1)}',
+    '@media (prefers-reduced-motion:reduce){.jump,.jump-dot{transition:none}}',
     // The main orb's page: answers in full, their links as buttons, a message from your phone marked, and Earlier.
     '.fd-whole{white-space:pre-wrap;color:#e3ebe6;line-height:1.45}',
     '.fd-who{margin-right:7px;color:#9fb4ac;font-weight:400;font-size:calc(11px * var(--k, 1))}',
@@ -359,9 +373,42 @@
     doc.head.append(el);
   }
 
+  // A down arrow, drawn in the page's own stroke.
+  const DOWN = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4.5v10.7M5.2 10.6l4.8 4.8 4.8-4.8" fill="none" stroke="currentColor" '
+    + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CLASS = /^[a-z][a-z0-9-]{0,30}$/;
+
+  /**
+   * The Jump to the newest line button (TB decision 3), hidden until showJump shows it: in a feed in a bar that sticks to
+   * the foot of the view, or over a terminal ('over') in the view's corner. Its taps carry data-act="jump".
+   * @param {string} [cls] one more class for the button
+   * @param {''|'over'} [where]
+   * @returns {string}
+   */
+  function jumpHtml(cls = '', where = '') {
+    const more = CLASS.test(str(cls)) ? ` ${cls}` : '';
+    return `<div class="jump-bar${where === 'over' ? ' is-over' : ''}"><button type="button" class="jump${more}" data-act="jump" aria-label="${esc(WORDS.jump)}" `
+      + `title="${esc(WORDS.jump)}" tabindex="-1">${DOWN}<i class="jump-dot" aria-hidden="true"></i></button></div>`;
+  }
+
+  /**
+   * Shows the button while its view is scrolled up (on), with its dot when new output came meanwhile; hidden it has no
+   * dot and is out of the tab order.
+   * @param {HTMLElement|null} button
+   * @param {{on?: boolean, dot?: boolean}} o
+   */
+  function showJump(button, o) {
+    if (!isObj(button) || !isObj(button.classList)) return;
+    const on = isObj(o) && o.on === true;
+    button.classList.toggle('is-on', on);
+    button.classList.toggle('has-dot', on && o.dot === true);
+    button.tabIndex = on ? 0 : -1;
+  }
+
   /**
    * The feed kept in an element of the orb's page: take() a part or set() the whole, then draw() it. It follows the
-   * newest line unless the person scrolled up, and then shows Latest; while the orb works the drop at its foot jiggles.
+   * newest line unless the person scrolled up, and then shows Jump to the newest line, with a dot once new lines come;
+   * while the orb works the drop at its foot jiggles.
    * @param {{el: HTMLElement, doc: Document, water: object, still: Function, color: Function, jiggle: Function}} o
    * @returns {{take: Function, set: Function, draw: Function, items: Function}}
    */
@@ -369,31 +416,36 @@
     const { el, doc } = o;
     style(doc);
     el.innerHTML = `<div class="fd" role="log" aria-label="${esc(WORDS.log)}"></div><div class="fd-now" hidden><canvas class="fd-drop" aria-hidden="true"></canvas>`
-      + `<span class="fd-doing"></span></div><button type="button" class="fd-latest" hidden title="${esc(WORDS.latestSay)}">${esc(WORDS.latest)}</button>`;
+      + `<span class="fd-doing"></span></div>${jumpHtml('fd-latest')}`;
     const box = el.querySelector('.fd'), nowEl = el.querySelector('.fd-now'), doing = el.querySelector('.fd-doing'), pill = el.querySelector('.fd-latest');
     const win = doc.defaultView;
     const loader = createLoader({ canvas: el.querySelector('.fd-drop'), water: o.water, color: o.color, still: o.still, jiggle: o.jiggle,
       raf: cb => win.requestAnimationFrame(cb), caf: id => win.cancelAnimationFrame(id), dpr: () => win.devicePixelRatio || 1 });
-    let items = [], shown = null, follow = true;
+    let items = [], shown = null, follow = true, dot = false;
     // Scrolled at all, its top edge fades, so a line cut there reads as more above.
     const edge = () => { if (el.classList) el.classList.toggle('fd-faded', el.scrollTop > 2); };
-    el.addEventListener('scroll', () => { follow = atEnd(el); pill.hidden = follow; edge(); });
-    pill.addEventListener('click', () => { follow = true; el.scrollTo({ top: el.scrollHeight, behavior: o.still() ? 'auto' : 'smooth' }); });
+    const jumpShows = () => { if (follow) dot = false; showJump(pill, { on: !follow, dot }); };
+    el.addEventListener('scroll', () => { follow = atEnd(el); jumpShows(); edge(); });
+    // A press keeps the focus where it was (the box being typed in).
+    pill.addEventListener('mousedown', e => { if (e && typeof e.preventDefault === 'function') e.preventDefault(); });
+    pill.addEventListener('click', () => { follow = true; dot = false; el.scrollTo({ top: el.scrollHeight, behavior: o.still() ? 'auto' : 'smooth' }); });
     // The drop shows while the orb works on an open turn: a background command alone keeps the orb working, not the drop.
     function draw(state) {
       const s = isObj(state) ? state : {};
       const waits = s.memoryWait === true, working = waits || (s.working === true && turnOpen(items)), now = working ? nowOf(items) : null;
       const html = render({ items, mine: s.mine !== false, ended: s.ended === true, skip: now ? now.id : '', empty: s.empty, whole: s.whole === true, earlier: s.earlier });
       const keep = follow;
-      if (html !== shown) { box.innerHTML = html; shown = html; }
+      if (html !== shown) { box.innerHTML = html; shown = html; if (!keep) dot = true; }
       nowEl.hidden = !working; doing.textContent = waits ? WORDS.memoryWait : now ? now.words : '';
       loader.set(working && s.visible === true);
       if (keep) el.scrollTop = el.scrollHeight;
-      pill.hidden = keep || atEnd(el);
+      follow = keep || atEnd(el);
+      jumpShows();
       edge();
     }
     return { take: part => { items = merge(items, part); }, set: all => { items = merge([], list(all)); }, draw, items: () => items };
   }
 
-  return Object.freeze({ render, merge, nowOf, turnOpen, fromStatus, atEnd, createLoader, createView, style, esc, linkLabel, STYLE, WORDS, BLOCKS_MOST });
+  return Object.freeze({ render, merge, nowOf, turnOpen, fromStatus, atEnd, createLoader, createView, style, esc, linkLabel, jumpHtml, showJump, STYLE, WORDS,
+    BLOCKS_MOST });
 }));
