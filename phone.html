@@ -146,6 +146,42 @@
   .send .icon { width:20px; height:20px; }
   .say-error { margin:8px 4px 0; font-size:13.5px; }
 
+  /* the microphone in every phone and remote message box (web/phone-voice.js): a quiet round button before send; while
+     it records, a pill of the box's own shape in its place holds Cancel, a soft red dot, the live level and the timer,
+     and Stop takes send's place; then "Writing it down." until the words are in the box. A line under the box says what
+     went wrong, with Try again when it can help. */
+  .voice-mic, .voice-stop { flex:none; display:grid; place-items:center; width:48px; height:48px; padding:0; border-radius:50%; touch-action:manipulation;
+                            transition:background-color .15s ease, color .15s ease, transform .15s cubic-bezier(.2,.9,.25,1); }
+  .voice-mic { border:1px solid var(--edge); background:var(--panel); color:var(--soft); box-shadow:inset 0 1px 0 #ffffff0a; }
+  .voice-mic:active { background:#1b2923; color:var(--text); transform:scale(.96); }
+  .voice-mic .icon { width:20px; height:20px; }
+  .voice-stop { border:0; background:var(--mint); color:var(--ink); box-shadow:0 0 0 4px #c2efd01f; }
+  .voice-stop:active { background:var(--mint-hi); transform:scale(.96); }
+  .voice-stop .icon { width:18px; height:18px; }
+  .voice-mic:disabled, .voice-stop:disabled { opacity:.45; cursor:default; transform:none; }
+  .voice-away { display:none !important; }
+  .voice-hold { opacity:.45; pointer-events:none; }
+  .voice-pill { flex:1; min-width:0; display:flex; align-items:center; gap:10px; height:48px; padding:0 16px 0 2px; border-radius:24px; border:1px solid var(--edge);
+                background:var(--panel); box-shadow:inset 0 1px 0 #ffffff08; }
+  .voice-cancel { flex:none; display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted); }
+  .voice-cancel:active { background:#1b2923; color:var(--text); }
+  .voice-cancel .icon { width:18px; height:18px; }
+  .voice-dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--bad); box-shadow:0 0 6px #ffa9a080; animation:voice-dot 1.6s ease-in-out infinite; }
+  .voice-meter { flex:1; min-width:0; display:flex; align-items:center; justify-content:flex-end; gap:3px; height:26px; overflow:hidden;
+                 -webkit-mask-image:linear-gradient(to right, transparent, #000 28px); mask-image:linear-gradient(to right, transparent, #000 28px); }
+  .voice-bar { flex:none; width:3px; height:100%; border-radius:2px; background:var(--mint); transform:scaleY(.08); transform-origin:center; }
+  .voice-time { flex:none; min-width:4ch; color:var(--soft); font-size:14px; font-variant-numeric:tabular-nums; text-align:right; }
+  .voice-pill[data-phase="starting"] :is(.voice-meter, .voice-time) { opacity:.5; }
+  .voice-pill[data-phase="starting"] .voice-dot { animation:none; opacity:.5; }
+  .voice-writing { flex:1; min-width:0; color:var(--soft); font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; animation:voice-breathe 1.4s ease-in-out infinite alternate; }
+  .voice-pill.is-still .voice-dot, .voice-pill.is-still .voice-writing { animation:none; }
+  .voice-note { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; margin:8px 4px 0; font-size:13.5px; color:var(--muted); }
+  .voice-note[role="alert"] .voice-note-text { color:var(--bad); }
+  .voice-retry { min-height:44px; margin:-12px 0; padding:0 10px; border:0; background:none; color:var(--mint); font-weight:600; }
+  @keyframes voice-dot { 50% { opacity:.35; } }
+  @keyframes voice-breathe { from { opacity:.55; } to { opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { .voice-dot, .voice-writing { animation:none; } .voice-mic, .voice-stop { transition:none; } .voice-mic:active, .voice-stop:active { transform:none; } }
+
   /* the connection: Offline, with when Covort was last seen */
   .net { margin:12px 0 0; font-size:13.5px; }
   .net.quiet { color:var(--muted); }
@@ -308,5 +344,6 @@
 <script src="/web/phone-nav-look.js"></script>
 <script src="/web/phone-nav.js"></script>
 <script src="/phone.js"></script>
+<script src="/web/phone-voice.js"></script>
 </body>
 </html>

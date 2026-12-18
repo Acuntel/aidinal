@@ -1,0 +1,207 @@
+'use strict';
+// The phone's microphone (TB decision 4), rendered hidden (see tools/render/harness.js) at 390 by 844:
+//   phone-voice-mic.png        the home's box for the main orb with the mic beside send
+//   phone-voice-recording.png  recording: Cancel, the red dot, the live level and the timer in the box, Stop in send's place
+//   phone-voice-writing.png    Stop pressed: "Writing it down." in the box while the computer writes it down
+//   phone-voice-words.png      the words put in at the cursor, after what was typed, not sent
+//   phone-voice-denied.png     the microphone refused: the sentence under the box that says how to allow it
+//   phone-voice-sheet.png      an orb's sheet: its box with the mic beside send
+// No microphone is opened and nothing is heard: getUserMedia is replaced, before the page's own scripts run, with a
+// made-up voice (noise whose loudness rises and falls like syllables) from the page's own Web Audio, and the window is
+// muted. The boxes get data-voice and data-send here, as TBG gives them. The route answers as the screen says: held
+// open, or the words. Each part posted is read back and its WAV header checked.
+const fs = require('fs');
+const path = require('path');
+const { phoneState } = require('../../../lib/phone-server');
+const { PALETTE } = require('../../../lib/orb-identity.js');
+
+const ROOT = path.join(__dirname, '..', '..', '..');
+const WIDTH = 390;
+const HEIGHT = 844;
+const SETTLE_MS = 500;
+const RECORD_MS = 4600;
+const TYPED = 'Check the tax table,';
+const HEARD = 'then send me the total for the Lincoln Park job.';
+const PERMISSION = 'Covort needs the microphone. Allow it in Settings for this app, then try again.';
+const MAIN_FEED = Object.freeze({
+  v: 1, orb: 'main',
+  earlier: [{ who: 'you', text: 'Start a Sonnet orb for the owner report.' }, { who: 'main', text: 'Started Sonnet. It is writing the owner report now.' }],
+  items: [{ id: 'y1', t: 1, k: 'you', who: 'phone', text: 'Is Brady on the room scan, and how far is the estimate?' },
+    { id: 's1', t: 2, k: 'step', dot: 'ok', text: 'Looked at the orbs' },
+    { id: 'e1', t: 3, k: 'end', dot: 'ok', text: 'Brady is on step 2 of 6 of the room scan. The estimate is on step 4 of 7.', meta: '40 s · 3.2k tokens' }],
+});
+
+function state(now) {
+  const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
+  return phoneState({
+    now, person: { id: 'sam', name: 'Sam', color: '#8ccbff' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }],
+    space: 'restomo', view: 'everyone', models, lines: [], mockable: new Set(), peers: [], colors: {},
+    own: [{ id: 'o1', name: 'Estimates: room quantities', model: { id: 'fable', name: 'Fable' }, color: PALETTE[0], number: 1, workspace: 'restomo', state: 'idle',
+      done: ['Added the rooms'], at: now - 60000 }],
+    hub: { busy: false, chat: [] },
+  });
+}
+
+// Runs in the page before its own scripts: getUserMedia answers a made-up voice, or refuses as a person who said no.
+function fakeMicrophone() {
+  const voice = window.__voice = { mode: 'allow', asked: 0 };
+  Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async () => {
+    voice.asked += 1;
+    if (voice.mode === 'deny') throw new DOMException('Permission denied', 'NotAllowedError');
+    const ac = new AudioContext(), n = ac.sampleRate * 2, buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+    let seed = 11;
+    for (let i = 0; i < n; i++) { seed = (seed * 16807) % 2147483647; d[i] = (seed / 2147483647 * 2 - 1) * Math.sqrt(3); }
+    const src = ac.createBufferSource(), level = ac.createGain(), out = ac.createMediaStreamDestination();
+    src.buffer = buf; src.loop = true;
+    const t0 = ac.currentTime + 0.02;
+    for (let i = 0; i < 30 * 30; i++) {
+      const t = i / 30, gap = (t % 1.7) > 1.35, syllable = Math.pow(Math.abs(Math.sin(Math.PI * 3.7 * t)), 1.4);
+      level.gain.setValueAtTime(gap ? 0.004 : 0.01 + 0.11 * syllable, t0 + t);
+    }
+    src.connect(level).connect(out); src.start(t0);
+    await ac.resume().catch(() => {});
+    return out.stream;
+  } });
+}
+
+// Runs in the page before its own scripts: each message box gets data-voice and its send button data-send, as TBG's
+// markup gives them, whenever the page draws them.
+function tagBoxes() {
+  const tag = () => document.querySelectorAll('#say-text, #tell-text, .term-line input').forEach(box => {
+    if (!box.hasAttribute('data-voice')) box.setAttribute('data-voice', '');
+    const send = box.form && box.form.querySelector('.send');
+    if (send && !send.hasAttribute('data-send')) send.setAttribute('data-send', '');
+  });
+  new MutationObserver(tag).observe(document, { childList: true, subtree: true });
+}
+
+const script = fn => '(' + fn.toString() + ')();';
+
+function routes(kit, how) {
+  kit.route('GET /phone.js', () => ({ type: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'web/phone.js'), 'utf8') }));
+  kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: fs.readFileSync(path.join(ROOT, 'web/phone.webmanifest'), 'utf8') }));
+  kit.route('GET /api/phone/events', () => ({ sse: true }));
+  kit.route('GET /api/phone/state', () => state(Date.now()));
+  kit.route('GET /api/phone/orb/main/feed', () => MAIN_FEED);
+  kit.route('GET /api/phone/orb/o1/feed', () => ({ v: 1, orb: 'o1', items: [{ id: 'd1', t: 1, k: 'step', dot: 'ok', text: 'Added the rooms' }], earlier: [] }));
+  kit.route('GET /api/phone/orb/o1/model', () => ({ current: 'fable', items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' }] }));
+  kit.route('GET /api/phone/orb/o1/account', () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],
+    usage: { account: { id: 'sam-main' }, week: { used: 0.41 } } }));
+  // Each part is read whole and its header noted; then it is held open, or answered with the words.
+  kit.route('POST /api/phone/voice', (url, req) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => { how.parts.push(headerOf(Buffer.concat(chunks), req.headers['content-type'])); });
+    return how.voice === 'hold' ? { sse: true } : { text: HEARD };
+  });
+}
+
+function headerOf(wav, type) {
+  const ok = wav.length >= 44 && wav.toString('latin1', 0, 4) === 'RIFF' && wav.toString('latin1', 8, 16) === 'WAVEfmt ';
+  return { type, bytes: wav.length, ok, rate: ok ? wav.readUInt32LE(24) : 0, channels: ok ? wav.readUInt16LE(22) : 0, bits: ok ? wav.readUInt16LE(34) : 0,
+    seconds: ok ? wav.readUInt32LE(40) / 2 / wav.readUInt32LE(24) : 0, sized: ok && wav.readUInt32LE(40) === wav.length - 44 };
+}
+
+// Runs in the page: what the home's box and its mic show.
+const look = sel => `(() => {
+  const box = document.querySelector(${JSON.stringify(sel)}), form = box && box.closest('form'), r = el => el && el.getBoundingClientRect();
+  const seen = el => Boolean(el) && el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden';
+  const q = c => form && form.querySelector(c), mic = q('.voice-mic'), send = q('[data-send]'), pill = q('.voice-pill'), stop = q('.voice-stop');
+  const note = form && form.nextElementSibling && form.nextElementSibling.classList.contains('voice-note') ? form.nextElementSibling : null;
+  const bars = form ? [...form.querySelectorAll('.voice-bar')].map(b => Number((/scaleY\\(([\\d.]+)\\)/.exec(b.style.transform) || [0, 0])[1])) : [];
+  return { value: box ? box.value : null, box: seen(box), mic: seen(mic), send: seen(send), pill: seen(pill), stop: seen(stop),
+    micBox: mic ? [Math.round(r(mic).width), Math.round(r(mic).height)] : null, micBeforeSend: Boolean(mic && send && mic.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING),
+    micRight: mic && send ? Math.round(r(send).left - r(mic).right) : null, phase: pill ? pill.dataset.phase : '',
+    time: (q('.voice-time') || {}).textContent || '', writing: seen(q('.voice-writing')) ? q('.voice-writing').textContent : '',
+    barTop: bars.length ? Math.max(...bars) : 0, bars: bars.length, note: note && seen(note) ? note.querySelector('.voice-note-text').textContent : '',
+    retry: Boolean(note && seen(note.querySelector('.voice-retry'))), noteRole: note ? note.getAttribute('role') : '',
+    sendHeld: send ? send.classList.contains('voice-hold') : false, pillHeight: pill && seen(pill) ? Math.round(r(pill).height) : 0 };
+})()`;
+
+async function shot(kit, page, file, sel) {
+  await page.wait(SETTLE_MS);
+  const seen = await page.js(look(sel));
+  const taken = await page.shot(file);
+  const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker/i.test(l.message)).map(l => l.message);
+  if (errors.length) kit.fail(`${file}: the page logged errors: ${errors.join(' ')}`);
+  return { file, width: taken.width, height: taken.height, seen };
+}
+
+const tap = sel => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el || el.disabled) return false; el.click(); return true; })()`;
+
+async function home(kit, how) {
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone), script(tagBoxes)] });
+  await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('#say-text[data-voice] ~ .voice-mic')`);
+  const out = [];
+  const mic = await shot(kit, page, 'phone-voice-mic.png', '#say-text');
+  if (!mic.seen.mic || !mic.seen.micBeforeSend || !mic.seen.send || mic.seen.micBox.join() !== '48,48') kit.fail(`phone-voice-mic.png: the mic is not a 48 px button before send: ${JSON.stringify(mic.seen)}.`);
+  out.push(mic);
+
+  if (!(await page.js(tap('.voice-mic')))) kit.fail('The mic could not be tapped.');
+  await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'recording'`);
+  await page.wait(RECORD_MS);
+  const rec = await shot(kit, page, 'phone-voice-recording.png', '#say-text');
+  const r = rec.seen;
+  if (r.box || !r.pill || !r.stop || r.send || r.mic || r.pillHeight !== 48) kit.fail(`phone-voice-recording.png: the box does not show the recording in its place: ${JSON.stringify(r)}.`);
+  if (!/^0:0[4-8]$/.test(r.time)) kit.fail(`phone-voice-recording.png: the timer reads ${JSON.stringify(r.time)}, not about four seconds.`);
+  if (!(r.barTop > 0.3) || r.bars < 20) kit.fail(`phone-voice-recording.png: the level does not move with the voice: ${r.barTop} across ${r.bars} bars.`);
+  out.push(rec);
+
+  how.voice = 'hold';
+  await page.js(tap('.voice-stop'));
+  await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'writing'`);
+  const writing = await shot(kit, page, 'phone-voice-writing.png', '#say-text');
+  if (writing.seen.writing !== 'Writing it down.' || !writing.seen.sendHeld || writing.seen.box) kit.fail(`phone-voice-writing.png: ${JSON.stringify(writing.seen)}.`);
+  out.push(writing);
+  await page.until(`window.__voice.asked === 1`);
+
+  // The held part is cancelled; the next recording is answered, and its words go in after what was typed.
+  await page.js(tap('.voice-cancel'));
+  how.voice = 'words';
+  await page.js(`(() => { const b = document.querySelector('#say-text'); b.value = ${JSON.stringify(TYPED)}; b.setSelectionRange(b.value.length, b.value.length); return true; })()`);
+  await page.js(tap('.voice-mic'));
+  await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'recording'`);
+  await page.wait(2600);
+  await page.js(tap('.voice-stop'));
+  await page.until(`document.querySelector('#say-text').value.includes(${JSON.stringify(HEARD)})`, 10000);
+  await page.js(`(() => { const b = document.querySelector('#say-text'); b.scrollLeft = 0; return true; })()`);
+  const words = await shot(kit, page, 'phone-voice-words.png', '#say-text');
+  if (words.seen.value !== `${TYPED} ${HEARD}` || !words.seen.box || words.seen.pill || !words.seen.mic || !words.seen.send) kit.fail(`phone-voice-words.png: ${JSON.stringify(words.seen)}.`);
+  out.push(words);
+
+  await page.js('window.__voice.mode = "deny"; true');
+  await page.js(tap('.voice-mic'));
+  await page.until(`!!document.querySelector('.voice-note:not([hidden])')`);
+  const denied = await shot(kit, page, 'phone-voice-denied.png', '#say-text');
+  if (denied.seen.note !== PERMISSION || denied.seen.noteRole !== 'alert' || denied.seen.retry || !denied.seen.box || !denied.seen.mic) kit.fail(`phone-voice-denied.png: ${JSON.stringify(denied.seen)}.`);
+  out.push(denied);
+
+  const parts = how.parts.slice();
+  const good = parts.length === 2 && parts.every(p => p.ok && p.sized && p.rate === 16000 && p.channels === 1 && p.bits === 16 && /^audio\/wav/.test(p.type));
+  if (!good) kit.fail(`The parts posted are not 16 kHz mono 16-bit WAV: ${JSON.stringify(parts)}.`);
+  if (!(parts[0] && parts[0].seconds > 4 && parts[0].seconds < 9)) kit.fail(`The first part holds ${parts[0] && parts[0].seconds} seconds, not the five or so recorded.`);
+  await page.close();
+  return { shots: out, parts };
+}
+
+// An orb's sheet: its box gets the mic too.
+async function sheet(kit) {
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone), script(tagBoxes)] });
+  await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"]')`);
+  await page.js(tap('[data-act="orb"]'));
+  await page.until(`!!document.querySelector('#tell-text[data-voice] ~ .voice-mic')`);
+  const taken = await shot(kit, page, 'phone-voice-sheet.png', '#tell-text');
+  if (!taken.seen.mic || !taken.seen.micBeforeSend || !taken.seen.send) kit.fail(`phone-voice-sheet.png: ${JSON.stringify(taken.seen)}.`);
+  await page.close();
+  return taken;
+}
+
+module.exports = async function phoneVoice(kit) {
+  const how = { voice: 'words', parts: [] };
+  routes(kit, how);
+  const h = await home(kit, how);
+  const s = await sheet(kit);
+  const summary = { ...h, sheet: s };
+  kit.write('phone-voice.json', summary);
+  return summary;
+};

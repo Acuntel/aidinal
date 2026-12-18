@@ -287,7 +287,8 @@
   // The phone's own voice processing on: it is what its dictation hears, and it keeps the room's noise down.
   const AUDIO = Object.freeze({ channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true });
   const PROCESS_FRAMES = 4096;                   // the sound arrives in pieces of about 85 ms at 48 kHz
-  const BARS = 28, BAR_MS = 70, STILL_MS = 300, BAR_FLOOR = 0.08, FRAME_MS = 1000 / 60;
+  // The level row: a bar every 70 ms, each as tall as the level then, curved so a normal voice is not always at the top.
+  const BARS = 28, BAR_MS = 70, STILL_MS = 300, BAR_FLOOR = 0.08, BAR_CURVE = 1.6, FRAME_MS = 1000 / 60;
   const MIN_SAMPLES = Math.round(0.3 * RATE);   // Stop tapped at once holds no words, so nothing is sent
   const PART_LIMIT_MS = 4 * 60 * 1000;           // the computer's warm door, then its slower start, for one part
   const LIMIT_GRACE_MS = 2000;                   // the clock's own stop, should the sound ever stall before 10 minutes
@@ -425,7 +426,7 @@
 
   function drawBars(ui, levels) {
     const pad = BARS - levels.length;
-    ui.bars.forEach((b, i) => { b.style.transform = `scaleY(${(BAR_FLOOR + (1 - BAR_FLOOR) * (i < pad ? 0 : levels[i - pad])).toFixed(3)})`; });
+    ui.bars.forEach((b, i) => { b.style.transform = `scaleY(${(BAR_FLOOR + (1 - BAR_FLOOR) * Math.pow(i < pad ? 0 : levels[i - pad], BAR_CURVE)).toFixed(3)})`; });
   }
 
   // Each frame while it records: the level follows the sound, a new bar every 70 ms (under reduced motion the whole
