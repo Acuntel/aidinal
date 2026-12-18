@@ -55,6 +55,9 @@
   const STEPS = Object.freeze({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 });
   const QR_PATH = /^(?:M\d{1,3} \d{1,3}h\d{1,3}v1h-\d{1,3}z){0,4000}$/;
   const QR_BOX_MAX = 120;
+  // A shown value longer than this (the line to send, for one) runs under its words, left-aligned and selectable.
+  const LONG_SHOWN = 60;
+  const isLong = row => row.kind === 'shown' && String(row.value).length > LONG_SHOWN;
 
   const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const has = (table, key) => isPlain(table) && Object.prototype.hasOwnProperty.call(table, key);
@@ -116,7 +119,7 @@
     if (row.kind === 'choice') return choiceHtml(row, id, tie);
     if (row.kind === 'text') return textHtml(row, id, tie, said);
     if (row.kind === 'button') return `<button type="button" class="btn" data-key="${esc(row.key)}"${row.press ? ` data-press="${esc(row.press)}"` : ''}${tie}${off(row)}>${esc(row.value)}</button>`;
-    return `<span class="shown">${esc(row.value)}</span>`;
+    return isLong(row) ? `<span class="shown long" tabindex="0" aria-labelledby="${id}">${esc(row.value)}</span>` : `<span class="shown">${esc(row.value)}</span>`;
   }
 
   // "Changed from iPhone." under a row a paired device changed a moment ago, or ''.
@@ -136,7 +139,7 @@
     const label = dot ? `<span class="label with-dot" id="${id}">${dot}${esc(row.label)}</span>` : `<span class="label" id="${id}">${esc(row.label)}</span>`;
     const words = `<div class="what">${label}${row.say ? `<span class="say">${esc(row.say)}</span>` : ''}`
       + `${row.note ? `<span class="note">${esc(row.note)}</span>` : ''}${changedHtml(changed, row.key)}${under ? '' : reason}</div>`;
-    return `<li class="row kind-${slug(row.kind)}" data-row="${esc(row.key)}">${words}<div class="control">${controlHtml(row, id, said)}</div>${under ? reason : ''}</li>`;
+    return `<li class="row kind-${slug(row.kind)}${isLong(row) ? ' long' : ''}" data-row="${esc(row.key)}">${words}<div class="control">${controlHtml(row, id, said)}</div>${under ? reason : ''}</li>`;
   }
 
   /**

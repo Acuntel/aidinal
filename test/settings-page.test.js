@@ -94,3 +94,23 @@ test('a change made on the computer takes the line away at once, and an event wi
   assert.equal(p.appended.filter(s => s.tag === 'style').length, 1, 'the line\'s style is added to the page once');
   assert.match(p.appended[0].textContent, /\.changed\b[\s\S]*prefers-reduced-motion/);
 });
+
+test('a long shown value, such as the line to send, runs under its words, left-aligned, wrapping anywhere and selectable; a short one stays at the right', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const line = `Join me in Covort: I am pat-dev on GitHub and invited you to Restomo. Follow Covort's own join guide, read with gh api "repos/Acuntel/aidinal/contents/docs/JOIN.md?ref=${'a'.repeat(40)}".`;
+  const sections = [{ id: 'workspace', title: 'Workspace', group: 'workspace', rows: [
+    { key: 'workspace.restomo.joinPrompt', label: 'Send this to sam-x', kind: 'shown', value: line },
+    { key: 'workspace.restomo.state', label: 'Sync', kind: 'shown', value: 'Synced at 9:41.' },
+  ] }];
+  const html = page.sectionsHtml(sections);
+  const long = rowOf(html, 'workspace.restomo.joinPrompt');
+  assert.match(long, /^<li class="row kind-shown long" data-row="workspace\.restomo\.joinPrompt">/, 'the row runs down the page, as a text row does');
+  assert.match(long, /<span class="shown long" tabindex="0" aria-labelledby="r-[^"]+">Join me in Covort: I am pat-dev/, 'reachable by keyboard and named by its label');
+  const short = rowOf(html, 'workspace.restomo.state');
+  assert.match(short, /^<li class="row kind-shown" data-row="workspace\.restomo\.state">/);
+  assert.match(short, /<span class="shown">Synced at 9:41\.<\/span>/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'settings.html'), 'utf8');
+  assert.match(css, /\.row\.long \{[^}]*flex-direction: column;[^}]*align-items: stretch;/);
+  assert.match(css, /\.shown\.long \{[^}]*text-align: left;[^}]*overflow-wrap: anywhere;[^}]*user-select: text;[^}]*max-width: none;/);
+});

@@ -113,6 +113,11 @@
   .kind-text > .refused { max-width: 62ch; margin-top: -4px; }
 
   .shown { font-size: 14px; font-weight: 600; color: #f1f5f3; text-align: right; overflow-wrap: anywhere; max-width: 300px; }
+  /* A long shown value (the line to send) runs down the page under its words, as a text row's box does, to read or select. */
+  .row.long { flex-direction: column; align-items: stretch; gap: 10px; }
+  .row.long .control { justify-content: flex-start; }
+  .shown.long { font: 400 13px/1.5 'Segoe UI', sans-serif; color: #e3ebe6; text-align: left; overflow-wrap: anywhere; user-select: text; max-width: none;
+    padding: 10px 12px; background: #0e1413; border: 1px solid #2b3834; border-radius: 9px; cursor: text; }
   .btn { font: 600 13px/1 'Segoe UI', sans-serif; color: var(--text); background: var(--raise); border: 1px solid var(--edge); border-radius: 9px; padding: 9px 14px; cursor: pointer;
     transition: background-color .2s ease-out, border-color .2s ease-out; }
   .btn:hover { background: #17201e; border-color: #4a5b55; }
