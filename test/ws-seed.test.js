@@ -294,7 +294,7 @@ test('seed refuses a bad remote, a folder that is not a .seed- folder, file path
     { remote: origin, dir: seedDir('restomo'), files: { 'C:/x.md': 'x' } }, { remote: origin, dir: seedDir('restomo'), files: { 'README.md': 5 } },
     { remote: origin, dir: seedDir('restomo'), files: {} }, { remote: origin, dir: seedDir('restomo'), files: null },
     { remote: origin, dir: seedDir('restomo'), files: { ...files, 'workspace.json': '{"v":2}' } }, { remote: origin, dir: seedDir('restomo'), git: null },
-    { remote: 'https://github.com/example-org/restomo.git', dir: seedDir('restomo') }, { remote: 'github.com/example-org/restomo', dir: seedDir('restomo') },
+    { remote: 'https://github.com/example-org/restomo.git', dir: seedDir('restomo') }, { remote: 'github.com/example-org/restomo', repo: 'example-org/restomo-covort', dir: seedDir('restomo') }, { remote: 'github.com/example-org/restomo', dir: seedDir('restomo') },
     { remote: 'https://gitlab.example.com/example-org/ops-covort.git', dir: seedDir('restomo') }, { remote: origin, dir: path.join(R.tempDir('data'), '.seed-restomo') },
     { remote: origin, dir: seedDir('restomo'), files: { 'docs/con.md': 'x' } }, { remote: origin, dir: seedDir('restomo'), files: { NUL: 'x' } },
   ];
