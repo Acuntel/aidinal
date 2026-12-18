@@ -78,6 +78,7 @@ function tableFor(scene) {
     'GET user': user(scene === 'scope' ? { 'X-Oauth-Scopes': 'gist, read:org' } : SCOPES), [`GET repos/${COVORT}`]: { status: 200, body: repoBody },
     [`GET repos/${COVORT}/collaborators/sam-x`]: { status: 404, body: {} }, [`GET repos/${COVORT}/invitations?per_page=100`]: { status: 200, body: [] },
     [`PUT repos/${COVORT}/collaborators/sam-x`]: { status: 201, body: { id: 7 } }, [`GET repos/${ORG}/restomo/collaborators/sam-x`]: { status: 404, body: {} },
+    [`GET repos/${ORG}/restomo`]: { status: 200, body: { ...repoBody, full_name: `${ORG}/restomo` } },
     [`GET repos/${ORG}/restomo/invitations?per_page=100`]: { status: 200, body: [] }, [`PUT repos/${ORG}/restomo/collaborators/sam-x`]: { status: 201, body: { id: 8 } },
     [`GET repos/${COVORT}/collaborators?affiliation=all&per_page=100`]: { status: 200, body: ['pat-dev', 'lee-dev', 'sam-x', 'jo-reads', 'kai-reads'].map(login => ({ login, permissions: { pull: true } })) },
   };

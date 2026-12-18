@@ -290,9 +290,12 @@ test('New workspace adds a config entry with its name, and its rows show at once
 
 // ---------- Invite ----------
 
+const codeBody = (name, admin = true, owner = ORG) => ({ full_name: `${owner}/${name}`, private: true, permissions: { admin, push: true }, owner: { type: 'Organization', login: owner } });
+
 function inviteTable(over = {}) {
   return {
     'GET user': user(), [`GET repos/${COVORT}`]: ok(repoBody()),
+    [`GET repos/${ORG}/restomo`]: ok(codeBody('restomo')), [`GET repos/${ORG}/restomo-ios`]: ok(codeBody('restomo-ios')),
     [route('GET', '/collaborators/sam-x')]: { status: 404, body: {} }, [route('GET', `/invitations${INVITES}`)]: ok([]),
     [route('PUT', '/collaborators/sam-x')]: { status: 201, body: { id: 7 } },
     [`GET repos/${ORG}/restomo/collaborators/sam-x`]: { status: 404, body: {} }, [`GET repos/${ORG}/restomo/invitations${INVITES}`]: ok([]),
@@ -360,6 +363,28 @@ test('Invite refuses yourself, a missing sign-in scope and a repo you are not ad
   await press(partly, `${K}.invite`);
   assert.ok(partly.ctx.notices.includes(`Covort invited sam-x to ${COVORT} and 0 code repos. GitHub emails them the invitations. Only an admin of ${ORG}/restomo can invite or remove people there. An owner of ${ORG} can make you one on GitHub.`), partly.ctx.notices.join(' | '));
   assert.deepEqual(partly.box.ws.invites.find(i => i.github === 'sam-x').granted, [COVORT]);
+});
+
+test('Invite gives a code repo only when you are its admin, and another owner\'s repo a teammate listed only when turned on', async () => {
+  const ws = connectedWs({ projects: [
+    { id: 'restomo', remotes: [`github.com/${ORG}/restomo`], checks: [], selfChecking: [] },
+    { id: 'restomo-ios', remotes: [`github.com/${ORG}/restomo-ios`], checks: [], selfChecking: [] },
+    { id: 'payroll', remotes: ['github.com/other-org/payroll'], checks: [], selfChecking: [] },
+  ] });
+  const t = setup({ entry: { remote: `github.com/${COVORT}` }, ws, table: inviteTable({
+    [`GET repos/${ORG}/restomo-ios`]: ok(codeBody('restomo-ios', false)),
+    'GET repos/other-org/payroll': ok(codeBody('payroll', true, 'other-org')),
+    'GET repos/other-org/payroll/collaborators/sam-x': { status: 404, body: {} }, [`GET repos/other-org/payroll/invitations${INVITES}`]: ok([]),
+    'PUT repos/other-org/payroll/collaborators/sam-x': { status: 201, body: { id: 9 } },
+  }) });
+  assert.deepEqual([row(t, `${K}.give.payroll`).value, row(t, `${K}.give.payroll`).say], [false, 'other-org is not this workspace\'s owner.']);
+  await press(t, `${K}.inviteWho`, 'sam-x');
+  await press(t, `${K}.invite`);
+  assert.deepEqual(changing(t), [`PUT repos/${COVORT}/collaborators/sam-x`, `PUT repos/${ORG}/restomo/collaborators/sam-x`], 'not restomo-ios (not admin), not payroll (left off)');
+  assert.ok(t.ctx.notices.some(n => n.includes(`Covort did not give access to ${ORG}/restomo-ios, as you are not an admin of it on GitHub.`)), t.ctx.notices.join(' | '));
+  await press(t, `${K}.give.payroll`, true);
+  await press(t, `${K}.invite`);
+  assert.ok(changing(t).includes('PUT repos/other-org/payroll/collaborators/sam-x'), 'turned on, it is given');
 });
 
 // ---------- Remove ----------

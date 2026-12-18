@@ -294,3 +294,19 @@ test('New workspace is a text row and an Add button, with its sentence', () => {
   assert.equal(rows[0].placeholder, 'Its name, such as Restomo');
   assert.equal(rows[0].say, 'A workspace is a project you share. Covort keeps its context, notes and mailbox in a private repo of its own, never in the code repos.');
 });
+
+test('a code repo of another owner than the Covort repo\'s is off by default and says so; chosenRepos gives only what is on', () => {
+  const view = {
+    id: 'restomo', title: 'Restomo', connected: true, covort: 'example-org/restomo-covort', admin: true, me: 'pat-dev', people: [],
+    repos: ['example-org/restomo', 'Other-Org/payroll', 'EXAMPLE-ORG/restomo-ios'], give: {},
+  };
+  const rows = rowsAre(team.slotRows(view, ACT));
+  const by = key => rows.find(r => r.key === key);
+  assert.deepEqual([by('workspace.restomo.give.restomo').value, by('workspace.restomo.give.restomo').say], [true, undefined], 'the workspace\'s own owner: on');
+  assert.equal(by('workspace.restomo.give.restomo_ios').value, true, 'the owner matches with case aside');
+  assert.deepEqual([by('workspace.restomo.give.payroll').value, by('workspace.restomo.give.payroll').say], [false, 'Other-Org is not this workspace\'s owner.']);
+  assert.deepEqual(team.chosenRepos(view.repos, view.covort, {}), ['example-org/restomo', 'EXAMPLE-ORG/restomo-ios'], 'another owner\'s repo is given only when turned on');
+  assert.deepEqual(team.chosenRepos(view.repos, view.covort, { payroll: true, restomo: false }), ['Other-Org/payroll', 'EXAMPLE-ORG/restomo-ios']);
+  assert.equal(rowsAre(team.slotRows({ ...view, give: { payroll: true } }, ACT)).find(r => r.key === 'workspace.restomo.give.payroll').value, true);
+  assert.equal(team.SAY.notAdminSkip('Other-Org/payroll'), 'Covort did not give access to Other-Org/payroll, as you are not an admin of it on GitHub.');
+});

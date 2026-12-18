@@ -84,6 +84,7 @@ function samGithub(origin) {
     },
     [`GET repos/${COVORT}/collaborators/brady-dev`]: { status: 404, body: {} }, [`GET repos/${COVORT}/invitations${INVITES}`]: ok([]),
     [`PUT repos/${COVORT}/collaborators/brady-dev`]: { status: 201, body: { id: 7 } },
+    [`GET repos/${CODE}`]: ok({ ...repo, full_name: CODE }),
     [`GET repos/${CODE}/collaborators/brady-dev`]: { status: 404, body: {} }, [`GET repos/${CODE}/invitations${INVITES}`]: ok([]),
     [`PUT repos/${CODE}/collaborators/brady-dev`]: { status: 201, body: { id: 8 } },
   };

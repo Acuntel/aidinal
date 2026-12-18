@@ -350,12 +350,13 @@ async function grantOne(gh, repo, login) {
   return { ...got, repo };
 }
 
-// The code repos whose toggle is still on, in workspace.json's order.
-function chosenRepos(state, id, ws) {
-  const repos = team.reposOf(ws);
-  const segs = team.repoSegs(repos);
-  const give = state.give.get(id) || {};
-  return repos.filter(r => give[segs.get(lower(r))] !== false);
+// A code repo is given only when GitHub says you are its admin; any other is left out with its sentence, as anyone in
+// the workspace can list a code repo in workspace.json.
+async function grantCode(gh, repo, login) {
+  const r = github.parseRepo(repo);
+  const info = await github.repoInfo(gh, r.owner, r.name, { button: 'Invite' });
+  if (!info.ok) return { repo, ok: false, why: info.why };
+  return info.exists && info.admin ? grantOne(gh, repo, login) : { repo, ok: false, why: team.SAY.notAdminSkip(repo) };
 }
 
 // README.md and JOIN.md brought up to date on the Covort repo; a failure is told and the invite still stands.
@@ -403,7 +404,7 @@ async function invite(state, id) {
   const first = await grantOne(gh, covort, login);
   if (!first.ok) fail(first.why);
   const results = [first];
-  for (const repo of chosenRepos(state, id, ws)) results.push(await grantOne(gh, repo, login));
+  for (const repo of team.chosenRepos(team.reposOf(ws), covort, state.give.get(id))) results.push(await grantCode(gh, repo, login));
   await record(state, { id, name, login, granted: results.filter(r => r.ok && r.granted).map(r => r.repo) });
   await repairGuide(state, { id, name, covort, login: who.login, ws });
   const source = await sourceOf(state);
