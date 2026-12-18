@@ -380,7 +380,7 @@ test('a workspace may carry a one-line name, at most 10 code repos as Owner/repo
   assert.deepEqual(ok.problems, []);
   assert.deepEqual(ok.config.workspaces[0], { id: 'side', name: 'Side projects', repos: ['example-org/side', 'pat-dev/side.web'], teamKit: kit, remote: '', branch: 'mailbox', show: 'everyone', sync: true });
   for (const bad of [{ name: '' }, { name: 'x'.repeat(61) }, { name: 'two\nlines' }, { name: 3 }, { repos: 'example-org/side' }, { repos: ['not a repo'] },
-    { repos: ['example-org/..'] }, { repos: ['-x/side'] }, { repos: Array.from({ length: 11 }, (_, i) => `example-org/r${i}`) }, { teamKit: 'relative/kit' }]) {
+    { repos: ['example-org/..'] }, { repos: ['-x/side'] }, { repos: Array.from({ length: 11 }, (_, i) => `example-org/r${i}`) }, { teamKit: 'relative/kit' }, { teamKit: '\\\\host\\share\\kit' }]) {
     assert.equal(configLib.validate({ workspaces: [{ id: 'side', ...bad }] }).problems.length, 1, JSON.stringify(bad));
   }
 });

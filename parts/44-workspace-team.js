@@ -24,6 +24,7 @@ const RECHECK_MS = 1000;
 const SEED_BATCH = 20;
 const KIT_FILES_MAX = 400;
 const KIT_FILE_BYTES = 256 * 1024;
+const KIT_BYTES_MAX = 5 * 1024 * 1024;
 const KIT_DEPTH = 6;
 const KIT_AREAS = Object.freeze(['agents', 'skills', 'rules/ecc']);
 const HOOKS_DIR = '.no-hooks';
@@ -39,6 +40,7 @@ const SAY = Object.freeze({
   leftOut: n => `Covort left out ${n === 1 ? '1 file' : `${n} files`} of the team kit, as claude/ takes only Markdown and text files of agents, skills and ECC rules, never hooks, settings or scripts.`,
   adopt: (name, why) => `Covort connected ${name} but could not add its code repos to the private repo (${why}). Type them again in Code repos.`,
   copyFailed: why => `Covort could not put the line on the clipboard (${why}).`,
+  noGuide: name => `Covort could not bring README.md and JOIN.md of ${name} up to date. The invitation still stands.`,
 });
 
 const str = v => (typeof v === 'string' ? v : '');
@@ -67,8 +69,13 @@ function copyOf(state, id) {
 
 function titleOf(state, id) {
   const copy = copyOf(state, id);
+  return (copy && team.shown(copy.workspace.name, 60)) || ownName(state, id);
+}
+
+// The workspace's name as this computer's config gives it, never one a teammate wrote: for the line to send.
+function ownName(state, id) {
   const w = entryOf(state, id);
-  return (copy && str(copy.workspace.name)) || (w && str(w.name)) || upperFirst(id);
+  return (w && team.shown(w.name, 60)) || upperFirst(id);
 }
 
 // The Covort repo a connected workspace syncs with, as Owner/repo, or '' when its address is not a GitHub repo's.
@@ -148,31 +155,46 @@ function readText(file) {
 
 /**
  * The team's Claude Code files from the kit folder a workspace names in config (teamKit), as {path in the repo: text}:
- * Markdown and text under its agents, skills and rules/ecc folders only, no links, at most 400. left counts the files
- * there that stay out.
+ * Markdown and text under its agents, skills and rules/ecc folders only, no links, no front matter that runs code, at
+ * most 400 files and 5 MB, one name per spelling. left counts the files there that stay out; stopped, a kit cut short.
  */
+// A folder of the kit that is a real folder on this computer: not a link or junction, not on a network share.
+function realFolder(dir) {
+  if (!path.isAbsolute(dir) || /^[\\/]{2}/.test(dir)) return false;
+  try { const st = fs.lstatSync(dir); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; }
+}
+
 function kitFiles(w) {
   const dir = str(w && w.teamKit);
-  const files = {};
-  let left = 0;
-  let seen = 0;
-  if (!dir || !path.isAbsolute(dir)) return { files, left };
-  const walk = (abs, rel, depth) => {
-    let entries = [];
-    try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (seen >= KIT_FILES_MAX) return;
-      const childRel = `${rel}/${e.name}`;
-      if (e.isDirectory() && !e.isSymbolicLink()) { if (depth < KIT_DEPTH) walk(path.join(abs, e.name), childRel, depth + 1); continue; }
-      seen += 1;
-      const to = e.isFile() ? team.teamRel(childRel) : '';
-      const text = to ? readText(path.join(abs, e.name)) : null;
-      if (text === null) { left += 1; continue; }
-      files[to] = text;
-    }
-  };
-  for (const area of KIT_AREAS) walk(path.join(dir, ...area.split('/')), area, 0);
-  return { files, left };
+  const kit = { files: {}, left: 0, seen: 0, bytes: 0, names: new Set(), stopped: false };
+  if (!dir || !realFolder(dir)) return kit;
+  for (const area of KIT_AREAS) {
+    const root = path.join(dir, ...area.split('/'));
+    if (realFolder(root)) walkKit(kit, root, area, 0);
+  }
+  return kit;
+}
+
+function takeKitFile(kit, abs, rel) {
+  const to = team.teamRel(rel);
+  const text = to && !kit.names.has(lower(to)) ? readText(abs) : null;
+  if (text === null || !team.teamTextOk(text) || kit.bytes + text.length > KIT_BYTES_MAX) { kit.left += 1; return; }
+  kit.names.add(lower(to));
+  kit.bytes += text.length;
+  kit.files[to] = text;
+}
+
+function walkKit(kit, abs, rel, depth) {
+  let entries = [];
+  try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    if (kit.seen >= KIT_FILES_MAX) { kit.stopped = true; return; }
+    const childRel = `${rel}/${e.name}`;
+    if (e.isDirectory() && !e.isSymbolicLink()) { if (depth < KIT_DEPTH) walkKit(kit, path.join(abs, e.name), childRel, depth + 1); continue; }
+    kit.seen += 1;
+    if (e.isFile()) takeKitFile(kit, path.join(abs, e.name), childRel);
+    else kit.left += 1;
+  }
 }
 
 // ---------- Create ----------
@@ -266,9 +288,17 @@ async function baseCheck(state, gh, target, who, ownerType) {
   if (base.ok && base.permission && base.permission !== 'none') notice(state, team.SAY.base(target.owner, target.repo, base.permission));
 }
 
+// The doors of the workspace part Create and the actions need, checked before anything changes.
+function mailDoors(state, ...names) {
+  const mail = state.ctx.mail;
+  if (!isObj(mail) || names.some(n => typeof mail[n] !== 'function')) fail(SAY.noMail);
+  return mail;
+}
+
 async function create(state, id) {
   if (state.ctx.SMOKE) fail(team.SAY.smoke);
   const w = entryOf(state, id) || fail(SAY.unknown);
+  mailDoors(state, 'connect', 'change');
   const target = team.targetOf({ id, remote: w.remote, repos: list(w.repos) });
   if (!target.ok) fail(target.why);
   const gh = runner(state);
@@ -286,6 +316,7 @@ async function create(state, id) {
   await adoptRepos(state, id);
   notice(state, made.created ? team.SAY.made(target.repo, name) : team.SAY.there(target.repo, name));
   if (kit.left) notice(state, SAY.leftOut(kit.left));
+  if (kit.stopped) notice(state, team.SAY.kitStopped(KIT_FILES_MAX));
   await baseCheck(state, gh, target, who, made.ownerType);
   await look(state, id, true);
 }
@@ -298,6 +329,7 @@ async function ready(state, id, button) {
   const name = titleOf(state, id);
   const copy = copyOf(state, id) || fail(team.SAY.notConnected(name));
   const covort = covortOf(state, id) || fail(team.SAY.notOnGithub(name));
+  mailDoors(state, 'change');
   const gh = runner(state);
   const who = must(await github.me(gh, { button }));
   return { name, covort, gh, who, ws: copy.workspace };
@@ -331,28 +363,50 @@ async function repairGuide(state, { id, name, covort, login, ws }) {
     const all = await filesOf(state, { id, name, login, repo: covort, repos: team.reposOf(ws) });
     const files = { 'README.md': all['README.md'], 'JOIN.md': all['JOIN.md'] };
     const r = await state.d.seed({ remote: str(entryOf(state, id).remote), dir: seedDir(state, id), git: gitFor(state), files, author: myName(state), name, replaceJoin: true, id, repo: covort });
-    if (!r || !r.ok) notice(state, str(r && r.why));
+    if (!r || !r.ok) notice(state, str(r && r.why) || SAY.noGuide(name));
   } catch (e) {
     notice(state, why(e));
   }
 }
 
-async function invite(state, id) {
+const unrecordedKey = (id, login) => `${id}|${lower(login)}`;
+
+// What Invite gave is recorded in workspace.json, with anything an earlier Invite here gave but could not record. When
+// the record fails, the access already given is kept here and told, so the next Invite records it and Remove takes it.
+async function record(state, { id, name, login, granted }) {
+  const key = unrecordedKey(id, login);
+  const all = team.unionRepos(state.unrecorded.get(key) || [], granted);
+  try {
+    await state.ctx.mail.change(id, x => team.withInvite(x, { github: login, by: str(person(state).id), at: state.d.now(), granted: all }));
+    state.unrecorded.delete(key);
+  } catch (e) {
+    if (all.length) state.unrecorded.set(key, all);
+    notice(state, team.SAY.unrecorded(login, name, why(e)));
+  }
+}
+
+// The login to invite, checked before anything is asked of GitHub.
+function inviteeOf(state, id) {
   const login = str(state.who.get(id)).trim();
   if (!login) fail(team.SAY.noWho);
-  if (!github.LOGIN.test(login)) fail(team.SAY.notLogin(login));
+  return github.LOGIN.test(login) ? login : fail(team.SAY.notLogin(login));
+}
+
+async function invite(state, id) {
+  const login = inviteeOf(state, id);
   const { name, covort, gh, who, ws } = await ready(state, id, 'Invite');
   if (lower(login) === lower(who.login)) fail(team.SAY.self(name));
+  const invites = team.invitesOf(ws);
+  if (invites.length >= team.MAX_INVITES && !invites.some(i => lower(i.github) === lower(login))) fail(team.SAY.invitesFull);
   const info = await adminOf(gh, covort, 'Invite');
   const first = await grantOne(gh, covort, login);
   if (!first.ok) fail(first.why);
   const results = [first];
   for (const repo of chosenRepos(state, id, ws)) results.push(await grantOne(gh, repo, login));
-  const granted = results.filter(r => r.ok && r.granted).map(r => r.repo);
-  await state.ctx.mail.change(id, x => team.withInvite(x, { github: login, by: str(person(state).id), at: state.d.now(), granted }));
+  await record(state, { id, name, login, granted: results.filter(r => r.ok && r.granted).map(r => r.repo) });
   await repairGuide(state, { id, name, covort, login: who.login, ws });
   const source = await sourceOf(state);
-  state.prompts.set(id, { login, line: team.joinLine({ repo: covort, by: who.login, name, branch: source.branch }) });
+  state.prompts.set(id, { login, line: team.joinLine({ repo: covort, by: who.login, name: ownName(state, id), commit: source.commit }) });
   notice(state, team.inviteNotice({ login, covort, ownerType: info.ownerType, results }));
   await look(state, id, true);
 }
@@ -379,8 +433,11 @@ async function remove(state, id, login) {
   const first = await takeOff(gh, covort, login, who.login);
   if (!first.ok) fail(first.why);
   const results = [first];
-  for (const repo of team.removePlan(ws, login, covort).codeRepos) results.push(await takeOff(gh, repo, login, who.login));
-  await state.ctx.mail.change(id, x => team.withoutPerson(x, login));
+  const key = unrecordedKey(id, login);
+  for (const repo of team.removePlan(ws, login, covort, state.unrecorded.get(key)).codeRepos) results.push(await takeOff(gh, repo, login, who.login));
+  const keep = results.filter(r => !r.ok).map(r => r.repo);
+  await state.ctx.mail.change(id, x => team.withoutPerson(x, login, { keep }));
+  state.unrecorded.delete(key);
   const owner = covort.split('/')[0];
   if (info.ownerType === 'Organization') {
     const member = await github.orgMember(gh, owner, login, { button: 'Remove' });
@@ -488,9 +545,17 @@ function addSettings(state) {
 // the last look is 10 minutes old.
 function onMain(state, e) {
   const id = isObj(e) ? str(e.space) : '';
-  if (!entryOf(state, id)) return;
-  if (e.connected === true && !state.busy.has(id)) {
-    adoptRepos(state, id).catch(err => notice(state, SAY.adopt(titleOf(state, id), why(err))));
+  const w = entryOf(state, id);
+  if (!w) return;
+  // Typed code repos wait in config until workspace.json holds them: tried after every main sync while connected,
+  // one action at a time, and a failure is told once.
+  if (list(w.repos).length && !state.busy.has(id) && copyOf(state, id)) {
+    guarded(state, id, () => adoptRepos(state, id)).catch(err => {
+      const line = SAY.adopt(titleOf(state, id), why(err));
+      if (state.told.has(line)) return;
+      state.told.add(line);
+      notice(state, line);
+    });
   }
   look(state, id).catch(() => {});
 }
@@ -514,7 +579,7 @@ function start(ctx, deps = {}) {
   if (!isObj(ctx) || !path.isAbsolute(str(ctx.dataDir))) throw new Error('The workspace team part needs the app\'s data folder.');
   const state = {
     ctx, d: null, gh: { at: 0, file: '' }, looks: new Map(), looking: new Set(), busy: new Set(), who: new Map(), give: new Map(), prompts: new Map(),
-    armed: null, newName: '', source: null,
+    armed: null, newName: '', source: null, unrecorded: new Map(), told: new Set(),
   };
   state.d = {
     findGh: github.findGh, run: gitSync.runProcess, env: () => process.env, now: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),

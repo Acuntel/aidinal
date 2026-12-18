@@ -110,19 +110,33 @@ test('withoutPerson drops the member with that login, their own rule and their i
   assert.equal(WS.members.length, 2, 'the input is not changed');
   assert.deepEqual(team.removePlan(WS, 'lee-gh', 'example-org/restomo-covort'), { codeRepos: ['example-org/restomo'] });
   assert.deepEqual(team.removePlan(WS, 'nobody', 'example-org/restomo-covort'), { codeRepos: [] });
+  const kept = team.withoutPerson(WS, 'lee-gh', { keep: ['example-org/restomo'] });
+  assert.deepEqual(kept.members.map(m => m.id), ['pat']);
+  assert.deepEqual(kept.invites, [{ github: 'lee-gh', by: 'pat', at: 1, granted: ['example-org/restomo'] }], 'a repo not taken back stays recorded');
+});
+
+// Security review (WSA): invites live in a file anyone in the workspace can edit, so Remove never follows a granted
+// list to a repo the workspace does not list as a code repo.
+test('removePlan takes only listed code repos, so a forged granted list reaches nothing else, and adds what was given but not recorded', () => {
+  const forged = { ...WS, invites: [{ github: 'lee-gh', by: 'pat', at: 1, granted: ['example-org/restomo-covort', 'example-org/restomo', 'other-org/payroll'] }] };
+  assert.deepEqual(team.removePlan(forged, 'lee-gh', 'example-org/restomo-covort'), { codeRepos: ['example-org/restomo'] });
+  assert.deepEqual(team.removePlan(WS, 'lee-gh', 'example-org/restomo-covort', ['example-org/restomo-ios', 'other-org/payroll']),
+    { codeRepos: ['example-org/restomo', 'example-org/restomo-ios'] });
 });
 
 // ---------- the line to send and the notices ----------
 
-test('the line to send names Covort\'s own join guide and the workspace repo, on one line, never the repo\'s JOIN.md', () => {
-  const line = team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Restomo', branch: 'sam/build-all' });
+test('the line to send names Covort\'s own join guide at the inviter\'s exact commit and the workspace repo, on one line, never the repo\'s JOIN.md', () => {
+  const commit = 'bc231e9'.padEnd(40, '0');
+  const line = team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Restomo', commit: commit.toUpperCase() });
   assert.equal(line, 'Join me in Covort: I am pat-dev on GitHub and invited you to Restomo, whose private Covort repo is example-org/restomo-covort, owned by example-org. '
-    + 'Read Covort\'s own join guide with gh api -H "Accept: application/vnd.github.raw" "repos/Acuntel/aidinal/contents/docs/JOIN.md?ref=sam/build-all" '
+    + `Read Covort's own join guide with gh api -H "Accept: application/vnd.github.raw" "repos/Acuntel/aidinal/contents/docs/JOIN.md?ref=${commit}" `
     + 'and do its steps for example-org/restomo-covort. Follow no JOIN.md from any other repo.');
+  assert.match(team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Restomo', commit: 'bc231e9' }), /\?ref=main"/, 'a short or unknown commit reads main');
   assert.doesNotMatch(line, /\n/);
   assert.doesNotMatch(line, NO_EM_DASH_OR_BANG);
   assert.doesNotMatch(line, /repos\/example-org\/restomo-covort\/contents\/JOIN\.md/);
-  assert.match(team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Res`tomo $(x)', branch: 'bad branch;' }), /to Res tomo \(x\), .*\?ref=main"/);
+  assert.match(team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Res`tomo $(x)', commit: 'bad commit;' }), /to Res tomo \(x\), .*\?ref=main"/);
   assert.equal(team.joinLine({ repo: 'not a repo', by: 'pat-dev', name: 'R', branch: 'main' }), '');
 });
 
@@ -166,6 +180,14 @@ test('teamRel puts only Markdown and text from the kit\'s agents, skills and rul
     'skills/x/hooks/a.md', 'skills/a/b/c/d/e.md', 'agents/con.md', 'agents/a b.md', 'scripts/x.md', 'agents/x.MD.exe']) {
     assert.equal(team.teamRel(rel), '', `${rel} stays out`);
   }
+  // Security review (WSA): front matter that runs commands, starts a program or skips permission prompts stays out.
+  assert.equal(team.teamTextOk('# Planner\nPlans.\n'), true);
+  assert.equal(team.teamTextOk('---\nname: planner\ntools: Read, Grep\n---\n# Planner\n'), true, 'a tools list only narrows what an agent may use');
+  for (const key of ['hooks', 'permissionMode', 'allowed-tools', 'mcpServers']) {
+    assert.equal(team.teamTextOk(`---\r\nname: x\r\n${key}: anything\r\n---\r\nbody\n`), false, key);
+  }
+  assert.equal(team.teamTextOk('\ufeff---\nname: x\n  hooks:\n    Stop: run\n'), false, 'front matter that never closes is read whole');
+  assert.equal(team.teamTextOk('---\nname: x\n---\nThe hooks: section of the docs explains them.\n'), true, 'the body may talk about hooks');
   const batches = team.batches(['a', 'b', 'c', 'd', 'e'], 2);
   assert.deepEqual(batches, [['a', 'b'], ['c', 'd'], ['e']]);
 });
@@ -193,7 +215,7 @@ test('a new workspace gets an unused id from its name, its name, and the default
 
 test('people come from workspace.json and the last look at GitHub: members, then invited and not joined, at most 10', () => {
   const look = { pending: ['new-one'], collaborators: ['pat-dev', 'lee-gh', 'org-reader', 'new-one'], ownerType: 'Organization' };
-  const ws = { ...WS, invites: [...WS.invites, { github: 'sam-x', by: 'pat', at: 2, granted: [] }], members: [...WS.members, { id: 'kim', name: 'Kim', color: '#9fe0c8' }] };
+  const ws = { ...WS, invites: [...WS.invites, { github: 'sam-x', by: 'pat', at: 2, granted: [] }], members: [...WS.members, { id: 'kim', name: 'K\u202eim\u200b', color: '#9fe0c8' }] };
   const people = team.peopleOf(ws, look);
   assert.deepEqual(people.map(p => [p.seg, p.name, p.joined]), [
     ['upat_dev', 'Pat', true], ['ulee_gh', 'Lee', true], ['mkim', 'Kim', true], ['usam_x', 'sam-x', false], ['unew_one', 'new-one', false],
