@@ -248,6 +248,32 @@ test('the main orb\'s whole "you" line never shows the phone what the line as on
   assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: kept }], true)[0].text, kept, 'plain words keep their breaks');
 });
 
+test('the main orb\'s whole answers and its Earlier never show the phone what the text as one line would hide', async t => {
+  const { phoneCtx, startServer, pairPhone, ask } = require('./fixtures/phone/stand-ins');
+  const { mainHub } = require('./fixtures/phone/orb-routes');
+  const PRIVATE = 'This message holds something private, so it shows only on the computer.';
+  // Each is a secret only as one line: a private key's header, and a voice token's header with its value, each split.
+  const split = 'Here is the key you asked for:\n-----BEGIN\nPRIVATE KEY-----';
+  const header = `Send it with ${['x-aidinal', '-voice:'].join('')}\nabcdefghijkl`;
+  const answer = 'The total is $12,450.75.\n\nTax now rounds half up.';
+  const ctx = phoneCtx(t);
+  ctx.hub = mainHub({ feed: () => ({ v: 1, items: [{ id: 'e1', t: 1, k: 'end', dot: 'ok', text: split, meta: '' }, { id: 'e2', t: 2, k: 'end', dot: 'ok', text: header, meta: '' },
+    { id: 'e3', t: 3, k: 'end', dot: 'ok', text: answer, meta: '' }],
+  earlier: [{ who: 'main', text: split }, { who: 'person', text: header }, { who: 'main', text: answer }] }) });
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const r = await ask(port, { path: '/api/phone/orb/main/feed', cookie });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.items.map(i => i.text), [PRIVATE, PRIVATE, answer], 'answers: the split secrets stay on the computer, plain words keep their breaks');
+  assert.deepEqual(r.json.earlier.map(e => e.text), [PRIVATE, PRIVATE, answer], 'and Earlier');
+  assert.ok(!r.text.includes('PRIVATE KEY') && !r.text.includes('abcdefghijkl'), r.text);
+  // The main orb's chat in the phone's state (lib/phone-state.js) is judged the same way.
+  const { phoneState } = require('../lib/phone-server');
+  const state = phoneState({ now: 1, person: { id: 'pat', name: 'Pat', color: '#8ccbff' }, spaces: [], space: 'personal', view: 'mine', models: [], own: [], peers: [],
+    colors: {}, lines: [], mockable: new Set(), hub: { busy: false, chat: [{ id: 1, who: 'main', text: split, at: 1 }, { id: 2, who: 'main', text: header, at: 2 }, { id: 3, who: 'main', text: answer, at: 3 }] } });
+  assert.deepEqual(state.chat.map(m => m.text), [PRIVATE, PRIVATE, answer], 'the chat in the phone\'s state');
+});
+
 // ---------- the hook keeps a prompt's line breaks ----------
 
 // What the hook writes as a prompt's task (lib/hook-run.js toEvent).
