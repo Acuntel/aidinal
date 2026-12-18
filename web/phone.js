@@ -232,6 +232,7 @@
     p.page = pageOf(p);
     wire(p);
     if (feedPage) feedPage.style(doc);
+    if (jumpPage) jumpPage.style(doc);
     p.updater = updatePage ? updatePage.createUpdater({ win, held: () => heldWords(p), keep: () => keptOf(p) }) : null;
     const registered = registerWorker(win);
     if (p.updater && registered) p.updater.watch(registered);
@@ -412,7 +413,7 @@
     if (!button || !jumpPage) return;
     const away = jumpPage.awayOf(box), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
     if (!away && was.dot) p.jumps = { ...p.jumps, [k]: { ...was, dot: false } };
-    feedPage.showJump(button, { on: away, dot: away && was.dot });
+    jumpPage.showJump(button, { on: away, dot: away && was.dot });
   }
 
   // A part's Plain was written again: words it did not show before, in the same orb's Plain while it was scrolled up

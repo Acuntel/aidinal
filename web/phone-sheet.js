@@ -17,14 +17,14 @@
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
-  const deps = { copy: need('AidinalCopy', '../lib/copy.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js') };
+  const deps = { copy: need('AidinalCopy', '../lib/copy.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js'), jump: need('AidinalJump', './jump.js') };
   if (!deps.copy || !deps.feedPage) throw new Error('The phone\'s sheets need /x/copy.js and /web/plain-feed.js, so load them first.');
   const api = build(deps);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneSheet = api;
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { copy, feedPage } = deps;
+  const { copy, feedPage, jump } = deps;
 
   const MAIN = 'main';
   const MAIN_COLOR = '#ff8a1f';     // the main orb is the one orange orb
@@ -247,7 +247,7 @@
       earlier: x.whole === true ? list(x.earlier) : [], skip: now ? now.id : '' });
     const said = str(x.key) === MAIN ? WORDS.mainWorking : WORDS.working;
     // Jump to the newest line sits last, at the foot of the view, shown by the page while the feed is scrolled up.
-    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '') + feedPage.jumpHtml();
+    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '') + (jump ? jump.jumpHtml() : '');
     const at = scopeOf(x.scope), cls = `plain${x.cls ? ` ${esc(x.cls)}` : ''}`;
     if (x.tabbed === false) return `<div class="${cls}">${body}</div>`;
     return `<div class="${cls}" id="${at}-panel" role="tabpanel" aria-labelledby="${at}-tab-plain" tabindex="0">${body}</div>`;

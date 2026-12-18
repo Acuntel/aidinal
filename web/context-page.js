@@ -194,13 +194,51 @@
     return g ? addsOf(g).name : '';
   };
 
+  /**
+   * Paste text's box: one line high at first, it grows with its words (TB decision 1, web/grow.js), so the whole text
+   * shows up to 40 percent of the window, then it scrolls inside.
+   * @param {string} id the box's scope id
+   * @param {string} text
+   * @returns {string}
+   */
+  const pasteBoxHtml = (id, text) => `<textarea id="cpx-${id}" class="ctx-field ctx-paste-text" data-ctx="pasteText" data-id="${id}" rows="1" data-grow `
+    + `style="min-height:0;resize:none" spellcheck="true">${esc(text)}</textarea>`;
+
+  // This file's own address, read as it loads, so web/grow.js can be loaded from beside it.
+  const SELF = typeof document === 'object' && document && document.currentScript ? str(document.currentScript.src) : '';
+  const loadingGrow = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+  /**
+   * Wires the page's growing boxes (web/grow.js). settings.html loads only this file, so web/grow.js is loaded once
+   * from beside it when the page lacks it, and wired when it comes.
+   * @param {Window} win
+   * @param {Document} doc
+   * @param {string} [self] this file's address
+   * @returns {'wired'|'loading'|'none'}
+   */
+  function growPaste(win, doc, self = SELF) {
+    const wire = () => { const g = win.AidinalGrow; g.wire(win); if (typeof g.fitAll === 'function') g.fitAll(doc, win); };
+    if (!isPlain(win)) return 'none';
+    if (isPlain(win.AidinalGrow) && typeof win.AidinalGrow.wire === 'function') { wire(); return 'wired'; }
+    if (loadingGrow && loadingGrow.has(win)) return 'loading';
+    if (!str(self) || !isPlain(doc) || typeof doc.createElement !== 'function' || !doc.head) return 'none';
+    let src = '';
+    try { src = new URL('grow.js', self).href; } catch { return 'none'; }
+    const tag = doc.createElement('script');
+    tag.src = src;
+    tag.onload = () => { if (isPlain(win.AidinalGrow) && typeof win.AidinalGrow.wire === 'function') wire(); };
+    if (loadingGrow) loadingGrow.add(win);
+    doc.head.append(tag);
+    return 'loading';
+  }
+
   function pasteHtml(g, adds, paste) {
     const id = scopeId(adds.scope);
     const note = adds.scope === 'personal' ? SAY.personalNote : adds.connected ? SAY.sharedNote(adds.name) : SAY.pendingNote(adds.name);
     const data = `data-id="${id}" data-scope="${esc(adds.scope)}"`;
     return `<div class="ctx-paste" id="cp-${id}" role="region" aria-label="Paste text into ${esc(g.title)}">`
       + `<label for="cpt-${id}">Title</label><input id="cpt-${id}" class="ctx-field" type="text" maxlength="${TITLE_MAX}" data-ctx="pasteTitle" data-id="${id}" value="${esc(paste.title)}" autocomplete="off" spellcheck="true">`
-      + `<label for="cpx-${id}">Text</label><textarea id="cpx-${id}" class="ctx-field ctx-paste-text" data-ctx="pasteText" data-id="${id}" rows="9" spellcheck="true">${esc(paste.text)}</textarea>`
+      + `<label for="cpx-${id}">Text</label>${pasteBoxHtml(id, paste.text)}`
       + `<div class="ctx-paste-bar"><button type="button" class="btn primary" data-ctx="pasteSave" ${data}>Save</button>`
       + `<button type="button" class="btn quiet" data-ctx="pasteCancel" ${data}>Cancel</button><span class="num ctx-size" data-id="${id}">${sizeWords(paste.text)}</span></div>`
       + `<p class="ctx-paste-note">${esc(note)} ${SAY.secretNote}</p></div>`;
@@ -441,9 +479,11 @@
         update({ ...(key ? { paste: { ...state.paste, [key]: value } } : {}), caret });
       },
     });
-    listen(doc === undefined && typeof document === 'object' ? document : doc, view);
+    const page = doc === undefined && typeof document === 'object' ? document : doc;
+    listen(page, view);
+    if (isPlain(page) && isPlain(page.defaultView)) growPaste(page.defaultView, page);
     return Object.freeze({ html: view.html, load, onClick });
   }
 
-  return Object.freeze({ paneHtml, createView, scopeId, SAY });
+  return Object.freeze({ paneHtml, createView, scopeId, pasteBoxHtml, growPaste, SAY });
 }));

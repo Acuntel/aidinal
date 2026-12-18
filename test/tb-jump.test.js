@@ -3,9 +3,9 @@
 // round button with a down arrow shows at the bottom right of the view while it is scrolled up more than about one
 // screen line from the newest line, and hides at the bottom. Tapping it scrolls smoothly to the newest line (at once
 // with reduced motion) and the view follows new output again. Its accessible name is "Jump to the newest line", and
-// new output that arrives while it is scrolled up puts a small dot on it. The button is web/plain-feed.js's (jumpHtml,
-// showJump, and createView's feed on the computer); web/jump.js keeps it for a terminal (xterm) and for a feed a phone
-// draws from HTML. Everything runs on made-up pages, terminals and frame clocks under Node.
+// new output that arrives while it is scrolled up puts a small dot on it. The button and its look are web/jump.js's; it
+// keeps it for a terminal (xterm) and a feed a phone draws from HTML, and web/plain-feed.js's createView for a feed on
+// the computer. Everything runs on made-up pages, terminals and frame clocks under Node.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const FEED = require('../web/plain-feed.js');
@@ -15,17 +15,17 @@ const WATER = require('../lib/water.js');
 const LABEL = 'Jump to the newest line';
 
 test('the button is one round button with a down arrow, named for what it does, its dot hidden from screen readers', () => {
-  assert.equal(FEED.WORDS.jump, LABEL);
-  const html = FEED.jumpHtml();
+  assert.equal(JUMP.WORDS.jump, LABEL);
+  const html = JUMP.jumpHtml();
   assert.match(html, /^<div class="jump-bar"><button type="button" class="jump" data-act="jump" aria-label="Jump to the newest line" title="Jump to the newest line" tabindex="-1">/);
   assert.match(html, /<svg[^>]*aria-hidden="true"[^>]*><path d="M10 4\.5v10\.7M5\.2 10\.6l4\.8 4\.8 4\.8-4\.8"/, 'a down arrow');
   assert.match(html, /<i class="jump-dot" aria-hidden="true"><\/i><\/button><\/div>$/);
-  assert.match(FEED.jumpHtml('fd-latest', 'over'), /^<div class="jump-bar is-over"><button type="button" class="jump fd-latest"/);
-  assert.match(FEED.jumpHtml('<x>', 'nope'), /^<div class="jump-bar"><button type="button" class="jump"/, 'only a plain class name goes in');
+  assert.match(JUMP.jumpHtml('fd-latest', 'over'), /^<div class="jump-bar is-over"><button type="button" class="jump fd-latest"/);
+  assert.match(JUMP.jumpHtml('<x>', 'nope'), /^<div class="jump-bar"><button type="button" class="jump"/, 'only a plain class name goes in');
 });
 
 test('its look: round, at the bottom right, a ring for the keyboard, shown and hidden without layout, still under reduced motion', () => {
-  const css = FEED.STYLE;
+  const css = JUMP.STYLE;
   assert.match(css, /\.jump-bar\{position:sticky;bottom:0;height:0;/, 'in a feed it takes no room and stays at the foot of the view');
   assert.match(css, /\.jump-bar\.is-over\{position:absolute;/, 'over a terminal it sits in a corner of the view');
   assert.match(css, /\.jump\{[^}]*position:absolute;right:[^;]+;bottom:[^;]+;[^}]*border-radius:50%/);
@@ -35,19 +35,19 @@ test('its look: round, at the bottom right, a ring for the keyboard, shown and h
   assert.match(css, /\.jump\.has-dot \.jump-dot\{[^}]*transform:scale\(1\)/);
   assert.match(css, /\.jump-dot\{[^}]*background:#c2efd0/, 'mint: new output, never the orange of needs you');
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.jump,\.jump-dot\{transition:none\}\}/);
-  assert.match(css, /\.fd-latest:focus-visible[^}]*outline:2px solid #c2efd0/, 'the feed\'s button keeps its old hook');
+  assert.match(FEED.STYLE, /\.fd-latest:focus-visible[^}]*outline:2px solid #c2efd0/, 'the feed\'s button keeps its old hook');
 });
 
 test('showJump shows or hides the button, its dot only while it shows, and takes it out of the tab order when hidden', () => {
   const classes = new Set();
   const b = { tabIndex: -1, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
-  FEED.showJump(b, { on: true, dot: false });
+  JUMP.showJump(b, { on: true, dot: false });
   assert.deepEqual([[...classes], b.tabIndex], [['is-on'], 0]);
-  FEED.showJump(b, { on: true, dot: true });
+  JUMP.showJump(b, { on: true, dot: true });
   assert.deepEqual([...classes].sort(), ['has-dot', 'is-on']);
-  FEED.showJump(b, { on: false, dot: true });
+  JUMP.showJump(b, { on: false, dot: true });
   assert.deepEqual([[...classes], b.tabIndex], [[], -1], 'hidden, it has no dot either');
-  assert.doesNotThrow(() => FEED.showJump(null, { on: true }));
+  assert.doesNotThrow(() => JUMP.showJump(null, { on: true }));
 });
 
 test('a view is away from its newest line past about one screen line, and a terminal past one row', () => {

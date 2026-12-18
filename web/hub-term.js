@@ -140,10 +140,11 @@
    * The Terminal tab's xterm, over the hub doors. boot() asks for the replay and gives the terminal its size, starting
    * Claude Code only when it never ran; after it ended, Enter in the terminal (or start()) starts it again.
    * @param {{el: object, Terminal: Function, FitAddon?: Function, call: Function, on: Function, plain: object,
-   *   tell?: Function, onChange?: Function, now?: Function}} d plain is lib/plain-model.js (pasteText); tell(words, bad)
-   *   says a sentence; onChange(facts) hears a start or an end
+   *   tell?: Function, onChange?: Function, now?: Function, jump?: object, jumpHost?: HTMLElement, still?: Function}} d plain is
+   *   lib/plain-model.js (pasteText); tell(words, bad) says a sentence; onChange(facts) hears a start or an end; jump is
+   *   web/jump.js, whose button goes in jumpHost's corner, at once under reduced motion (still)
    * @returns {{term: object, fitAddon: object|null, boot: Function, fit: Function, focus: Function, start: Function,
-   *   paste: Function, type: Function, facts: Function, openLink: Function}}
+   *   paste: Function, type: Function, facts: Function, openLink: Function, jump: object|null}}
    */
   function createTerm(d) {
     if (!isObj(d) || !d.el || typeof d.Terminal !== 'function' || typeof d.call !== 'function' || typeof d.on !== 'function') {
@@ -160,6 +161,10 @@
     const fitAddon = typeof d.FitAddon === 'function' ? new d.FitAddon() : null;
     if (fitAddon) term.loadAddon(fitAddon);
     term.open(d.el);
+    // Scrolled up, Jump to the newest line shows in the corner of its pane (web/jump.js, TB decision 3).
+    const page = isObj(d.jumpHost) && isObj(d.jumpHost.ownerDocument) ? d.jumpHost.ownerDocument : null;
+    const jump = page && isObj(d.jump) && typeof d.jump.mountTermJump === 'function'
+      ? d.jump.mountTermJump({ term, host: d.jumpHost, doc: page, win: page.defaultView, still: typeof d.still === 'function' ? d.still : () => false }) : null;
     const size = () => ({ cols: term.cols, rows: term.rows });
     const send = data => pieces(data).forEach(piece => d.call('hub.term.write', { data: piece }).then(a => { if (a && a.error) tell(a.error, true); }));
     function fit() { if (!fitAddon) return; try { fitAddon.fit(); } catch { /* not laid out yet; the next resize fits it */ } }
@@ -219,7 +224,7 @@
       send(`${text} `); term.focus();
       return true;
     }
-    return { term, fitAddon, boot, fit, start, facts, openLink, refused, focus: () => term.focus(), paste: text => term.paste(d.plain.pasteText(text)), type };
+    return { term, fitAddon, boot, fit, start, facts, openLink, refused, jump, focus: () => term.focus(), paste: text => term.paste(d.plain.pasteText(text)), type };
   }
 
   // ---------- keys ----------
