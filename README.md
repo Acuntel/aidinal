@@ -192,6 +192,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/phone-mock.js` | A finished line's mock on the phone: its page and the files beside it, behind a key for that line only. |
 | `lib/artifact-links.js` | Pages an orb made on claude.ai: the artifact links found in its answers and its terminal's output, each told once as a Needs you line, and the web links a phone may be given. |
 | `lib/phone-orbs.js` | The phone's orb routes: an orb's Plain feed, and its terminal read-only, for your own orbs and the main orb only. |
+| `lib/phone-voice.js` | The phone's microphone route: one part of a recording, 16 kHz mono WAV of at most 110 seconds and 4 MB, written down by LocalFlow's warm door or its slower start, with nothing kept on disk or in a log. |
 | `lib/phone-state.js` | The state the phone draws: your orbs and teammates' public views, the asks, Needs you lines with only the phone's buttons and the sheets they open, and the main orb's chat. |
 | `lib/phone-remote.js` | The phone as a remote: Approve and Deny on an ask, and a message typed into one of your own orbs as its prompt, never while words wait unsent in its prompt at the computer. |
 | `lib/phone-view.js` | What the phone says about its connection: Online, or Offline with when Covort was last seen. |
@@ -282,6 +283,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away, and a page too old to reload itself is reloaded once, when nobody can be typing in it. |
 | `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
 | `web/phone-keys.js` | The phone terminal's keys: the key bar, the one-line box sent as a paste and Enter, and the sender that posts keys in order. |
+| `web/phone-voice.js` | The microphone in every phone and remote message box: it records after a tap, shows the level and timer with Stop and Cancel, turns the sound into 16 kHz WAV parts, and puts the words at the cursor, not sent. |
 | `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live, at the grid the phone holds at 12 px so all of it shows, taking keys like a terminal. |
 | `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
 | `web/phone-update.js` | The phone keeping itself current: it reloads once for a new shell when no words would be lost, and looks for one when it comes back. |
@@ -428,6 +430,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-state-artifacts.test.js` | The phone's state for artifacts: an artifact line's link and Done, a picture or PDF mock named, and a chat message with an artifact link kept. |
 | `test/phone-orb-keys.test.js` | A phone's keys and size for a terminal: your own orbs and the main orb only, and every teammate, site, flood and stopped orb refused. |
 | `test/phone-keys.test.js` | The phone terminal's keys: the key bar's bytes, the paste line, the ordered sender and the pad. |
+| `test/phone-voice.test.js` | The phone microphone's sound: the resampler keeping a tone whole and dropping what is above 8 kHz, the WAV header byte for byte, parts of 110 seconds, the words at the cursor and its sentences. |
+| `test/phone-voice-page.test.js` | The phone microphone on a page: the mic before each send button, the audio started in the tap, Stop, Cancel, a hidden page, parts in order, the words at the cursor, and what it says when it cannot. |
+| `test/phone-voice-route.test.js` | The phone microphone's route: the warm door, then the slower start from a temp file that is gone after, and every refusal: another site, not a WAV, too large or long, too often, two at once, and no paired phone. |
 | `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
 | `test/phone-tabs.test.js` | The phone page with the main orb's row, its tabs and its words. |
 | `test/phone-term.test.js` | The phone's Terminal tab: the grid it takes at 12 px, the keys it sends, its links, a grid the computer holds fitted by font size, and what it says when it cannot show. |
@@ -572,6 +577,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/orb-states.js` | Small and open orbs in each state, each in its own colour, three of one model with numbered names, with their titles, short and too long, and what each page shows. |
 | `tools/render/screens/phone-terminal.js` | The phone's Terminal as a real terminal: the home's main orb and an orb's sheet showing the whole grid with the key bar and box, both with the keyboard open, a slash command from Plain opening each one's Terminal, and a teammate's orb on Plain only. |
 | `tools/render/screens/phone-send.js` | A phone message on its way with its drop, not sent with Try again, taken, and a slash command's Terminal. |
+| `tools/render/screens/phone-voice.js` | The phone's microphone in its boxes: the mic beside send, recording with the level and timer, Writing it down., the words put in, and the microphone refused, from a made-up sound. |
 | `tools/render/screens/pt-artifacts.js` | Pages orbs made reaching the phone and the computer: Needs you with Open and Done, a picture mock, and an orb's answer with its links. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
 | `tools/render/screens/remote-wide.js` | The remote's navigation: the Settings button and New tile on a phone, no orbs, Settings on a phone, and the two panes at 1024 and 1440 with the main orb, an orb and Settings docked. |
