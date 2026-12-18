@@ -221,9 +221,9 @@
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
         say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab, pending: [] },
       space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0, pendingSeq: 0, chain: Promise.resolve(),
-      jumps: {},   // by part: the orb whose Plain shows there, and whether new lines came while it was scrolled up
     };
     if (growPage) growPage.wire(win);
+    p.jumps = feedJumps(p);
     p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, feed.key === sheetPage.MAIN ? { feed, mainFeed: feed } : { feed }),
       onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS, headers: phoneView.PAGE_HEADERS });
     p.drop = mainPage.createDrop({ win, doc, water: win.AidinalWater, still: () => reduced });
@@ -331,14 +331,14 @@
       const box = BOXES[k];
       const said = box ? draftIn(p, box) || (k === 'composer' ? p.keptSay : '') : null;
       // gliding: a tap on Jump to the newest line is still scrolling it down, so it follows
-      const feedBox = p.el[k].querySelector('.plain'), gliding = isObj(p.jumps[k]) && p.jumps[k].glide === true;
-      const follow = !feedBox || !feedPage || gliding || feedPage.atEnd(feedBox), lines = feedBox ? linesOf(feedBox) : null;
+      const feedBox = p.el[k].querySelector('.plain'), gliding = Boolean(p.jumps && p.jumps.gliding(k));
+      const follow = !feedBox || !feedPage || gliding || feedPage.atEnd(feedBox), lines = feedBox && p.jumps ? p.jumps.linesOf(feedBox) : null;
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
       if (said !== null) restoreDraft(p, box, said);
       if (k === 'composer' && boxOf(p, BOXES.composer)) p.keptSay = '';
-      followFeed(p.el[k], follow, feedBox ? feedBox.scrollTop : 0);
-      noteFeed(p, k, follow ? null : lines);
+      followFeed(p.el[k], follow, feedBox ? feedBox.scrollTop : 0, p.win);
+      if (p.jumps) p.jumps.drawn(k, follow ? null : lines);
       if (k === 'orbs' || k === 'net') p.drops.drawAll();
     }
     p.app.dataset.mode = p.ui.mode;
@@ -392,74 +392,25 @@
   }
 
   // An orb's feed follows the newest line, unless the person had scrolled up in it before it was written again.
-  function followFeed(part, follow, top) {
+  // A feed that follows looks once more a frame later, after its box below may have grown with its words.
+  function followFeed(part, follow, top, win) {
     const feedBox = part.querySelector('.plain');
     if (!feedBox) return;
     feedBox.scrollTop = follow ? feedBox.scrollHeight : top;
     fadeTop(feedBox);
+    if (follow && win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => { feedBox.scrollTop = feedBox.scrollHeight; });
   }
 
   // Scrolled at all, a feed's top edge fades (web/plain-feed.js fd-faded), so a line cut there reads as more above.
   const fadeTop = box => { if (box && box.classList) box.classList.toggle('fd-faded', box.scrollTop > 2); };
 
-  // ---------- Jump to the newest line (TB decision 3) ----------
+  // ---------- Jump to the newest line (TB decision 3, web/jump.js createFeedJumps) ----------
 
-  // The orb whose Plain shows in a part: the sheet's own, or the home's main orb.
+  // The orb whose Plain shows in a part (the sheet's own, or the home's main orb), and the message box floating under it.
   const feedKeyOf = (p, k) => (k === 'sheet' ? sheetPage.viewOf(p.ui.state, p.ui.sheet).key || str(isObj(p.ui.sheet) ? p.ui.sheet.id : '') : sheetPage.MAIN);
-
-  // The message box under a part's Plain (the page's own on the home, the sheet's in a sheet), which floats over the
-  // Plain's foot while the page or the sheet scrolls; the button keeps above it (--jump-lift), never over send.
   const boxUnder = (p, k) => (k === 'chat' ? footOf(p) : p.el.sheet && typeof p.el.sheet.querySelector === 'function' ? p.el.sheet.querySelector('.tell-bar') : null);
-  const rectOf = el => (el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null);
-  function liftJump(p, k, box) {
-    const foot = rectOf(boxUnder(p, k)), feed = rectOf(box);
-    const lift = foot && feed && foot.height > 0 ? Math.max(0, Math.round(feed.bottom - foot.top)) : 0;
-    if (box.style && typeof box.style.setProperty === 'function') box.style.setProperty('--jump-lift', `${lift}px`);
-  }
-
-  // A part's Plain shows its button while it is scrolled up more than about a line, with a dot once new lines came.
-  function showJumpIn(p, k) {
-    const box = p.el[k] && typeof p.el[k].querySelector === 'function' ? p.el[k].querySelector('.plain') : null;
-    const button = box && typeof box.querySelector === 'function' ? box.querySelector('.jump') : null;
-    if (!button || !jumpPage) return;
-    liftJump(p, k, box);
-    const away = jumpPage.awayOf(box), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
-    if (!away && (was.dot || was.glide)) p.jumps = { ...p.jumps, [k]: { ...was, dot: false, glide: false } };
-    jumpPage.showJump(button, { on: away, dot: away && was.dot });
-  }
-
-  // The buttons are placed again a frame after the page scrolls, a box grows or the window changes.
-  function placeJumps(p) {
-    if (p.jumpFrame || typeof p.win.requestAnimationFrame !== 'function') return;
-    p.jumpFrame = p.win.requestAnimationFrame(() => { p.jumpFrame = 0; ['chat', 'sheet'].forEach(k => showJumpIn(p, k)); });
-  }
-
-  // What a Plain holds, to tell a new line from a redraw: how many lines and the newest one's words (the drop's row and
-  // the button left out, so a step's words changing beside the drop is not a new line).
-  function linesOf(box) {
-    const kids = box && box.children ? [...box.children].filter(c => !(typeof c.matches === 'function' && c.matches('.fd-now, .jump-bar'))) : [];
-    return `${kids.length}|${kids.length ? str(kids[kids.length - 1].textContent) : ''}`;
-  }
-
-  // A part's Plain was written again: words it did not show before, in the same orb's Plain while it was scrolled up
-  // (seen: its words then; null while it followed the newest line), put the dot on its button.
-  function noteFeed(p, k, seen) {
-    const box = typeof p.el[k].querySelector === 'function' ? p.el[k].querySelector('.plain') : null;
-    if (!box) return;
-    const key = feedKeyOf(p, k), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
-    const fresh = key === was.key && seen !== null && linesOf(box) !== seen;
-    p.jumps = { ...p.jumps, [k]: { ...was, key, dot: key === was.key && (was.dot || fresh) } };
-    showJumpIn(p, k);
-  }
-
-  // The button tapped: its Plain goes to the newest line, smoothly or at once with reduced motion, and follows again.
-  function jumpDown(p, t) {
-    const box = t && typeof t.closest === 'function' ? t.closest('.plain') : null;
-    if (!box || !jumpPage) return;
-    const k = PARTS.find(part => p.el[part] && typeof p.el[part].contains === 'function' && p.el[part].contains(box));
-    if (k && isObj(p.jumps[k])) p.jumps = { ...p.jumps, [k]: { ...p.jumps[k], dot: false, glide: !p.reduced } };
-    jumpPage.toEnd(box, p.reduced);
-  }
+  const feedJumps = p => (jumpPage ? jumpPage.createFeedJumps({ win: p.win, parts: ['chat', 'sheet'], partOf: k => p.el[k], keyOf: k => feedKeyOf(p, k),
+    underOf: k => boxUnder(p, k), reduced: p.reduced }) : null);
 
   // A message box is written again with its part, so it is always found afresh: the one on the page now. The main
   // orb's is in the composer part, an orb's in its sheet.
@@ -710,7 +661,7 @@
     if (ownsIt(t)) { call('onClick', p.page, t, e); return; }
     const { act: what, id, button } = t.dataset;
     if (what === 'retry') { setUi(p, { mode: p.ui.state ? p.ui.mode : 'loading' }); load(p); return; }
-    if (what === 'jump') { jumpDown(p, t); return; }
+    if (what === 'jump') { if (p.jumps) p.jumps.tap(t); return; }
     if (what === 'resend') { resend(p, str(t.dataset.pending)); return; }
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
@@ -759,7 +710,7 @@
     const form = e.target.form;
     if (form && form.dataset.act === 'reply') p.ui = { ...p.ui, drafts: { ...p.ui.drafts, [form.dataset.id]: e.target.value } };
     if (p.updater) p.updater.check();   // a box emptied lets a new shell that waits come in
-    placeJumps(p);   // a box that grew may cover more of the Plain above it
+    if (p.jumps) p.jumps.place();   // a box that grew may cover more of the Plain above it
   }
 
   function onChange(p, e) {
@@ -780,16 +731,15 @@
     p.app.addEventListener('scroll', e => {
       if (!e.target || !e.target.classList || !e.target.classList.contains('plain')) return;
       fadeTop(e.target);
-      const k = PARTS.find(part => p.el[part] && typeof p.el[part].contains === 'function' && p.el[part].contains(e.target));
-      if (k) showJumpIn(p, k);
+      if (p.jumps) p.jumps.scrolled(e.target);
     }, { capture: true, passive: true });
     p.doc.addEventListener('keydown', e => onKey(p, e));
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else { p.drops.loop(); sync(p); } });
     p.win.addEventListener('online', () => load(p));
     // Back (or an iPhone's edge swipe) and a new window size, for the plug-in's sheets and its layout.
     p.win.addEventListener('popstate', () => emit(p, 'popstate', { hash: str(p.win.location && p.win.location.hash) }));
-    p.win.addEventListener('resize', () => { placeJumps(p); if (!remote()) return; markLayout(p); emit(p, 'resize'); });
-    p.win.addEventListener('scroll', () => placeJumps(p), { passive: true });
+    p.win.addEventListener('resize', () => { if (p.jumps) p.jumps.place(); if (!remote()) return; markLayout(p); emit(p, 'resize'); });
+    p.win.addEventListener('scroll', () => { if (p.jumps) p.jumps.place(); }, { passive: true });
   }
 
   return Object.freeze({ render, boot, esc, dropColor, WORDS, MODES, PARTS, SLASH_EVENT });

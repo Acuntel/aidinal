@@ -83,7 +83,8 @@ const boxScript = sel => `(() => {
     sendBottomGap: s ? Math.round(r.bottom - s.bottom) : null, sendRight: s ? s.left >= r.right - 2 : null, voice: box.hasAttribute('data-voice'), sendMark: Boolean(send) };
 })()`;
 const jumpScript = (scope, under) => `(() => {
-  const root = document.querySelector(${JSON.stringify(scope)}), b = root && root.querySelector('.jump'), view = b && (b.closest('.plain, .term-box, #pTerm, #plain') || root);
+  const root = document.querySelector(${JSON.stringify(scope)}), b = root && root.querySelector('.jump'), bar = b && b.closest('.jump-bar'), prev = bar && bar.previousElementSibling;
+  const view = b && (b.closest('.term-box, #pTerm, #plain') || (prev && prev.classList.contains('plain') ? prev : null) || root);
   if (!b) return null;
   const r = b.getBoundingClientRect(), v = view.getBoundingClientRect(), u = ${under ? `document.querySelector(${JSON.stringify(under)})` : 'null'};
   return { on: b.classList.contains('is-on'), dot: b.classList.contains('has-dot'), seen: getComputedStyle(b).visibility === 'visible', label: b.getAttribute('aria-label'),
@@ -222,6 +223,8 @@ async function hub(kit) {
   await page.shot('tb-hub-term-jump.png');
   await page.js("document.querySelector('#pTerm .jump').click(); true");
   await page.until("!document.querySelector('#pTerm .jump').classList.contains('is-on')");
+  // the glide's last frames end on the newest line
+  try { await page.until('termView.term.buffer.active.viewportY === termView.term.buffer.active.baseY', 3000); } catch { /* said below */ }
   const back = await page.js('[termView.term.buffer.active.viewportY, termView.term.buffer.active.baseY]');
   if (back[0] !== back[1]) kit.fail(`tb-hub-term-jump.png: after the tap the terminal shows row ${back[0]}, not its newest line ${back[1]}.`);
   noErrors(kit, 'hub', page);

@@ -67,7 +67,7 @@ test('a teammate\'s orb shows Plain only, from its public view, with no tabs, no
 
 test('your own orb at work has the drop of its own glass at the foot of Plain, beside the step it is on; a finished turn has none', () => {
   const html = draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name }, { feed: { key: OWN.id, items: FEED.HISTORY, earlier: [] } });
-  assert.match(html, new RegExp(`<div class="fd-now"><span class="drop-slot" data-drop-slot="pc1_estimates" data-color="#2563eb" role="img" aria-label="It is working\\."></span><span class="fd-doing">${FEED.NOW_WORDS}</span></div><div class="jump-bar">`));
+  assert.match(html, new RegExp(`<div class="fd-now"><span class="drop-slot" data-drop-slot="pc1_estimates" data-color="#2563eb" role="img" aria-label="It is working\\."></span><span class="fd-doing">${FEED.NOW_WORDS}</span></div></div>`));
   assert.equal(html.split(FEED.NOW_WORDS).length - 1, 1, 'the step the drop stands for is drawn once, beside it');
   assert.doesNotMatch(html.replace(/\saria-label="[^"]*"/g, ''), /It is working|It is done|Working\./);
   const idle = draw({ kind: 'orb', id: OWN.id, owner: 'sam', title: OWN.name }, { feed: { key: OWN.id, items: FEED.HISTORY, earlier: [] } },
@@ -104,7 +104,7 @@ test('the main orb\'s sheet: its orange ring, both tabs, Earlier before its feed
   assert.match(html, /placeholder="Message the main orb"/);
   const busy = draw({ kind: 'main', id: 'main', title: 'Main orb' }, { feed: { key: 'main', items: [{ id: 'y3', t: 5, k: 'you', text: 'Check the scan.' },
     { id: 's3', t: 6, k: 'step', dot: 'run', text: 'Looking at the orbs' }], earlier: [] } }, state({ busy: true }));
-  assert.match(busy, /<div class="fd-now"><span class="drop-slot" data-drop-slot="main" data-color="#ff8a1f" role="img" aria-label="The main orb is working\."><\/span><span class="fd-doing">Looking at the orbs<\/span><\/div><div class="jump-bar">/,
+  assert.match(busy, /<div class="fd-now"><span class="drop-slot" data-drop-slot="main" data-color="#ff8a1f" role="img" aria-label="The main orb is working\."><\/span><span class="fd-doing">Looking at the orbs<\/span><\/div><\/div>/,
     'working, the drop sits at the foot of its Plain, beside the step it is on');
   assert.doesNotMatch(busy.replace(/\saria-label="[^"]*"/g, ''), /is working|Working\./, 'and no word says so');
   const stopped = draw({ kind: 'main', id: 'main', title: 'Main orb' }, {}, state({ main: { running: false, say: 'The main orb is not running.' } }));
