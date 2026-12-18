@@ -244,6 +244,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/word-feed.js` | The main process's side of the word feed: the window the talk key talks into listens until the end. |
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
 | `lib/ws-seed.js` | A new workspace's private Covort repo: the files it starts with, its code repos as projects, and the seed that adds only the missing ones on main, never forced. |
+| `lib/ws-team.js` | Who reaches a workspace's repos, as data: the code repos typed, the Covort repo Create aims at, invites and members kept in workspace.json, what Remove takes back, the line to send naming Covort's own join guide, and the Workspace team rows. |
 
 ### parts/
 
@@ -257,6 +258,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
 | `parts/42-workspace-context.js` | Workspace context: each workspace's know-how files, Add and Remove through the sync, pending files moved on Connect, the pack and digest kept current, and one notice per teammate change. |
+| `parts/44-workspace-team.js` | Settings > Workspace: Code repos, Create (the private Covort repo made, seeded with the team's files and connected), Invite with the line to send, Remove and New workspace, through gh with the person's own sign-in, at the computer only. |
 | `parts/45-memory.js` | The memory guard in the app: free memory read every 2 seconds, ctx.memory, held orb starts let go one by one, Let them run now, an orb's waiting line, Needs you and Settings > Preferences > Memory. |
 | `parts/60-phone.js` | The phone: its listener with the remote's routes, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/62-artifacts.js` | Pages orbs make on claude.ai reach Needs you: every orb's terminal, the main orb's and the answers on the board are watched for artifact links. |
@@ -519,7 +521,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/word-feed.test.js` | The word feed. |
 | `test/workspace-notes.test.js` | The workspace file and saved notes. |
 | `test/workspace-context-part.test.js` | The workspace context part with the sync part on temp bare repos: the section, Add, Remove, Connect, teammate notices and secrets. |
+| `test/workspace-team-part.test.js` | Create, Invite and Remove on a stand-in gh: Create makes, seeds and connects a temp bare repo and changes nothing pressed again, refusals before any change, only what Covort granted is taken back. |
 | `test/ws-seed.test.js` | The seed on temp bare repos: an empty remote, one with files kept, another workspace's refused, a push behind once, and JOIN.md brought up to date. |
+| `test/ws-team.test.js` | The team data: repos parsed, the Covort repo aimed at, invites and members edits, the line to send, the team files kept out, New workspace and every row key decided. |
 | `test/fixtures/` | What the tests read: made-up hook inputs, settings, repos, status files and stand-ins, in a folder for each test or topic. |
 | `test-support/` | Stand-ins the tests share. |
 | `test-support/fake-ctx.js` | A stand-in for the shell's ctx, to test a part under plain Node. |
@@ -581,6 +585,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, the page after two refused changes, and Connect your phone at its certificates step and its QR code. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
 | `tools/render/screens/viewer.js` | The viewer: a helper's square, a rectangle and the smallest, a corner dragged and the window resized, its Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
+| `tools/render/screens/workspace-team.js` | Settings > Workspace with Create, Invite and its two code repo toggles, the line to send with Copy, people with Remove, Also on GitHub, and Create refused for no gh, a missing scope and a repo that holds another workspace. |
 
 ### Around the app
 
