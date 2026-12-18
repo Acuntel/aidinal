@@ -101,7 +101,7 @@ async function sceneData(scene, dataDir) {
   standIns(settingsModel.of(ctx), connected);
   const handle = teamPart.start(ctx, {
     findGh: () => (scene === 'nogh' ? '' : GH_FILE), run: fakeGh(tableFor(scene)), env: () => ({}), now: () => NOW, sleep: async () => {}, copy: () => {},
-    source: async () => ({ branch: 'main', commit: 'bc231e9' }), seed: async o => ({ ok: true, added: Object.keys(o.files) }),
+    source: async () => ({ branch: 'main', commit: 'bc231e94f0a7d2c6185e3b9a40d7f6c2e15a8b03' }), seed: async o => ({ ok: true, added: Object.keys(o.files) }),
   });
   const model = ctx.settings;
   let refused = '';
