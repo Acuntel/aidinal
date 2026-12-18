@@ -137,17 +137,18 @@
   }
 
   /**
-   * Puts a terminal's button in the corner of its view (host, a positioned element), and keeps it; a wheel, a touch
-   * or a key there looks again a frame later, as xterm scrolls by itself.
+   * Puts a terminal's button in the corner of its view and keeps it: over the terminal in a positioned host, or (where
+   * 'in') at the foot of a host that scrolls, as in a feed. A wheel, a touch or a key there looks again a frame later,
+   * as xterm scrolls by itself.
    * @param {{term: object, host: HTMLElement, doc: Document, win: Window, still?: () => boolean, box?: HTMLElement|null,
-   *   onJump?: () => void}} o
+   *   onJump?: () => void, where?: 'over'|'in'}} o
    * @returns {ReturnType<typeof createTermJump>|null} null with no terminal or no place for it
    */
   function mountTermJump(o) {
     const x = isObj(o) ? o : {};
     if (!isObj(x.term) || !has(x.host, 'append') || !has(x.doc, 'createElement')) return null;
     const wrap = x.doc.createElement('div');
-    wrap.innerHTML = feed.jumpHtml('', 'over');
+    wrap.innerHTML = feed.jumpHtml('', x.where === 'in' ? '' : 'over');
     const bar = wrap.firstElementChild;
     const button = bar && has(bar, 'querySelector') ? bar.querySelector('.jump') : null;
     if (!button) return null;

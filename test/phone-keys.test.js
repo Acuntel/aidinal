@@ -214,7 +214,7 @@ test('the pad: a key bar that never takes the focus from the keyboard, and a box
   ['autocorrect', 'autocapitalize'].forEach(k => assert.equal(input.attrs[k], 'off', k));
   assert.equal(input.attrs.spellcheck, 'false');
   assert.equal(input.attrs.autocomplete, 'off');
-  assert.equal(input.attrs.enterkeyhint, 'send');
+  assert.equal(input.attrs.enterkeyhint, 'enter', 'Return makes a new line on a phone; the send button sends (TB decision 2)');
   input.value = '/model';
   const sent = {};
   form.fire('submit', sent);

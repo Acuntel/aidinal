@@ -154,6 +154,10 @@ test('mountTermJump puts the button in the view\'s corner, over the terminal', (
   assert.deepEqual(host.kids, [bar]);
   assert.equal(typeof j.jump, 'function');
   assert.equal(JUMP.mountTermJump({ term: null, host, doc }), null, 'no terminal, no button');
+  JUMP.mountTermJump({ term: fakeTerm().t, host, doc, win: {}, where: 'in' });
+  assert.match(made[1], /^<div class="jump-bar"><button/, 'in a box that scrolls, at its foot as in a feed');
+  const bare = { createElement: () => ({ innerHTML: '', firstElementChild: null }) };
+  assert.equal(JUMP.mountTermJump({ term: fakeTerm().t, host, doc: bare, win: {} }), null, 'a page that made no button gets none');
 });
 
 test('toEnd scrolls a feed to its newest line, smoothly or at once with reduced motion', () => {

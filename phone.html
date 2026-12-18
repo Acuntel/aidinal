@@ -25,10 +25,10 @@
   html, body { margin:0; background:var(--bg); color:var(--text); }
   html { scrollbar-width:thin; scrollbar-color:var(--edge) transparent; }
   ::selection { background:#2c4b3b; color:var(--text); }
-  input { caret-color:var(--mint); }
+  input, textarea { caret-color:var(--mint); }
   body { font:15px/1.45 "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust:100%; -webkit-font-smoothing:antialiased; -webkit-tap-highlight-color:transparent; }
   body.has-sheet { overflow:hidden; }
-  button, input, select { font:inherit; color:inherit; }
+  button, input, select, textarea { font:inherit; color:inherit; }
   button { cursor:pointer; touch-action:manipulation; }
   :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
   [hidden] { display:none !important; }
@@ -114,7 +114,7 @@
   .ask .line-note { margin-bottom:12px; }
   .reply { display:flex; flex-direction:column; gap:9px; }
   .reply input { height:48px; padding:0 14px; border-radius:12px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
-  input::placeholder { color:var(--muted); opacity:1; }
+  input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
 
   /* the main orb on the home (web/phone-main.js): its orange ring (the main orb is the one orange orb) and name, which open
      it full screen, then its Plain and Terminal right there. It takes the rest of the page down to its box, and its
@@ -139,9 +139,14 @@
   /* the box for the main orb, kept at the bottom */
   .bottom { position:sticky; bottom:0; z-index:5; margin:auto -4px 0; padding:14px 0 max(16px, env(safe-area-inset-bottom)); background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
   .bottom:empty { display:none; }
-  .composer { display:flex; align-items:center; gap:10px; }
-  .composer input { flex:1; min-width:0; height:48px; padding:0 20px; border-radius:24px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
-  .composer input:disabled { opacity:.6; }
+  /* a message box grows with its words from one line (web/grow.js sets its height, up to 40 percent of the visible
+     height, then it scrolls inside); the send button, and the microphone beside it, stay at its bottom right */
+  .composer { display:flex; align-items:flex-end; gap:10px; }
+  .composer textarea { display:block; flex:1; min-width:0; min-height:48px; height:48px; padding:12px 20px; border-radius:24px; border:1px solid var(--edge); background:var(--panel);
+                       color:var(--text); font-size:16px; line-height:22px; resize:none; overflow-y:hidden; scrollbar-color:auto; }
+  .composer textarea:disabled { opacity:.6; }
+  .composer textarea::-webkit-scrollbar { width:4px; } .composer textarea::-webkit-scrollbar-button { display:none; height:0; }
+  .composer textarea::-webkit-scrollbar-thumb { border-radius:2px; background:#2f4239; }
   .send { flex:none; display:grid; place-items:center; width:48px; height:48px; padding:0; border:0; border-radius:50%; background:var(--mint); color:var(--ink); }
   .send .icon { width:20px; height:20px; }
   .say-error { margin:8px 4px 0; font-size:13.5px; }
@@ -191,7 +196,10 @@
   .plain .fd-again { display:none; }
   /* what you said shows whole: a feed on the computer cuts it to two lines and keeps the rest for a hover, which a
      phone does not have */
-  .plain .fd-you { display:block; -webkit-line-clamp:unset; overflow:visible; }
+  .plain .fd-you { display:block; -webkit-line-clamp:unset; overflow:visible; white-space:pre-wrap; }
+  /* Jump to the newest line (web/plain-feed.js jumpHtml): a little larger on the phone, its tap target 44 px */
+  .plain .jump, .term-box .jump { width:38px; height:38px; right:8px; bottom:12px; } .plain .jump svg, .term-box .jump svg { width:18px; height:18px; }
+  .plain .jump::before, .term-box .jump::before { inset:-3px; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
   .tell-bar { position:sticky; bottom:0; margin:auto -4px 0; padding:16px 4px 0; background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
@@ -214,6 +222,8 @@
               box-shadow:inset 0 1px 0 #ffffff08; overscroll-behavior:contain; }
   .term-box:focus-visible { outline-offset:-2px; }
   .term-screen { width:max-content; min-width:100%; }
+  /* its Jump to the newest line sticks to the bottom right of what shows, above the key bar and the box, even scrolled sideways */
+  .term-box .jump-bar { left:0; width:100%; }
   /* xterm scrolls its lines itself; its viewport's own bar would draw arrows, so it is hidden, as on the computer's orb */
   .term-box .xterm-viewport { background-color:transparent !important; overflow-y:hidden !important; }
   /* scrollbar-color is inherited from html, and any value but auto (or a scrollbar-width) makes the browser draw its own
@@ -232,7 +242,7 @@
   .term-box:focus-within { border-color:var(--edge); }
   .term-note { margin:9px 2px 0; color:var(--muted); font-size:13.5px; }
   .term-note[hidden] { display:none; }
-  /* under the terminal: the key bar and the one-line box (web/phone-keys.js). The bar slides sideways when its keys do
+  /* under the terminal: the key bar and the box (web/phone-keys.js). The bar slides sideways when its keys do
      not all fit, fading at its edge; a key never takes the focus, so the phone's keyboard stays up. The box is the
      page's own message box (composer). */
   .term-pad { flex:none; display:flex; flex-direction:column; gap:10px; padding-top:10px; }
@@ -292,6 +302,8 @@
 <script src="/x/phone-view.js"></script>
 <script src="/web/plain.js"></script>
 <script src="/web/plain-feed.js"></script>
+<script src="/web/jump.js"></script>
+<script src="/web/grow.js"></script>
 <script src="/web/phone-sheet.js"></script>
 <script src="/web/phone-keys.js"></script>
 <script src="/web/phone-term.js"></script>

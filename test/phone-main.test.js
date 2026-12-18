@@ -49,7 +49,7 @@ test('mid-turn, Plain is the route\'s feed with Earlier above, the answers whole
   assert.match(html, /<p class="fd-sum fd-whole">It is on step 4 of 7\.\n\nI told it to check the tax table\.<\/p>/);
   assert.match(html, /<button type="button" class="fd-link" data-link="https:\/\/example\.com\/estimate"/);
   assert.match(html, /4 of 7/);
-  assert.match(html, /<div class="fd-now"><span class="drop-slot" data-drop-slot="main" data-color="#ff8a1f" role="img" aria-label="The main orb is working\."><\/span><span class="fd-doing">Asking Brady&#39;s orb<\/span><\/div><\/div>/, 'the drop, in the main orb\'s orange, beside the step it is on, last in Plain');
+  assert.match(html, /<div class="fd-now"><span class="drop-slot" data-drop-slot="main" data-color="#ff8a1f" role="img" aria-label="The main orb is working\."><\/span><span class="fd-doing">Asking Brady&#39;s orb<\/span><\/div><div class="jump-bar">/, 'the drop, in the main orb\'s orange, beside the step it is on, last in Plain');
   assert.equal((html.match(/Asking Brady&#39;s orb/g) || []).length, 1, 'the step the drop stands for is not drawn twice');
   assert.doesNotMatch(visible(html), STATUS);
   const idle = home({ hub: { busy: false, chat: [] } }, { mainFeed: FEED });

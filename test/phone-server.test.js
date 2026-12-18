@@ -617,7 +617,7 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline handlers');
   assert.doesNotMatch(html, /javascript:/i);
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
-  assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-keys.js', '/web/phone-term.js',
+  assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/jump.js', '/web/grow.js', '/web/phone-sheet.js', '/web/phone-keys.js', '/web/phone-term.js',
     '/web/phone-main.js', '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js',
     '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/phone.js']);
   const ctx = phoneCtx(t);
@@ -662,7 +662,7 @@ test('web/phone.js exports a pure render(state) that runs under Node with no win
   const noMain = madeUpState({ hub: null });
   const quiet = Object.values(page.render(deepFreeze(onlineUi(noMain)))).join('\n');
   assert.match(quiet, /The main orb is not running\./);
-  assert.match(quiet, /<input[^>]*disabled/);
+  assert.match(quiet, /<textarea[^>]*disabled/);
   const open = Object.values(page.render(deepFreeze(onlineUi(madeUpState(), { open: { id: 'l1', button: 'answer' }, drafts: { l1: 'The <second> one' } })))).join('\n');
   assert.match(open, /value="The &lt;second&gt; one"/, 'a draft comes back escaped');
 });
@@ -693,7 +693,7 @@ test('the page has no pulsing dot and no status words: the main orb at work is i
 
 test('every box and switch on the page is 16 px or more, so an iPhone does not zoom in when one is tapped', () => {
   const html = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
-  for (const sel of ['.space select', '.reply input', '.composer input', '.pair input']) {
+  for (const sel of ['.space select', '.reply input', '.composer textarea', '.pair input']) {
     const rule = new RegExp(`${sel.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(html);
     assert.ok(rule, `phone.html styles ${sel}`);
     const size = /font-size:\s*([\d.]+)px/.exec(rule[1]) || /\bfont:[^;]*?([\d.]+)px/.exec(rule[1]);

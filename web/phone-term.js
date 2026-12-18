@@ -11,14 +11,15 @@
 // 20 s. While the computer holds another size, that grid is drawn fitted to the width by font size, down to 9 px, with
 // sideways scroll only past that, and as many rows as the room holds. It fits again when the phone turns, the keyboard opens (the visual viewport,
 // whose height and top it also gives the page as --vvh and --vvtop) or its box changes size, and follows the newest line
-// unless the person scrolled up.
+// unless the person scrolled up; then Jump to the newest line (web/jump.js, TB decision 3) shows at the bottom right of
+// its box, with a dot once new output comes, and a tap goes back to the newest line and follows it again.
 // You type into it like a terminal: xterm takes keys (the phone's keyboard, or a real one in a desktop browser), and the
-// pad under it (web/phone-keys.js) has the key bar and a one-line box; each goes to POST .../keys in order, with the grid
+// pad under it (web/phone-keys.js) has the key bar and a box; each goes to POST .../keys in order, with the grid
 // this phone asked for, so typing takes the size again. A terminal's own answers to Claude Code are never sent. A link
 // in its output opens in a page of its own when tapped (web addresses only). A stream that cannot open says so in a
 // sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js SLASH_EVENT
 // on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings it. Words left
-// in its one-line box can be read (words) and put back (line), so a reload for a new shell keeps them. In a page this
+// in its box can be read (words) and put back (line), so a reload for a new shell keeps them. In a page this
 // is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
@@ -26,10 +27,11 @@
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
   const keys = need('AidinalPhoneKeys', './phone-keys.js');
   if (!keys) throw new Error('The phone\'s terminal needs /web/phone-keys.js, so load it first.');
-  const api = build(keys);
+  // Jump to the newest line (TB decision 3, web/jump.js): without it the terminal works as before.
+  const api = build(keys, need('AidinalJump', './jump.js'));
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneTerm = api;
-}(typeof globalThis === 'object' ? globalThis : this, function build(keys) {
+}(typeof globalThis === 'object' ? globalThis : this, function build(keys, jump) {
   'use strict';
 
   const XTERM = Object.freeze({ js: '/x/xterm.js', css: '/x/xterm.css', links: '/x/xterm-links.js' });
@@ -69,6 +71,8 @@
   const sameGrid = (a, b) => Boolean(a && b && a.cols === b.cols && a.rows === b.rows);
   const parse = text => { try { const v = JSON.parse(str(text)); return isObj(v) ? v : null; } catch { return null; } };
   const has = (o, k) => isObj(o) && typeof o[k] === 'function';
+  // The person asked for reduced motion: the jump to the newest line goes there at once.
+  const stillOf = win => { try { return has(win, 'matchMedia') && win.matchMedia('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; } };
 
   /**
    * The font size that fits cols columns into width px, in quarter pixels between 9 and 13, and whether even 9 px is
@@ -229,9 +233,9 @@
   /**
    * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
    * @param {{win: Window, doc: Document, orb: string, main?: boolean, line?: string}} o orb is the orb's id, or 'main';
-   *   line: words to put back in its one-line box
+   *   line: words to put back in its box
    * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, words: () => string,
-   *   busy: () => boolean, stop: () => void}} words: what its one-line box holds; busy: keys are still on their way
+   *   busy: () => boolean, stop: () => void}} words: what its box holds; busy: keys are still on their way
    */
   function createTermView(o) {
     if (!isObj(o) || !isObj(o.win) || !isObj(o.doc) || typeof o.doc.createElement !== 'function') throw new Error('The terminal view needs the page it is drawn in.');
@@ -369,6 +373,8 @@
         linkHandler: { activate: (e, uri) => openLink(win, uri), allowNonHttpProtocols: false } });
       v.shown = { ...v.grid };
       v.term.open(p.screen);
+      // its Jump to the newest line, at the foot of the box that scrolls it; a tap follows the newest line again
+      v.jump = jump ? jump.mountTermJump({ term: v.term, host: p.box, box: p.box, doc, win, where: 'in', still: () => stillOf(win), onJump: () => { v.follow = true; } }) : null;
       asTerminal(p.screen);
       if (has(v.term, 'onData')) v.term.onData(type);
       const links = isObj(win.WebLinksAddon) && typeof win.WebLinksAddon.WebLinksAddon === 'function' ? win.WebLinksAddon.WebLinksAddon : null;
@@ -411,6 +417,7 @@
         if (v.renewTimer) win.clearTimeout(v.renewTimer);
         if (v.events) v.events.close();
         if (sender) sender.stop();
+        if (v.jump) v.jump.stop();
         if (v.claim && canPost) keys.leave(win, routeOf(o.orb, 'size'));
         if (v.term) v.term.dispose();
         p.el.remove();
