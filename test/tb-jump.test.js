@@ -38,6 +38,16 @@ test('its look: round, at the bottom right, a ring for the keyboard, shown and h
   assert.match(FEED.STYLE, /\.fd-latest:focus-visible[^}]*outline:2px solid #c2efd0/, 'the feed\'s button keeps its old hook');
 });
 
+test('its look goes into a page once, and only into a page that can say whether it has it', () => {
+  const added = [];
+  const doc = { head: { append: el => added.push(el) }, createElement: () => ({}), getElementById: id => added.find(el => el.id === id) || null };
+  JUMP.style(doc);
+  JUMP.style(doc);
+  assert.equal(added.length, 1);
+  assert.deepEqual([added[0].id, added[0].textContent], ['jump-style', JUMP.STYLE]);
+  assert.doesNotThrow(() => JUMP.style({ head: {}, createElement: () => ({}) }));
+});
+
 test('showJump shows or hides the button, its dot only while it shows, and takes it out of the tab order when hidden', () => {
   const classes = new Set();
   const b = { tabIndex: -1, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
