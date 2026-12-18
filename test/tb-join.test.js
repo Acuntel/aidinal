@@ -2,8 +2,8 @@
 // Where TBG's growing boxes (web/grow.js) and TBV's microphone (web/phone-voice.js) meet, and what TBG left. TBG's own
 // markup, drawn by the phone's real renders and parsed into the made-up browser of test/fixtures/phone/voice-dom.js,
 // takes TBV's mic before its send button in the same form; the words a recording puts in grow the box as typed words
-// do; a recording or its writing down holds a new shell's reload back; a "you" line keeps its line breaks from the
-// message to the phone's Plain, judged for secrets and clipped exactly as before; and a helper's feed loads the jump
+// do; a recording or its writing down holds a new shell's reload back; the main orb's "you" line keeps its line breaks
+// from a real message to the phone's Plain, judged for secrets as on one line; and a helper's feed loads the jump
 // button. Made-up pages, sound and answers only: no microphone, no network, nothing on screen.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -15,9 +15,8 @@ const page = require('../web/phone.js');
 const sheet = require('../web/phone-sheet.js');
 const keys = require('../web/phone-keys.js');
 const newPage = require('../web/phone-new.js');
-const feedLib = require('../lib/plain-feed.js');
 const { phoneFeed } = require('../lib/phone-orbs.js');
-const { clip, keep } = require('../lib/redact.js');
+const { keep } = require('../lib/redact.js');
 const { fakeWindow, fakeStream, FakeEvent, flush } = require('./fixtures/phone/voice-dom');
 const { onlineUi, madeUpState } = require('./fixtures/phone/stand-ins');
 const { modelsAnswer } = require('./fixtures/phone/rm6-page');
@@ -237,39 +236,14 @@ test('a page whose microphone is not loaded, or says nothing, holds nothing', as
 
 // ---------- a "you" line keeps its line breaks ----------
 
-const SENT = 'Check the tax table.\n\n\n  Then   move overhead\tand profit above tax.\r\nSend me the total.  ';
-const KEPT = 'Check the tax table.\n\nThen move overhead and profit above tax.\nSend me the total.';
-const youOf = feed => feedLib.wire(feed).filter(i => i.k === 'you').map(i => i.text);
-
-test('a prompt with new lines keeps them in the feed: spaces in a line become one, at most one blank line', () => {
-  const own = feedLib.fold(feedLib.empty(), { t: 5, e: 'prompt', task: SENT }, null);
-  assert.deepEqual(youOf(own), [KEPT]);
-  const main = feedLib.fold(feedLib.fold(feedLib.empty({ main: true }), { t: 5, e: 'prompt', task: 'Check the tax table.' }, null), { t: 6, e: 'who', of: 5, who: 'phone', text: SENT }, null);
-  assert.deepEqual(youOf(main), [KEPT], 'the main orb\'s whole words from a who line too');
-});
-
-test('a long "you" line is cut at the same length as before, line breaks counted as one character', () => {
-  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the room notes.`).join('\n');
-  const [text] = youOf(feedLib.fold(feedLib.empty(), { t: 5, e: 'prompt', task: long }, null));
-  assert.equal(text.length, clip(long, 300).length);
-  assert.ok(text.endsWith('…') && text.includes('\n'));
-  const phone = feedLib.phoneItems(feedLib.wire(feedLib.fold(feedLib.empty(), { t: 5, e: 'prompt', task: long }, null)));
-  assert.ok(phone[0].text.length <= 300 && phone[0].text.includes('\n'));
-  const [own] = phoneFeed([{ id: 'y1', t: 1, k: 'you', text: long }]);
-  assert.ok(own.text.length <= 300 && own.text.includes('\n'), 'an orb\'s feed for the phone');
-  const [main] = phoneFeed([{ id: 'y1', t: 1, k: 'you', text: long.repeat(5) }], true);
-  assert.ok(main.text.length <= 4000 && main.text.includes('\n'), 'the main orb\'s, whole');
-});
-
-test('a line break never lets through what the one line would hide: the phone gets nothing, or the private sentence', () => {
+// TBG's test/tb-you-lines.test.js holds the feed and the phone keeping a "you" line's breaks; these add the main orb's.
+test('the main orb\'s whole "you" line never shows the phone what the line as one would hide', () => {
   // Split over two lines this private key header is not one to the key shape; on one line it is.
   const split = 'Here it is:\n-----BEGIN\nPRIVATE KEY-----';
-  assert.equal(feedLib.phoneItems([{ id: 'y1', t: 1, k: 'you', text: split }])[0].text, '');
-  assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: split }])[0].text, '');
-  assert.match(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: split }], true)[0].text, /private, so it shows only on the computer/);
-  assert.deepEqual(feedLib.phoneItems([{ id: 'y1', t: 1, k: 'you', text: KEPT }]).map(i => i.text), [KEPT], 'plain words pass with their breaks');
-  assert.deepEqual(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: KEPT }]).map(i => i.text), [KEPT]);
-  assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'step', dot: 'ok', text: 'Read one\nRead two' }])[0].text, 'Read one Read two', 'other lines stay one line');
+  assert.match(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: split, who: 'phone' }], true)[0].text, /private, so it shows only on the computer/);
+  assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: split }])[0].text, '', 'an orb\'s, as TBG\'s own test says');
+  const kept = 'Check the tax table.\n\nThen send me the total.';
+  assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: kept }], true)[0].text, kept, 'plain words keep their breaks');
 });
 
 // The main orb's session on the fake terminal in a temp folder: a message from the phone is typed, and the hook's
