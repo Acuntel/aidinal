@@ -51,11 +51,7 @@
 
   // ---------- the WAV ----------
 
-  /**
-   * The 44-byte header of a WAV holding this many bytes of 16 kHz mono 16-bit PCM.
-   * @param {number} bytes the data's length, a whole number of samples
-   * @returns {Uint8Array}
-   */
+  /** The 44-byte header of a WAV of this many bytes (whole samples) of 16 kHz mono 16-bit PCM. @param {number} bytes @returns {Uint8Array} */
   function wavHeader(bytes) {
     if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes % 2 || bytes > 0xffffffff - 36) throw new Error('A recording must be a whole number of 16-bit samples.');
     const h = new DataView(new ArrayBuffer(HEADER_BYTES));
@@ -67,11 +63,7 @@
     return new Uint8Array(h.buffer);
   }
 
-  /**
-   * A whole WAV file: the header, then each sample little-endian.
-   * @param {Int16Array} pcm
-   * @returns {Uint8Array}
-   */
+  /** A whole WAV file: the header, then each sample little-endian. @param {Int16Array} pcm @returns {Uint8Array} */
   function encodeWav(pcm) {
     const out = new Uint8Array(HEADER_BYTES + pcm.length * 2);
     out.set(wavHeader(pcm.length * 2), 0);
@@ -80,11 +72,7 @@
     return out;
   }
 
-  /**
-   * Samples from -1 to 1 as 16-bit ones: held to full scale and rounded; anything not a number is silence.
-   * @param {ArrayLike<number>} samples
-   * @returns {Int16Array}
-   */
+  /** Samples from -1 to 1 as 16-bit ones, held to full scale and rounded; not a number is silence. @param {ArrayLike<number>} samples @returns {Int16Array} */
   function toPcm16(samples) {
     const out = new Int16Array(samples.length);
     for (let i = 0; i < samples.length; i++) {
@@ -226,17 +214,13 @@
     return { value: head + trail + after, caret: head.length };
   }
 
-  /**
-   * A timer's words: minutes and whole seconds.
-   * @param {number} ms
-   * @returns {string} '0:07', '1:05', '10:00'
-   */
+  /** A timer's words, minutes and whole seconds: '0:07', '10:00'. @param {number} ms @returns {string} */
   function clock(ms) {
     const s = Math.floor(Math.max(0, finite(ms, 0)) / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 
-  /** The root mean square of a frame of samples. */
+  /** The root mean square of a frame of samples. @param {ArrayLike<number>} samples @returns {number} */
   function rms(samples) {
     if (!samples || !samples.length) return 0;
     let sum = 0;
@@ -244,24 +228,14 @@
     return Math.sqrt(sum / samples.length);
   }
 
-  /**
-   * One frame's loudness as a level from 0 (a quiet room) to 1 (a raised voice), even in decibels.
-   * @param {number} value the frame's RMS
-   * @returns {number}
-   */
+  /** A frame's RMS as a level from 0 (a quiet room) to 1 (a raised voice), even in decibels. @param {number} value @returns {number} */
   function levelOf(value) {
     const r = finite(value, 0);
     if (!(r > 0)) return 0;
     return clamp((20 * Math.log10(r) - FLOOR_DB) / (CEIL_DB - FLOOR_DB), 0, 1);
   }
 
-  /**
-   * The level after a frame of dt (in 60 fps frames): quickly up, slower down.
-   * @param {number} prev
-   * @param {number} target
-   * @param {number} dt
-   * @returns {number}
-   */
+  /** The level after a frame of dt 60 fps frames: quickly up, slower down. @param {number} prev @param {number} target @param {number} dt @returns {number} */
   function follow(prev, target, dt) {
     const from = finite(prev, 0), to = finite(target, 0), frames = clamp(finite(dt, 1), 0, FRAME_TOP);
     return from + (to - from) * (1 - Math.pow(1 - (to > from ? RISE : FALL), frames));
@@ -273,11 +247,7 @@
     NotReadableError: 'micBusy', TrackStartError: 'micBusy', AbortError: 'micBusy',
   });
 
-  /**
-   * The sentence for a microphone that could not start, by the name of the browser's error.
-   * @param {*} err
-   * @returns {string}
-   */
+  /** The sentence for a microphone that could not start, by the name of the browser's error. @param {*} err @returns {string} */
   function sayFor(err) {
     const name = err && typeof err.name === 'string' ? err.name : '';
     return WORDS[Object.hasOwn(SAY_BY_NAME, name) ? SAY_BY_NAME[name] : 'cannot'];
