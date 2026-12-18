@@ -808,6 +808,7 @@ test('the Workspace settings section: the repo, Connect, the sync state, the gat
   await connect(t);
   assert.equal(rows()['workspace.restomo.connect'].value, 'Connect again');
   assert.equal(rows()['workspace.restomo.gate'].value, 'checks');
+  assert.equal(rows()['workspace.restomo.mine'].value, 'checks', 'a rule of your own is shown under any gate, so an ask set at Join can be changed');
   await t.handle.tick();
   assert.match(rows()['workspace.restomo.state'].value, /^Synced at \d{1,2}:\d{2}\.$/);
   await t.ctx.settings.set('workspace.restomo.gate', 'owner');

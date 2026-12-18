@@ -43,7 +43,9 @@ test('a pending invitation makes a line naming the inviter by GitHub login and t
   const line = valid(J.lineFor(candidate({ id: 7, inviter: { login: 'sam-dev', name: 'Sam' } }), { me: { id: 'pat', login: LOGIN } }));
   assert.equal(line.kind, 'notice');
   assert.equal(line.text, 'GitHub user sam-dev invited you to Restomo in example-org.');
-  assert.equal(line.detail, 'Join connects this computer to example-org/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos in example-org. Press it only if you know who invited you and expected a workspace in example-org.');
+  assert.equal(line.detail, 'Join connects this computer to example-org/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos in example-org. '
+    + 'Its rules, checks and ship gate steer your Restomo orbs, and Covort sets your own ship rule to ask, so nothing ships from them without your Yes. '
+    + 'Covort shows its checks once you join. Press it only if you know who invited you and expected a workspace in example-org.');
   assert.deepEqual(line.buttons, ['join', 'dismiss']);
   assert.equal(line.dedupe, 'join|example-org/restomo-covort');
   assert.deepEqual(line.data, { repo: REPO });
@@ -134,6 +136,8 @@ test('memberEdit adds you once with your login, fills a login you lacked, and re
   const ws = wsOf();
   const next = add(structuredClone(ws));
   assert.deepEqual(next.members.at(-1), { id: 'pat', name: 'Pat', color: '#e3a6ff', github: 'pat-dev' });
+  assert.deepEqual(next.ownerRules, { pat: 'ask' }, 'your own ship rule is ask once you join (security review M4)');
+  assert.deepEqual(add(structuredClone({ ...ws, ownerRules: { sam: 'checks', pat: 'checks' } })).ownerRules, { sam: 'checks', pat: 'ask' }, 'a rule someone set for you before is made ask');
   assert.equal(ws.members.length, 1, 'the workspace given is untouched');
   assert.ok(workspace.validate(next).ok);
   assert.deepEqual(add(structuredClone(next)), next, 'pressed again, nothing changes');
@@ -225,4 +229,25 @@ test('the owners this computer trusts: its own login, its typed code repos and i
   assert.match(ask.detail, /^example-org owns example-org\/restomo-covort\. Its people can change the rules, checks and ship gate your Restomo orbs follow\. Press Join again only if you expected a workspace in example-org\.$/);
   assert.deepEqual([ask.buttons, ask.dedupe, ask.data], [['join', 'dismiss'], 'join|example-org/restomo-covort', { repo: REPO, ask: true }]);
   assert.ok(valid(J.askLine(candidate(), `W${'x'.repeat(59)}`)).text.length <= 140);
+});
+
+// Security review M4: joining puts the workspace's rules, checks and gate on your orbs, so Join says so, shows the
+// checks it knows before you press it, and the joined notice lists them while your own rule keeps every ship asked.
+test('the Join line says the workspace steers your orbs and names its checks when known; the joined notice lists them', () => {
+  const me = { id: 'pat', login: LOGIN };
+  const known = valid(J.lineFor(candidate(), { ws: wsOf({ projects: [{ id: 'restomo', remotes: ['github.com/example-org/restomo'], checks: ['npm test', 'npm run lint'], selfChecking: ['npm run land'] }] }), me }));
+  assert.match(known.detail, /Its rules, checks and ship gate steer your Restomo orbs, and Covort sets your own ship rule to ask, so nothing ships from them without your Yes\./);
+  assert.match(known.detail, /Its checks: npm test, npm run lint, npm run land\./);
+  assert.match(known.detail, /Press it only if you know who invited you and expected a workspace in example-org\.$/, 'the last sentence is never cut');
+  const invited = valid(J.lineFor(candidate({ id: 7, inviter: { login: 'sam-dev', name: 'Sam' } }), { me }));
+  assert.match(invited.detail, /Covort shows its checks once you join\./);
+  const many = wsOf({ projects: Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, remotes: [`github.com/example-org/p${i}`], checks: [`npm run check-${i}-${'x'.repeat(40)}`], selfChecking: [] })) });
+  const long = valid(J.lineFor(candidate(), { ws: many, me, config: configOf([{ id: 'restomo', remote: '' }]) }));
+  assert.ok(long.detail.length <= 600);
+  assert.match(long.detail, /and \d+ more\./);
+  assert.match(long.detail, /Press it only if you know who invited you and expected a workspace in example-org\.$/);
+  assert.equal(J.checksNote(wsOf(), 'Restomo'), 'Its checks are npm test. Your Restomo orbs ask you before anything ships until you change Your own rule in Settings > Workspace.');
+  assert.equal(J.checksNote(wsOf({ projects: [] }), 'Restomo'), 'It lists no checks. Your Restomo orbs ask you before anything ships until you change Your own rule in Settings > Workspace.');
+  const hostile = J.checksNote(wsOf({ projects: [{ id: 'r', remotes: ['github.com/example-org/r'], checks: [`rm -rf /${String.fromCodePoint(0x200B)}\u202e`], selfChecking: [] }] }), 'Restomo');
+  assert.doesNotMatch(hostile, /[\u200b\u202e]/, 'hidden characters never show');
 });

@@ -221,7 +221,7 @@ function putBack(state, id, before, repo) {
 // After Connect: the code repos' invitations, and you in workspace.json's members. Each one that fails is a sentence.
 async function finish(state, gh, reached) {
   const owner = reached.repo.split('/')[0];
-  const notes = join.outsideInvitations(reached.pending, reached.ws, owner).map(i => join.SAY.outside(i.repo, owner));
+  const notes = [join.checksNote(reached.ws, join.spaceName(reached.ws, null)), ...join.outsideInvitations(reached.pending, reached.ws, owner).map(i => join.SAY.outside(i.repo, owner))];
   for (const inv of join.codeInvitations(reached.pending, reached.ws, owner)) {
     const r = await github.acceptInvitation(gh, inv.id, { button: BUTTON });
     if (!r.ok) notes.push(join.SAY.codeInvite(inv.repo, str(r.said) || why(r.why)));

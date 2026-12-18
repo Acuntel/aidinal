@@ -64,6 +64,8 @@ test('gateFor resolves the owner rule, and checksFor lists the check and self-ch
   assert.deepEqual(['sam', 'brady', 'pat'].map(p => workspace.gateFor(owner, p)), ['checks', 'ask', 'ask'], 'no rule of your own asks');
   assert.equal(workspace.gateFor(null, 'sam'), 'ask');
   assert.equal(workspace.gateFor({ ...WS, shipping: { gate: 'yolo' } }, 'sam'), 'ask');
+  assert.equal(workspace.gateFor({ ...WS, ownerRules: { sam: 'ask' } }, 'sam'), 'ask', 'your own ask wins over the checks gate');
+  assert.equal(workspace.gateFor({ ...WS, shipping: { gate: 'ask' }, ownerRules: { sam: 'checks' } }, 'sam'), 'ask', 'your own checks never loosens an ask gate');
   assert.deepEqual(workspace.checksFor(WS, 'restomo'), { checks: ['npm test'], selfChecking: ['npm run land'] });
   const two = { ...WS, projects: [...WS.projects, { id: 'stolenmule', remotes: ['github.com/example/stolen-mule'], checks: ['npm test', 'npm run lint'], selfChecking: [] }] };
   assert.deepEqual(workspace.checksFor(two, 'stolen-mule'), { checks: ['npm test', 'npm run lint'], selfChecking: [] }, 'a project is found by its remote too');
@@ -85,7 +87,8 @@ test('the ship gate is checks when workspace.json names none, as the spec says, 
     const r = workspace.validate(raw);
     assert.equal(r.ok, true, r.problems.join(' '));
     assert.equal(r.workspace.shipping.gate, 'checks');
-    assert.equal(workspace.gateFor(r.workspace, 'brady'), 'checks');
+    assert.equal(workspace.gateFor(r.workspace, 'pat'), 'checks');
+    assert.equal(workspace.gateFor(r.workspace, 'brady'), 'ask', 'Brady\'s own rule is ask, which any gate keeps (security review M4)');
   }
   assert.equal(workspace.validate({ ...WS, shipping: { note: 'kept' } }).workspace.shipping.note, 'kept');
   assert.equal(workspace.validate({ ...WS, shipping: { gate: '' } }).ok, false, 'a gate that is there must be one of the three');

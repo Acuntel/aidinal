@@ -26,6 +26,7 @@ const INVITES_ROUTE = 'GET user/repository_invitations?per_page=100';
 const WS_ROUTE = `GET repos/${REPO}/contents/workspace.json?ref=main`;
 const PAT = Object.freeze({ id: 'pat', name: 'Pat', color: '#e3a6ff' });
 const JOINED = 'You joined Restomo. Covort syncs it now, and Restomo orbs get its context.';
+const CHECKS_NOTE = 'Its checks are npm test. Your Restomo orbs ask you before anything ships until you change Your own rule in Settings > Workspace.';
 const INVITED = 'GitHub user sam-dev invited you to Restomo in example-org.';
 
 const temps = [];
@@ -118,7 +119,8 @@ test('a pending invitation and a reachable repo with no invitation each make one
     [INVITED, ['join', 'dismiss'], REPO],
     ['Lee invited you to Field Ops in other-org.', ['join', 'dismiss'], 'other-org/field-covort'],
   ]);
-  assert.match(lines[0].detail, /^Join connects this computer to example-org\/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos in example-org\. Press it only if you know who invited you/);
+  assert.match(lines[0].detail, /^Join connects this computer to example-org\/restomo-covort, the private Covort repo of Restomo, and accepts the invitations to its code repos in example-org\. Its rules, checks and ship gate steer your Restomo orbs/);
+  assert.match(lines[0].detail, /Press it only if you know who invited you and expected a workspace in example-org\.$/);
   assert.deepEqual(hubChat.lineView(lines[0]).buttons, [{ id: 'join', label: 'Join', words: false }, { id: 'dismiss', label: 'Dismiss', words: false }]);
   assert.ok(!routes(s).includes(WS_ROUTE), 'a repo still behind an invitation is not read');
   assert.ok(!routes(s).some(r2 => /ops-covort|open-covort/.test(r2)), 'a connected or public repo is never read');
@@ -143,6 +145,9 @@ test('Join accepts, sets the config, connects, accepts the code repo\'s invitati
     repos: ['example-org/restomo'], joined: 'github.com/example-org/restomo-covort' });
   assert.deepEqual(s.box.connected, ['restomo']);
   assert.deepEqual(s.box.ws.members.map(m => [m.id, m.github]), [['sam', 'sam-dev'], ['pat', 'pat-dev']]);
+  assert.deepEqual(s.box.ws.ownerRules, { pat: 'ask' }, 'your own ship rule is ask, so nothing ships from your orbs without your Yes');
+  assert.equal(workspace.gateFor(s.box.ws, 'pat'), 'ask', 'though the workspace\'s gate is checks');
+  assert.equal(s.ctx.needs.list().find(l => l.text === JOINED).detail, CHECKS_NOTE, 'the joined notice shows the checks');
   assert.deepEqual(texts(s), [JOINED], 'the joining line went, the joined notice stays');
   await s.handle.look();
   assert.equal(joinLines(s).length, 0, 'a connected repo makes no line');
@@ -303,7 +308,7 @@ test('a Connect that fails puts the config back and says why; a code repo or mem
   partly.box.ws = wsOf({ members: Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, color: '#8ccbff' })) });
   const done = await joinAndRead(partly);
   assert.equal(done.text, JOINED);
-  assert.equal(done.detail, 'Covort could not accept the invitation to example-org/restomo (Must have admin rights). Covort could not add you to the members of Restomo. Restomo already has 20 members, so Covort cannot add you.');
+  assert.equal(done.detail, `${CHECKS_NOTE} Covort could not accept the invitation to example-org/restomo (Must have admin rights). Covort could not add you to the members of Restomo. Restomo already has 20 members, so Covort cannot add you.`);
 });
 
 test('Dismiss hides a Join line until Covort starts again; a signed-out gh is silent and takes the lines away', async () => {
@@ -440,6 +445,6 @@ test('a listed code repo of another owner is never accepted by Join; the joined 
   const s = setup({ gh });
   const done = await joinAndRead(s);
   assert.equal(done.text, JOINED);
-  assert.equal(done.detail, 'The invitation to evil-org/tool waits on GitHub, as that repo is outside example-org. Accept it there only if you expected it.');
+  assert.equal(done.detail, `${CHECKS_NOTE} The invitation to evil-org/tool waits on GitHub, as that repo is outside example-org. Accept it there only if you expected it.`);
   assert.deepEqual(routes(s).filter(x => x.startsWith('PATCH ')), ['PATCH user/repository_invitations/7']);
 });

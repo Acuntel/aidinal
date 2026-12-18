@@ -734,8 +734,8 @@ function gateRows(state, w, k, label) {
   const edit = change => value => changeWorkspace(state, w.id, x => change(x, value));
   const gate = { key: `${k}.gate`, label: label('Ship gate'), kind: 'choice', value: ws ? ws.shipping.gate : '', options: GATE_OPTIONS, disabled: !ws,
     ...(ws ? {} : { note: SAY.gate }), run: edit((x, v) => ({ ...x, shipping: { ...x.shipping, gate: v } })) };
-  if (!ws || ws.shipping.gate !== 'owner') return [gate];
-  const own = isObj(ws.ownerRules) && Object.prototype.hasOwnProperty.call(ws.ownerRules, me(state)) ? ws.ownerRules[me(state)] : '';
+  const own = ws && isObj(ws.ownerRules) && Object.prototype.hasOwnProperty.call(ws.ownerRules, me(state)) ? ws.ownerRules[me(state)] : '';
+  if (!ws || (ws.shipping.gate !== 'owner' && !own)) return [gate];   // a rule of your own (Join sets ask) shows under any gate
   return [gate, { key: `${k}.mine`, label: label('Your own rule'), kind: 'choice', value: OWN_OPTIONS.some(o => o.value === own) ? own : '', options: OWN_OPTIONS,
     run: edit((x, v) => ({ ...x, ownerRules: { ...x.ownerRules, [me(state)]: v } })) }];
 }

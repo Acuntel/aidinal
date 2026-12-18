@@ -196,6 +196,9 @@ test('Sam creates and invites, Brady joins from Needs you, and each computer rea
   assert.ok(brady.ctx.needs.list().some(l => l.text === 'You joined Restomo. Covort syncs it now, and Restomo orbs get its context.'));
   assert.deepEqual(JSON.parse(R.showFile(origin, 'main', 'workspace.json')).members.map(m => [m.id, m.github]), [['sam', 'sam-dev'], ['brady', 'brady-dev']]);
   assert.equal(brady.ctx.config.workspaces[0].joined, `github.com/${COVORT}`);
+  assert.deepEqual(JSON.parse(R.showFile(origin, 'main', 'workspace.json')).ownerRules, { brady: 'ask' }, 'Brady\'s own ship rule is ask once he joins');
+  assert.equal(row(brady, `${K}.mine`).value, 'ask', 'and he sees it, under the checks gate, to change it');
+  assert.match(brady.ctx.needs.list().find(l => l.text.startsWith('You joined Restomo.')).detail, /^It lists no checks\. Your Restomo orbs ask you before anything ships/);
 
   // Brady adds his own know-how; then each computer syncs and reads the other.
   const his = await wc(brady).add('restomo', { title: 'Field checks', text: 'Photos before and after every room.' });
