@@ -1,7 +1,8 @@
 // The phone terminal's own keys (PT decision 3). The key bar under the terminal (Esc, Tab, Shift+Tab, the four arrows,
 // Ctrl+C, Enter) sends the bytes a terminal sends, the arrows as the terminal asked for them (application cursor keys or
-// not). The one-line box takes the phone's keyboard and dictation, with no autocorrect, capitals or spelling marks; its
-// Enter sends the words as one bracketed paste and Enter a moment later, as Covort types a message into Claude Code, so
+// not). The box takes the phone's keyboard and dictation, with no autocorrect, capitals or spelling marks, and grows with
+// its words (TB decision 1, web/grow.js); its send sends the words, new lines kept inside, as one bracketed paste and
+// Enter a moment later, as Covort types a message into Claude Code, so
 // /model, /compact and custom commands run; an empty box sends Enter alone. The sender posts keys to the orb's keys
 // route in the order they were pressed, one post at a time, what was typed meanwhile merged into the next, each post at
 // most 8 KB, with the grid this phone holds, so typing takes the terminal's size for this phone. A busy route (429) is
@@ -51,8 +52,10 @@
   // A terminal's own answers: focus in and out, its kind (DA), where the cursor is, its state, a mode, a colour, a
   // capability, its keyboard flags and its size.
   const REPORT = /^(?:\x1b\[(?:[IO]|\?[\d;]*[cu]|>[\d;]*c|\d+(?:;\d+)?R|\d*n|\??[\d;]*\$y|\d+(?:;\d+)*t)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
-  const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+  // Every control character but the line feed, which stays a new line inside the paste (TB decision 2).
+  const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
   const PASTE_MARK = /\x1b\[20[01]~/g;
+  const BREAK = /\r\n?/g;
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = v => (typeof v === 'string' ? v : '');
@@ -76,13 +79,14 @@
   }
 
   /**
-   * What the box's Enter sends: its words as one bracketed paste, a moment, then Enter; Enter alone for an empty box. A
-   * paste mark or a control character in the words is taken out, so nothing typed there acts as a key.
+   * What the box's send sends: its words as one bracketed paste, a moment, then Enter; Enter alone for an empty box. A
+   * new line (a CR or CRLF counts as one) stays inside the paste, so it never acts as Enter early; a paste mark or any
+   * other control character in the words is taken out, so nothing typed there acts as a key.
    * @param {string} words
    * @returns {Array<{data: string}|{wait: number}>}
    */
   function lineOf(words) {
-    const clean = str(words).replace(PASTE_MARK, '').replace(CONTROL, '');
+    const clean = str(words).replace(BREAK, '\n').replace(PASTE_MARK, '').replace(CONTROL, '').replace(/^\n+|\n+$/g, '');   // no blank lines at its ends
     if (!clean.trim()) return [{ data: '\r' }];
     return [{ data: `${PASTE_START}${clean}${PASTE_END}` }, { wait: ENTER_AFTER_MS }, { data: '\r' }];
   }
@@ -226,19 +230,32 @@
     return b;
   }
 
+  // The box's words set, and its height with them when the page grows its boxes (web/grow.js), so an emptied box is one
+  // line high again; a box that grows tells the page by an input event.
+  function setWords(input, text) {
+    input.value = text;
+    const win = input.ownerDocument && input.ownerDocument.defaultView;
+    const grow = win && win.AidinalGrow;
+    if (grow && typeof grow.fit === 'function') grow.fit(input, win);
+  }
+
+  // The one box: a textarea that grows with its words (TB decision 1), with the microphone's mark (data-voice) and the
+  // send button's (data-send). On a phone Return makes a new line and the send button sends; with a keyboard Enter
+  // sends (web/grow.js).
   function lineForm(doc, onLine) {
-    const form = doc.createElement('form'), label = doc.createElement('label'), input = doc.createElement('input'), send = doc.createElement('button');
+    const form = doc.createElement('form'), label = doc.createElement('label'), input = doc.createElement('textarea'), send = doc.createElement('button');
     const id = `term-line-${Math.random().toString(36).slice(2, 8)}`;
     form.className = 'term-line composer';
     form.setAttribute('novalidate', '');
     label.className = 'vh';
     label.setAttribute('for', id);
     label.textContent = WORDS.box;
-    Object.entries({ id, type: 'text', name: 'line', placeholder: WORDS.box, autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false',
-      enterkeyhint: 'send', maxlength: String(LINE_MAX) }).forEach(([k, v]) => input.setAttribute(k, v));
+    Object.entries({ id, name: 'line', rows: '1', 'data-grow': '', 'data-voice': '', placeholder: WORDS.box, autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off',
+      spellcheck: 'false', enterkeyhint: 'enter', maxlength: String(LINE_MAX) }).forEach(([k, v]) => input.setAttribute(k, v));
     input.id = id;
     send.type = 'submit';
     send.className = 'send';
+    send.setAttribute('data-send', '');
     send.setAttribute('aria-label', WORDS.send);
     send.innerHTML = SEND_ICON;
     // The page around it would take the submit and close the keyboard; the box keeps it, and its words come back if
@@ -247,17 +264,18 @@
       e.preventDefault();
       e.stopPropagation();
       const words = str(input.value);
-      input.value = '';
-      Promise.resolve(onLine(words)).then(ok => { if (ok === false && !input.value) input.value = words; }, () => { if (!input.value) input.value = words; });
+      setWords(input, '');
+      const back = () => { if (!input.value) setWords(input, words); };
+      Promise.resolve(onLine(words)).then(ok => { if (ok === false) back(); }, back);
     });
     form.append(label, input, send);
     return { form, input };
   }
 
   /**
-   * The key bar and the one-line box under the terminal. A press never takes the focus, so the phone's keyboard stays.
+   * The key bar and the box under the terminal. A press never takes the focus, so the phone's keyboard stays.
    * @param {{doc: Document, onKey: (id: string) => void, onLine: (words: string) => Promise<boolean>}} o
-   * @returns {{el: HTMLElement, input: HTMLInputElement}}
+   * @returns {{el: HTMLElement, input: HTMLTextAreaElement}}
    */
   function createPad(o) {
     if (!isObj(o) || !isObj(o.doc) || typeof o.doc.createElement !== 'function' || typeof o.onKey !== 'function' || typeof o.onLine !== 'function') {

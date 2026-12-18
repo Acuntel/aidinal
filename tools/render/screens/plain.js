@@ -117,7 +117,7 @@ async function feedFacts() {
   await new Promise(done => setTimeout(done, 400));
   const chip = document.querySelector('#chip');
   return { text: el.textContent, lines: el.querySelectorAll('.fd > *').length, now: !now.hidden, doing: now.textContent, drop: drop.width,
-    moved: Boolean(first) && drop.toDataURL() !== first, pill: !pill.hidden, atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
+    moved: Boolean(first) && drop.toDataURL() !== first, pill: pill.classList.contains('is-on'), atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
     scrolls: el.scrollHeight > el.clientHeight + 1, plans: el.querySelectorAll('.fd-plan').length, blocks: el.querySelectorAll('.fd-plan .fd-blocks i.on').length,
     chip: chip.hidden ? '' : chip.textContent, tag: document.querySelector('#state').textContent,
     // An ellipsis shows for any overflow, a fraction of a pixel too; and a row's numbers must end inside the feed.

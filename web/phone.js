@@ -22,6 +22,8 @@
     sheetPage: need('AidinalPhoneSheet', './phone-sheet.js'), termPage: need('AidinalPhoneTerm', './phone-term.js'),
     mainPage: need('AidinalPhoneMain', './phone-main.js'), updatePage: need('AidinalPhoneUpdate', './phone-update.js'),
     needsPage: need('AidinalPhoneNeeds', './phone-needs.js'), dropsPage: need('AidinalPhoneDrops', './phone-drops.js'),
+    // the boxes that grow and the Jump to the newest line (TB): without them the page works as before
+    growPage: need('AidinalGrow', './grow.js'), jumpPage: need('AidinalJump', './jump.js'),
     // looked for each time, so the plug-in may load before or after this file
     remote: () => (root && root.AidinalPhoneRemote && typeof root.AidinalPhoneRemote === 'object' ? root.AidinalPhoneRemote : null),
   };
@@ -34,7 +36,7 @@
   if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, remote } = deps;
+  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, remote } = deps;
   const SHEET = sheetPage.WORDS;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
@@ -115,8 +117,8 @@
     const off = !live || !s || !isObj(s.main) || s.main.running !== true || say.busy === true;
     const told = str(say.error) ? `<p class="say-error bad" role="alert">${esc(say.error)}</p>` : str(say.said) ? `<p class="say-error muted" role="status">${esc(say.said)}</p>` : '';
     return `<form class="composer" data-act="say"><label class="vh" for="say-text">${WORDS.composer}</label>`
-      + `<input id="say-text" name="text" type="text" placeholder="${WORDS.composer}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" maxlength="2000"${disabled(off)}>`
-      + `<button type="submit" class="send" aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>${told}`;
+      + `<textarea id="say-text" name="text" rows="1" data-grow data-voice placeholder="${WORDS.composer}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" `
+      + `maxlength="2000"${disabled(off)}></textarea><button type="submit" class="send" data-send aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>${told}`;
   }
 
   /**
@@ -219,7 +221,9 @@
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
         say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab, pending: [] },
       space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0, pendingSeq: 0, chain: Promise.resolve(),
+      jumps: {},   // by part: the orb whose Plain shows there, and whether new lines came while it was scrolled up
     };
+    if (growPage) growPage.wire(win);
     p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, feed.key === sheetPage.MAIN ? { feed, mainFeed: feed } : { feed }),
       onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS, headers: phoneView.PAGE_HEADERS });
     p.drop = mainPage.createDrop({ win, doc, water: win.AidinalWater, still: () => reduced });
@@ -228,6 +232,7 @@
     p.page = pageOf(p);
     wire(p);
     if (feedPage) feedPage.style(doc);
+    if (jumpPage) jumpPage.style(doc);
     p.updater = updatePage ? updatePage.createUpdater({ win, held: () => heldWords(p), keep: () => keptOf(p) }) : null;
     const registered = registerWorker(win);
     if (p.updater && registered) p.updater.watch(registered);
@@ -276,7 +281,7 @@
   // answer would never be read, and the main orb's words, kept for after the reload, would go twice), a message that was
   // not sent and cannot be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in
   // marks its own with data-keep). One message from the home's box that was not sent is kept in that box when it is
-  // empty (keptOf), and so are the words left in a terminal's one-line box.
+  // empty (keptOf), and so are the words left in a terminal's box.
   function heldWords(p) {
     const unsent = list(p.ui.pending).filter(l => l.state === 'failed');
     const kept = unsent.length === 1 && unsent[0].box === 'say' && !draftIn(p, BOXES.composer).trim();
@@ -300,7 +305,7 @@
 
   // What comes back after that reload: the main orb's box (or, when it is empty, the words of the one message from it
   // that was not sent, which heldWords lets the reload keep), reply drafts, the open sheet, and the words left in a
-  // terminal's one-line box, by orb (those put back already, and the terminal that shows now).
+  // terminal's box, by orb (those put back already, and the terminal that shows now).
   const unsentSay = p => list(p.ui.pending).filter(l => l.state === 'failed' && l.box === 'say').map(l => l.text).pop() || '';
   const termLine = p => (p.term && p.term.view.words().trim() ? { [p.term.key]: p.term.view.words() } : {});
   const keptOf = p => ({ say: draftIn(p, BOXES.composer) || unsentSay(p), drafts: p.ui.drafts, sheet: p.ui.sheet, lines: { ...p.keptLines, ...termLine(p) } });
@@ -325,12 +330,15 @@
       if (typingIn && p.el[k].contains(typingIn)) { p.deferred = true; continue; }
       const box = BOXES[k];
       const said = box ? draftIn(p, box) || (k === 'composer' ? p.keptSay : '') : null;
-      const feedBox = p.el[k].querySelector('.plain'), follow = !feedBox || !feedPage || feedPage.atEnd(feedBox);
+      // gliding: a tap on Jump to the newest line is still scrolling it down, so it follows
+      const feedBox = p.el[k].querySelector('.plain'), gliding = isObj(p.jumps[k]) && p.jumps[k].glide === true;
+      const follow = !feedBox || !feedPage || gliding || feedPage.atEnd(feedBox), lines = feedBox ? linesOf(feedBox) : null;
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
       if (said !== null) restoreDraft(p, box, said);
       if (k === 'composer' && boxOf(p, BOXES.composer)) p.keptSay = '';
       followFeed(p.el[k], follow, feedBox ? feedBox.scrollTop : 0);
+      noteFeed(p, k, follow ? null : lines);
       if (k === 'orbs' || k === 'net') p.drops.drawAll();
     }
     p.app.dataset.mode = p.ui.mode;
@@ -366,14 +374,14 @@
     p.feeds.follow(view && view.tab === 'plain' ? view.key : '');
     const key = view && view.tab === 'term' && termPage && typeof p.doc.createElement === 'function' ? view.key : '';
     if (p.term && p.term.key !== key) {
-      // Words left in its one-line box wait for the next time that orb's terminal opens, or a reload.
+      // Words left in its box wait for the next time that orb's terminal opens, or a reload.
       const left = p.term.view.words();
       if (left.trim()) p.keptLines = { ...p.keptLines, [p.term.key]: left };
       p.term.view.stop();
       p.term = null;
     }
     if (key && !p.term) {
-      // Words kept in its one-line box across a reload go back the first time its terminal opens.
+      // Words kept in its box across a reload go back the first time its terminal opens.
       const { [key]: line, ...rest } = p.keptLines;
       p.keptLines = rest;
       p.term = { key, view: termPage.createTermView({ win: p.win, doc: p.doc, orb: key, main: key === sheetPage.MAIN, line: str(line) }) };
@@ -393,6 +401,65 @@
 
   // Scrolled at all, a feed's top edge fades (web/plain-feed.js fd-faded), so a line cut there reads as more above.
   const fadeTop = box => { if (box && box.classList) box.classList.toggle('fd-faded', box.scrollTop > 2); };
+
+  // ---------- Jump to the newest line (TB decision 3) ----------
+
+  // The orb whose Plain shows in a part: the sheet's own, or the home's main orb.
+  const feedKeyOf = (p, k) => (k === 'sheet' ? sheetPage.viewOf(p.ui.state, p.ui.sheet).key || str(isObj(p.ui.sheet) ? p.ui.sheet.id : '') : sheetPage.MAIN);
+
+  // The message box under a part's Plain (the page's own on the home, the sheet's in a sheet), which floats over the
+  // Plain's foot while the page or the sheet scrolls; the button keeps above it (--jump-lift), never over send.
+  const boxUnder = (p, k) => (k === 'chat' ? footOf(p) : p.el.sheet && typeof p.el.sheet.querySelector === 'function' ? p.el.sheet.querySelector('.tell-bar') : null);
+  const rectOf = el => (el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null);
+  function liftJump(p, k, box) {
+    const foot = rectOf(boxUnder(p, k)), feed = rectOf(box);
+    const lift = foot && feed && foot.height > 0 ? Math.max(0, Math.round(feed.bottom - foot.top)) : 0;
+    if (box.style && typeof box.style.setProperty === 'function') box.style.setProperty('--jump-lift', `${lift}px`);
+  }
+
+  // A part's Plain shows its button while it is scrolled up more than about a line, with a dot once new lines came.
+  function showJumpIn(p, k) {
+    const box = p.el[k] && typeof p.el[k].querySelector === 'function' ? p.el[k].querySelector('.plain') : null;
+    const button = box && typeof box.querySelector === 'function' ? box.querySelector('.jump') : null;
+    if (!button || !jumpPage) return;
+    liftJump(p, k, box);
+    const away = jumpPage.awayOf(box), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
+    if (!away && (was.dot || was.glide)) p.jumps = { ...p.jumps, [k]: { ...was, dot: false, glide: false } };
+    jumpPage.showJump(button, { on: away, dot: away && was.dot });
+  }
+
+  // The buttons are placed again a frame after the page scrolls, a box grows or the window changes.
+  function placeJumps(p) {
+    if (p.jumpFrame || typeof p.win.requestAnimationFrame !== 'function') return;
+    p.jumpFrame = p.win.requestAnimationFrame(() => { p.jumpFrame = 0; ['chat', 'sheet'].forEach(k => showJumpIn(p, k)); });
+  }
+
+  // What a Plain holds, to tell a new line from a redraw: how many lines and the newest one's words (the drop's row and
+  // the button left out, so a step's words changing beside the drop is not a new line).
+  function linesOf(box) {
+    const kids = box && box.children ? [...box.children].filter(c => !(typeof c.matches === 'function' && c.matches('.fd-now, .jump-bar'))) : [];
+    return `${kids.length}|${kids.length ? str(kids[kids.length - 1].textContent) : ''}`;
+  }
+
+  // A part's Plain was written again: words it did not show before, in the same orb's Plain while it was scrolled up
+  // (seen: its words then; null while it followed the newest line), put the dot on its button.
+  function noteFeed(p, k, seen) {
+    const box = typeof p.el[k].querySelector === 'function' ? p.el[k].querySelector('.plain') : null;
+    if (!box) return;
+    const key = feedKeyOf(p, k), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
+    const fresh = key === was.key && seen !== null && linesOf(box) !== seen;
+    p.jumps = { ...p.jumps, [k]: { ...was, key, dot: key === was.key && (was.dot || fresh) } };
+    showJumpIn(p, k);
+  }
+
+  // The button tapped: its Plain goes to the newest line, smoothly or at once with reduced motion, and follows again.
+  function jumpDown(p, t) {
+    const box = t && typeof t.closest === 'function' ? t.closest('.plain') : null;
+    if (!box || !jumpPage) return;
+    const k = PARTS.find(part => p.el[part] && typeof p.el[part].contains === 'function' && p.el[part].contains(box));
+    if (k && isObj(p.jumps[k])) p.jumps = { ...p.jumps, [k]: { ...p.jumps[k], dot: false, glide: !p.reduced } };
+    jumpPage.toEnd(box, p.reduced);
+  }
 
   // A message box is written again with its part, so it is always found afresh: the one on the page now. The main
   // orb's is in the composer part, an orb's in its sheet.
@@ -502,7 +569,8 @@
     if (sheetPage.commandOf(text) === 'shell') { setUi(p, toldPatch({ key, box }, { error: SHEET.shell })); return Promise.resolve(); }
     p.pendingSeq += 1;
     const line = sheetPage.pendingLine({ id: `p${p.pendingSeq}`, key, text, box, seen: sheetPage.youIdsOf(p.ui.state, p.ui, key), cid: messageId(p.win) });
-    [input, boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet)].forEach(el => { if (el) el.value = ''; });
+    // The box empties and is one line high again (web/grow.js).
+    [input, boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet)].forEach(el => { if (el && growPage) growPage.set(el, '', p.win); else if (el) el.value = ''; });
     setUi(p, { pending: sheetPage.addPending(p.ui.pending, line), ...toldPatch(line, {}) });
     return inTurn(p, () => deliver(p, line));
   }
@@ -642,6 +710,7 @@
     if (ownsIt(t)) { call('onClick', p.page, t, e); return; }
     const { act: what, id, button } = t.dataset;
     if (what === 'retry') { setUi(p, { mode: p.ui.state ? p.ui.mode : 'loading' }); load(p); return; }
+    if (what === 'jump') { jumpDown(p, t); return; }
     if (what === 'resend') { resend(p, str(t.dataset.pending)); return; }
     if (what === 'open') { setUi(p, { open: { id, button } }); focusReply(p, id); return; }
     if (what === 'cancel') { setUi(p, { open: null }); return; }
@@ -676,7 +745,7 @@
     const form = e.target;
     if (!form || !form.dataset) return;
     e.preventDefault();
-    const input = form.querySelector('input');
+    const input = form.querySelector('textarea, input');
     if (input) input.blur();
     if (ownsIt(form)) call('onSubmit', p.page, form, e);
     else if (form.dataset.act === 'reply') sending(p, () => needsPage.press(p.page, form.dataset.id, form.dataset.button, input ? input.value : ''));
@@ -690,6 +759,7 @@
     const form = e.target.form;
     if (form && form.dataset.act === 'reply') p.ui = { ...p.ui, drafts: { ...p.ui.drafts, [form.dataset.id]: e.target.value } };
     if (p.updater) p.updater.check();   // a box emptied lets a new shell that waits come in
+    placeJumps(p);   // a box that grew may cover more of the Plain above it
   }
 
   function onChange(p, e) {
@@ -707,13 +777,19 @@
     p.app.addEventListener('input', e => onInput(p, e));
     p.app.addEventListener('change', e => onChange(p, e));
     p.app.addEventListener('focusout', () => p.win.setTimeout(() => { if (p.deferred) paint(p); else if (p.updater) p.updater.check(); }, 0));
-    p.app.addEventListener('scroll', e => { if (e.target && e.target.classList && e.target.classList.contains('plain')) fadeTop(e.target); }, { capture: true, passive: true });
+    p.app.addEventListener('scroll', e => {
+      if (!e.target || !e.target.classList || !e.target.classList.contains('plain')) return;
+      fadeTop(e.target);
+      const k = PARTS.find(part => p.el[part] && typeof p.el[part].contains === 'function' && p.el[part].contains(e.target));
+      if (k) showJumpIn(p, k);
+    }, { capture: true, passive: true });
     p.doc.addEventListener('keydown', e => onKey(p, e));
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else { p.drops.loop(); sync(p); } });
     p.win.addEventListener('online', () => load(p));
     // Back (or an iPhone's edge swipe) and a new window size, for the plug-in's sheets and its layout.
     p.win.addEventListener('popstate', () => emit(p, 'popstate', { hash: str(p.win.location && p.win.location.hash) }));
-    p.win.addEventListener('resize', () => { if (!remote()) return; markLayout(p); emit(p, 'resize'); });
+    p.win.addEventListener('resize', () => { placeJumps(p); if (!remote()) return; markLayout(p); emit(p, 'resize'); });
+    p.win.addEventListener('scroll', () => placeJumps(p), { passive: true });
   }
 
   return Object.freeze({ render, boot, esc, dropColor, WORDS, MODES, PARTS, SLASH_EVENT });

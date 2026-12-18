@@ -155,7 +155,7 @@
   .say.bad { color:#ffa9a0; }
   .box { flex:none; align-self:stretch; margin-top:10px; padding:8px 14px; border-radius:16px; border:1px solid #33463d; background:rgba(255,255,255,.04); color:#eef2ed;
          user-select:text; -webkit-user-select:text; }
-  textarea.box { align-self:center; width:100%; max-width:var(--column); resize:none; max-height:calc(3 * 1.4em + 18px); line-height:1.4; overflow-y:auto; font-family:"Segoe UI",sans-serif; }
+  textarea.box { align-self:center; width:100%; max-width:var(--column); resize:none; line-height:1.4; overflow-y:hidden; font-family:"Segoe UI",sans-serif; }
   .say:not(:empty) ~ .box { margin-top:6px; }
   .box:hover { border-color:#4a6357; }
   ::-webkit-scrollbar { width:5px; } ::-webkit-scrollbar-thumb { background:#2c3d35; border-radius:3px; } ::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
@@ -203,8 +203,8 @@
         </section>
       </div>
       <p class="say" id="say" role="status"></p>
-      <input class="box" id="nbox" maxlength="4000" autocomplete="off" spellcheck="true" aria-label="A message for the main orb. Enter sends it." hidden>
-      <textarea class="box" id="box" rows="1" maxlength="4000" spellcheck="true" aria-label="A message for the main orb. Enter sends it, and Shift with Enter starts a new line."></textarea>
+      <textarea class="box" id="nbox" rows="1" data-grow maxlength="4000" autocomplete="off" spellcheck="true" aria-label="A message for the main orb. Enter sends it, and Shift with Enter starts a new line." hidden></textarea>
+      <textarea class="box" id="box" rows="1" data-grow maxlength="4000" spellcheck="true" aria-label="A message for the main orb. Enter sends it, and Shift with Enter starts a new line."></textarea>
     </div>
   </div>
   <span class="grip" data-corner="nw" aria-hidden="true" title="Drag to resize the main orb. Double-click to make it square."></span>
@@ -221,7 +221,7 @@
 <script src="/x/copy.js"></script>
 <script src="/x/plain-model.js"></script>
 <script src="/x/orb-keys.js"></script>
-<script src="/web/plain-feed.js"></script>
+<script src="/web/plain-feed.js"></script><script src="/web/jump.js"></script><script src="/web/grow.js"></script>
 <script src="/web/hub-needs.js"></script>
 <script src="/web/hub-term.js"></script><script src="/web/orb-model.js"></script>
 <script>
@@ -347,7 +347,7 @@ function showTab(t, asked) {
   for (const p of TABS) $(PANE[p]).classList.toggle('off', p !== t);
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
   $('#nbox').hidden = t !== 'needs';
-  $('#box').hidden = t !== 'plain'; renderLive(); reach();
+  $('#box').hidden = t !== 'plain'; fitBox(); renderLive(); reach();
   if (was !== t) { if (t === 'terminal' && termView) termView.fit(); if (t === 'needs') needs.edges(); drawFeed(); }
   if (asked) focusTab(t);
 }
@@ -387,7 +387,7 @@ async function sendWords(text) {
 async function sendNeeds() {
   const box = $('#nbox'), text = box.value;
   if (!text.trim()) return;
-  if (await sendWords(text)) { box.value = ''; setTab({ set: HT.commandOf(text) === 'slash' ? 'terminal' : 'plain' }); }
+  if (await sendWords(text)) { box.value = ''; fitBox(); setTab({ set: HT.commandOf(text) === 'slash' ? 'terminal' : 'plain' }); }
 }
 // Plain's box: Enter sends, Shift with Enter starts a new line; a slash command runs, then Terminal shows its answer.
 async function sendPlain() {
@@ -401,8 +401,8 @@ function toTerminal(text) {
   setTab({ set: 'terminal' }, true); tell(no || LANDED.term, Boolean(no));
   return !no;
 }
-function fitBox() { const b = $('#box'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 2 + 'px'; }
-$('#box').addEventListener('input', fitBox);
+function fitBox() { ['#box', '#nbox'].forEach(s => window.AidinalGrow.fit($(s), window)); }   // each grows with its words from one line (TB)
+window.AidinalGrow.wire(window);   // web/grow.js fits a box as it is typed in and when the window changes
 
 /* ---------- Plain: the main orb's feed (hub.feed), its answers whole with their links, and Earlier at the top ---------- */
 const MAIN_RGB = Object.freeze([255, 138, 31]);
@@ -428,7 +428,7 @@ $('#plain').addEventListener('click', async e => {
 });
 
 /* ---------- Terminal: the real Claude Code over the hub doors (web/hub-term.js) ---------- */
-termView = HT.createTerm({ el: $('#screen'), Terminal: window.Terminal, FitAddon: window.FitAddon && window.FitAddon.FitAddon, call, plain: PLAIN, tell,
+termView = HT.createTerm({ el: $('#screen'), Terminal: window.Terminal, FitAddon: window.FitAddon && window.FitAddon.FitAddon, call, plain: PLAIN, tell, jump: window.AidinalJump, jumpHost: $('#pTerm'), still,
   on: (name, fn) => (shell && shell.on ? shell.on(name, fn) : () => {}), onChange: () => { setTab(null); drawFeed(); stuckLater(); } });
 let fitTimer = 0;
 new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => termView.fit(), 100); }).observe($('#screen'));

@@ -9,7 +9,8 @@ const STREAM_CLOSED = 2;
 
 // A part of the page whose only children are the ones its HTML names: its message boxes (the main orb's, a sheet's, an
 // open reply's) and the drops' canvases.
-const BOXES = Object.freeze({ '#say-text': /<input id="say-text"[^>]*>/, '#tell-text': /<input id="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
+// The main orb's and a sheet's boxes are textareas that grow (TB decision 1); a reply's is still an input.
+const BOXES = Object.freeze({ '#say-text': /<textarea id="say-text"[^>]*>/, '#tell-text': /<textarea id="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
 function element() {
   const handlers = {};
   let html = '', boxes = {}, canvases = [];

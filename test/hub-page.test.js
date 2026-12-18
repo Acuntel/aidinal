@@ -57,8 +57,8 @@ test('a hidden tab keeps its size: the panes are hidden by visibility, never dis
   assert.doesNotMatch(pageFunction('showTab'), /\.hidden = [^;]*p(Term|Needs|Plain)/, 'no pane is hidden by the hidden attribute');
 });
 
-test('a box per tab: one line on Needs you, a text box on Plain, none on Terminal, where keys go to Claude Code', () => {
-  assert.match(PAGE, /<input class="box" id="nbox" maxlength="4000"[^>]*aria-label="A message for the main orb\. Enter sends it\."/);
+test('a box per tab: one on Needs you, one on Plain, both growing with their words (TB), none on Terminal, where keys go to Claude Code', () => {
+  assert.match(PAGE, /<textarea class="box" id="nbox" rows="1" data-grow maxlength="4000"[^>]*aria-label="A message for the main orb\. Enter sends it, and Shift with Enter starts a new line\."/);
   assert.match(PAGE, /<textarea class="box" id="box" rows="1"[^>]*aria-label="A message for the main orb\. Enter sends it, and Shift with Enter starts a new line\."/);
   const show = pageFunction('showTab');
   assert.match(show, /\$\('#nbox'\)\.hidden = t !== 'needs';/);

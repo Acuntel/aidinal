@@ -159,9 +159,10 @@
 
   function firstHtml(f) {
     const from = isObj(f.from) && str(f.from.ownerName) ? `<p class="rmn-from">${esc(WORDS.from(f.from.ownerName, str(f.from.orbName) || WORDS.title))}</p>` : '';
-    return `<div class="rmn-block">${from}<label class="rmn-label" for="rmn-text">${WORDS.first}</label><input id="rmn-text" name="text" type="text" data-act="rm-new-text" data-keep `
-      + `value="${esc(f.text)}" placeholder="${WORDS.firstHint}" maxlength="${MAX_WORDS}" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"`
-      + `${f.busy === true ? ' disabled' : ''}><p class="rmn-note">${WORDS.firstSay}</p></div>`;
+    // A box that grows with its words (TB decision 1), in a row of its own where the microphone can sit (data-voice).
+    return `<div class="rmn-block">${from}<label class="rmn-label" for="rmn-text">${WORDS.first}</label><div class="composer rmn-row"><textarea id="rmn-text" name="text" rows="1" `
+      + `data-grow data-voice data-act="rm-new-text" data-keep placeholder="${WORDS.firstHint}" maxlength="${MAX_WORDS}" enterkeyhint="enter" autocomplete="off" `
+      + `autocapitalize="sentences"${f.busy === true ? ' disabled' : ''}>${esc(f.text)}</textarea></div><p class="rmn-note">${WORDS.firstSay}</p></div>`;
   }
 
   function footHtml(item, f) {
@@ -369,6 +370,9 @@
     '.rmn-say{margin:10px 2px 0;font-size:13.5px;line-height:1.45;color:var(--soft,#b4c9bc)}.rmn-note{margin:8px 2px 0;font-size:13px;line-height:1.45;color:var(--muted,#8fa59a)}',
     '.rmn-from{margin:0 0 16px;padding:12px 14px;border:1px solid var(--line,#24322c);border-radius:14px;background:var(--panel,#0d1413);font-size:14px;line-height:1.45;color:var(--soft,#b4c9bc)}',
     '.rmn input{width:100%;height:50px;padding:0 16px;border:1px solid var(--edge,#3b5346);border-radius:14px;background:var(--panel,#0d1413);color:var(--text,#eef2ed);font-size:16px}.rmn input:disabled{opacity:.6}',
+    // the first message grows from one line (web/grow.js sets its height), in the look of a field here
+    '.rmn .rmn-row{display:flex;align-items:flex-end;gap:10px}.rmn textarea:disabled{opacity:.6}.rmn textarea::placeholder{color:var(--muted,#8fa59a);opacity:1}',
+    '.rmn textarea{flex:1;min-width:0;width:100%;min-height:50px;padding:14px 16px;border:1px solid var(--edge,#3b5346);border-radius:14px;background:var(--panel,#0d1413);color:var(--text,#eef2ed);font:16px/20px "Segoe UI",system-ui,sans-serif;resize:none;overflow-y:hidden;caret-color:var(--mint,#c2efd0)}',
     // Start's bar sits on the sheet's very bottom edge, so nothing scrolls under it there (the sheet's own padding moves into it)
     '.rmn-foot{position:sticky;bottom:0;z-index:2;margin:auto -4px 0;padding:22px 4px max(14px,env(safe-area-inset-bottom));background:linear-gradient(to bottom,#0a0f0e00,var(--bg,#0a0f0e) 26px)}.app .sheet.is-remote.is-new{padding-bottom:0}',
     '.rmn-costline{display:flex;align-items:center;gap:9px;margin:0 0 10px 2px;font-size:13px;line-height:1.4;color:var(--soft,#b4c9bc)}.rmn-costline.muted{color:var(--muted,#8fa59a)}',

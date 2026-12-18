@@ -250,7 +250,7 @@ test('a teammate\'s words prefill the first message, with their model and where 
     from: { owner: 'brady', orb: 'b1', space: 'restomo', ownerName: 'Brady', orbName: 'Owner report' } });
   assert.deepEqual(page.opened, [{ sheet: { kind: 'new', id: 'new', title: 'New orb' }, opener: '[data-act="rm-tool-mine"]' }]);
   const html = newPage.html(null, page.ui);
-  assert.match(html, /value="Start from Brady&#39;s owner report &lt;draft&gt;"/);
+  assert.match(html, />Start from Brady&#39;s owner report &lt;draft&gt;<\/textarea>/);
   assert.match(html, /<p class="rmn-from">These words come from Brady&#39;s orb Owner report\. Change them as you like, then start it\.<\/p>/);
   assert.equal(form(page).model, 'sonnet');
   const sent = fakePage({ ui: page.ui, answers: { 'POST /api/phone/orbs': ok({ ok: true, orb: { id: 'pc1_sonnet_aa11', name: 'Sonnet 1' } }) },
@@ -318,7 +318,7 @@ test('the words typed are kept on any press in the sheet and on a change of the 
   assert.equal(form(page).text, 'Half a thought');
   await newPage.run(page, { tagName: 'INPUT', dataset: { act: 'rm-new-text' }, value: 'A whole thought', closest: () => null });
   assert.equal(form(page).text, 'A whole thought');
-  assert.match(newPage.html(null, page.ui), /id="rmn-text" name="text" type="text" data-act="rm-new-text" data-keep value="A whole thought"/);
+  assert.match(newPage.html(null, page.ui), /id="rmn-text" name="text" rows="1" data-grow data-voice data-act="rm-new-text" data-keep [^>]*>A whole thought<\/textarea>/);
 });
 
 test('a press that throws says so on the sheet instead of going quiet', async () => {

@@ -17,14 +17,14 @@
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
-  const deps = { copy: need('AidinalCopy', '../lib/copy.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js') };
+  const deps = { copy: need('AidinalCopy', '../lib/copy.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js'), jump: need('AidinalJump', './jump.js') };
   if (!deps.copy || !deps.feedPage) throw new Error('The phone\'s sheets need /x/copy.js and /web/plain-feed.js, so load them first.');
   const api = build(deps);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneSheet = api;
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { copy, feedPage } = deps;
+  const { copy, feedPage, jump } = deps;
 
   const MAIN = 'main';
   const MAIN_COLOR = '#ff8a1f';     // the main orb is the one orange orb
@@ -228,8 +228,9 @@
 
   /**
    * An orb's Plain: its feed, then the lines on their way to it, and, while it works on an open turn or a line is on
-   * its way, the drop's slot at its foot beside the step it is on (that step is not drawn twice). The main orb's is
-   * drawn whole: its answers in full with their links, who sent each message, and Earlier first.
+   * its way, the drop's slot at its foot beside the step it is on (that step is not drawn twice), then the Jump to the
+   * newest line button (TB decision 3), hidden until the page shows it. The main orb's is drawn whole: its answers in
+   * full with their links, who sent each message, and Earlier first.
    * @param {{key: string, items: object[], earlier?: object[], whole?: boolean, mine?: boolean, working?: boolean,
    *   turns?: boolean, color?: string, scope?: string, cls?: string, tabbed?: boolean, pending?: object[]}} o turns:
    *   false for a feed made from a public view, which has no turns; tabbed: false for a teammate's, which has no tabs;
@@ -245,7 +246,8 @@
     const feed = feedPage.render({ items, mine: x.mine !== false, empty: lines.length ? '' : WORDS.feedEmpty, whole: x.whole === true,
       earlier: x.whole === true ? list(x.earlier) : [], skip: now ? now.id : '' });
     const said = str(x.key) === MAIN ? WORDS.mainWorking : WORDS.working;
-    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '');
+    // Jump to the newest line sits last, at the foot of the view, shown by the page while the feed is scrolled up.
+    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '') + (jump ? jump.jumpHtml() : '');
     const at = scopeOf(x.scope), cls = `plain${x.cls ? ` ${esc(x.cls)}` : ''}`;
     if (x.tabbed === false) return `<div class="${cls}">${body}</div>`;
     return `<div class="${cls}" id="${at}-panel" role="tabpanel" aria-labelledby="${at}-tab-plain" tabindex="0">${body}</div>`;
@@ -273,8 +275,8 @@
     const hint = esc(id === MAIN ? WORDS.tellMain : WORDS.tell(shortName(name)));
     const said = str(t.error) ? `<p class="say-error bad" role="alert">${esc(t.error)}</p>` : str(t.said) ? `<p class="say-error muted" role="status">${esc(t.said)}</p>` : '';
     return `<div class="tell-bar"><form class="composer" data-act="tell" data-orb="${esc(id)}"><label class="vh" for="tell-text">${hint}</label>`
-      + `<input id="tell-text" name="text" type="text" placeholder="${hint}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" maxlength="2000"${disabled(off)}>`
-      + `<button type="submit" class="send" aria-label="${WORDS.send}"${disabled(off)}>${SEND_ICON}</button></form>${said}</div>`;
+      + `<textarea id="tell-text" name="text" rows="1" data-grow data-voice placeholder="${hint}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" `
+      + `maxlength="2000"${disabled(off)}></textarea><button type="submit" class="send" data-send aria-label="${WORDS.send}"${disabled(off)}>${SEND_ICON}</button></form>${said}</div>`;
   }
 
   function waitsOf(orb) {

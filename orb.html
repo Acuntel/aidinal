@@ -87,8 +87,8 @@
   .plain { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding-right:4px; font-size:calc(12.5px * var(--k)); line-height:1.38; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
   .plain::-webkit-scrollbar { width:6px; } .plain::-webkit-scrollbar-track { background:transparent; } .plain::-webkit-scrollbar-button { display:none; height:0; }
   .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; } .plain::-webkit-scrollbar-thumb:hover { background:#4f7a62; }
-  .box { margin:8px 0 0; resize:none; max-height:calc(3 * 1.35em + 12px); padding:5px 11px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05);
-         color:#eef2ed; caret-color:#c2efd0; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:auto; user-select:text; -webkit-user-select:text; }
+  .box { margin:8px 0 0; resize:none; padding:5px 11px; border-radius:12px; border:1px solid #3b5346; background:rgba(255,255,255,.05);
+         color:#eef2ed; caret-color:#c2efd0; font-family:"Segoe UI",sans-serif; font-size:calc(12.5px * var(--k)); line-height:1.35; overflow-y:hidden; user-select:text; -webkit-user-select:text; }
   .box::placeholder { color:#7d9188; }
   /* the foot: what it used so far on the left and the account this orb uses on the right, the orb's own line under them */
   .foot { position:absolute; left:16px; right:14px; bottom:30px; height:24px; display:flex; align-items:center; gap:12px; }
@@ -184,7 +184,7 @@
     <div class="screen" id="screen"></div>
     <div class="plainwrap" id="plainwrap">
       <div class="plain" id="plain"></div>
-      <textarea class="box" id="box" rows="1" aria-label="A message for Claude Code. Enter sends it, and Shift with Enter starts a new line."></textarea>
+      <textarea class="box" id="box" rows="1" data-grow aria-label="A message for Claude Code. Enter sends it, and Shift with Enter starts a new line."></textarea>
     </div>
     <div class="foot"><div class="meter" id="meter"></div>
       <button type="button" class="acct" id="acct" hidden aria-haspopup="menu" aria-expanded="false" title="The account this orb uses. Press to switch it."></button></div>
@@ -209,7 +209,7 @@
 <script src="/x/voice-level.js"></script>
 <script src="/x/voice-meter.js"></script>
 <script src="/web/plain.js"></script>
-<script src="/web/plain-feed.js"></script>
+<script src="/web/plain-feed.js"></script><script src="/web/jump.js"></script><script src="/web/grow.js"></script>
 <script src="/web/satellites.js"></script>
 <script src="/web/viewer.js"></script>
 <script src="/web/orb-account.js"></script>
@@ -448,8 +448,8 @@ const box = $('#box');
 // What the orb says when the box has nothing running to go to, and when a picture went in.
 const BOX_SAYS = Object.freeze({ ended: 'Claude Code has ended. Restart it, then send this again.', notYet: 'Claude Code is not running in this orb yet.',
   picture: 'The picture is in. It goes with your next message.' });
-function fitBox() { box.style.height = 'auto'; box.style.height = box.scrollHeight + 2 + 'px'; }
-box.addEventListener('input', fitBox);
+function fitBox() { window.AidinalGrow.fit(box, window); }   // it grows with its words from one line, and is one line again once emptied (TB)
+box.addEventListener('input', fitBox); window.addEventListener('resize', fitBox);
 function sendBox() {
   const plan = P.sendPlan(box.value);
   if (!plan.ok) { tell(plan.why); return; }
@@ -467,7 +467,7 @@ function makeTerm() {
   term = new Terminal({ fontFamily: 'Consolas, monospace', fontSize: 11.5, lineHeight: 1.12, cursorBlink: true, scrollback: 8000, allowTransparency: true,
     linkHandler: { activate: (e, uri) => openLink(uri), allowNonHttpProtocols: true },
     theme: { background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', selectionBackground: '#3b5346' } });
-  fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#screen'));
+  fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#screen')); window.AidinalJump.mountTermJump({ term, host: $('#screen'), doc: document, win: window, still });
   if (links) loadScript(links).then(ok => { if (ok && window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(uri))); });
   term.onData(d => { if (shell) shell.termWrite(d); promptGot(d); });
   term.onResize(({ cols, rows }) => shell && shell.termResize(cols, rows));
