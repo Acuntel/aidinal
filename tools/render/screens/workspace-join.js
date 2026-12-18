@@ -3,6 +3,8 @@
 // tools/render/harness.js):
 //   wsj-hub-join.png      the main orb's Needs you with a Join line: "GitHub user sam-dev invited you to Restomo in
 //                         example-org.", what Join does and to check who and where, with Join and Dismiss
+//   wsj-hub-ask.png       the separate yes for an owner this computer does not work with yet: "Join Restomo in
+//                         example-org? None of your workspaces or code repos are there yet.", with Join and Dismiss
 //   wsj-hub-joining.png   while a Join runs: "Covort is joining Restomo in example-org." and what it is doing
 //   wsj-hub-joined.png    done: "You joined Restomo. Covort syncs it now, and Restomo orbs get its context."
 //   wsj-hub-errors.png    two Joins that could not finish: gh not on this computer, and an invitation that expired
@@ -31,6 +33,8 @@ const REPO = 'example-org/restomo-covort';
 const FIELD = 'example-org/field-ops-covort';
 
 const RESTOMO = Object.freeze({ repo: REPO, owner: 'example-org', name: 'Restomo', dedupe: `join|${REPO}`, invitation: { id: 7, inviter: { login: 'sam-dev', name: 'Sam' } } });
+// The workspace.json the joined view's notice reads its checks from.
+const CHECKED = Object.freeze({ projects: [{ id: 'restomo', remotes: [`github.com/example-org/restomo`], checks: ['npm test'], selfChecking: [] }] });
 const FIELD_OPS = Object.freeze({ repo: FIELD, owner: 'example-org', name: 'Field-ops', dedupe: `join|${FIELD}`, invitation: { id: 9, inviter: { login: 'lee-dev', name: '' } } });
 
 // The lines of each view, as the part adds them, with an id and a time as the Needs you list gives them.
@@ -38,8 +42,9 @@ function linesOf(view, now) {
   const at = (line, id, ago) => ({ ...line, id, at: now - ago * MINUTE });
   const me = { id: 'pat', login: 'pat-dev' };
   if (view === 'join') return [at(join.lineFor(RESTOMO, { me }), 'j1', 1)];
+  if (view === 'ask') return [at(join.askLine(RESTOMO, 'Restomo'), 'j4', 0)];
   if (view === 'joining') return [at(join.joiningLine(RESTOMO, 'Restomo'), 'j2', 0)];
-  if (view === 'joined') return [at(join.joinedLine(RESTOMO, 'Restomo', []), 'j3', 0)];
+  if (view === 'joined') return [at(join.joinedLine(RESTOMO, 'Restomo', [join.checksNote(CHECKED, 'Restomo')]), 'j3', 0)];
   return [
     at(join.failedLine(FIELD_OPS, 'Field Ops', github.sentences.noGh('Join')), 'e1', 1),
     at(join.failedLine(RESTOMO, 'Restomo', join.SAY.gone(REPO, join.whoWords(RESTOMO.invitation.inviter))), 'e2', 2),
@@ -48,9 +53,13 @@ function linesOf(view, now) {
 
 const WANT = Object.freeze({
   join: { words: ['GitHub user sam-dev invited you to Restomo in example-org.', 'Join connects this computer to example-org/restomo-covort',
+    'Its rules, checks and ship gate steer your Restomo orbs', 'Covort shows its checks once you join.',
     'Press it only if you know who invited you and expected a workspace in example-org.'], buttons: ['Join', 'Dismiss'] },
+  ask: { words: ['Join Restomo in example-org? None of your workspaces or code repos are there yet.', 'example-org owns example-org/restomo-covort.',
+    'Press Join again only if you expected a workspace in example-org.'], buttons: ['Join', 'Dismiss'] },
   joining: { words: ['Covort is joining Restomo in example-org.', 'This line goes when it is done.'], buttons: ['Dismiss'] },
-  joined: { words: ['You joined Restomo. Covort syncs it now, and Restomo orbs get its context.'], buttons: ['Dismiss'] },
+  joined: { words: ['You joined Restomo. Covort syncs it now, and Restomo orbs get its context.', 'Its checks are npm test.',
+    'Your Restomo orbs ask you before anything ships until you change Your own rule in Settings > Workspace.'], buttons: ['Dismiss'] },
   errors: { words: ['Covort could not join Field Ops.', 'it is not on this computer', 'then press Join again.', 'Covort could not join Restomo.',
     'The invitation to example-org/restomo-covort has expired or was taken back', 'Ask GitHub user sam-dev to invite you again. Press Join again when it shows.'],
   buttons: ['Dismiss', 'Dismiss'] },
@@ -159,7 +168,7 @@ async function phoneView(kit, now) {
 module.exports = async function workspaceJoin(kit) {
   const now = Date.now();
   const hub = {};
-  for (const view of ['join', 'joining', 'joined', 'errors']) hub[view] = await hubView(kit, view, now);
+  for (const view of ['join', 'ask', 'joining', 'joined', 'errors']) hub[view] = await hubView(kit, view, now);
   const phone = await phoneView(kit, now);
   kit.write('wsj-summary.json', { hub, phone });
   return { hub, phone };
