@@ -69,7 +69,7 @@ test('with nothing read yet the name comes from the repo, and hostile or long wo
   assert.equal(J.lineFor(candidate(), { me: { id: 'pat', login: LOGIN } }).text, 'You were invited to Restomo in example-org.');
   const hostile = wsOf({ name: 'Rest\u202eomo\u200b', members: [{ id: 'sam', name: 'sam\u200b', color: '#8ccbff' }], invites: [] });
   assert.equal(valid(J.lineFor(candidate(), { ws: hostile, me: { id: 'pat', login: LOGIN } })).text, 'Sam invited you to Restomo in example-org.');
-  const long = { ...candidate({ id: 1, inviter: { login: `a${'b'.repeat(38)}`, name: '' } }), owner: `o${'p'.repeat(38)}`, repo: `o${'p'.repeat(38)}/x-covort` };
+  const long = { ...candidate({ id: 1, inviter: { login: `a${'b'.repeat(38)}`, name: '' } }), owner: `o${'p'.repeat(38)}`, repo: `o${'p'.repeat(38)}/long-covort` };
   const line = valid(J.lineFor(long, { ws: wsOf({ name: `W${'x'.repeat(59)}` }), me: { id: 'pat', login: LOGIN } }));
   assert.ok(line.text.length <= 140);
   assert.equal(J.lineFor(null, {}), null);
