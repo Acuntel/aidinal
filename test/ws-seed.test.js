@@ -27,13 +27,13 @@ This private repo is how Covort shares Restomo between the people in it. It hold
 - context/: how Restomo builds, read by every Restomo orb. Add .md or .txt files with git.
 - rules/shared.md: the rules every Restomo orb reads.
 - people/<id>/: each person's notes and own context files, written only by their own Covort.
-- claude/: the team's Claude Code agents, skills and rules, which JOIN.md adds for a new person.
-- JOIN.md: the steps a new person's Claude Code follows.
+- claude/: the team's Claude Code agents, skills and rules, which Covort's join guide offers a new person, adding only those they say yes to.
+- JOIN.md: how a new person joins, for people to read. Their Claude Code follows Covort's own join guide, never this file.
 - The mailbox branch: each computer's status and messages, written by Covort.
 `;
 const CLAUDE_README = `# The team's Claude Code files
 
-Put what everyone in Restomo should have here: agents in agents/<name>.md, skills in skills/<name>/, rules in rules/<name>.md. JOIN.md copies them into a new person's Claude Code, never over a file they already have. Rules only for Restomo work belong in context/ instead, where only Restomo orbs read them.
+Put what everyone in Restomo should have here: agents in agents/<name>.md, skills in skills/<name>/, rules in rules/<name>.md. Covort's join guide lists them for a new person, marks any that run code, and copies only those they say yes to, never over a file they already have. Hooks and settings are never copied. Rules only for Restomo work belong in context/ instead, where only Restomo orbs read them.
 `;
 
 // Any form of force: --force, -f, --force-with-lease, a +refspec, or a hard reset.
@@ -90,7 +90,7 @@ test('filesFor writes ordinary names in their plain words, and never stops on th
 test('filesFor takes the inviter from me when none is named, and refuses fields that are not checked ones', () => {
   const files = seedLib.filesFor({ ...BASE, inviter: undefined, covort: { repo: 'example-org/restomo-covort' } });
   assert.match(files['JOIN.md'], /^Pat invited you to Restomo\./m);
-  assert.match(files['JOIN.md'], /to the newest main with/);
+  assert.match(files['JOIN.md'], /to the newest main\./);
   const bad = [
     { id: 'Restomo' }, { id: '.seed' }, { name: '' }, { name: 'a\nb' }, { me: { ...ME, id: 'Pat' } }, { me: { ...ME, color: 'blue' } }, { me: { ...ME, login: '-x' } },
     { me: { ...ME, name: '' } }, { me: null }, { covort: { repo: 'example-org/restomo' } }, { covort: null }, { repos: Array.from({ length: 11 }, (_, i) => `example-org/r${i}`) },
