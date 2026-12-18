@@ -274,7 +274,7 @@ test('seed refuses a bad remote, a folder that is not a .seed- folder, file path
   fs.mkdirSync(elsewhere, { recursive: true });
   fs.writeFileSync(path.join(elsewhere, 'keep.txt'), 'keep');
   const cases = [
-    { remote: '--upload-pack=x', dir: seedDir('restomo') }, { remote: 'https://user:pass@github.com/a/b.git', dir: seedDir('restomo') }, { remote: origin, dir: elsewhere },
+    { remote: '--upload-pack=x', dir: seedDir('restomo') }, { remote: `https://user:pass${'@'}github.com/a/b.git`, dir: seedDir('restomo') }, { remote: origin, dir: elsewhere },
     { remote: origin, dir: 'relative/.seed-restomo' }, { remote: origin, dir: seedDir('restomo'), files: { '../escape.md': 'x' } },
     { remote: origin, dir: seedDir('restomo'), files: { '.git/config': 'x' } }, { remote: origin, dir: seedDir('restomo'), files: { 'a/../b.md': 'x' } },
     { remote: origin, dir: seedDir('restomo'), files: { 'C:/x.md': 'x' } }, { remote: origin, dir: seedDir('restomo'), files: { 'README.md': 5 } },

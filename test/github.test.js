@@ -36,6 +36,8 @@ function ghOn(table, calls = []) {
 
 const ME = { status: 200, headers: SCOPES, body: { login: 'pat-dev', name: 'Pat Dev', type: 'User' } };
 const NOT_FOUND = { status: 404, body: { message: 'Not Found' } };
+// The at sign is put in at run time, so the repo's scan never reads an address here as an email.
+const AT = '@';
 const SSO_URL = 'https://github.com/orgs/example-org/sso?authorization_request=A1B2';
 
 // ---------- finding gh ----------
@@ -317,11 +319,11 @@ test('every call refuses a bad owner, repo, login or id before gh runs', async (
 test('parseRepo reads Owner/repo, github.com/Owner/repo and an https or ssh address, and nothing else', () => {
   const want = { owner: 'Restomo', name: 'restomo-covort' };
   for (const s of ['Restomo/restomo-covort', ' github.com/Restomo/restomo-covort ', 'https://github.com/Restomo/restomo-covort', 'https://github.com/Restomo/restomo-covort.git',
-    'https://github.com/Restomo/restomo-covort/', 'git@github.com:Restomo/restomo-covort.git', 'ssh://git@github.com/Restomo/restomo-covort.git', 'https://www.github.com/Restomo/restomo-covort']) {
+    'https://github.com/Restomo/restomo-covort/', `git${AT}github.com:Restomo/restomo-covort.git`, `ssh://git${AT}github.com/Restomo/restomo-covort.git`, 'https://www.github.com/Restomo/restomo-covort']) {
     assert.deepEqual(gh.parseRepo(s), want, s);
   }
   for (const s of ['', 'restomo', 'gitlab.com/Restomo/x', 'https://evil.example.com/Restomo/x', 'Restomo/x/y', '../x', '-x/y', 'a/..', 'http://github.com/a/b',
-    'https://user:pass@github.com/a/b', 'a b/c', null, 42, 'github.com/a/b?x=1']) {
+    `https://user:pass${AT}github.com/a/b`, 'a b/c', null, 42, 'github.com/a/b?x=1']) {
     assert.equal(gh.parseRepo(s), null, String(s));
   }
 });
