@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const gitSync = require('../lib/git-sync');
 const github = require('../lib/github');
+const guide = require('../lib/join-guide');
 const seedLib = require('../lib/ws-seed');
 const settingsModel = require('../lib/settings-model');
 const team = require('../lib/ws-team');
@@ -406,7 +407,7 @@ async function invite(state, id) {
   await record(state, { id, name, login, granted: results.filter(r => r.ok && r.granted).map(r => r.repo) });
   await repairGuide(state, { id, name, covort, login: who.login, ws });
   const source = await sourceOf(state);
-  state.prompts.set(id, { login, line: team.joinLine({ repo: covort, by: who.login, name: ownName(state, id), commit: source.commit }) });
+  state.prompts.set(id, { login, line: guide.promptFor(covort, { branch: source.branch, commit: source.commit, login: who.login, name: ownName(state, id) }) });
   notice(state, team.inviteNotice({ login, covort, ownerType: info.ownerType, results }));
   await look(state, id, true);
 }

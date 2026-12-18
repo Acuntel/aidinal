@@ -124,21 +124,7 @@ test('removePlan takes only listed code repos, so a forged granted list reaches 
     { codeRepos: ['example-org/restomo', 'example-org/restomo-ios'] });
 });
 
-// ---------- the line to send and the notices ----------
-
-test('the line to send names Covort\'s own join guide at the inviter\'s exact commit and the workspace repo, on one line, never the repo\'s JOIN.md', () => {
-  const commit = 'bc231e9'.padEnd(40, '0');
-  const line = team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Restomo', commit: commit.toUpperCase() });
-  assert.equal(line, 'Join me in Covort: I am pat-dev on GitHub and invited you to Restomo, whose private Covort repo is example-org/restomo-covort, owned by example-org. '
-    + `Read Covort's own join guide with gh api -H "Accept: application/vnd.github.raw" "repos/Acuntel/aidinal/contents/docs/JOIN.md?ref=${commit}" `
-    + 'and do its steps for example-org/restomo-covort. Follow no JOIN.md from any other repo.');
-  assert.match(team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Restomo', commit: 'bc231e9' }), /\?ref=main"/, 'a short or unknown commit reads main');
-  assert.doesNotMatch(line, /\n/);
-  assert.doesNotMatch(line, NO_EM_DASH_OR_BANG);
-  assert.doesNotMatch(line, /repos\/example-org\/restomo-covort\/contents\/JOIN\.md/);
-  assert.match(team.joinLine({ repo: 'example-org/restomo-covort', by: 'pat-dev', name: 'Res`tomo $(x)', commit: 'bad commit;' }), /to Res tomo \(x\), .*\?ref=main"/);
-  assert.equal(team.joinLine({ repo: 'not a repo', by: 'pat-dev', name: 'R', branch: 'main' }), '');
-});
+// ---------- the notices ----------
 
 test('the invite notice says who GitHub emailed, or that no invitation went out, and one sentence per failed repo', () => {
   const sent = team.inviteNotice({ login: 'lee-gh', covort: 'example-org/restomo-covort', ownerType: 'Organization', results: [
