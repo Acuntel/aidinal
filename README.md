@@ -244,6 +244,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/windows.js` | The one window factory: every window starts hidden, has no menu bar, and is never named after a program. |
 | `lib/word-feed.js` | The main process's side of the word feed: the window the talk key talks into listens until the end. |
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
+| `lib/ws-grants.js` | What Covort itself gave each GitHub login in a workspace, kept on this computer only in `<data>/workspaces/<id>/grants.json`: Remove takes back only what is there, never what a workspace.json lists. |
 | `lib/ws-join.js` | The pure half of Join: the Needs you line naming who invited and which account owns the Covort repo, the refusals before any change, the config entry Join sets and puts back, the member it adds once, and its notices. |
 | `lib/ws-seed.js` | A new workspace's private Covort repo: the files it starts with, its code repos as projects, and the seed that adds only the missing ones on main, never forced. |
 | `lib/ws-team.js` | Who reaches a workspace's repos, as data: the code repos typed, the Covort repo Create aims at, invites and members kept in workspace.json, what Remove takes back, and the Workspace team rows before and after the workspace part's own. |
@@ -540,6 +541,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/workspace-context-part.test.js` | The workspace context part with the sync part on temp bare repos: the section, Add, Remove, Connect, teammate notices and secrets. |
 | `test/workspace-join-part.test.js` | The Join part with a stand-in gh and ctx.mail: lines found, Join pressed once and twice, every refusal, Dismiss, the self-check, and a paired device's Join refused. |
 | `test/workspace-team-part.test.js` | Create, Invite and Remove on a stand-in gh: Create makes, seeds and connects a temp bare repo and changes nothing pressed again, refusals before any change, only what Covort granted is taken back. |
+| `test/ws-grants.test.js` | The grant ledger: where it lives, grants added and taken out, a round trip on disk, and a forged, broken, oversized or other-version file read as nothing it is not. |
 | `test/ws-join.test.js` | The Join line's words, the refusals, the config entry and its putting back, the member added once, the code repos' invitations and the notices. |
 | `test/ws-seed.test.js` | The seed on temp bare repos: an empty remote, one with files kept, another workspace's refused, a push behind once, and JOIN.md brought up to date. |
 | `test/ws-team.test.js` | The team data: repos parsed, the Covort repo aimed at, invites and members edits, the team files kept out, New workspace, the rows before and after Connect, and every row key decided. |

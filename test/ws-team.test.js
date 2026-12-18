@@ -108,20 +108,21 @@ test('withoutPerson drops the member with that login, their own rule and their i
   assert.deepEqual(next.invites, []);
   assert.deepEqual(next.projects, WS.projects);
   assert.equal(WS.members.length, 2, 'the input is not changed');
-  assert.deepEqual(team.removePlan(WS, 'lee-gh', 'example-org/restomo-covort'), { codeRepos: ['example-org/restomo'] });
-  assert.deepEqual(team.removePlan(WS, 'nobody', 'example-org/restomo-covort'), { codeRepos: [] });
   const kept = team.withoutPerson(WS, 'lee-gh', { keep: ['example-org/restomo'] });
   assert.deepEqual(kept.members.map(m => m.id), ['pat']);
   assert.deepEqual(kept.invites, [{ github: 'lee-gh', by: 'pat', at: 1, granted: ['example-org/restomo'] }], 'a repo not taken back stays recorded');
 });
 
-// Security review (WSA): invites live in a file anyone in the workspace can edit, so Remove never follows a granted
-// list to a repo the workspace does not list as a code repo.
-test('removePlan takes only listed code repos, so a forged granted list reaches nothing else, and adds what was given but not recorded', () => {
-  const forged = { ...WS, invites: [{ github: 'lee-gh', by: 'pat', at: 1, granted: ['example-org/restomo-covort', 'example-org/restomo', 'other-org/payroll'] }] };
-  assert.deepEqual(team.removePlan(forged, 'lee-gh', 'example-org/restomo-covort'), { codeRepos: ['example-org/restomo'] });
-  assert.deepEqual(team.removePlan(WS, 'lee-gh', 'example-org/restomo-covort', ['example-org/restomo-ios', 'other-org/payroll']),
-    { codeRepos: ['example-org/restomo', 'example-org/restomo-ios'] });
+// Security review (M2): what Remove takes comes from this computer's own ledger of what Covort gave, never from
+// workspace.json, and only repos of the Covort repo's owner.
+test('removePlan takes back only what the ledger says Covort gave, of the Covort repo\'s owner, and says whether that includes the Covort repo', () => {
+  const covort = 'example-org/restomo-covort';
+  assert.deepEqual(team.removePlan([covort, 'example-org/restomo', 'other-org/payroll', 'Example-Org/restomo-ios'], covort),
+    { covort: true, codeRepos: ['example-org/restomo', 'Example-Org/restomo-ios'] });
+  assert.deepEqual(team.removePlan(['example-org/restomo'], covort), { covort: false, codeRepos: ['example-org/restomo'] }, 'Covort did not add them to the Covort repo');
+  assert.deepEqual(team.removePlan([], covort), { covort: false, codeRepos: [] });
+  assert.deepEqual(team.removePlan(['not a repo', 'EXAMPLE-ORG/RESTOMO-COVORT'], covort), { covort: true, codeRepos: [] });
+  assert.equal(team.SAY.askRemove('lee-gh', covort), 'Covort did not give lee-gh access to example-org/restomo-covort. Press again to remove them from it anyway.');
 });
 
 // ---------- the notices ----------
@@ -309,4 +310,15 @@ test('a code repo of another owner than the Covort repo\'s is off by default and
   assert.deepEqual(team.chosenRepos(view.repos, view.covort, { payroll: true, restomo: false }), ['Other-Org/payroll', 'EXAMPLE-ORG/restomo-ios']);
   assert.equal(rowsAre(team.slotRows({ ...view, give: { payroll: true } }, ACT)).find(r => r.key === 'workspace.restomo.give.payroll').value, true);
   assert.equal(team.SAY.notAdminSkip('Other-Org/payroll'), 'Covort did not give access to Other-Org/payroll, as you are not an admin of it on GitHub.');
+});
+
+test('Remove armed for someone Covort did not add to the Covort repo asks first, by name, under its button', () => {
+  const view = {
+    id: 'restomo', title: 'Restomo', connected: true, covort: 'example-org/restomo-covort', admin: true, me: 'pat-dev', repos: [],
+    people: team.peopleOf(WS, null), armed: { login: 'lee-gh', until: 2000, ask: true }, now: 1000,
+  };
+  const remove = rowsAre(team.slotRows(view, ACT)).find(r => r.key === 'workspace.restomo.remove.ulee_gh');
+  assert.deepEqual([remove.value, remove.note], ['Press again to remove lee-gh', 'Covort did not give lee-gh access to example-org/restomo-covort. Press again to remove them from it anyway.']);
+  const plain = rowsAre(team.slotRows({ ...view, armed: { login: 'lee-gh', until: 2000 } }, ACT)).find(r => r.key === 'workspace.restomo.remove.ulee_gh');
+  assert.equal(plain.note, undefined);
 });

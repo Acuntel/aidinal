@@ -18,6 +18,7 @@ const workspace = require('../lib/workspace.js');
 const statusPart = require('../parts/20-status.js');
 const syncPart = require('../parts/40-sync.js');
 const teamPart = require('../parts/44-workspace-team.js');
+const grants = require('../lib/ws-grants.js');
 const guide = require('../lib/join-guide.js');
 const team = require('../lib/ws-team.js');
 
@@ -401,6 +402,13 @@ function removeTable(over = {}) {
   };
 }
 
+/** This computer's ledger of what Covort gave: lee-gh got the Covort repo and restomo, as Pat's Invite gave them. */
+function gave(t, login = 'lee-gh', repos = [COVORT, `${ORG}/restomo`]) {
+  const file = grants.fileFor(t.data, 'restomo');
+  grants.save(file, grants.withGrant(grants.read(file), { github: login, repos, at: 1 }));
+}
+const ledgerOf = (t, login) => grants.grantsOf(grants.read(grants.fileFor(t.data, 'restomo')), login);
+
 async function looked(t) {
   t.ctx.bus.emit('workspace-main', { space: 'restomo' });
   for (let i = 0; i < 20 && !row(t, `${K}.githubToo`); i += 1) await new Promise(resolve => setImmediate(resolve));
@@ -408,6 +416,7 @@ async function looked(t) {
 
 test('Remove takes two presses, takes only the Covort repo and the code repos Covort granted, and drops the member and invite', async () => {
   const t = setup({ entry: { remote: `github.com/${COVORT}` }, ws: connectedWs(), table: removeTable() });
+  gave(t);
   assert.equal(row(t, `${K}.remove.ulee_gh`), undefined, 'no Remove until the look says you are admin');
   await looked(t);
   assert.equal(row(t, `${K}.githubToo`).value, `org-reader can read ${COVORT} through ${ORG}.`);
@@ -424,6 +433,41 @@ test('Remove takes two presses, takes only the Covort repo and the code repos Co
   assert.deepEqual(t.box.ws.invites, []);
   assert.ok(t.ctx.notices.includes(`lee-gh is a member of ${ORG} on GitHub, so they can still read its repos. An owner of ${ORG} changes that on GitHub.`));
   assert.ok(t.ctx.notices.includes(`Covort removed lee-gh from ${COVORT} and 1 code repo.`), t.ctx.notices.join(' | '));
+  assert.deepEqual(ledgerOf(t, 'lee-gh'), [], 'the ledger forgets what was taken back');
+});
+
+// Security review M2: workspace.json's invites can be edited by anyone in the workspace, so Remove reads only this
+// computer's ledger, and asks first before taking someone Covort did not add off the Covort repo.
+test('Remove never follows workspace.json\'s granted list, and asks first for someone Covort did not add', async () => {
+  const forged = connectedWs({ invites: [{ github: 'lee-gh', by: 'pat', at: 1, granted: [COVORT, `${ORG}/restomo`, `${ORG}/restomo-ios`] }] });
+  const t = setup({ entry: { remote: `github.com/${COVORT}` }, ws: forged, table: removeTable() });
+  await looked(t);
+  await press(t, `${K}.remove.ulee_gh`);
+  const armed = row(t, `${K}.remove.ulee_gh`);
+  assert.deepEqual([armed.value, armed.note], ['Press again to remove lee-gh', `Covort did not give lee-gh access to ${COVORT}. Press again to remove them from it anyway.`]);
+  await press(t, `${K}.remove.ulee_gh`);
+  assert.deepEqual(changing(t), [`DELETE repos/${COVORT}/collaborators/lee-gh`, `DELETE repos/${COVORT}/invitations/41`], 'no code repo: the ledger gave none');
+  assert.deepEqual(t.box.ws.members.map(m => m.id), ['pat']);
+
+  // A ledger naming another owner's repo still takes back only the Covort repo owner's.
+  const other = setup({ entry: { remote: `github.com/${COVORT}` }, ws: connectedWs(), table: removeTable() });
+  gave(other, 'lee-gh', [COVORT, 'other-org/payroll']);
+  await looked(other);
+  await press(other, `${K}.remove.ulee_gh`);
+  assert.equal(row(other, `${K}.remove.ulee_gh`).note, undefined, 'Covort added them, so it does not ask');
+  await press(other, `${K}.remove.ulee_gh`);
+  assert.ok(!changing(other).some(r => r.includes('other-org')), changing(other).join(' | '));
+});
+
+test('Invite keeps what it gave in this computer\'s ledger, and only what GitHub says it gave', async () => {
+  const t = setup({ entry: { remote: `github.com/${COVORT}` }, ws: connectedWs(), table: inviteTable() });
+  await press(t, `${K}.give.restomo_ios`, false);
+  await press(t, `${K}.inviteWho`, 'sam-x');
+  await press(t, `${K}.invite`);
+  assert.deepEqual(ledgerOf(t, 'sam-x'), [COVORT, `${ORG}/restomo`]);
+  const file = grants.fileFor(t.data, 'restomo');
+  assert.equal(file, path.join(t.data, 'workspaces', 'restomo', 'grants.json'));
+  assert.equal(fs.existsSync(file), true);
 });
 
 test('Remove is never yourself, waits 10 s at most for its second press, and refuses a repo you are not admin of', async () => {
@@ -522,12 +566,19 @@ test('Remove keeps a code repo it could not take back in the record, so pressing
   const t = setup({ entry: { remote: `github.com/${COVORT}` }, ws: connectedWs(), table: removeTable({
     [`DELETE repos/${ORG}/restomo/collaborators/lee-gh`]: [{ status: 500, body: { message: 'Server Error' } }, { status: 204 }],
   }) });
+  gave(t);
   await looked(t);
   await press(t, `${K}.remove.ulee_gh`);
   await press(t, `${K}.remove.ulee_gh`);
   assert.deepEqual(t.box.ws.members.map(m => m.id), ['pat']);
   assert.deepEqual(t.box.ws.invites, [{ github: 'lee-gh', by: 'pat', at: 1, granted: [`${ORG}/restomo`] }]);
   assert.ok(t.ctx.notices.some(n => n.startsWith(`Covort removed lee-gh from ${COVORT} and 0 code repos. GitHub did not remove lee-gh from ${ORG}/restomo`)), t.ctx.notices.join(' | '));
+  assert.deepEqual(ledgerOf(t, 'lee-gh'), [`${ORG}/restomo`], 'the ledger keeps the repo not taken back');
+  t.box.ws = connectedWs();
+  await press(t, `${K}.remove.ulee_gh`);
+  await press(t, `${K}.remove.ulee_gh`);
+  assert.equal(changing(t).filter(r => r === `DELETE repos/${ORG}/restomo/collaborators/lee-gh`).length, 2, 'pressing Remove again takes it');
+  assert.deepEqual(ledgerOf(t, 'lee-gh'), []);
 });
 
 test('the line to send names the workspace as this computer\'s config does, never as a teammate wrote it, and the exact commit', async () => {

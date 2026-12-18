@@ -4,14 +4,17 @@
 // person's own gh sign-in when it is missing, seeds only the files that are missing (workspace.json, the readmes,
 // JOIN.md and the team's Claude Code files from the kit folder named in config, never hooks or settings), and connects
 // it through ctx.mail.connect, which moves the files kept in <data>/context/pending/<space>/ into it. Invite gives a
-// GitHub user the Covort repo and the code repos left on, records what Covort granted in workspace.json through
-// ctx.mail.change, and shows the one line to send, which names Covort's own join guide. Remove takes back only what
-// Covort granted. All of it is computer only (lib/remote-policy.js) and never runs in the self-check; rows read a
+// GitHub user the Covort repo and the code repos left on (another owner's only when turned on, and only where GitHub
+// says you are admin), keeps what Covort gave in this computer's own ledger (lib/ws-grants.js), lists the invite in
+// workspace.json through ctx.mail.change, and shows the one line to send, which names Covort's own join guide. Remove
+// takes back only what the ledger says Covort gave, and asks first before taking someone Covort did not add off the
+// Covort repo. All of it is computer only (lib/remote-policy.js) and never runs in the self-check; rows read a
 // cached look at GitHub and never wait for it. GitHub is reached only through lib/github.js.
 const fs = require('fs');
 const path = require('path');
 const gitSync = require('../lib/git-sync');
 const github = require('../lib/github');
+const grantsLib = require('../lib/ws-grants');
 const guide = require('../lib/join-guide');
 const seedLib = require('../lib/ws-seed');
 const settingsModel = require('../lib/settings-model');
@@ -371,18 +374,49 @@ async function repairGuide(state, { id, name, covort, login, ws }) {
   }
 }
 
-const unrecordedKey = (id, login) => `${id}|${lower(login)}`;
+// ---------- the ledger of what Covort gave ----------
 
-// What Invite gave is recorded in workspace.json, with anything an earlier Invite here gave but could not record. When
-// the record fails, the access already given is kept here and told, so the next Invite records it and Remove takes it.
-async function record(state, { id, name, login, granted }) {
-  const key = unrecordedKey(id, login);
-  const all = team.unionRepos(state.unrecorded.get(key) || [], granted);
+const unkeptKey = (id, login) => `${id}|${lower(login)}`;
+const ledgerFile = (state, id) => grantsLib.fileFor(state.ctx.dataDir, id);
+
+/** The repos Covort gave a login in a workspace: the ledger on disk, and any this run could not write to it. */
+function grantsHere(state, id, login) {
+  return team.unionRepos(grantsLib.grantsOf(grantsLib.read(ledgerFile(state, id)), login), state.unkept.get(unkeptKey(id, login)) || []);
+}
+
+// Keeps what Invite gave in the ledger; when the file cannot be written, it is kept for this run and told.
+function keepGrants(state, id, login, given) {
+  const key = unkeptKey(id, login);
+  const all = team.unionRepos(state.unkept.get(key) || [], given);
+  if (!all.length) return;
   try {
-    await state.ctx.mail.change(id, x => team.withInvite(x, { github: login, by: str(person(state).id), at: state.d.now(), granted: all }));
-    state.unrecorded.delete(key);
+    const file = ledgerFile(state, id);
+    grantsLib.save(file, grantsLib.withGrant(grantsLib.read(file), { github: login, repos: all, at: state.d.now() }));
+    state.unkept.delete(key);
   } catch (e) {
-    if (all.length) state.unrecorded.set(key, all);
+    state.unkept.set(key, all);
+    notice(state, team.SAY.unkept(login, why(e)));
+  }
+}
+
+// After Remove: the login's grants gone from the ledger, but for the repos it could not take back.
+function dropGrants(state, id, login, keep) {
+  const key = unkeptKey(id, login);
+  try {
+    const file = ledgerFile(state, id);
+    grantsLib.save(file, grantsLib.without(grantsLib.read(file), login, keep));
+    if (keep.length) state.unkept.set(key, keep); else state.unkept.delete(key);
+  } catch (e) {
+    notice(state, team.SAY.unkept(login, why(e)));
+  }
+}
+
+// The invite is listed in workspace.json, so everyone sees who was invited; what it lists as granted is only shown,
+// never acted on, as anyone in the workspace can edit it.
+async function record(state, { id, name, login }) {
+  try {
+    await state.ctx.mail.change(id, x => team.withInvite(x, { github: login, by: str(person(state).id), at: state.d.now(), granted: grantsHere(state, id, login) }));
+  } catch (e) {
     notice(state, team.SAY.unrecorded(login, name, why(e)));
   }
 }
@@ -405,7 +439,8 @@ async function invite(state, id) {
   if (!first.ok) fail(first.why);
   const results = [first];
   for (const repo of team.chosenRepos(team.reposOf(ws), covort, state.give.get(id))) results.push(await grantCode(gh, repo, login));
-  await record(state, { id, name, login, granted: results.filter(r => r.ok && r.granted).map(r => r.repo) });
+  keepGrants(state, id, login, results.filter(r => r.ok && r.granted).map(r => r.repo));
+  await record(state, { id, name, login });
   await repairGuide(state, { id, name, covort, login: who.login, ws });
   const source = await sourceOf(state);
   state.prompts.set(id, { login, line: guide.promptFor(covort, { branch: source.branch, commit: source.commit, login: who.login, name: ownName(state, id) }) });
@@ -427,19 +462,21 @@ async function takeOff(gh, repo, login, self) {
   return { repo, ok: true };
 }
 
-async function remove(state, id, login) {
+// anyway: the person said yes to taking someone Covort did not add off the Covort repo.
+async function remove(state, id, login, { anyway = false } = {}) {
   if (!github.LOGIN.test(str(login))) fail(team.SAY.notLogin(login));
-  const { covort, gh, who, ws } = await ready(state, id, 'Remove');
+  const { covort, gh, who } = await ready(state, id, 'Remove');
   if (lower(login) === lower(who.login)) fail(github.sentences.self());
+  const plan = team.removePlan(grantsHere(state, id, login), covort);
+  if (!plan.covort && !anyway) fail(team.SAY.notRecorded(login, covort));
   const info = await adminOf(gh, covort, 'Remove');
   const first = await takeOff(gh, covort, login, who.login);
   if (!first.ok) fail(first.why);
   const results = [first];
-  const key = unrecordedKey(id, login);
-  for (const repo of team.removePlan(ws, login, covort, state.unrecorded.get(key)).codeRepos) results.push(await takeOff(gh, repo, login, who.login));
+  for (const repo of plan.codeRepos) results.push(await takeOff(gh, repo, login, who.login));
   const keep = results.filter(r => !r.ok).map(r => r.repo);
+  dropGrants(state, id, login, keep);
   await state.ctx.mail.change(id, x => team.withoutPerson(x, login, { keep }));
-  state.unrecorded.delete(key);
   const owner = covort.split('/')[0];
   if (info.ownerType === 'Organization') {
     const member = await github.orgMember(gh, owner, login, { button: 'Remove' });
@@ -451,16 +488,18 @@ async function remove(state, id, login) {
   await look(state, id, true);
 }
 
-// The first press arms Remove for 10 seconds; the second, in time, removes.
+// The first press arms Remove for 10 seconds, and asks first when Covort did not add them to the Covort repo; the
+// second, in time, removes.
 async function pressRemove(state, id, login) {
   const now = state.d.now();
   const a = state.armed;
   if (!(a && a.id === id && lower(a.login) === lower(login) && a.until > now)) {
-    state.armed = { id, login, until: now + team.REMOVE_ARM_MS };
+    const ask = !team.removePlan(grantsHere(state, id, login), covortOf(state, id)).covort;
+    state.armed = { id, login, until: now + team.REMOVE_ARM_MS, ask };
     return;
   }
   state.armed = null;
-  await guarded(state, id, () => remove(state, id, login));
+  await guarded(state, id, () => remove(state, id, login, { anyway: a.ask === true }));
 }
 
 // One action at a time for a workspace.
@@ -595,7 +634,7 @@ function start(ctx, deps = {}) {
   if (!isObj(ctx) || !path.isAbsolute(str(ctx.dataDir))) throw new Error('The workspace team part needs the app\'s data folder.');
   const state = {
     ctx, d: null, gh: { at: 0, file: '' }, looks: new Map(), looking: new Set(), busy: new Set(), who: new Map(), give: new Map(), prompts: new Map(),
-    armed: null, newName: '', source: null, unrecorded: new Map(), told: new Set(),
+    armed: null, newName: '', source: null, unkept: new Map(), told: new Set(),
   };
   state.d = {
     findGh: github.findGh, run: gitSync.runProcess, env: () => process.env, now: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
