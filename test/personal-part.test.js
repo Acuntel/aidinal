@@ -71,7 +71,7 @@ test('no {{...}} is left unfilled whichever packages are present: CTW, CTM, both
       t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
       const extra = {
         ...(withWorkspace ? { workspaceContext: workspaceStandIn(dir) } : {}),
-        ...(withMemory ? { memory: { ruleText: () => 'This computer has 32 GB of memory and 8 threads. Covort keeps at least 4 GB free.' } } : {}),
+        ...(withMemory ? { memory: { ruleText: () => 'This computer has 32 GB of memory and 8 threads. Covort keeps 4 GB free for builds and test runs and 2 GB for new agents and orbs.' } } : {}),
       };
       const { ctx, written } = app(t, { ctx: extra });
       const label = JSON.stringify({ withWorkspace, withMemory });
@@ -84,7 +84,7 @@ test('no {{...}} is left unfilled whichever packages are present: CTW, CTM, both
       const wsOrb = rulesFile.build({ template: template('style.md'), vars: { ...base, SHIP_RULE: 'Ship.', WORKSPACE_CONTEXT: section, PERSONAL_CONTEXT: ctx.personal.packFor('restomo') } });
       assert.doesNotMatch(wsOrb, PLACEHOLDER, label);
       assert.match(wsOrb, /\n## Only Pat\n/, label);
-      if (withMemory) assert.match(wsOrb, /Covort keeps at least 4 GB free\./, label);
+      if (withMemory) assert.match(wsOrb, /Covort keeps 4 GB free for builds and test runs and 2 GB for new agents and orbs\./, label);
       const personal = rulesOf(ctx, orb(ctx, `p-${label}`));
       assert.doesNotMatch(fs.readFileSync(personal, 'utf8'), PLACEHOLDER, label);
     }
@@ -140,7 +140,7 @@ test('an orb keeps the space it opened in: one opened in Restomo stays a workspa
 });
 
 test('This computer comes from ctx.memory.ruleText() when there is one, else from the totals; nothing reads process.arch', t => {
-  const said = 'This computer has 16 GB of memory and 4 threads. Covort keeps at least 2 GB free.';
+  const said = 'This computer has 16 GB of memory and 4 threads. Covort keeps 2 GB free for builds and test runs and 1 GB for new agents and orbs.';
   const withMemory = app(t, { ctx: { memory: { ruleText: () => said } } });
   assert.ok(withMemory.ctx.personal.packFor('personal').includes(`### This computer\n\n${said}\n`));
   const failing = app(t, { ctx: { memory: { ruleText: () => { throw new Error('no sample yet'); } } } });

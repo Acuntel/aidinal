@@ -1,11 +1,12 @@
 'use strict';
 // parts/45-memory.js: the memory guard inside Covort (CTX decisions 8, 11 and 12). Every 2 seconds it reads free memory
 // (os.freemem), and ctx.memory says what is free, what Covort keeps, whether new work is held and how much waits. A fresh
-// orb start that may wait (ctx.memory.admitOrb) is refused while memory is low and joins the line behind any orb already
-// held; held orbs start by themselves one by one, oldest first, as memory allows; Let them run now lets them all go and
-// lets the hooks' waiters go for 5 minutes. Needs you hears once a spell. An orb with a step waiting hears it (event
+// orb start that may wait (ctx.memory.admitOrb) is refused while it would leave less than half the keep line free, and
+// joins the line behind any orb already held; held orbs start by themselves one by one, oldest first, as memory allows;
+// Let them run now lets them all go and lets the hooks' waiters go for 5 minutes. Needs you hears once a spell. An orb with a step waiting hears it (event
 // memory.orb, and its /api/state extras). Settings > Preferences > Memory has its four rows. The gate's files are
-// lib/hook-ram.js's (CTG); here a stand-in keeps them in memory. No clock, no timer, no disk: all are given.
+// lib/hook-ram.js's (CTG); here a stand-in keeps them in memory, holding an orb against half the keep line as the gate
+// does (WS decision 13). No clock, no timer, no disk: all are given.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fakeCtx } = require('../test-support/fake-ctx');
@@ -16,8 +17,9 @@ const GB = 1024;
 const BYTES = 1024 * 1024;
 const PICKER = Object.freeze({ kind: 'picker' });
 
-// lib/hook-ram.js as its contract says (CTX.md, CTG): settings from the config and this computer's size, a reservation
-// that fits or not, the hooks' waiters, and the override.
+// lib/hook-ram.js as its contract says (CTX.md, CTG; WS decision 13): settings from the config and this computer's size,
+// a reservation that fits or not (an orb against half the keep line, named as lineMb), the hooks' waiters, and the
+// override.
 function fakeRam(o) {
   const r = { tickets: [], admits: [], waiters: [], override: 0, overrides: [] };
   const keepOf = (config, totalMb) => {
@@ -34,9 +36,10 @@ function fakeRam(o) {
     r.admits.push(ask);
     const settings = r.settingsOf(o.config(), o.totalMb());
     const reservedMb = r.tickets.reduce((n, t) => n + t.mb, 0);
-    const ok = o.freeMb() - reservedMb - ask.mb >= settings.keepFreeMb;
+    const lineMb = ask.kind === 'build' ? settings.keepFreeMb : Math.floor(settings.keepFreeMb / 2);
+    const ok = o.freeMb() - reservedMb - ask.mb >= lineMb;
     if (ok) r.tickets.push(ask);
-    return { ok, freeMb: o.freeMb(), reservedMb, keepFreeMb: settings.keepFreeMb };
+    return { ok, freeMb: o.freeMb(), reservedMb, keepFreeMb: settings.keepFreeMb, lineMb };
   };
   r.waiting = () => r.waiters;
   r.overrideUntil = () => r.override;
@@ -107,12 +110,31 @@ test('a fresh start is admitted with memory to spare, and the gate takes an orb\
   assert.deepEqual(t.ram.admits.map(a => [a.kind, a.mb, a.orb]), [['orb', 820, 'pc-orb1']]);
 });
 
-test('a start that would leave less than the keep line is held, with the sentence the orb shows', () => {
-  const t = setup({ freeGb: 4.5 });
+test('a start that would leave less than half the keep line is held, with the sentence the orb shows', () => {
+  const t = setup({ freeGb: 2.5 });
   const rec = t.add(fakeRec(1));
   const got = t.ctx.memory.admitOrb(rec);
   assert.equal(got.ok, false);
-  assert.equal(got.say, mw.heldSay({ freeMb: 4.5 * GB, keepFreeMb: 4 * GB }));
+  assert.equal(got.say, mw.heldSay({ freeMb: 2.5 * GB, keepFreeMb: 4 * GB, lineMb: 2 * GB }));
+  assert.match(got.say, /2\.5 GB is free and Covort keeps 2 GB free for new orbs\./);
+});
+
+test('under the keep line and above half of it an orb still starts, while the home says new builds go one at a time', () => {
+  const t = setup({ freeGb: 3.5 });
+  t.tick();
+  assert.equal(t.ctx.memory.now().holding, true);
+  assert.deepEqual(t.ctx.memory.admitOrb(t.add(fakeRec(1))), { ok: true }, '3584 - 820 >= 2048');
+  assert.match(mw.homeLine(t.ctx.memory.now()).say, /^Memory is low, so new builds and test runs go one at a time\./);
+  t.mem.free = 1.5 * GB;
+  t.tick();
+  assert.match(mw.homeLine(t.ctx.memory.now()).say, /^Memory is very low, so new agents, builds and orbs wait\. 1\.5 GB free of 32 GB, keeping 2 GB free for them\.$/);
+});
+
+test('a line the gate names is the one the held orb is told', () => {
+  const t = setup({ freeGb: 2.5 });
+  const admit = t.ram.admit;
+  t.ram.admit = (dir, ask) => ({ ...admit(dir, ask), ok: false, lineMb: 1.5 * GB });
+  assert.match(t.ctx.memory.admitOrb(t.add(fakeRec(1))).say, /Covort keeps 1\.5 GB free for new orbs\./);
 });
 
 test('nothing is held with the hold off, while let run, or when the gate cannot be read', () => {
@@ -128,17 +150,17 @@ test('nothing is held with the hold off, while let run, or when the gate cannot 
 });
 
 test('a new start joins the line behind an orb already held, even when it would fit', () => {
-  const t = setup({ freeGb: 4.5 });
+  const t = setup({ freeGb: 2.5 });
   const first = t.add(fakeRec(1));
   assert.equal(hold(t.ctx, first).ok, false);
-  t.mem.free = 5.2 * GB;                                      // room for one orb now
+  t.mem.free = 3 * GB;                                        // room for one orb now
   const second = t.add(fakeRec(2));
   assert.equal(t.ctx.memory.admitOrb(second).ok, false, 'the second waits its turn');
   assert.equal(t.ctx.memory.now().waiting, 1);
 });
 
 test('held orbs start by themselves one by one, oldest first, as memory allows', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const recs = [1, 2, 3].map(n => t.add(fakeRec(n)));
   recs.forEach(r => { t.clock.now += 1; assert.equal(hold(t.ctx, r).ok, false); });
   t.tick();
@@ -155,17 +177,17 @@ test('held orbs start by themselves one by one, oldest first, as memory allows',
 });
 
 test('a held orb that still does not fit stays held, and the ones behind it wait too', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const [a, b] = [1, 2].map(n => t.add(fakeRec(n)));
   hold(t.ctx, a); hold(t.ctx, b);
-  t.mem.free = 4.6 * GB;                                      // past the release line, short of an orb
+  t.mem.free = 2.7 * GB;                                      // past half the keep line, short of an orb
   t.tick();
   assert.deepEqual(t.started, []);
   assert.ok(a.held && b.held);
 });
 
 test('a closed held orb leaves the line', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const [a, b] = [1, 2].map(n => t.add(fakeRec(n)));
   hold(t.ctx, a); hold(t.ctx, b);
   t.ctx.orbs.delete(a.key);
@@ -175,7 +197,7 @@ test('a closed held orb leaves the line', () => {
 });
 
 test('Let them run now writes the override for 5 minutes and starts every held orb at once', async () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const recs = [1, 2].map(n => t.add(fakeRec(n)));
   recs.forEach(r => hold(t.ctx, r));
   const got = t.ctx.memory.letRun();
@@ -187,7 +209,7 @@ test('Let them run now writes the override for 5 minutes and starts every held o
 });
 
 test('turning the hold off starts the held orbs at the next sample', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const rec = t.add(fakeRec(1));
   hold(t.ctx, rec);
   t.setConfig({ ...t.ctx.config, memory: { hold: false } });
@@ -257,10 +279,10 @@ test('an orb with a step waiting hears it at once and in its state, and hears ag
 });
 
 test('a held orb hears its sentence the moment it is held, and that it is no longer held once it starts', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const rec = t.add(fakeRec(1));
   hold(t.ctx, rec);
-  const said = mw.heldSay({ freeMb: 3 * GB, keepFreeMb: 4 * GB });
+  const said = mw.heldSay({ freeMb: 2 * GB, keepFreeMb: 4 * GB });
   assert.deepEqual(t.sent.filter(s => s[1] === 'memory.orb'), [['sonnet#1', 'memory.orb', { held: said, waiting: false }]]);
   assert.deepEqual(t.ctx.seams.extendState[0](rec), { memory: { held: said, waiting: false } });
   t.mem.free = 12 * GB;
@@ -310,7 +332,7 @@ test('the home\'s Let them run now door is the computer\'s only, and the timer s
 // ---------- with lib/hook-ram.js as CTG built it (build/CTG c694a76, d148976) ----------
 
 test('a held orb queues fairly with the hooks\' waiters: a stable id, and since fixed at when it was first held', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const rec = t.add(fakeRec(1, { orbId: 'pc_mf3k2_ab12cd' }));
   const firstAt = t.clock.now;
   hold(t.ctx, rec);
@@ -321,7 +343,7 @@ test('a held orb queues fairly with the hooks\' waiters: a stable id, and since 
 });
 
 test('a held orb\'s own place in the gate\'s queue is not counted twice, nor shown as a step waiting, nor told to Needs you', () => {
-  const t = setup({ freeGb: 3 });
+  const t = setup({ freeGb: 2 });
   const rec = t.add(fakeRec(1));
   hold(t.ctx, rec);
   t.ram.waiters = [{ id: 'orb-pc-orb1', kind: 'orb', orb: 'pc-orb1', since: 1 }];

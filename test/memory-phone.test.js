@@ -11,7 +11,9 @@ const mw = require('../lib/memory-watch');
 
 const GB = 1024;
 const LOW = Object.freeze({ freeMb: 3.1 * GB, totalMb: 31.7 * GB, keepFreeMb: 4 * GB, holding: true, waiting: 3, letRunUntil: 0 });
-const SAY = 'Memory is low, so new agents, builds and orbs wait. 3.1 GB free of 31.7 GB, keeping 4 GB free.';
+const SAY = 'Memory is low, so new builds and test runs go one at a time. 3.1 GB free of 31.7 GB, keeping 4 GB free.';
+const VERY_LOW = Object.freeze({ ...LOW, freeMb: 1.6 * GB });
+const SAY_VERY_LOW = 'Memory is very low, so new agents, builds and orbs wait. 1.6 GB free of 31.7 GB, keeping 2 GB free for them.';
 
 test('memoryOf reads the line from ctx.memory while new work is held, without the button, and nothing otherwise', () => {
   assert.deepEqual(memoryOf({ memory: { now: () => LOW } }), { say: SAY, waiting: '3 waiting.' });
@@ -54,4 +56,12 @@ test('the memory line shows with the main orb off too, and not at all with memor
 test('the phone line is the computer\'s line, word for word', () => {
   const line = mw.homeLine(LOW);
   assert.deepEqual(memoryOf({ memory: { now: () => LOW } }), { say: line.say, waiting: line.waiting });
+  assert.deepEqual(memoryOf({ memory: { now: () => VERY_LOW } }), { say: SAY_VERY_LOW, waiting: '3 waiting.' });
+});
+
+test('below half the keep line the phone says agents, builds and orbs wait, its sizes in Consolas', () => {
+  const html = mainPage.mainHtml(running(memoryOf({ memory: { now: () => VERY_LOW } })), {});
+  const line = /<p class="main-mem"[^>]*role="status"[^>]*>([\s\S]*?)<\/p>/.exec(html);
+  assert.equal(line[1].replace(/<[^>]+>/g, ''), `${SAY_VERY_LOW} 3 waiting.`);
+  assert.deepEqual([...line[1].matchAll(/<span class="num"[^>]*>([^<]*)<\/span>/g)].map(m => m[1]), ['1.6 GB', '31.7 GB', '2 GB', '3']);
 });

@@ -6,7 +6,8 @@
 //                          waiting counts the hooks' waiters and the held orbs
 //   ctx.memory.ruleText()  this computer's line for the rules every orb is told (Only you, This computer)
 //   ctx.memory.admitOrb(rec)  for a fresh start main.js may hold ({mayHold}): {ok: true}, the gate's orb reservation
-//                          taken, or {ok: false, say} while memory is low or an orb already held is ahead of it
+//                          taken, or {ok: false, say} while starting it would leave less than the gate's line for orbs
+//                          free (half the keep line, WS decision 13) or an orb already held is ahead of it
 //   ctx.memory.letRun()    Let them run now: the hooks' waiters go for 5 minutes, and every held orb starts at once
 // Held orbs (rec.held, set by main.js startTerm) start by themselves one by one, oldest first, one a sample, as memory
 // allows. An orb with a step waiting in its hooks, or held itself, hears it (event memory.orb {held, waiting}, and the
@@ -73,7 +74,8 @@ function gateFor(state, rec, settings) {
   const ask = { kind: 'orb', mb: settings.orbMb, orb: String(rec.orbId || ''), now, ...queueOf(rec, now) };
   const got = state.ram.admit(state.ctx.dataDir, ask, { ...state.gateDeps, settings });   // the same settings the app holds by
   if (!isObj(got) || got.ok !== false) return { ok: true };
-  const reading = { freeMb: Number.isFinite(got.freeMb) ? got.freeMb : state.reading.freeMb, keepFreeMb: Number.isFinite(got.keepFreeMb) ? got.keepFreeMb : settings.keepFreeMb };
+  const reading = { freeMb: Number.isFinite(got.freeMb) ? got.freeMb : state.reading.freeMb, keepFreeMb: Number.isFinite(got.keepFreeMb) ? got.keepFreeMb : settings.keepFreeMb,
+    ...(Number.isFinite(got.lineMb) ? { lineMb: got.lineMb } : {}) };   // the line the gate held it against; else half the keep line
   return { ok: false, say: mw.heldSay(reading) };
 }
 

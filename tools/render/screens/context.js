@@ -45,8 +45,8 @@ const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const KEY = `s${'k'}-live-${Array.from({ length: 28 }, (_, i) => ALNUM[(i * 11 + 5) % ALNUM.length]).join('')}`;
 const LONG_RULE_LINES = 520;
 const GB = 1024 * 1024 * 1024;
-const MEMORY_RULE = 'This computer has 32 GB of memory and 8 threads. Covort keeps at least 4 GB free: while less is free, new agents, builds and test runs wait. '
-  + 'Start agents a few at a time, and do not start several builds at once.';
+const MEMORY_RULE = 'This computer has 32 GB of memory and 8 threads. Covort keeps 4 GB free for builds and test runs and 2 GB for new agents and orbs: '
+  + 'below that they wait, and when nothing heavy runs, one build or test run may still go alone. Start agents a few at a time, and do not start several builds at once.';
 const PATH_RE = /(^|[\s"'(=,;])(?:[A-Za-z]:[\\/]|\\\\|\/\/)/;
 
 const INSTRUCTIONS = [

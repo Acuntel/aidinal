@@ -1,9 +1,10 @@
 'use strict';
-// lib/memory-watch.js: the memory guard's words and decisions inside Covort (CTX decisions 8, 11 and 12). The level
-// keeps hold until free memory is past the release line, so it never flickers at the keep line; the home line shows
-// only while new work is held; Needs you speaks once a spell, after 5 minutes or at once when free is under half the
-// keep line; the orb's held sentence and the rule text name this computer's numbers; the Settings rows change config
-// without touching the one given. Pure: no clock, no os, no file.
+// lib/memory-watch.js: the memory guard's words and decisions inside Covort (CTX decisions 8, 11 and 12, WS decision
+// 13). The level keeps hold until free memory is past the release line, so it never flickers at the keep line; the home
+// line shows only while new work is held, and says builds go one at a time down to half the keep line and that agents,
+// builds and orbs wait below it; Needs you speaks once a spell, after 5 minutes or at once when free is under half the
+// keep line; the orb's held sentence and the rule text name both lines; the Settings rows change config without
+// touching the one given. Pure: no clock, no os, no file.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mw = require('../lib/memory-watch');
@@ -45,15 +46,31 @@ test('the home line shows only while holding, with the numbers, the count and th
   assert.equal(mw.homeLine(snap({ level: 'ok', waiting: 0 })), null);
   assert.equal(mw.homeLine(null), null);
   assert.deepEqual(mw.homeLine(snap()), {
-    say: 'Memory is low, so new agents, builds and orbs wait. 3 GB free of 32 GB, keeping 4 GB free.',
+    say: 'Memory is low, so new builds and test runs go one at a time. 3 GB free of 32 GB, keeping 4 GB free.',
     waiting: '2 waiting.', button: 'Let them run now',
   });
   assert.equal(mw.homeLine(snap({ waiting: 0 })).waiting, '', 'nothing waiting says no count');
 });
 
-test('a held orb says what is free, what Covort keeps, and that Enter starts it anyway', () => {
-  assert.equal(mw.heldSay({ freeMb: 2.5 * GB, keepFreeMb: 4 * GB }),
-    'Covort starts Claude Code here when memory frees up. 2.5 GB is free and Covort keeps 4 GB free. Press Enter to start it now anyway.');
+test('the home line says builds go one at a time down to half the keep line, and that agents, builds and orbs wait below it', () => {
+  assert.equal(mw.homeLine(snap({ freeMb: 2 * GB })).say, 'Memory is low, so new builds and test runs go one at a time. 2 GB free of 32 GB, keeping 4 GB free.',
+    'at half the keep line exactly, agents and orbs still start');
+  assert.equal(mw.homeLine(snap({ freeMb: 1.5 * GB })).say, 'Memory is very low, so new agents, builds and orbs wait. 1.5 GB free of 32 GB, keeping 2 GB free for them.');
+  const sams = { ...SETTINGS, keepFreeMb: 8 * GB };
+  assert.equal(mw.homeLine(snap({ settings: sams, freeMb: 6.2 * GB })).say, 'Memory is low, so new builds and test runs go one at a time. 6.2 GB free of 32 GB, keeping 8 GB free.');
+  assert.equal(mw.homeLine(snap({ settings: sams, freeMb: 3.9 * GB })).say, 'Memory is very low, so new agents, builds and orbs wait. 3.9 GB free of 32 GB, keeping 4 GB free for them.');
+  assert.equal(mw.homeLine({ ...snap({ freeMb: 2.5 * GB }), lineMb: 3 * GB }).say, 'Memory is very low, so new agents, builds and orbs wait. 2.5 GB free of 32 GB, keeping 3 GB free for them.',
+    'a line given is the one named');
+});
+
+test('a held orb says what is free, what Covort keeps for new orbs, and that Enter starts it anyway', () => {
+  assert.equal(mw.heldSay({ freeMb: 1.5 * GB, keepFreeMb: 4 * GB }),
+    'Covort starts Claude Code here when memory frees up. 1.5 GB is free and Covort keeps 2 GB free for new orbs. Press Enter to start it now anyway.');
+  assert.equal(mw.heldSay({ freeMb: 4.5 * GB, keepFreeMb: 8 * GB, lineMb: 4 * GB }),
+    'Covort starts Claude Code here when memory frees up. 4.5 GB is free and Covort keeps 4 GB free for new orbs. Press Enter to start it now anyway.');
+  assert.match(mw.heldSay({ freeMb: GB, keepFreeMb: 1.5 * GB }), /keeps 0\.8 GB free for new orbs\./, 'half of 1536 MB is 768 MB, as the gate counts it');
+  assert.equal(mw.halfLine(1537), 768, 'half the keep line is rounded down to whole megabytes, as the gate rounds it');
+  assert.equal(mw.halfLine(NaN), 0);
 });
 
 test('Needs you speaks once a spell: after 5 minutes, or at once under half the keep line, and only with work waiting', () => {
@@ -68,10 +85,12 @@ test('Needs you speaks once a spell: after 5 minutes, or at once under half the 
   assert.equal(mw.needsDue(null, low, 2, mw.LONG_MS), '');
 });
 
-test('the rule text names this computer and what waits, and leaves out the keep line with the hold off', () => {
+test('the rule text names this computer and both lines, and leaves them out with the hold off', () => {
   assert.equal(mw.ruleText({ totalMb: 32 * GB, threads: 8, keepFreeMb: 4 * GB, hold: true }),
-    'This computer has 32 GB of memory and 8 threads. Covort keeps at least 4 GB free: while less is free, new agents, builds and test runs wait. '
-    + 'Start agents a few at a time, and do not start several builds at once.');
+    'This computer has 32 GB of memory and 8 threads. Covort keeps 4 GB free for builds and test runs and 2 GB for new agents and orbs: below that they wait, '
+    + 'and when nothing heavy runs, one build or test run may still go alone. Start agents a few at a time, and do not start several builds at once.');
+  assert.match(mw.ruleText({ totalMb: 31.7 * GB, threads: 8, keepFreeMb: 8 * GB, hold: true }), /Covort keeps 8 GB free for builds and test runs and 4 GB for new agents and orbs:/);
+  assert.match(mw.ruleText({ totalMb: 32 * GB, threads: 8, keepFreeMb: 8 * GB, lineMb: 3 * GB, hold: true }), /and 3 GB for new agents and orbs:/, 'a line given is the one named');
   assert.equal(mw.ruleText({ totalMb: 16 * GB, threads: 0, keepFreeMb: 2 * GB, hold: false }),
     'This computer has 16 GB of memory. Start agents a few at a time, and do not start several builds at once.');
 });
@@ -103,12 +122,15 @@ test('the Memory rows: the hold, the keep line with its default, the longest wai
 
 test('every sentence is plain: no em dash, no exclamation mark, ends with a period', () => {
   const rows = mw.memoryRows({ config: {}, settings: SETTINGS, defaultKeepMb: 4 * GB, freeMb: GB, totalMb: 8 * GB });
-  const words = [mw.SAY.section, mw.homeLine(snap()).say, mw.heldSay({ freeMb: GB, keepFreeMb: 4 * GB }), mw.ruleText({ totalMb: 8 * GB, threads: 4, keepFreeMb: GB, hold: true }),
+  const words = [mw.SAY.section, mw.homeLine(snap()).say, mw.homeLine(snap({ freeMb: GB })).say, mw.heldSay({ freeMb: GB, keepFreeMb: 4 * GB }),
+    mw.ruleText({ totalMb: 8 * GB, threads: 4, keepFreeMb: GB, hold: true }),
     mw.needsDue({ at: 0, told: false }, { freeMb: 1, keepFreeMb: 4 * GB }, 2, 0), mw.SAY.waitLine, ...rows.map(r => r.say).filter(Boolean)];
   for (const w of words) {
     assert.match(w, /^[A-Z0-9].*\.$/, w);
     assert.doesNotMatch(w, /—|–|!/, w);
   }
-  assert.equal(mw.SAY.section, 'Covort checks free memory every 2 seconds. While it is low, new agents, builds, test runs and orbs wait, and they go on by themselves once memory frees up.');
+  assert.equal(mw.SAY.section, 'Covort checks free memory every 2 seconds. While it is low, new builds and test runs go one at a time; when it is very low, '
+    + 'new agents and orbs wait too. They go on by themselves once memory frees up.');
+  assert.equal(rows[0].say, 'While memory is low, a new build or test run waits its turn; below half of the keep line, a new agent or orb waits too.');
   assert.equal(mw.SAY.waitLine, 'Waiting for free memory.');
 });

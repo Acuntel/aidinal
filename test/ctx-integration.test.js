@@ -132,7 +132,8 @@ test('the rules files a real Claude Code is given: a Restomo orb, a personal orb
   for (const [who, text] of Object.entries(files)) {
     assert.doesNotMatch(text, /\{\{/, `${who}: every placeholder is filled`);
     assert.match(text, /\n## Only Sam\n\nOnly Sam and this computer have what follows\. This part is private to Sam\. Never copy it into the workspace repo, notes, the mailbox, commits or anything a teammate reads\.\n/, `${who}: the personal layer, and that it stays private`);
-    assert.match(text, /### This computer\n\nThis computer has 32 GB of memory and 8 threads\. Covort keeps at least 4 GB free/, `${who}: This computer is the gate's sentence`);
+    assert.match(text, /### This computer\n\nThis computer has 32 GB of memory and 8 threads\. Covort keeps 4 GB free for builds and test runs and 2 GB for new agents and orbs: /,
+      `${who}: This computer is the gate's sentence`);
     assert.match(text, /Ship small pieces, one at a time\./, `${who}: your own file`);
     assert.doesNotMatch(text, /\u2014/, `${who}: no em dash`);
   }
@@ -161,15 +162,15 @@ test('the rules are written again when your own context changes, and This comput
   assert.ok(rewrites.length > before, 'personal-context writes the rules again');
   assert.match(read(ctx.generated.hubRules), /Small steps\./, 'the main orb\'s next start has it');
   assert.match(read(ctx.generated.rules), /### This computer\n\nThis computer has 32 GB of memory and 8 threads\. Start agents a few at a time/);
-  assert.doesNotMatch(read(ctx.generated.rules), /keeps at least/);
+  assert.doesNotMatch(read(ctx.generated.rules), /Covort keeps \d+(?:\.\d)? GB free|for new agents and orbs/);
 });
 
 test('the memory part against the real gate: a held orb queues in the real files, and ruleText is the gate\'s sentence', SLOW, t => {
-  const { ctx, data, mem } = app(t, { freeGb: 3 });
+  const { ctx, data, mem } = app(t, { freeGb: 2.5 });
   const rec = openOrb(t, ctx);
   const held = ctx.memory.admitOrb(rec);
   assert.equal(held.ok, false);
-  assert.match(held.say, /^Covort starts Claude Code here when memory frees up\. 3 GB is free and Covort keeps 4 GB free\./);
+  assert.match(held.say, /^Covort starts Claude Code here when memory frees up\. 2\.5 GB is free and Covort keeps 2 GB free for new orbs\./, 'the gate holds an orb against half the keep line');
   assert.deepEqual(ram.waiting(data, Date.now()).map(w => [w.id, w.kind]), [[`orb-${rec.orbId}`, 'orb']], 'its place in the real queue');
   const hookStep = ram.admit(data, { kind: 'build', id: 'toolu_int_1', since: Date.now() - 1000 }, { osx: { freemem: () => mem.free, totalmem: () => mem.total } });
   assert.equal(hookStep.ok, false);
@@ -210,7 +211,7 @@ test('the generated precheck holds an Agent call while memory is low and lets it
   assert.ok(!spec.error, spec.error);
   const fake = path.join(root, 'fake-memory.json');
   const setFree = gb => fs.writeFileSync(fake, JSON.stringify({ freeMb: gb * GB_MB, totalMb: 32 * GB_MB }));
-  setFree(3);
+  setFree(2);   // under half the keep line (4 GB of 32 GB): a new agent waits
   const env = { ...spec.env, AIDINAL_SMOKE: '1', AIDINAL_FAKE_MEMORY: fake };
   const agent = { hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Agent', tool_input: { prompt: 'Look around.' }, tool_use_id: 'toolu_int_agent', cwd: work };
   const waiting = runHook(pre.hook, env, agent);
