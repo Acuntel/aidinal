@@ -368,6 +368,78 @@ test('the main orb\'s whole words never carry what one line would hide: the feed
   assert.deepEqual(mainHeard(words, start).filter(i => i.k === 'you').map(i => [i.who, i.text]), [['phone', start]], 'a line that kept its start keeps only that');
 });
 
+// ---------- the security review's two fixes ----------
+
+const { EventEmitter } = require('node:events');
+// A request the route reads its body from, fed by hand.
+function madeUpRequest() {
+  const req = new EventEmitter();
+  Object.assign(req, { complete: false, resume() {}, destroy() { req.destroyed = true; } });
+  return req;
+}
+
+test('the microphone route reads a body sent a byte at a time in time linear in its length', async () => {
+  const voiceRoute = require('../lib/phone-voice.js');
+  const req = madeUpRequest();
+  const N = 60000, one = Buffer.from([7]);
+  const started = process.hrtime.bigint();
+  const got = voiceRoute.readBytes(req, voiceRoute.MAX_PART_BYTES, 20000, 30000);
+  for (let i = 0; i < N; i++) req.emit('data', one);
+  req.complete = true;
+  req.emit('end');
+  const r = await got;
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.equal(r.bytes.length, N);
+  assert.ok(r.bytes.every(b => b === 7));
+  assert.ok(ms < 1500, `60,000 one-byte pieces took ${Math.round(ms)} ms`);
+});
+
+test('a body that keeps trickling in is cut at its total time, not only when it stops, and says so plainly', async t => {
+  const voiceRoute = require('../lib/phone-voice.js');
+  const req = madeUpRequest();
+  const drip = setInterval(() => req.emit('data', Buffer.from([1, 2, 3])), 20);
+  t.after(() => clearInterval(drip));
+  const started = Date.now();
+  const r = await voiceRoute.readBytes(req, voiceRoute.MAX_PART_BYTES, 200, 300);
+  clearInterval(drip);
+  assert.deepEqual(r, { status: 408, error: 'The recording stopped arriving, so Covort could not write it down.', close: true });
+  assert.ok(Date.now() - started < 2000, 'the idle wait never ran out, the total time did');
+  const quiet = await voiceRoute.readBytes(madeUpRequest(), voiceRoute.MAX_PART_BYTES, 100, 30000);
+  assert.equal(quiet.status, 408, 'a body that stops is still cut after its quiet while');
+  assert.ok(voiceRoute.TOTAL_MS === 30000, 'a part has 30 seconds in all');
+});
+
+test('the main orb refuses CR, U+2028 and U+2029 in a message as it refuses other control characters, and takes CRLF as a new line', () => {
+  const mainTerm = require('../lib/main-term.js');
+  const { createMainSession, SAY: MAIN_SAY } = require('../lib/main-session.js');
+  const fakePty = require('./fixtures/main-term/pty.js');
+  const fakeClock = require('./fixtures/main-term/clock.js');
+  const F = require('./fixtures/main-term/files.js');
+  const hubChat = require('../lib/hub-chat.js');
+  assert.equal(String(mainTerm.CONTROL), String(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/), 'one rule for both');
+  const clock = fakeClock.create();
+  const root = F.tempDir('tb-join-control');
+  const dir = path.join(root, 'main-orb');
+  fs.mkdirSync(dir, { recursive: true });
+  const pty = fakePty.create();
+  const chat = hubChat.createChat({ file: path.join(root, 'hub.json'), now: clock.now });
+  const session = createMainSession({ dir, chat, clock, pty: () => pty, model: { id: 'fable', name: 'Fable' },
+    spec: () => ({ file: 'claude.exe', args: [], cwd: root, env: {} }), exists: () => false });
+  session.start({ cols: 100, rows: 30 });
+  F.session(dir, clock.now(), {});
+  clock.tick(300);
+  for (const odd of ['Plan.\rThen run it.', 'Plan.\u2028Then run it.', 'Plan.\u2029Then run it.', 'Plan.\u000bThen.', 'Plan.\u0085Then.']) {
+    assert.deepEqual(session.say(odd, 'person'), { ok: false, error: MAIN_SAY.hidden }, JSON.stringify(odd));
+  }
+  assert.equal(pty.spawned.length ? pty.last().text() : '', '', 'nothing reached Claude Code');
+  assert.equal(session.say('Plan the week.\r\nStart with the estimates.', 'person').ok, true, 'CRLF from a box is a new line');
+  assert.equal(pty.last().text(), `${mainTerm.PASTE_START}Plan the week.\nStart with the estimates.${mainTerm.PASTE_END}`);
+  session.quit();
+  const term = mainTerm.createMainTerm({ pty: () => fakePty.create(), dir: F.orbDir('tb-join-term'), clock: fakeClock.create(), spec: () => ({ file: 'claude.exe', args: [], cwd: root, env: {} }) });
+  for (const odd of ['a\rb', 'a\u2028b', 'a\u2029b']) assert.equal(term.type(odd).ok, false, JSON.stringify(odd));
+  assert.equal(term.type('a\r\nb').ok, true, 'the engine takes CRLF as a new line too');
+});
+
 // ---------- a helper's feed ----------
 
 test('a helper\'s feed (viewer.html) loads Jump to the newest line, as every other feed does', () => {
