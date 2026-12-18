@@ -372,6 +372,19 @@ test('workspaces need unique ids and known values', () => {
   assert.equal(configLib.validate({ workspaces: [{ id: 'a', show: 'all' }] }).problems.length, 1);
 });
 
+// WS brief decision 2: a workspace made with New workspace has a name; its code repos are kept here until it is
+// connected; teamKit is the folder of the team's Claude Code files Create puts in its private repo's claude/ folder.
+test('a workspace may carry a one-line name, at most 10 code repos as Owner/repo, and a full path for its team kit', () => {
+  const kit = path.join(os.tmpdir(), 'team-kit');
+  const ok = configLib.validate({ workspaces: [{ id: 'side', name: 'Side projects', repos: ['example-org/side', 'pat-dev/side.web'], teamKit: kit }, { id: 'restomo', teamKit: '' }] });
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(ok.config.workspaces[0], { id: 'side', name: 'Side projects', repos: ['example-org/side', 'pat-dev/side.web'], teamKit: kit, remote: '', branch: 'mailbox', show: 'everyone', sync: true });
+  for (const bad of [{ name: '' }, { name: 'x'.repeat(61) }, { name: 'two\nlines' }, { name: 3 }, { repos: 'example-org/side' }, { repos: ['not a repo'] },
+    { repos: ['example-org/..'] }, { repos: ['-x/side'] }, { repos: Array.from({ length: 11 }, (_, i) => `example-org/r${i}`) }, { teamKit: 'relative/kit' }]) {
+    assert.equal(configLib.validate({ workspaces: [{ id: 'side', ...bad }] }).problems.length, 1, JSON.stringify(bad));
+  }
+});
+
 test('set gives a new config, and refuses unknown keys and values that are not valid', () => {
   const { config } = configLib.validate({});
   const next = configLib.set(config, 'look.jiggle', 0.8);
