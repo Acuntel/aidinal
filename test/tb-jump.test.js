@@ -224,3 +224,62 @@ test('the computer\'s feed shows the button scrolled up, dots it for new lines, 
   p.heard['pill:click']();
   assert.deepEqual(p.el.scrolled.at(-1), { top: 1000, behavior: 'auto' }, 'at once with reduced motion');
 });
+
+// A part of a phone page drawn from HTML: its feed (.plain), the bar after it with the button, and the box under it.
+function phonePart(feed = {}) {
+  const b = fakeButton();
+  const props = {};
+  const bar = { classList: { contains: c => c === 'jump-bar' }, querySelector: () => b, style: { setProperty: (k, v) => { props[k] = v; } } };
+  const lines = feed.lines || ['<p>One</p>'];
+  const box = { scrollTop: 0, clientHeight: 300, scrollHeight: 1000, nextElementSibling: bar, classList: { contains: c => c === 'plain' },
+    getBoundingClientRect: () => ({ top: 100, bottom: 600, height: 500 }), scrolled: [], scrollTo(o) { box.scrolled.push(o); },
+    get children() { return lines.map(t => ({ matches: () => false, textContent: t })); } };
+  bar.previousElementSibling = box;
+  const part = { querySelector: () => box, contains: el => el === box || el === bar };
+  return { b, bar, box, part, props, lines };
+}
+
+test('a phone feed\'s button: shown scrolled up, a dot for a new line in the same orb\'s feed only, kept above the box, and a tap goes down', () => {
+  const chat = phonePart(), clock = frames();
+  let key = 'main';
+  const under = { getBoundingClientRect: () => ({ top: 540, height: 80 }) };
+  const j = JUMP.createFeedJumps({ win: { requestAnimationFrame: clock.raf }, parts: ['chat', 'sheet'], partOf: k => (k === 'chat' ? chat.part : null),
+    keyOf: () => key, underOf: () => under, reduced: false });
+  const seen = j.linesOf(chat.box);
+  j.drawn('chat', null);
+  assert.deepEqual([chat.b.classes.has('is-on'), chat.b.classes.has('has-dot'), chat.props['--jump-lift']], [true, false, '60px'], 'scrolled up: shown, 60 px above the box over its foot');
+  chat.lines.push('<p>Two</p>');
+  j.drawn('chat', seen);
+  assert.equal(chat.b.classes.has('has-dot'), true, 'a new line came while it was scrolled up');
+  key = 'pc1_other';
+  j.drawn('chat', j.linesOf(chat.box));
+  assert.equal(chat.b.classes.has('has-dot'), false, 'another orb\'s feed starts without the dot');
+  const step = j.linesOf(chat.box);
+  j.drawn('chat', step);
+  assert.equal(chat.b.classes.has('has-dot'), false, 'the same lines drawn again bring no dot');
+  assert.equal(j.tap({ closest: () => chat.bar }), true);
+  assert.deepEqual(chat.box.scrolled.at(-1), { top: 1000, behavior: 'smooth' });
+  assert.equal(j.gliding('chat'), true, 'a repaint while it glides down keeps following');
+  chat.box.scrollTop = 700;
+  j.scrolled(chat.box);
+  assert.deepEqual([chat.b.classes.has('is-on'), j.gliding('chat')], [false, false], 'at its newest line it hides');
+  j.place();
+  j.place();
+  assert.equal(clock.queue.length, 1, 'placed again once a frame');
+  clock.run();
+  assert.equal(j.tap({ closest: () => null }), false);
+  assert.doesNotThrow(() => j.drawn('sheet', null), 'a part with no feed is left alone');
+  j.scrolled({});
+});
+
+test('the drop\'s row is never a new line, and reduced motion goes down at once', () => {
+  const box = { children: [{ matches: () => false, textContent: 'You asked' }, { matches: s => s === '.fd-now', textContent: 'Reading a file' }] };
+  assert.equal(JUMP.linesOf(box), '1|You asked');
+  assert.equal(JUMP.linesOf(null), '0|');
+  const chat = phonePart();
+  const j = JUMP.createFeedJumps({ win: {}, parts: ['chat'], partOf: () => chat.part, keyOf: () => 'main', underOf: () => null, reduced: true });
+  j.tap({ closest: () => chat.bar });
+  assert.deepEqual(chat.box.scrolled.at(-1), { top: 1000, behavior: 'auto' });
+  assert.equal(j.gliding('chat'), false);
+  j.place();
+});

@@ -246,11 +246,11 @@
     const feed = feedPage.render({ items, mine: x.mine !== false, empty: lines.length ? '' : WORDS.feedEmpty, whole: x.whole === true,
       earlier: x.whole === true ? list(x.earlier) : [], skip: now ? now.id : '' });
     const said = str(x.key) === MAIN ? WORDS.mainWorking : WORDS.working;
-    // Jump to the newest line sits last, at the foot of the view, shown by the page while the feed is scrolled up.
-    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '') + (jump ? jump.jumpHtml() : '');
-    const at = scopeOf(x.scope), cls = `plain${x.cls ? ` ${esc(x.cls)}` : ''}`;
-    if (x.tabbed === false) return `<div class="${cls}">${body}</div>`;
-    return `<div class="${cls}" id="${at}-panel" role="tabpanel" aria-labelledby="${at}-tab-plain" tabindex="0">${body}</div>`;
+    const body = feed + pendingHtml(lines, x.whole === true) + (working || going ? dropRowHtml(str(x.key), x.color, now, said) : '');
+    // Jump to the newest line follows the feed, outside what scrolls, at its foot; the page shows it while it is scrolled up.
+    const at = scopeOf(x.scope), cls = `plain${x.cls ? ` ${esc(x.cls)}` : ''}`, after = jump ? jump.jumpHtml('', 'after') : '';
+    if (x.tabbed === false) return `<div class="${cls}">${body}</div>${after}`;
+    return `<div class="${cls}" id="${at}-panel" role="tabpanel" aria-labelledby="${at}-tab-plain" tabindex="0">${body}</div>${after}`;
   }
 
   /**

@@ -22,7 +22,6 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
 const HUB = Object.freeze({ side: 580 });
 const SETTLE_MS = 700;
-const GLIDE_MS = 3000;               // the most a terminal's glide to its newest line may take here
 const FEED_LOOK_MS = 9000;           // the phone looks at an open feed every 3 s; room for a busy machine
 const MINUTE = 60 * 1000;
 const NOW = Date.now();
@@ -86,7 +85,8 @@ const boxScript = sel => `(() => {
     mic: Boolean(m && m.offsetParent !== null && send && m.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING && Math.abs(m.getBoundingClientRect().bottom - r.bottom) <= 2) };
 })()`;
 const jumpScript = (scope, under) => `(() => {
-  const root = document.querySelector(${JSON.stringify(scope)}), b = root && root.querySelector('.jump'), view = b && (b.closest('.plain, .term-box, #pTerm, #plain') || root);
+  const root = document.querySelector(${JSON.stringify(scope)}), b = root && root.querySelector('.jump'), bar = b && b.closest('.jump-bar'), prev = bar && bar.previousElementSibling;
+  const view = b && (b.closest('.term-box, #pTerm, #plain') || (prev && prev.classList.contains('plain') ? prev : null) || root);
   if (!b) return null;
   const r = b.getBoundingClientRect(), v = view.getBoundingClientRect(), u = ${under ? `document.querySelector(${JSON.stringify(under)})` : 'null'};
   return { on: b.classList.contains('is-on'), dot: b.classList.contains('has-dot'), seen: getComputedStyle(b).visibility === 'visible', label: b.getAttribute('aria-label'),
@@ -225,8 +225,8 @@ async function hub(kit) {
   await page.shot('tb-hub-term-jump.png');
   await page.js("document.querySelector('#pTerm .jump').click(); true");
   await page.until("!document.querySelector('#pTerm .jump').classList.contains('is-on')");
-  // The button hides once the glide is within a row of the end; its last frames still come, slower on a busy machine.
-  await page.until('termView.term.buffer.active.viewportY === termView.term.buffer.active.baseY', GLIDE_MS).catch(() => false);
+  // the glide's last frames end on the newest line
+  try { await page.until('termView.term.buffer.active.viewportY === termView.term.buffer.active.baseY', 3000); } catch { /* said below */ }
   const back = await page.js('[termView.term.buffer.active.viewportY, termView.term.buffer.active.baseY]');
   if (back[0] !== back[1]) kit.fail(`tb-hub-term-jump.png: after the tap the terminal shows row ${back[0]}, not its newest line ${back[1]}.`);
   noErrors(kit, 'hub', page);

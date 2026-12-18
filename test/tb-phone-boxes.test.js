@@ -51,10 +51,11 @@ test('every Plain feed on the phone carries the Jump to the newest line button a
   for (const sh of [{ kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name }, { kind: 'orb', id: theirs.id, owner: theirs.owner, title: theirs.name },
     { kind: 'main', id: 'main', title: 'Main orb' }]) {
     const html = sheet.sheetHtml({ ...s, main: { running: true, say: '' } }, { sheet: sh }, true, () => '#2563eb');
-    assert.match(html, /<div class="jump-bar"><button type="button" class="jump" data-act="jump" aria-label="Jump to the newest line"[^>]*tabindex="-1">/, sh.kind);
-    assert.ok(html.indexOf('class="jump-bar"') < html.indexOf('class="tell-bar"') || !/tell-bar/.test(html), 'inside the feed, above the box');
+    assert.match(html, /<\/div><div class="jump-bar is-after"><button type="button" class="jump" data-act="jump" aria-label="Jump to the newest line"[^>]*tabindex="-1">/, sh.kind + ': right after the feed, outside what scrolls');
+    const at = html.indexOf('class="jump-bar is-after"');
+    assert.ok(at > 0 && (at < html.indexOf('class="tell-bar"') || !/tell-bar/.test(html)), 'after the feed, above the box');
   }
-  assert.match(page.render(onlineUi({ ...s, main: { running: true, say: '' } })).chat, /class="jump-bar"/, 'and the home\'s main orb panel');
+  assert.match(page.render(onlineUi({ ...s, main: { running: true, say: '' } })).chat, /class="jump-bar is-after"/, 'and the home\'s main orb panel');
 });
 
 test('a message on its way keeps its line breaks, escaped, and the phone shows them whole', () => {

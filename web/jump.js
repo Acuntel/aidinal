@@ -33,6 +33,8 @@
   const STYLE = [
     '.jump-bar{position:sticky;bottom:0;height:0;z-index:3;pointer-events:none}',
     '.jump-bar.is-over{position:absolute;right:0;bottom:0;width:0}.jump-bar.is-over .jump{right:14px;bottom:12px}',
+    // after: a zero-height bar right after the view that scrolls (outside it), its button over the view's foot
+    '.jump-bar.is-after{position:relative}',
     '.jump{position:absolute;right:6px;bottom:10px;display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:50%;border:1px solid #3b5346;',
     'background:rgba(14,21,19,.94);color:#d5e0d9;cursor:pointer;pointer-events:auto;touch-action:manipulation;',
     'box-shadow:0 7px 16px -7px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.06);opacity:0;visibility:hidden;transform:translateY(6px) scale(.9);',
@@ -56,15 +58,16 @@
   const esc = v => String(v).replace(/[&<>"']/g, c => ESC[c]);
 
   /**
-   * The button, hidden until showJump shows it: in a bar that sticks to the foot of a view that scrolls, or ('over') in
-   * the corner of a positioned view over a terminal. Its taps carry data-act="jump".
+   * The button, hidden until showJump shows it: in a bar that sticks to the foot of a view that scrolls, ('over') in the
+   * corner of a positioned view over a terminal, or ('after') in a bar right after a view that scrolls, over its foot.
+   * Its taps carry data-act="jump".
    * @param {string} [cls] one more class for the button
-   * @param {''|'over'} [where]
+   * @param {''|'over'|'after'} [where]
    * @returns {string}
    */
   function jumpHtml(cls = '', where = '') {
     const more = CLASS.test(str(cls)) ? ` ${cls}` : '';
-    return `<div class="jump-bar${where === 'over' ? ' is-over' : ''}"><button type="button" class="jump${more}" data-act="jump" aria-label="${esc(WORDS.jump)}" `
+    return `<div class="jump-bar${where === 'over' || where === 'after' ? ` is-${where}` : ''}"><button type="button" class="jump${more}" data-act="jump" aria-label="${esc(WORDS.jump)}" `
       + `title="${esc(WORDS.jump)}" tabindex="-1">${DOWN}<i class="jump-dot" aria-hidden="true"></i></button></div>`;
   }
 
@@ -226,6 +229,83 @@
     return { ...kept, stop() { kept.stop(); quiet(); } };
   }
 
-  return Object.freeze({ jumpHtml, showJump, style, awayOf, linesAway, termAway, glidePlan, toEnd, createTermJump, mountTermJump, STYLE, WORDS, LINE_PX, TERM_LINES,
+  // ---------- feeds a page draws from HTML (the phone's Plain) ----------
+
+  const rectOf = el => (has(el, 'getBoundingClientRect') ? el.getBoundingClientRect() : null);
+
+  /**
+   * What a feed holds, to tell a new line from a redraw: how many lines and the newest one's words, the drop's row left
+   * out, so a step's words changing beside the drop is not a new line.
+   * @param {HTMLElement|null} box the feed (.plain)
+   * @returns {string}
+   */
+  function linesOf(box) {
+    const kids = isObj(box) && box.children ? [...box.children].filter(c => !(has(c, 'matches') && c.matches('.fd-now'))) : [];
+    return `${kids.length}|${kids.length ? str(kids[kids.length - 1].textContent) : ''}`;
+  }
+
+  /**
+   * The buttons of feeds a page draws again and again from HTML: in each part of the page, the feed (.plain) and its
+   * button in the bar right after it ('after'). The page tells it when a part was drawn, scrolled or tapped; it shows each
+   * button while its feed is scrolled up, puts the dot on it when a new line came meanwhile in the same orb's feed, keeps
+   * it above the message box floating over the feed's foot (--jump-lift), and on a tap scrolls the feed to its newest line.
+   * @param {{win: Window, parts: string[], partOf: (k: string) => HTMLElement|null, keyOf: (k: string) => string,
+   *   underOf: (k: string) => HTMLElement|null, reduced?: boolean}} o keyOf: the orb whose feed shows in a part; underOf:
+   *   the message box under it
+   * @returns {{linesOf: Function, gliding: (k: string) => boolean, drawn: (k: string, seen: string|null) => void,
+   *   show: (k: string) => void, place: () => void, scrolled: (el: HTMLElement) => void, tap: (el: HTMLElement) => boolean}}
+   */
+  function createFeedJumps(o) {
+    const win = isObj(o.win) ? o.win : {};
+    let jumps = {}, frame = 0;
+    const was = k => (isObj(jumps[k]) ? jumps[k] : { key: '', dot: false, glide: false });
+    const set = (k, patch) => { jumps = { ...jumps, [k]: { ...was(k), ...patch } }; };
+    const partHolding = el => o.parts.find(k => { const part = o.partOf(k); return has(part, 'contains') && part.contains(el); });
+    function feedOf(k) {
+      const part = o.partOf(k), box = has(part, 'querySelector') ? part.querySelector('.plain') : null, next = box ? box.nextElementSibling : null;
+      const bar = isObj(next) && isObj(next.classList) && next.classList.contains('jump-bar') ? next : null;
+      return { box, bar, button: has(bar, 'querySelector') ? bar.querySelector('.jump') : null };
+    }
+    function lift(k, box, bar) {
+      const under = rectOf(o.underOf(k)), feed = rectOf(box);
+      const px = under && feed && under.height > 0 ? Math.max(0, Math.round(feed.bottom - under.top)) : 0;
+      if (isObj(bar.style) && has(bar.style, 'setProperty')) bar.style.setProperty('--jump-lift', `${px}px`);
+    }
+    function show(k) {
+      const { box, bar, button } = feedOf(k);
+      if (!button) return;
+      lift(k, box, bar);
+      const away = awayOf(box), w = was(k);
+      if (!away && (w.dot || w.glide)) set(k, { dot: false, glide: false });
+      showJump(button, { on: away, dot: away && w.dot });
+    }
+    return {
+      linesOf,
+      gliding: k => was(k).glide === true,
+      drawn(k, seen) {
+        const { box } = feedOf(k);
+        if (!box) return;
+        const key = str(o.keyOf(k)), w = was(k), fresh = key === w.key && seen !== null && linesOf(box) !== seen;
+        set(k, { key, dot: key === w.key && (w.dot || fresh) });
+        show(k);
+      },
+      show,
+      place() {
+        if (frame || !has(win, 'requestAnimationFrame')) return;
+        frame = win.requestAnimationFrame(() => { frame = 0; o.parts.forEach(show); });
+      },
+      scrolled(el) { const k = partHolding(el); if (k) show(k); },
+      tap(el) {
+        const bar = has(el, 'closest') ? el.closest('.jump-bar') : null, box = bar ? bar.previousElementSibling : null;
+        if (!isObj(box) || !isObj(box.classList) || !box.classList.contains('plain')) return false;
+        const k = partHolding(box);
+        if (k) set(k, { dot: false, glide: o.reduced !== true });
+        toEnd(box, o.reduced === true);
+        return true;
+      },
+    };
+  }
+
+  return Object.freeze({ jumpHtml, showJump, style, awayOf, linesAway, termAway, glidePlan, toEnd, createTermJump, mountTermJump, createFeedJumps, linesOf, STYLE, WORDS, LINE_PX, TERM_LINES,
     GLIDE_FRAMES });
 }));

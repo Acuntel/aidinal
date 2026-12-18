@@ -504,6 +504,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/tb-jump.test.js` | Jump to the newest line: when it shows, its dot, its glide or its jump at once, in a feed and a terminal. |
 | `test/tb-lines.test.js` | A phone message with new lines going through whole inside one paste, and ESC and every other control character still refused. |
 | `test/tb-phone-boxes.test.js` | The phone's growing boxes with their microphone and send marks, the terminal box's new lines, and a multi-line message shown whole. |
+| `test/tb-you-lines.test.js` | A message with new lines shown in the phone's Plain feed with its breaks, end to end, and still never a key or more than its length. |
 | `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
 | `test/term-mask.test.js` | Keys and passwords masked in a terminal's output, even split between two pieces. |
 | `test/term-mask-artifacts.test.js` | A whole claude.ai artifact link stays readable in the phone's terminal while every other secret-looking run is still masked. |

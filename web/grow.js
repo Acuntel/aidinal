@@ -22,6 +22,7 @@
   const TOUCH = '(hover: none) and (pointer: coarse)';   // a phone or a tablet with no mouse
   const COMPOSING = 229;                                 // the keyCode of a key an input method is still composing with
   const ELEMENT = 1;
+  const ROUNDING = 2;                                    // px a whole-pixel scrollHeight may read over one line's height
 
   const isObj = v => v !== null && typeof v === 'object';
   const num = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
@@ -99,7 +100,9 @@
     if (has(el, 'getClientRects') && el.getClientRects().length === 0) return false;
     const m = metricsOf(win, el);
     el.style.height = 'auto';
-    const size = heightFor({ content: num(el.scrollHeight) + m.border, least: m.least, most: mostFor(win) });
+    // scrollHeight is a whole pixel: words less than ROUNDING over one line are one line, so an empty box never grows a pixel
+    const content = num(el.scrollHeight) + m.border, oneLine = m.least > 0 && content - m.least < ROUNDING;
+    const size = heightFor({ content: oneLine ? m.least : content, least: m.least, most: mostFor(win) });
     el.style.height = `${size.height}px`;
     el.style.overflowY = size.scrolls ? 'auto' : 'hidden';
     return true;
