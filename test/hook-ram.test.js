@@ -1,8 +1,10 @@
 'use strict';
-// lib/hook-ram.js, the memory gate (CTX decisions 7 to 10 and 13): the defaults from this computer's size, which steps
-// wait, the shared reservations, waiters and override under <data>/memory, the refusal after the longest wait, the
-// gate inside hook.js precheck (eight processes against a made-up 6 GB free), and the bench against the precheck the
-// gate was built on. Free memory is made up: deps in this process, AIDINAL_FAKE_MEMORY with AIDINAL_SMOKE=1 in hook.js.
+// lib/hook-ram.js, the memory gate (CTX decisions 7 to 10 and 13, WS decision 13): the defaults from this computer's
+// size, which steps wait, the two lines (a build against the keep line, or alone against half of it when no other build
+// is fresh or waiting ahead; an agent or an orb against half), the shared reservations, waiters and override under
+// <data>/memory, the refusal after the longest wait, the gate inside hook.js precheck (eight agents against a made-up
+// 4 GB free, four builds against 10 GB with Sam's numbers), and the bench against the precheck the gate was built on.
+// Free memory is made up: deps in this process, AIDINAL_FAKE_MEMORY with AIDINAL_SMOKE=1 in hook.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -20,8 +22,28 @@ const h = require('./fixtures/hooks/helpers.js');
 const { ROOT, HOOK, LONG, orbSetup, run, runProcess, base, tempDir } = h;
 const MB = 1024 * 1024;
 const GATE = Object.freeze(['gate=600']);
-const SAY_TEN = 'Covort held this for 10 minutes because this computer has 4.2 GB of memory free and keeps 4 GB free, so it did not run. '
+const SAY_TEN = 'Covort held this for 10 minutes because this computer has 1.9 GB of memory free and keeps 2 GB free, so it did not run. '
   + 'Wait a few minutes before you try again, and start fewer agents and builds at once.';
+// On a 32 GB computer the default keep line is 4 GB, so a new agent or orb is held against 2 GB.
+const KEEP = 4096;
+const HALF = 2048;
+// Sam's own numbers (WS decision 14, personal-review.md section 4), verbatim: they go into his config.json, never the defaults.
+const SAM_JSON = String.raw`{
+  "keepFreeGb": 8,
+  "buildMb": 4096,
+  "agentMb": 512,
+  "orbMb": 819,
+  "maxWaitMin": 20,
+  "heavy": [
+    "^(?:\\S*[\\\\/])?(?:npm|pnpm|yarn|bun)(?:\\.cmd|\\.exe|\\.ps1)?\\s+(?:-\\S+\\s+(?:[^-\\s]\\S*\\s+)?)*(?:run(?:-script)?\\s+)?(?:test|build|dev|start|e2e|typecheck)\\b",
+    "^(?:\\S*[\\\\/])?npx(?:\\.cmd|\\.exe|\\.ps1)?\\s+(?:-\\S+\\s+)*(?:playwright|vitest|jest|tsc|electron|vite|webpack|next|turbo)\\b",
+    "^(?:\\S*[\\\\/])?node(?:\\.exe)?\\s+(?:-\\S+\\s+)*--test(?=\\s|$)",
+    "^(?:\\S*[\\\\/])?(?:playwright|vitest|jest|tsc|electron|webpack|cargo|gradlew?|mvnw?|dotnet|msbuild|pytest)(?:\\.cmd|\\.exe|\\.bat|\\.ps1)?(?=\\s|$)",
+    "^(?:\\S*[\\\\/])?docker(?:-compose)?(?:\\.exe)?\\s+(?!(?:compose\\s+)?(?:stop|kill|rm|rmi|down|ps|logs|images|system|pause|version|info)\\b)\\w",
+    "^(?:\\S*[\\\\/])?(?:python[0-9.]*|py)(?:\\.exe)?\\s+(?:-\\S+\\s+)*-m\\s+pytest\\b"
+  ]
+}`;
+const SAM = Object.freeze(JSON.parse(SAM_JSON));
 
 // ---------- made-up memory, clocks and calls ----------
 function fakeDeps({ free, total = 32768, clock = 1e6, onSleep } = {}) {
@@ -170,24 +192,35 @@ test("a workspace's listed check is a build, alone or inside a longer line; memo
 });
 
 // ---------- admission, reservations, waiters and the override ----------
-test('a start is admitted while free minus fresh reservations minus its cost stays at or above keep, and reserves its cost', () => {
+test('an agent is admitted while free minus fresh reservations minus its cost stays at or above half the keep line, and reserves its cost', () => {
   const data = dataDir();
-  const d = fakeDeps({ free: 5200 });
+  const d = fakeDeps({ free: 3100 });
   const first = ram.admit(data, { kind: 'agent', mb: 512, orb: 'pc1_orb1', now: d.now() }, d);
-  assert.deepEqual(first, { ok: true, freeMb: 5200, reservedMb: 0, keepFreeMb: 4096 });
+  assert.deepEqual(first, { ok: true, freeMb: 3100, reservedMb: 0, keepFreeMb: KEEP, lineMb: HALF });
   const second = ram.admit(data, { kind: 'agent', mb: 512, orb: 'pc1_orb2', now: d.now() }, d);
-  assert.deepEqual(second, { ok: true, freeMb: 5200, reservedMb: 512, keepFreeMb: 4096 });
-  assert.equal(ram.admit(data, { kind: 'build', orb: 'pc1_orb3', now: d.now() }, d).ok, false, 'a build costs 1.5 GB');
-  assert.equal(ram.admit(data, { kind: 'agent', orb: 'pc1_orb3', now: d.now() }, d).ok, false, '5200 - 1024 - 512 < 4096');
+  assert.deepEqual(second, { ok: true, freeMb: 3100, reservedMb: 512, keepFreeMb: KEEP, lineMb: HALF });
+  assert.deepEqual(ram.admit(data, { kind: 'agent', orb: 'pc1_orb3', now: d.now() }, d), { ok: false, freeMb: 3100, reservedMb: 1024, keepFreeMb: KEEP, lineMb: HALF },
+    '3100 - 1024 - 512 < 2048');
+  assert.deepEqual(ram.admit(data, { kind: 'build', orb: 'pc1_orb3', now: d.now() }, d), { ok: false, freeMb: 3100, reservedMb: 1024, keepFreeMb: KEEP, lineMb: KEEP },
+    'a build costs 1.5 GB: short of the keep line, and alone it would leave less than half of it');
   const tickets = memFiles(data, 'tickets').map(n => atomic.readJson(path.join(data, 'memory', 'tickets', n)));
   assert.equal(tickets.length, 2);
   for (const t of tickets) assert.deepEqual(Object.keys(t).sort(), ['at', 'kind', 'mb', 'orb', 'v']);
   assert.throws(() => ram.admit(data, { kind: 'game', now: d.now() }, d), /agent, build or orb/);
 });
 
+test('an orb is held against half the keep line too, and a build with room under the keep line takes the full line', () => {
+  const data = dataDir();
+  const d = fakeDeps({ free: 2900 });
+  assert.deepEqual(ram.admit(data, { kind: 'orb', now: d.now() }, d), { ok: true, freeMb: 2900, reservedMb: 0, keepFreeMb: KEEP, lineMb: HALF }, '2900 - 819 >= 2048');
+  assert.equal(ram.admit(dataDir(), { kind: 'orb', now: d.now() }, fakeDeps({ free: 2800 })).ok, false, '2800 - 819 < 2048');
+  assert.deepEqual(ram.admit(dataDir(), { kind: 'build', now: d.now() }, fakeDeps({ free: 6000 })), { ok: true, freeMb: 6000, reservedMb: 0, keepFreeMb: KEEP, lineMb: KEEP },
+    '6000 - 1536 >= 4096: no need to go alone');
+});
+
 test('a reservation counts for 90 seconds, and is then dropped', () => {
   const data = dataDir();
-  const d = fakeDeps({ free: 4700 });
+  const d = fakeDeps({ free: 2600 });
   assert.equal(ram.admit(data, { kind: 'agent', now: d.now() }, d).ok, true);
   assert.equal(ram.admit(data, { kind: 'agent', now: d.now() + 89000 }, d).ok, false);
   const later = ram.admit(data, { kind: 'agent', now: d.now() + 90000 }, d);
@@ -197,34 +230,157 @@ test('a reservation counts for 90 seconds, and is then dropped', () => {
 
 test('waiters go oldest first; a waiter whose heartbeat is older than 10 seconds is ignored', () => {
   const data = dataDir();
-  const d = fakeDeps({ free: 4200 });
+  const d = fakeDeps({ free: 2200 });
   const t0 = d.now();
-  assert.equal(ram.admit(data, { kind: 'build', orb: 'o1', id: 'toolu_old', since: t0, now: t0 }, d).ok, false);
+  assert.equal(ram.admit(data, { kind: 'orb', orb: 'o1', id: 'toolu_old', since: t0, now: t0 }, d).ok, false);
   assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 1000 }, d).ok, false);
-  assert.deepEqual(ram.waiting(data, t0 + 1000), [{ id: 'toolu_old', kind: 'build', orb: 'o1', since: t0 }, { id: 'toolu_young', kind: 'agent', orb: 'o2', since: t0 + 1000 }]);
-  d.free = 5000;   // room for the agent, not for the older build: the agent still waits
+  assert.deepEqual(ram.waiting(data, t0 + 1000), [{ id: 'toolu_old', kind: 'orb', orb: 'o1', since: t0 }, { id: 'toolu_young', kind: 'agent', orb: 'o2', since: t0 + 1000 }]);
+  d.free = 2700;   // room for the agent, not for the older orb as well: the agent still waits
   assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 2000 }, d).ok, false);
-  d.free = 5800;   // room for the build alone: it goes, and the agent waits behind it
-  assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 3000 }, d).ok, false, 'the build is still ahead');
-  assert.equal(ram.admit(data, { kind: 'build', orb: 'o1', id: 'toolu_old', since: t0, now: t0 + 3000 }, d).ok, true);
-  assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 3000 }, d).ok, false, 'the build took the room');
-  d.free = 6200;   // room for the agent beside the build's reservation
+  d.free = 2900;   // room for the orb alone: it goes, and the agent waits behind it
+  assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 3000 }, d).ok, false, 'the orb is still ahead');
+  assert.equal(ram.admit(data, { kind: 'orb', orb: 'o1', id: 'toolu_old', since: t0, now: t0 + 3000 }, d).ok, true);
+  assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 3000 }, d).ok, false, 'the orb took the room');
+  d.free = 3400;   // room for the agent beside the orb's reservation
   assert.equal(ram.admit(data, { kind: 'agent', orb: 'o2', id: 'toolu_young', since: t0 + 1000, now: t0 + 4000 }, d).ok, true);
   // A younger step may go first only when there is room for every older waiter as well.
   const both = dataDir();
-  ram.admit(both, { kind: 'build', id: 'toolu_b', since: t0, now: t0 }, fakeDeps({ free: 4200 }));
-  assert.equal(ram.admit(both, { kind: 'agent', id: 'toolu_a', since: t0 + 1, now: t0 + 1 }, fakeDeps({ free: 6200 })).ok, true);
-  assert.equal(ram.admit(both, { kind: 'build', id: 'toolu_b', since: t0, now: t0 + 2 }, fakeDeps({ free: 6200 })).ok, true);
+  ram.admit(both, { kind: 'orb', id: 'toolu_b', since: t0, now: t0 }, fakeDeps({ free: 2200 }));
+  assert.equal(ram.admit(both, { kind: 'agent', id: 'toolu_a', since: t0 + 1, now: t0 + 1 }, fakeDeps({ free: 3400 })).ok, true);
+  assert.equal(ram.admit(both, { kind: 'orb', id: 'toolu_b', since: t0, now: t0 + 2 }, fakeDeps({ free: 3400 })).ok, true);
   assert.deepEqual(ram.waiting(data, t0 + 3000), []);
   // A waiter that stopped beating (its hook was stopped) no longer holds anyone back, and goes after a minute.
-  const d2 = fakeDeps({ free: 4200, clock: t0 + 200000 });
+  const d2 = fakeDeps({ free: 2200, clock: t0 + 200000 });
   const data2 = dataDir();
-  ram.admit(data2, { kind: 'build', id: 'toolu_gone', since: d2.now(), now: d2.now() }, d2);
-  d2.free = 4700;
+  ram.admit(data2, { kind: 'orb', id: 'toolu_gone', since: d2.now(), now: d2.now() }, d2);
+  d2.free = 2600;
   assert.equal(ram.admit(data2, { kind: 'agent', id: 'toolu_new', since: d2.now() + 11000, now: d2.now() + 11000 }, d2).ok, true);
   assert.deepEqual(ram.waiting(data2, d2.now() + 11000), []);
   ram.admit(data2, { kind: 'agent', now: d2.now() + 61000 }, d2);
   assert.deepEqual(memFiles(data2, 'waiting'), []);
+});
+
+// ---------- Sam's rule: the lone-step floor and the half line (WS decision 13) ----------
+// The same object fakeDeps made, so a test that sets d.free changes what the made-up os reads.
+const samDeps = (free, clock) => Object.assign(fakeDeps({ free, clock }), { settings: ram.settingsOf({ memory: SAM }, 32768) });
+const GBS = gb => Math.round(gb * 1024);
+
+test('with 8 GB kept and 4 GB builds, a lone build goes alone at 10 GB or 9 GB free, and a second at the same time waits', () => {
+  for (const freeGb of [10, 9]) {
+    const data = dataDir();
+    const d = samDeps(GBS(freeGb));
+    const first = ram.admit(data, { kind: 'build', orb: 'o1', now: d.now() }, d);
+    assert.deepEqual(first, { ok: true, freeMb: GBS(freeGb), reservedMb: 0, keepFreeMb: 8192, lineMb: 4096, alone: true }, `${freeGb} GB`);
+    const second = ram.admit(data, { kind: 'build', orb: 'o2', now: d.now() }, d);
+    assert.deepEqual(second, { ok: false, freeMb: GBS(freeGb), reservedMb: 4096, keepFreeMb: 8192, lineMb: 8192 }, `${freeGb} GB: the first build is still fresh`);
+  }
+});
+
+test('a second build waits for 90 seconds after the first, and then goes alone when half the keep line stays free', () => {
+  const data = dataDir();
+  const d = samDeps(GBS(10));
+  const t0 = d.now();
+  assert.equal(ram.admit(data, { kind: 'build', now: t0 }, d).alone, true);
+  assert.equal(ram.admit(data, { kind: 'build', now: t0 + 89999 }, d).ok, false, 'a build reservation younger than 90 s means something heavy runs');
+  const later = ram.admit(data, { kind: 'build', now: t0 + 90000 }, d);
+  assert.deepEqual([later.ok, later.alone, later.reservedMb], [true, true, 0]);
+});
+
+test('7.5 GB free holds a build, and the keep line lets builds go side by side once there is room for each', () => {
+  assert.deepEqual(ram.admit(dataDir(), { kind: 'build', now: 1e6 }, samDeps(GBS(7.5))), { ok: false, freeMb: 7680, reservedMb: 0, keepFreeMb: 8192, lineMb: 8192 },
+    '7680 - 4096 < 4096');
+  const roomy = dataDir();
+  const d = samDeps(GBS(16));
+  assert.deepEqual(ram.admit(roomy, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 16384, reservedMb: 0, keepFreeMb: 8192, lineMb: 8192 });
+  assert.deepEqual(ram.admit(roomy, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 16384, reservedMb: 4096, keepFreeMb: 8192, lineMb: 8192 },
+    '16384 - 4096 - 4096 >= 8192: a second build beside a fresh one on the keep line');
+  assert.equal(ram.admit(roomy, { kind: 'build', now: d.now() }, d).ok, false, 'a third is short of the keep line and may not go alone beside the other two');
+  const twelve = dataDir();
+  const d12 = samDeps(GBS(12));
+  assert.deepEqual(ram.admit(twelve, { kind: 'build', now: d12.now() }, d12).lineMb, 8192, 'at 12 GB free a build fits the keep line');
+  assert.equal(ram.admit(twelve, { kind: 'build', now: d12.now() }, d12).ok, false, 'above 12 GB a build waits only while another started in the last 90 s');
+});
+
+test('with 8 GB kept an agent goes at 5 GB and 4.6 GB free, and waits at 4.4 GB and 3.5 GB', () => {
+  for (const [freeGb, ok] of [[5, true], [4.6, true], [4.4, false], [3.5, false]]) {
+    const got = ram.admit(dataDir(), { kind: 'agent', now: 1e6 }, samDeps(GBS(freeGb)));
+    assert.deepEqual([got.ok, got.lineMb, got.alone], [ok, 4096, undefined], `${freeGb} GB`);
+  }
+  assert.equal(ram.admit(dataDir(), { kind: 'orb', now: 1e6 }, samDeps(GBS(4.9))).ok, true, 'an orb: 5018 - 819 >= 4096');
+  assert.equal(ram.admit(dataDir(), { kind: 'orb', now: 1e6 }, samDeps(GBS(4.7))).ok, false, 'an orb: 4813 - 819 < 4096');
+});
+
+test('an agent behind a waiting build goes when it fits its own line, and a waiting build holds no orb back', () => {
+  const data = dataDir();
+  const d = samDeps(GBS(6));
+  const t0 = d.now();
+  assert.equal(ram.admit(data, { kind: 'build', id: 'toolu_build', since: t0, now: t0 }, d).ok, false, '6144 - 4096 < 4096');
+  assert.deepEqual(ram.waiting(data, t0).map(w => w.kind), ['build']);
+  const agent = ram.admit(data, { kind: 'agent', id: 'toolu_agent', since: t0 + 1, now: t0 + 1 }, d);
+  assert.deepEqual([agent.ok, agent.lineMb], [true, 4096], '6144 - 512 >= 4096: the build waiting ahead is not counted');
+  assert.equal(ram.admit(data, { kind: 'orb', id: 'orb-x', since: t0 + 2, now: t0 + 2 }, d).ok, true, '6144 - 512 - 819 >= 4096');
+  assert.equal(ram.admit(data, { kind: 'agent', id: 'toolu_agent2', since: t0 + 3, now: t0 + 3 }, d).ok, true, '6144 - 1331 - 512 >= 4096');
+  assert.equal(ram.admit(data, { kind: 'agent', id: 'toolu_agent3', since: t0 + 4, now: t0 + 4 }, d).ok, false, '6144 - 1843 - 512 < 4096');
+  assert.equal(ram.admit(data, { kind: 'build', id: 'toolu_build', since: t0, now: t0 + 5 }, d).ok, false, 'the build still waits: 6144 - 1843 - 4096 < 4096');
+});
+
+test('a build counts the agents and orbs waiting ahead of it, and waits behind an older waiting build', () => {
+  const data = dataDir();
+  const d = samDeps(GBS(4.4));
+  const t0 = d.now();
+  assert.equal(ram.admit(data, { kind: 'agent', id: 'toolu_agent', since: t0, now: t0 }, d).ok, false);
+  d.free = 8600;
+  const short = ram.admit(data, { kind: 'build', id: 'toolu_build', since: t0 + 1, now: t0 + 1 }, d);
+  assert.deepEqual([short.ok, short.lineMb], [false, 8192], '8600 - 512 - 4096 < 4096, though 8600 - 4096 alone would fit');
+  d.free = 8800;
+  const alone = ram.admit(data, { kind: 'build', id: 'toolu_build', since: t0 + 1, now: t0 + 2 }, d);
+  assert.deepEqual([alone.ok, alone.alone, alone.lineMb], [true, true, 4096], '8800 - 512 - 4096 >= 4096');
+  // Two builds waiting: the younger one never goes alone ahead of the older one.
+  const two = dataDir();
+  const d2 = samDeps(GBS(7.5));
+  assert.equal(ram.admit(two, { kind: 'build', id: 'toolu_old', since: t0, now: t0 }, d2).ok, false);
+  d2.free = GBS(9);
+  assert.equal(ram.admit(two, { kind: 'build', id: 'toolu_young', since: t0 + 5, now: t0 + 5 }, d2).ok, false, 'an older build waits ahead');
+  assert.equal(ram.admit(two, { kind: 'build', id: 'toolu_old', since: t0, now: t0 + 6 }, d2).alone, true);
+  assert.equal(ram.admit(two, { kind: 'build', id: 'toolu_young', since: t0 + 5, now: t0 + 7 }, d2).ok, false, 'and now the old one is fresh');
+});
+
+test('the floor never lets free memory drop under half the keep line, whatever starts are asked for', () => {
+  const kinds = ['build', 'agent', 'orb', 'build', 'agent', 'agent', 'orb', 'build', 'agent', 'orb', 'build', 'agent'];
+  const settings = ram.settingsOf({ memory: SAM }, 32768);
+  const cost = { agent: 512, build: 4096, orb: 819 };
+  for (let free = 0; free <= GBS(20); free += 384) {
+    const data = dataDir();
+    const d = { ...fakeDeps({ free }), settings };
+    const admitted = kinds.filter((kind, i) => ram.admit(data, { kind, now: d.now() + i }, d).ok);
+    const left = free - admitted.reduce((n, k) => n + cost[k], 0);
+    assert.ok(left >= 4096 || admitted.length === 0, `${free} MB free: ${admitted.join(', ')} leaves ${left} MB`);
+    const alone = admitted.filter(k => k === 'build').length;
+    if (free < 8192 + 4096) assert.ok(alone <= 1, `${free} MB free: ${alone} builds went at once below 12 GB`);
+  }
+});
+
+test('with the override every start runs, and the answer still names the line it was held against', () => {
+  const data = dataDir();
+  const d = samDeps(GBS(2));
+  ram.setOverride(data, d.now() + 1000);
+  assert.deepEqual(ram.admit(data, { kind: 'agent', now: d.now() }, d), { ok: true, freeMb: 2048, reservedMb: 0, keepFreeMb: 8192, lineMb: 4096, override: true });
+  assert.deepEqual(ram.admit(data, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 2048, reservedMb: 512, keepFreeMb: 8192, lineMb: 8192, override: true });
+});
+
+test("Sam's JSON through settingsOf, classify and config.json: 8 GB kept, 4 GB builds, 20 minutes, and ci, install, lint and eslint light", () => {
+  const s = ram.settingsOf({ memory: SAM }, 32441);
+  assert.deepEqual([s.hold, s.keepFreeMb, s.buildMb, s.agentMb, s.orbMb, s.maxWaitMs, s.heavy.length], [true, 8192, 4096, 512, 819, 1200000, 6]);
+  const light = ['npm ci', 'npm install', 'npm run lint', 'npx eslint .', 'npm run land'];
+  const build = ['npm run build', 'npm test', 'npx playwright test', 'npx tsc --noEmit'];
+  assert.deepEqual(light.map(c => ram.classify(shell(c), {}, s)), light.map(() => 'light'));
+  assert.deepEqual(build.map(c => ram.classify(shell(c), {}, s)), build.map(() => 'build'));
+  const checked = configLib.validate({ ...configLib.validate({}).config, memory: { ...configLib.DEFAULTS.memory, ...SAM } });
+  assert.deepEqual(checked.problems, []);
+  assert.deepEqual(checked.config.memory, { ...configLib.DEFAULTS.memory, ...SAM }, 'config.json keeps every number and pattern');
+  assert.deepEqual(ram.gateArgs(checked.config)[0], 'gate=1200');
+  assert.deepEqual(ram.gateOptions(ram.gateArgs(checked.config)).heavy.map(String), s.heavy.map(String));
+  assert.deepEqual(ram.settingsOf({}, 32441).keepFreeMb, 4096, 'the defaults do not change: an eighth of the memory');
 });
 
 test('waiting lists only whole, live waiter files, oldest first', () => {
@@ -246,9 +402,9 @@ test('a waiter whose heartbeat is in the future holds nobody back, is not listed
   const data = dataDir();
   const dir = path.join(data, 'memory', 'waiting');
   fs.mkdirSync(dir, { recursive: true });
-  const d = fakeDeps({ free: 4800 });
+  const d = fakeDeps({ free: 2800 });
   const now = d.now();
-  atomic.writeJsonAtomic(path.join(dir, 'planted.json'), { v: 1, kind: 'build', orb: 'o9', since: 0, beat: now + 3600 * 1000 });
+  atomic.writeJsonAtomic(path.join(dir, 'planted.json'), { v: 1, kind: 'orb', orb: 'o9', since: 0, beat: now + 3600 * 1000 });
   atomic.writeJsonAtomic(path.join(dir, 'soon.json'), { v: 1, kind: 'agent', orb: 'o8', since: now - 1000, beat: now + 2000 });
   assert.deepEqual(ram.waiting(data, now).map(w => w.id), ['soon'], 'a beat a little ahead (another clock) still counts; an hour ahead does not');
   assert.equal(ram.admit(data, { kind: 'agent', id: 'toolu_next', since: now, now }, d).ok, false, 'the live waiter ahead still goes first');
@@ -263,14 +419,15 @@ test('the override lets every start run until it ends; with hold off nothing wai
   assert.equal(ram.overrideUntil(data), 0);
   assert.equal(ram.setOverride(data, d.now() + 300000), d.now() + 300000);
   assert.equal(ram.overrideUntil(data), d.now() + 300000);
-  assert.deepEqual(ram.admit(data, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 1000, reservedMb: 0, keepFreeMb: 4096, override: true });
+  assert.deepEqual(ram.admit(data, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 1000, reservedMb: 0, keepFreeMb: KEEP, lineMb: KEEP, override: true });
   assert.equal(ram.admit(data, { kind: 'agent', now: d.now() + 300000 }, d).ok, false, 'the override ended');
   assert.throws(() => ram.setOverride(data, 'soon'), /time/);
   fs.writeFileSync(path.join(data, 'memory', 'override.json'), '{"v":1,"until":"x"}');
   assert.equal(ram.overrideUntil(data), 0);
   const off = dataDir();
   writeConfig(off, { hold: false });
-  assert.deepEqual(ram.admit(off, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 1000, reservedMb: 0, keepFreeMb: 4096 });
+  assert.deepEqual(ram.admit(off, { kind: 'build', now: d.now() }, d), { ok: true, freeMb: 1000, reservedMb: 0, keepFreeMb: KEEP, lineMb: KEEP });
+  assert.deepEqual(ram.admit(off, { kind: 'orb', now: d.now() }, d), { ok: true, freeMb: 1000, reservedMb: 0, keepFreeMb: KEEP, lineMb: HALF });
   assert.deepEqual(memFiles(off, 'tickets'), []);
 });
 
@@ -306,13 +463,13 @@ test('a look that fails while a step waits is tried again next second; three in 
     if (dir.endsWith('tickets') && failing.has(look)) { const e = new Error('busy'); e.code = 'EBUSY'; throw e; }
     return fs.readdirSync(dir, ...rest);
   } };
-  const d = Object.assign(fakeDeps({ free: 4300, onSleep: f => { if (f.sleeps === 4) f.free = 6000; } }), { fsx: flaky });
+  const d = Object.assign(fakeDeps({ free: 2300, onSleep: f => { if (f.sleeps === 4) f.free = 6000; } }), { fsx: flaky });
   assert.deepEqual(await ram.gate(agentCall('toolu_e1'), envOf(data), GATE, d), { run: true });
   assert.equal(d.sleeps, 4, 'it kept its place through two failed looks');
   assert.equal(memFiles(data, 'tickets').length, 1);
   failing = new Set([2, 3, 4]);
   look = 0;
-  const d2 = Object.assign(fakeDeps({ free: 4300 }), { fsx: flaky });
+  const d2 = Object.assign(fakeDeps({ free: 2300 }), { fsx: flaky });
   const r = await ram.gate(agentCall('toolu_e2'), envOf(data), GATE, d2);
   assert.deepEqual([r.run, r.problem], [true, 'Covort could not check free memory (EBUSY), so this step ran without waiting.']);
   assert.deepEqual(memFiles(data, 'waiting'), []);
@@ -361,24 +518,25 @@ test('a light command reads no file and no memory, and a gate without its argume
 test('after the longest wait the step is refused with the sentence, and the waiter file is gone', async () => {
   const data = dataDir();
   const seen = [];
-  const d = fakeDeps({ free: 4300, onSleep: f => seen.push(ram.waiting(data, f.clock).length) });
+  const d = fakeDeps({ free: 1950, onSleep: f => seen.push(ram.waiting(data, f.clock).length) });
   const r = await ram.gate(agentCall('toolu_r1'), envOf(data), GATE, d);
-  assert.deepEqual(r, { run: false, say: SAY_TEN });
+  assert.deepEqual(r, { run: false, say: SAY_TEN }, 'an agent is told the line it was held against: half the keep line');
   assert.equal(d.sleeps, 600, 'one look a second for ten minutes');
   assert.ok(seen.every(n => n === 1), 'it waited in the queue the whole time');
   assert.deepEqual(memFiles(data, 'waiting'), []);
   assert.deepEqual(memFiles(data, 'tickets'), []);
   writeConfig(data, { maxWaitMin: 1 });
   const one = await ram.gate(shell('npm run build', 'toolu_r2'), envOf(data), GATE, fakeDeps({ free: 3000 }));
-  assert.match(one.say, /^Covort held this for 1 minute because this computer has 2\.9 GB of memory free and keeps 4 GB free, so it did not run\./);
-  const capped = fakeDeps({ free: 3000 });
+  assert.match(one.say, /^Covort held this for 1 minute because this computer has 2\.9 GB of memory free and keeps 4 GB free, so it did not run\./,
+    'a build is told the keep line');
+  const capped = fakeDeps({ free: 2000 });
   await ram.gate(agentCall('toolu_r3'), envOf(data), ['gate=5'], capped);
   assert.equal(capped.sleeps, 5, 'the hook\'s own limit ends the wait first');
 });
 
 test('a held step goes on by itself once memory frees up, and leaves its reservation', async () => {
   const data = dataDir();
-  const d = fakeDeps({ free: 4300, onSleep: f => { if (f.sleeps === 3) f.free = 6000; } });
+  const d = fakeDeps({ free: 3000, onSleep: f => { if (f.sleeps === 3) f.free = 6000; } });
   assert.deepEqual(await ram.gate(shell('npx playwright test', 'toolu_w1'), envOf(data), GATE, d), { run: true });
   assert.equal(d.sleeps, 3);
   const [ticket] = memFiles(data, 'tickets');
@@ -423,13 +581,16 @@ test('the gate arguments come from config.json and read back the same', () => {
   assert.equal(ram.gateOptions(['gate=1801']).waitS, 0);
 });
 
-test('the sentences: this computer, gigabytes with one decimal at most', () => {
+test('the sentences: this computer with both lines, gigabytes with one decimal at most', () => {
   assert.equal(ram.says.gb(4096), '4');
   assert.equal(ram.says.gb(4300), '4.2');
   assert.equal(ram.says.gb(32441), '31.7');
-  assert.equal(ram.says.thisComputer(32768, 8, 4096), 'This computer has 32 GB of memory and 8 threads. Covort keeps at least 4 GB free: while less is free, new agents, '
-    + 'builds and test runs wait. Start agents a few at a time, and do not start several builds at once.');
-  for (const s of [SAY_TEN, ram.says.thisComputer(1, 1, 1), ram.says.failed({ code: 'EPERM' })]) assert.doesNotMatch(s, /[\u2014!]/);
+  assert.equal(ram.says.thisComputer(32768, 8, 4096), 'This computer has 32 GB of memory and 8 threads. Covort keeps 4 GB free for builds and test runs '
+    + 'and 2 GB for new agents and orbs: below that they wait, and when nothing heavy runs, one build or test run may still go alone. '
+    + 'Start agents a few at a time, and do not start several builds at once.');
+  assert.match(ram.says.thisComputer(32441, 8, 8192), /^This computer has 31\.7 GB of memory and 8 threads\. Covort keeps 8 GB free for builds and test runs and 4 GB for new agents and orbs:/);
+  assert.match(ram.says.thisComputer(8192, 4, 1536), /keeps 1\.5 GB free for builds and test runs and 0\.8 GB for new agents and orbs:/, 'half of 1536 MB is 768 MB');
+  for (const s of [SAY_TEN, ram.says.thisComputer(1, 1, 1), ram.says.failed({ code: 'EPERM' })]) assert.doesNotMatch(s, /[\u2014\u2013!]/);
 });
 
 // ---------- the guard protects the shared files (decision 13) ----------
@@ -468,11 +629,11 @@ test('through hook.js precheck: a refused step exits 2 with the sentence and tak
   assert.ok(atomic.readJson(path.join(dirs.orb, 'check-starts', 'toolu_q2.json')).at >= t0, 'the snapshot is taken after the gate');
 });
 
-test('eight hook processes at once against 6 GB free admit exactly the ones that fit, oldest first', LONG, async () => {
+test('eight agents in hook processes at once against 4 GB free admit exactly the ones that fit half the keep line, oldest first', LONG, async () => {
   const dirs = orbSetup({ AIDINAL_ORB_ID: 'pc1_orb1' });
   writeConfig(dirs.data, { keepFreeGb: 4, maxWaitMin: 5 });
   const fake = path.join(dirs.root, 'fake-memory.json');
-  setFake(fake, 6144);
+  setFake(fake, 4096);
   const env = { ...dirs.env, AIDINAL_SMOKE: '1', AIDINAL_FAKE_MEMORY: fake };
   const ids = Array.from({ length: 8 }, (_, i) => `toolu_m${i}`);
   const exits = new Map();
@@ -480,18 +641,39 @@ test('eight hook processes at once against 6 GB free admit exactly the ones that
   const queued = () => ram.waiting(dirs.data, Date.now());
   assert.ok(await until(() => exits.size === 4 && queued().length === 4), `${exits.size} ran and ${queued().length} wait`);
   await sleepMs(2500);
-  assert.equal(exits.size, 4, 'no fifth one runs while 6 GB is free and 4 GB is kept');
+  assert.equal(exits.size, 4, 'no fifth one runs while 4 GB is free and agents keep 2 GB free');
   assert.equal(memFiles(dirs.data, 'tickets').length, 4);
   const order = queued().map(w => w.id);
   assert.ok(queued().every(w => w.kind === 'agent' && w.orb === 'pc1_orb1'));
-  setFake(fake, 7168);   // room for two more: the two oldest go
+  setFake(fake, 5120);   // room for two more: the two oldest go
   assert.ok(await until(() => exits.size === 6));
   await sleepMs(2500);
   assert.deepEqual([exits.size, exits.has(order[0]), exits.has(order[1]), exits.has(order[2]), exits.has(order[3])], [6, true, true, false, false]);
-  setFake(fake, 8192);
+  setFake(fake, 6144);
   await Promise.all(runs);
   for (const [id, r] of exits) assert.deepEqual(r, { code: 0, out: '', err: '' }, id);
   assert.deepEqual([memFiles(dirs.data, 'tickets').length, memFiles(dirs.data, 'waiting').length], [8, 0]);
+});
+
+test("four builds in hook processes at once with Sam's numbers at 10 GB free: exactly one goes alone, the rest wait their turn", LONG, async () => {
+  const dirs = orbSetup({ AIDINAL_ORB_ID: 'pc1_orb1' });
+  writeConfig(dirs.data, { ...SAM, maxWaitMin: 5 });
+  const fake = path.join(dirs.root, 'fake-memory.json');
+  setFake(fake, 10240);
+  const env = { ...dirs.env, AIDINAL_SMOKE: '1', AIDINAL_FAKE_MEMORY: fake };
+  const ids = Array.from({ length: 4 }, (_, i) => `toolu_b${i}`);
+  const exits = new Map();
+  const runs = ids.map(id => runProcess('precheck', base('PreToolUse', dirs, shell('npm run build', id)), env, ['gate=300']).then(r => exits.set(id, r)));
+  const queued = () => ram.waiting(dirs.data, Date.now());
+  assert.ok(await until(() => exits.size === 1 && queued().length === 3), `${exits.size} ran and ${queued().length} wait`);
+  await sleepMs(2500);
+  assert.equal(exits.size, 1, 'one build alone while 10 GB is free and 8 GB is kept: the others wait for it');
+  assert.deepEqual(memFiles(dirs.data, 'tickets').map(n => atomic.readJson(path.join(dirs.data, 'memory', 'tickets', n)).mb), [4096]);
+  assert.ok(queued().every(w => w.kind === 'build'));
+  setFake(fake, 24576);   // room for every one on the keep line: 24576 - 4 x 4096 = 8192
+  await Promise.all(runs);
+  for (const [id, r] of exits) assert.deepEqual(r, { code: 0, out: '', err: '' }, id);
+  assert.deepEqual([memFiles(dirs.data, 'tickets').length, memFiles(dirs.data, 'waiting').length], [4, 0]);
 });
 
 // ---------- the bench ----------
