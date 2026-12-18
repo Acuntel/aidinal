@@ -162,7 +162,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
 | `lib/hook-settings.js` | Claude Code's hook settings for orbs, generated at each start in exec form from where the app is. |
 | `lib/hub-chat.js` | The main orb's chat log in hub.json, the messages waiting for its Claude Code to start, its brief and its Needs you lines as its page shows them. |
-| `lib/join-guide.js` | JOIN.md, the steps a new person's Claude Code follows, rendered from checked fields only, the line the inviter sends, and the Covort repos a Join line may offer. |
+| `lib/join-guide.js` | How a person joins: Covort's own guide (docs/JOIN.md here), which is what Claude Code follows, and the JOIN.md in a workspace repo, which is for people to read and which no Claude Code follows; the one line the inviter sends, naming that guide at the inviter's full commit and the workspace repo; the Join line's words; and the Covort repos a Join line may offer. |
 | `lib/launch.js` | The program, arguments, folder and clean environment an orb or the main orb starts with. |
 | `lib/live-panel.js` | Live on screen: when an orb becomes a small panel in a corner while its agent drives the screen. |
 | `lib/mailbox.js` | The mailbox in a workspace's private repo: each computer writes only its own folder and only public keys. |
@@ -246,7 +246,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
 | `lib/ws-join.js` | The pure half of Join: the Needs you line naming who invited and which account owns the Covort repo, the refusals before any change, the config entry Join sets and puts back, the member it adds once, and its notices. |
 | `lib/ws-seed.js` | A new workspace's private Covort repo: the files it starts with, its code repos as projects, and the seed that adds only the missing ones on main, never forced. |
-| `lib/ws-team.js` | Who reaches a workspace's repos, as data: the code repos typed, the Covort repo Create aims at, invites and members kept in workspace.json, what Remove takes back, the line to send naming Covort's own join guide, and the Workspace team rows. |
+| `lib/ws-team.js` | Who reaches a workspace's repos, as data: the code repos typed, the Covort repo Create aims at, invites and members kept in workspace.json, what Remove takes back, and the Workspace team rows before and after the workspace part's own. |
 
 ### parts/
 
@@ -373,7 +373,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/hub-page.test.js` | The main orb's page: its three tabs, a box per tab, words that go in at once, Plain's whole answers and Earlier, and its look. |
 | `test/hub-screen-page.test.js` | The main orb's Needs you list and its Live bar: Approve's wake, the count on the tab, and See it and Stop. |
 | `test/hub-term-page.test.js` | The main orb's Terminal tab and its tab rules, drawn by a stand-in xterm over stand-in doors. |
-| `test/join-guide.test.js` | JOIN.md word for word, the one line to send, the Join line's words and which Covort repos it offers. |
+| `test/join-guide.test.js` | Covort's own guide and a workspace repo's JOIN.md for people word for word, the one line to send pinned to a full commit, the Join line's words and which Covort repos it offers. |
 | `test/launch.hub-fake.js` | Loads hub.js under plain Node for launch.test.js. |
 | `test/launch.spawn-check.js` | Runs one program in a real terminal for launch.test.js. |
 | `test/launch.test.js` | How an orb and the main orb start. |
@@ -536,12 +536,13 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/water.test.js` | The water drop on its own. |
 | `test/word-feed.test.js` | The word feed. |
 | `test/workspace-notes.test.js` | The workspace file and saved notes. |
+| `test/workspace-e2e.test.js` | Create, Invite and Join end to end: two computers and one temp bare repo, Sam's Create and Invite on a stand-in gh, Brady's Join from Needs you, then each reading the other's mailbox status and the workspace context. |
 | `test/workspace-context-part.test.js` | The workspace context part with the sync part on temp bare repos: the section, Add, Remove, Connect, teammate notices and secrets. |
 | `test/workspace-join-part.test.js` | The Join part with a stand-in gh and ctx.mail: lines found, Join pressed once and twice, every refusal, Dismiss, the self-check, and a paired device's Join refused. |
 | `test/workspace-team-part.test.js` | Create, Invite and Remove on a stand-in gh: Create makes, seeds and connects a temp bare repo and changes nothing pressed again, refusals before any change, only what Covort granted is taken back. |
 | `test/ws-join.test.js` | The Join line's words, the refusals, the config entry and its putting back, the member added once, the code repos' invitations and the notices. |
 | `test/ws-seed.test.js` | The seed on temp bare repos: an empty remote, one with files kept, another workspace's refused, a push behind once, and JOIN.md brought up to date. |
-| `test/ws-team.test.js` | The team data: repos parsed, the Covort repo aimed at, invites and members edits, the line to send, the team files kept out, New workspace and every row key decided. |
+| `test/ws-team.test.js` | The team data: repos parsed, the Covort repo aimed at, invites and members edits, the team files kept out, New workspace, the rows before and after Connect, and every row key decided. |
 | `test/fixtures/` | What the tests read: made-up hook inputs, settings, repos, status files and stand-ins, in a folder for each test or topic. |
 | `test-support/` | Stand-ins the tests share. |
 | `test-support/fake-ctx.js` | A stand-in for the shell's ctx, to test a part under plain Node. |
