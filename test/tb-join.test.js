@@ -17,6 +17,8 @@ const keys = require('../web/phone-keys.js');
 const newPage = require('../web/phone-new.js');
 const { phoneFeed } = require('../lib/phone-orbs.js');
 const { keep } = require('../lib/redact.js');
+const hookRun = require('../lib/hook-run.js');
+const feedLib = require('../lib/plain-feed.js');
 const { fakeWindow, fakeStream, FakeEvent, flush } = require('./fixtures/phone/voice-dom');
 const { onlineUi, madeUpState } = require('./fixtures/phone/stand-ins');
 const { modelsAnswer } = require('./fixtures/phone/rm6-page');
@@ -246,6 +248,46 @@ test('the main orb\'s whole "you" line never shows the phone what the line as on
   assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: kept }], true)[0].text, kept, 'plain words keep their breaks');
 });
 
+// ---------- the hook keeps a prompt's line breaks ----------
+
+// What the hook writes as a prompt's task (lib/hook-run.js toEvent).
+const hookTask = prompt => hookRun.toEvent('prompt', { session_id: 'made-up', prompt }, 1).task || '';
+// A made-up key, put together at run time so no file holds it whole.
+const KEY = ['s' + 'k', '-ant-api03-', 'Q7'.repeat(12)].join('');
+
+test('the hook keeps a prompt\'s line breaks: spaces in a line made one, at most one blank line, one line as before', () => {
+  assert.equal(hookTask('  Check the tax table.\n\n\n\n  Then   move\toverhead.\r\nSend it.  \n'), 'Check the tax table.\n\nThen move overhead.\nSend it.');
+  for (const one of ['Plan  the\tweek', 'x', 'word '.repeat(60), '']) assert.equal(hookTask(one), keep(one, 160), JSON.stringify(one.slice(0, 20)));
+});
+
+test('the hook judges a prompt as before, on one line: a line break never lets a key through', () => {
+  assert.equal(hookTask('Here it is:\n-----BEGIN\nPRIVATE KEY-----'), '', 'a key header split over two lines');
+  assert.equal(hookTask(`Use this.\n${'word '.repeat(50)}\n${KEY}`), '', 'a key past the cut, judged with the margin keep reads');
+  assert.equal(hookTask(`Use ${KEY.slice(0, 20)}\n${KEY.slice(20)} now`), '', 'a key cut by a line break');
+});
+
+test('the hook cuts a prompt at 160 characters as before, its line breaks counted, and reads a long paste for its breaks only as far as can show', () => {
+  const long = Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the notes.`).join('\n');
+  const task = hookTask(long);
+  assert.ok(task.length <= 160 && task.endsWith('\u2026') && task.includes('\n'), task);
+  assert.ok(keep(long, 160).startsWith(task.slice(0, -1).replace(/\n/g, ' ')), 'the same words as the one line');
+  // Words that would show only past what the hook reads for its lines: the one line, as before.
+  const spaced = `Start.${'\n'.repeat(3)}${' '.repeat(9000)}${'Then the rest of it. '.repeat(10)}`;
+  assert.equal(hookTask(spaced), keep(spaced, 160));
+  const paste = `First line.\n${'more words here '.repeat(70000)}`;
+  assert.equal(hookTask(paste).replace(/\n/g, ' '), keep(paste, 160), 'a paste of a megabyte: the same words, its first line break kept');
+  assert.ok(hookTask(paste).startsWith('First line.\nmore words'));
+});
+
+test('your own orb\'s real multi-line message reaches the phone\'s Plain with its breaks: the hook, the feed, the route', () => {
+  const words = 'Check the tax table.\n\nThen send me the total.';
+  const feed = feedLib.fold(feedLib.empty(), hookRun.toEvent('prompt', { session_id: 'made-up', prompt: words }, 5), null);
+  const items = phoneFeed(feedLib.wire(feed));
+  assert.deepEqual(items.filter(i => i.k === 'you').map(i => i.text), [words]);
+  assert.deepEqual(feedLib.phoneItems(feedLib.wire(feed)).filter(i => i.k === 'you').map(i => i.text), [words], 'and the phone\'s state');
+  assert.match(sheet.plainHtml({ key: 'pc1_estimates', items, mine: true }), />Check the tax table\.\n\nThen send me the total\.<\/p>/);
+});
+
 // The main orb's session on the fake terminal in a temp folder: a message from the phone is typed, and the hook's
 // prompt line for it (task) is written as lib/hook-run.js writes it; gives the feed's items once it has read them.
 function mainHeard(words, task) {
@@ -277,8 +319,7 @@ function mainHeard(words, task) {
 
 test('a real multi-line message from the phone shows in the phone\'s Plain with its breaks: typed, heard, folded, sent and drawn', () => {
   const words = 'Check the tax table.\nThen send me the total.';
-  // The hook keeps a prompt on one line, 160 characters at most (lib/hook-run.js); the session adds its whole words.
-  const items = mainHeard(words, keep(words, 160));
+  const items = mainHeard(words, hookTask(words));
   assert.deepEqual(items.filter(i => i.k === 'you').map(i => [i.who, i.text]), [['phone', words]], 'the feed keeps the message whole');
   const shown = phoneFeed(items, true);
   assert.deepEqual(shown.filter(i => i.k === 'you').map(i => i.text), [words], 'what the phone is sent');
@@ -287,10 +328,17 @@ test('a real multi-line message from the phone shows in the phone\'s Plain with 
   assert.match(fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8'), /\.plain \.fd-you \{[^}]*white-space:pre-wrap/, 'and the phone shows its breaks');
 });
 
+test('a message longer than the hook keeps still reaches the main orb\'s feed whole, with its breaks, from the session', () => {
+  const words = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of the room notes for the kitchen.`).join('\n');
+  const task = hookTask(words);
+  assert.ok(task.length <= 160 && task.endsWith('\u2026') && task.includes('\n'), 'the hook keeps its start, cut, with its breaks');
+  assert.deepEqual(mainHeard(words, task).filter(i => i.k === 'you').map(i => i.text), [words]);
+});
+
 test('the main orb\'s whole words never carry what one line would hide: the feed keeps the hook\'s words then', () => {
   const start = 'Here is the note for the tax table and the rooms.';
   const words = `${start}\n-----BEGIN\nPRIVATE KEY-----`;
-  assert.equal(keep(words, 160), '', 'the real hook keeps none of it');
+  assert.equal(hookTask(words), '', 'the real hook keeps none of it');
   assert.deepEqual(mainHeard(words, start).filter(i => i.k === 'you').map(i => [i.who, i.text]), [['phone', start]], 'a line that kept its start keeps only that');
 });
 
