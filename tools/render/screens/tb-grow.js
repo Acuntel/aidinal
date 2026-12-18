@@ -1,7 +1,7 @@
 'use strict';
 // TB decisions 1 to 3 rendered hidden (see tools/render/harness.js): message boxes that grow with their words, and
 // Jump to the newest line, on the phone (390 by 844) and on the computer's main orb (580 by 580).
-//   tb-phone-home-box.png   the home's main orb box with four lines: one line taller each, the send button at its bottom right
+//   tb-phone-home-box.png   the home's main orb box with four lines: one line taller each, the mic and send at its bottom right
 //   tb-phone-feed-jump.png  the home's Plain scrolled up after new lines came: the round button with its dot, above the box
 //   tb-phone-sheet-box.png  an orb's sheet with three lines in its box
 //   tb-phone-term-box.png   the same orb's Terminal: its box grown to three lines under the key bar
@@ -22,6 +22,7 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
 const HUB = Object.freeze({ side: 580 });
 const SETTLE_MS = 700;
+const GLIDE_MS = 3000;               // the most a terminal's glide to its newest line may take here
 const FEED_LOOK_MS = 9000;           // the phone looks at an open feed every 3 s; room for a busy machine
 const MINUTE = 60 * 1000;
 const NOW = Date.now();
@@ -78,9 +79,11 @@ function phoneRoutes(kit, feeds) {
 // Runs in the page: a box's height and lines, its send button's place, and a jump button's place and look.
 const boxScript = sel => `(() => {
   const box = document.querySelector(${JSON.stringify(sel)}), send = box.form ? box.form.querySelector('[data-send]') : null, r = box.getBoundingClientRect();
+  const m = box.form ? box.form.querySelector('.voice-mic') : null;
   const s = send ? send.getBoundingClientRect() : null, cs = getComputedStyle(box);
   return { height: Math.round(r.height), lines: box.value.split('\\n').length, lineHeight: parseFloat(cs.lineHeight), scrolls: box.scrollHeight > box.clientHeight + 1,
-    sendBottomGap: s ? Math.round(r.bottom - s.bottom) : null, sendRight: s ? s.left >= r.right - 2 : null, voice: box.hasAttribute('data-voice'), sendMark: Boolean(send) };
+    sendBottomGap: s ? Math.round(r.bottom - s.bottom) : null, sendRight: s ? s.left >= r.right - 2 : null, voice: box.hasAttribute('data-voice'), sendMark: Boolean(send),
+    mic: Boolean(m && m.offsetParent !== null && send && m.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING && Math.abs(m.getBoundingClientRect().bottom - r.bottom) <= 2) };
 })()`;
 const jumpScript = (scope, under) => `(() => {
   const root = document.querySelector(${JSON.stringify(scope)}), b = root && root.querySelector('.jump'), view = b && (b.closest('.plain, .term-box, #pTerm, #plain') || root);
@@ -100,7 +103,7 @@ function checkBox(kit, file, seen, lines, mic = true) {
   const want = Math.round(seen.lineHeight * lines);
   if (seen.lines !== lines || seen.height < want || seen.scrolls) kit.fail(`${file}: the box with ${lines} lines is ${JSON.stringify(seen)}; it should show every line.`);
   if (seen.sendMark && (Math.abs(seen.sendBottomGap) > 2 || !seen.sendRight)) kit.fail(`${file}: the send button is not at the box's bottom right: ${JSON.stringify(seen)}.`);
-  if (mic && !seen.voice) kit.fail(`${file}: the box has no data-voice for the microphone.`);
+  if (mic && (!seen.voice || !seen.mic)) kit.fail(`${file}: the microphone (web/phone-voice.js) is not before send at the box's bottom: ${JSON.stringify(seen)}.`);
 }
 function checkJump(kit, file, seen, dot) {
   if (!seen || !seen.on || !seen.seen || seen.label !== 'Jump to the newest line') kit.fail(`${file}: Jump to the newest line does not show: ${JSON.stringify(seen)}.`);
@@ -222,6 +225,8 @@ async function hub(kit) {
   await page.shot('tb-hub-term-jump.png');
   await page.js("document.querySelector('#pTerm .jump').click(); true");
   await page.until("!document.querySelector('#pTerm .jump').classList.contains('is-on')");
+  // The button hides once the glide is within a row of the end; its last frames still come, slower on a busy machine.
+  await page.until('termView.term.buffer.active.viewportY === termView.term.buffer.active.baseY', GLIDE_MS).catch(() => false);
   const back = await page.js('[termView.term.buffer.active.viewportY, termView.term.buffer.active.baseY]');
   if (back[0] !== back[1]) kit.fail(`tb-hub-term-jump.png: after the tap the terminal shows row ${back[0]}, not its newest line ${back[1]}.`);
   noErrors(kit, 'hub', page);

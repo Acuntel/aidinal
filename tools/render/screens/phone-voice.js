@@ -3,14 +3,16 @@
 //   phone-voice-mic.png        the home's box for the main orb with the mic beside send
 //   phone-voice-recording.png  recording: Cancel, the red dot, the live level and the timer in the box, Stop in send's place
 //   phone-voice-writing.png    Stop pressed: "Writing it down." in the box while the computer writes it down
-//   phone-voice-words.png      the words put in at the cursor, after what was typed, not sent
+//   phone-voice-words.png      the words put in at the cursor, after what was typed, not sent, the box grown to show them
 //   phone-voice-denied.png     the microphone refused: the sentence under the box that says how to allow it
 //   phone-voice-sheet.png      an orb's sheet: its box with the mic beside send
+//   phone-voice-new.png        New orb: the first message's box with three lines and the mic at the end of its row
 // No microphone is opened and nothing is heard: getUserMedia is replaced, before the page's own scripts run, with a
 // made-up voice (noise whose loudness rises and falls like syllables) from the page's own Web Audio, and the window is
-// muted. The boxes get data-voice and data-send here, as TBG gives them. The route answers as the screen says: held
-// open, or the words. Each part posted is read back and its WAV header checked, the sound must have been taken by the
-// page's AudioWorklet, and the first part must hold as many seconds as were recorded, so none was dropped.
+// muted. The boxes carry data-voice and data-send from the page's own markup (web/phone.js, web/phone-sheet.js,
+// web/phone-new.js); nothing here adds them. The route answers as the screen says: held open, or the words. Each part
+// posted is read back and its WAV header checked, the sound must have been taken by the page's AudioWorklet, and the
+// first part must hold as many seconds as were recorded, so none was dropped.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -21,9 +23,17 @@ const WIDTH = 390;
 const HEIGHT = 844;
 const SETTLE_MS = 500;
 const RECORD_MS = 4600;
+const ONE_LINE = 48;                 // the box's height with one line in it
 const TYPED = 'Check the tax table,';
 const HEARD = 'then send me the total for the Lincoln Park job.';
 const PERMISSION = 'Covort needs the microphone. Allow it in Settings for this app, then try again.';
+const FIRST = 'Wire the room quantities to the scan.\nThen check the tax table.\nSend me the total.';
+const MODELS = Object.freeze({
+  v: 1, space: { id: 'restomo', name: 'Restomo' }, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'restomo', name: 'Restomo' }], memory: { used: 18, total: 32 },
+  items: [{ id: 'fable', name: 'Fable', short: 'Fable', color: '#e2620e', kind: 'claude', goodAt: 'Planning a large change and careful work across many files.',
+    cost: 'Uses the Claude plan\'s weekly limit.', size: 0, connected: true, why: '', download: false, pulling: false }],
+  accounts: [{ id: 'sam-max', label: 'Sam Max', tag: 'Yours', group: 'yours', ready: true, say: '' }],
+});
 const MAIN_FEED = Object.freeze({
   v: 1, orb: 'main',
   earlier: [{ who: 'you', text: 'Start a Sonnet orb for the owner report.' }, { who: 'main', text: 'Started Sonnet. It is writing the owner report now.' }],
@@ -67,17 +77,6 @@ function fakeMicrophone() {
   } });
 }
 
-// Runs in the page before its own scripts: each message box gets data-voice and its send button data-send, as TBG's
-// markup gives them, whenever the page draws them.
-function tagBoxes() {
-  const tag = () => document.querySelectorAll('#say-text, #tell-text, .term-line input').forEach(box => {
-    if (!box.hasAttribute('data-voice')) box.setAttribute('data-voice', '');
-    const send = box.form && box.form.querySelector('.send');
-    if (send && !send.hasAttribute('data-send')) send.setAttribute('data-send', '');
-  });
-  new MutationObserver(tag).observe(document, { childList: true, subtree: true });
-}
-
 const script = fn => '(' + fn.toString() + ')();';
 
 function routes(kit, how) {
@@ -90,6 +89,7 @@ function routes(kit, how) {
   kit.route('GET /api/phone/orb/o1/model', () => ({ current: 'fable', items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' }] }));
   kit.route('GET /api/phone/orb/o1/account', () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],
     usage: { account: { id: 'sam-main' }, week: { used: 0.41 } } }));
+  kit.route('GET /api/phone/models', () => MODELS);
   // Each part is read whole and its header noted; then it is held open, or answered with the words.
   kit.route('POST /api/phone/voice', (url, req) => {
     const chunks = [];
@@ -118,7 +118,8 @@ const look = sel => `(() => {
     time: (q('.voice-time') || {}).textContent || '', writing: seen(q('.voice-writing')) ? q('.voice-writing').textContent : '',
     barTop: bars.length ? Math.max(...bars) : 0, bars: bars.length, note: note && seen(note) ? note.querySelector('.voice-note-text').textContent : '',
     retry: Boolean(note && seen(note.querySelector('.voice-retry'))), noteRole: note ? note.getAttribute('role') : '',
-    sendHeld: send ? send.classList.contains('voice-hold') : false, pillHeight: pill && seen(pill) ? Math.round(r(pill).height) : 0 };
+    sendHeld: send ? send.classList.contains('voice-hold') : false, pillHeight: pill && seen(pill) ? Math.round(r(pill).height) : 0,
+    boxHeight: box && seen(box) ? Math.round(r(box).height) : 0, boxScrolls: Boolean(box && box.scrollHeight > box.clientHeight + 1) };
 })()`;
 
 async function shot(kit, page, file, sel) {
@@ -133,7 +134,7 @@ async function shot(kit, page, file, sel) {
 const tap = sel => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el || el.disabled) return false; el.click(); return true; })()`;
 
 async function home(kit, how) {
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone), script(tagBoxes)] });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('#say-text[data-voice] ~ .voice-mic')`);
   const out = [];
   const mic = await shot(kit, page, 'phone-voice-mic.png', '#say-text');
@@ -169,9 +170,10 @@ async function home(kit, how) {
   await page.wait(2600);
   await page.js(tap('.voice-stop'));
   await page.until(`document.querySelector('#say-text').value.includes(${JSON.stringify(HEARD)})`, 10000);
-  await page.js(`(() => { const b = document.querySelector('#say-text'); b.scrollLeft = 0; return true; })()`);
   const words = await shot(kit, page, 'phone-voice-words.png', '#say-text');
   if (words.seen.value !== `${TYPED} ${HEARD}` || !words.seen.box || words.seen.pill || !words.seen.mic || !words.seen.send) kit.fail(`phone-voice-words.png: ${JSON.stringify(words.seen)}.`);
+  // TB decision 1: the words written down grow the box as typed words do (web/grow.js hears the input), so all show.
+  if (!(words.seen.boxHeight > ONE_LINE) || words.seen.boxScrolls) kit.fail(`phone-voice-words.png: the box did not grow with the words: ${JSON.stringify(words.seen)}.`);
   out.push(words);
 
   await page.js('window.__voice.mode = "deny"; true');
@@ -193,7 +195,7 @@ async function home(kit, how) {
 
 // An orb's sheet: its box gets the mic too.
 async function sheet(kit) {
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone), script(tagBoxes)] });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"]')`);
   await page.js(tap('[data-act="orb"]'));
   await page.until(`!!document.querySelector('#tell-text[data-voice] ~ .voice-mic')`);
@@ -203,12 +205,33 @@ async function sheet(kit) {
   return taken;
 }
 
+// New orb: the first message's box grows with its lines, with the mic at the end of its row (it has no send of its own;
+// Start is at the sheet's foot).
+async function newOrb(kit) {
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
+  await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="rm-new"]')`);
+  await page.js(tap('[data-act="rm-new"]'));
+  await page.until(`!!document.querySelector('#rmn-text[data-voice] ~ .voice-mic')`);
+  await page.js(`(() => { const b = document.querySelector('#rmn-text'); b.focus(); b.value = ${JSON.stringify(FIRST)}; b.dispatchEvent(new Event('input', { bubbles: true }));
+    b.scrollIntoView({ block: 'center' }); return true; })()`);
+  await page.wait(SETTLE_MS);
+  const seen = await page.js(`(() => { const b = document.querySelector('#rmn-text'), mic = b.parentElement.querySelector('.voice-mic'), r = e => e.getBoundingClientRect();
+    return { lines: b.value.split('\\n').length, height: Math.round(r(b).height), scrolls: b.scrollHeight > b.clientHeight + 1, mic: Boolean(mic) && mic.offsetParent !== null,
+      micAfter: Boolean(mic) && b.nextElementSibling === mic, micBottom: mic ? Math.round(r(b).bottom - r(mic).bottom) : null, micRight: mic ? r(mic).left >= r(b).right : null }; })()`);
+  const taken = await page.shot('phone-voice-new.png');
+  if (!seen.mic || !seen.micAfter || !seen.micRight || Math.abs(seen.micBottom) > 2) kit.fail(`phone-voice-new.png: the mic is not at the bottom right of the first message's box: ${JSON.stringify(seen)}.`);
+  if (seen.lines !== 3 || !(seen.height > ONE_LINE) || seen.scrolls) kit.fail(`phone-voice-new.png: the first message's box did not grow to its three lines: ${JSON.stringify(seen)}.`);
+  await page.close();
+  return { file: 'phone-voice-new.png', width: taken.width, height: taken.height, seen };
+}
+
 module.exports = async function phoneVoice(kit) {
   const how = { voice: 'words', parts: [] };
   routes(kit, how);
   const h = await home(kit, how);
   const s = await sheet(kit);
-  const summary = { ...h, sheet: s };
+  const n = await newOrb(kit);
+  const summary = { ...h, sheet: s, newOrb: n };
   kit.write('phone-voice.json', summary);
   return summary;
 };
