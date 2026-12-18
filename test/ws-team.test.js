@@ -40,7 +40,7 @@ test('row key segments: the workspace as 40-sync names it, a repo by its name, a
   for (const [key, remote] of [
     ['workspace.new', 'computer'], ['workspace.add', 'computer'], [`${k}.repos`, 'computer'], [`${k}.create`, 'computer'],
     [`${k}.inviteWho`, 'computer'], [`${k}.give.restomo_ios`, 'computer'], [`${k}.invite`, 'computer'], [`${k}.remove.upat_dev`, 'computer'],
-    [`${k}.joinPrompt`, 'read'], [`${k}.copyPrompt`, 'read'], [`${k}.person.upat_dev`, 'read'], [`${k}.person.mpat`, 'read'], [`${k}.githubToo`, 'read'],
+    [`${k}.joinPrompt`, 'read'], [`${k}.copyPrompt`, 'computer'], [`${k}.person.upat_dev`, 'read'], [`${k}.person.mpat`, 'read'], [`${k}.githubToo`, 'read'],
   ]) {
     const d = policy.decide({ key, kind: 'button', label: 'A row', value: '' });
     assert.equal(d.remote, remote, `${key} is ${d.remote}`);

@@ -62,7 +62,7 @@ const TABLE = [
   ['workspace.restomo.invite', 'button', 'computer'],
   ['workspace.restomo.remove.upat_dev', 'button', 'computer'],
   ['workspace.restomo.joinPrompt', 'shown', 'read'],
-  ['workspace.restomo.copyPrompt', 'button', 'read'],
+  ['workspace.restomo.copyPrompt', 'button', 'computer'],
   ['workspace.restomo.person.upat_dev', 'shown', 'read'],
   ['workspace.restomo.person.mpat', 'shown', 'read'],
   ['workspace.restomo.githubToo', 'shown', 'read'],
