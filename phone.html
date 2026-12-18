@@ -159,6 +159,9 @@
   .voice-stop:active { background:var(--mint-hi); transform:scale(.96); }
   .voice-stop .icon { width:18px; height:18px; }
   .voice-mic:disabled, .voice-stop:disabled { opacity:.45; cursor:default; transform:none; }
+  /* the terminal's one-line box has a 44px send, so its mic, Stop and pill match it */
+  .term-line :is(.voice-mic, .voice-stop) { width:44px; height:44px; }
+  .term-line .voice-pill { height:44px; border-radius:22px; }
   .voice-away { display:none !important; }
   .voice-hold { opacity:.45; pointer-events:none; }
   .voice-pill { flex:1; min-width:0; display:flex; align-items:center; gap:10px; height:48px; padding:0 16px 0 2px; border-radius:24px; border:1px solid var(--edge);
