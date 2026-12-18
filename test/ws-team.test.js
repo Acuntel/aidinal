@@ -242,6 +242,16 @@ test('not connected: Code repos and Create, with the Covort repo it makes in its
   assert.match(none.say, /^Makes restomo-covort as a private repo/);
   const many = rowsAre(team.slotRows({ ...view, many: true }, ACT));
   assert.deepEqual(many.map(r => r.label), ['Code repos (Restomo)', 'Private repo for Covort (Restomo)']);
+  const parts = team.slotParts(view, ACT);
+  assert.deepEqual([parts.before.map(r => r.key), parts.after], [['workspace.restomo.repos', 'workspace.restomo.create'], []], 'both go before Connect');
+});
+
+test('connected: Code repos goes before Connect and the rest after the workspace part\'s rows', () => {
+  const parts = team.slotParts({ id: 'restomo', title: 'Restomo', connected: true, covort: 'example-org/restomo-covort', repos: [], people: [] }, ACT);
+  assert.deepEqual(parts.before.map(r => r.key), ['workspace.restomo.repos']);
+  assert.deepEqual(parts.after.map(r => r.key), ['workspace.restomo.inviteWho', 'workspace.restomo.invite']);
+  assert.deepEqual(team.slotRows({ id: 'restomo', title: 'Restomo', connected: true, covort: 'example-org/restomo-covort', repos: [], people: [] }, ACT).map(r => r.key),
+    [...parts.before, ...parts.after].map(r => r.key), 'slotRows is the two in order');
 });
 
 test('connected: Invite, a toggle per code repo, the line to send with Copy, people with Remove only for an admin and never yourself, and Also on GitHub', () => {

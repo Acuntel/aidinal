@@ -93,6 +93,8 @@ const rows = t => t.ctx.settings.sections().find(s => s.id === 'workspace').rows
 const row = (t, key) => rows(t).find(r => r.key === key);
 const press = (t, key, value = true) => t.ctx.settings.set(key, value);
 const routes = t => t.calls.map(c => `${c.req.method} ${c.req.route}`);
+// The Workspace section's row keys in the order drawn, each workspace's own without its workspace.restomo. prefix.
+const keysOf = t => rows(t).map(r => r.key.replace(`${K}.`, ''));
 const changing = t => routes(t).filter(r => !r.startsWith('GET '));
 
 // ---------- Create, for real: the workspace part, a temp bare repo and the seed ----------
@@ -153,6 +155,8 @@ test('Create makes the private repo, seeds it with the team files, connects it t
   const kit = kitFolder();
   const t = realSetup({ origin, table: createTable(origin), kit });
   assert.equal(row(t, `${K}.create`).say.startsWith(`Makes ${COVORT} as a private repo`), true);
+  assert.deepEqual(keysOf(t), ['remote', 'repos', 'create', 'connect', 'state', 'gate', 'show', 'syncOn', 'workspace.new', 'workspace.add'],
+    'Code repos and Create come before Connect, with the workspace part\'s rows in their own order');
   await press(t, `${K}.create`);
 
   const posted = t.calls.filter(c => c.req.method === 'POST');
@@ -176,6 +180,8 @@ test('Create makes the private repo, seeds it with the team files, connects it t
   assert.ok(t.ctx.notices.some(n => /^Covort left out 1 file of the team kit/.test(n)), 'run.sh is named as left out');
   assert.equal(row(t, `${K}.create`), undefined, 'connected: Create gives way to Invite');
   assert.ok(row(t, `${K}.inviteWho`));
+  assert.deepEqual(keysOf(t), ['remote', 'repos', 'connect', 'state', 'gate', 'show', 'syncOn', 'inviteWho', 'give.restomo', 'give.restomo_ios', 'invite',
+    'person.upat_dev', 'workspace.new', 'workspace.add'], 'connected: Invite and the people come after the workspace part\'s rows');
 
   // Create again from another computer of the same person: the repo is there with this workspace, so nothing changes.
   const head = R.headOf(origin, 'main');

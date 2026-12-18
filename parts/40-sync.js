@@ -761,9 +761,9 @@ function addSettings(state) {
 // ---------- start ----------
 
 /**
- * Starts the workspace part: the sync timer, ctx.orbEnv and ctx.rulesFileFor for workspace orbs, a context source
- * with teammates' orbs, the suggestion buttons on ctx.needs, ctx.mail and the Workspace settings section. ctx.mail's
- * send, ack, note and ownWrite give a Promise of {ok, ...} or {ok: false, why}, kept when the write is done in its turn.
+ * Starts the workspace part: the sync timer, ctx.orbEnv and ctx.rulesFileFor for workspace orbs, a context source with teammates'
+ * orbs, the suggestion buttons on ctx.needs, ctx.mail and the Workspace settings section (ctx.mail.rows gives one workspace's rows,
+ * for the team part to place its own among). ctx.mail's send, ack, note and ownWrite give a Promise of {ok, ...} or {ok: false, why}.
  * @param {object} ctx the shell context
  * @param {{env?: Function, now?: Function, setTimeout?: Function, clearTimeout?: Function, tmpdir?: Function, makeGit?: Function}} [deps]
  *   stand-ins for tests: the environment, the clock, the timer, the temp folder and the git runner maker
@@ -781,6 +781,7 @@ function start(ctx, deps = {}) {
     peers: space => peersOf(state, space), send: msg => send(state, msg), ack: (id, a, text, space) => ackFor(state, id, a, text, space),
     note: (n, space) => writeNote(state, n, space), stuck: space => stuckOf(state, space), startFrom: (view, ownerName) => suggest.startFrom(view, ownerName),
     ownWrite: (space, fn) => ownWrite(state, space, fn), mainCopy: space => mainCopy(state, space), lastChange: (space, rel) => lastChange(state, space, rel), connect: id => connect(state, id), change: (id, edit) => changeWorkspace(state, id, edit),
+    rows: (id, many) => [wsConfig(state, id)].filter(Boolean).flatMap(w => rowsFor(state, w, many === true)),
   });
   addSettings(state);
   ctx.bus.on('orb-open', rec => { if (isObj(rec)) state.orbSpaces.set(rec.key, spaceNow(state)); });

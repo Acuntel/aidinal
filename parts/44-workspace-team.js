@@ -529,15 +529,29 @@ function actsOf(state) {
   });
 }
 
-// One addSection per workspace place (at most 20), each within the settings model's 40 rows, then New workspace.
+// The workspace part's own rows of one workspace (ctx.mail.rows) with Code repos and Create put before its Connect. A row
+// given again in a later call is drawn there only (lib/settings-model.js), so the workspace part's rows move here with
+// ours. Without that door (an older workspace part), only ours.
+function placed(state, w, many, before) {
+  const mail = state.ctx.mail;
+  const own = isObj(mail) && typeof mail.rows === 'function' ? list(mail.rows(w.id, many)).filter(isObj) : [];
+  const at = own.findIndex(r => str(r.key).endsWith('.connect'));
+  return at < 0 ? [...own, ...before] : [...own.slice(0, at), ...before, ...own.slice(at)];
+}
+
+// Two calls per workspace place (at most 20), so each workspace's rows stay together and no call passes the settings
+// model's 40 rows: the workspace part's rows with Code repos and Create before Connect, then Invite, the line to send and
+// the people. Then New workspace.
 function addSettings(state) {
   const model = settingsModel.of(state.ctx);
   const act = actsOf(state);
+  const at = (i, pick) => () => {
+    const all = configured(state);
+    return all[i] ? pick(team.slotParts(viewOf(state, all[i], all.length > 1), act), all[i], all.length > 1) : [];
+  };
   for (let i = 0; i < team.MAX_WORKSPACES; i += 1) {
-    model.addSection({ ...SECTION, say: SECTION_SAY, rows: () => {
-      const all = configured(state);
-      return all[i] ? team.slotRows(viewOf(state, all[i], all.length > 1), act) : [];
-    } });
+    model.addSection({ ...SECTION, say: SECTION_SAY, rows: at(i, (p, w, many) => placed(state, w, many, p.before)) });
+    model.addSection({ ...SECTION, say: SECTION_SAY, rows: at(i, p => p.after) });
   }
   model.addSection({ ...SECTION, say: SECTION_SAY, rows: () => team.newRows({ newName: state.newName }, act) });
 }
