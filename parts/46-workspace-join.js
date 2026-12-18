@@ -295,7 +295,8 @@ function act(state, id, button, words) {
   const key = lower(line.data.repo);
   const cand = state.cands.get(key);
   if (button === 'join' && !cand) return { ok: false, why: join.SAY.checking };
-  if (button === 'join' && !state.asked.has(key) && join.needsYes(cfg(state), state.login, line.data.repo)) return askFirst(state, key, cand);
+  // Only a press on the question itself joins an owner this computer does not work with yet.
+  if (button === 'join' && line.data.ask !== true && join.needsYes(cfg(state), state.login, line.data.repo)) return askFirst(state, key, cand);
   const r = state.base.act(id, button, words);
   if (!isObj(r) || !r.ok) return r;
   state.asked.delete(key);

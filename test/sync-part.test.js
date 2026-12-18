@@ -172,6 +172,14 @@ test('workspace orbs get the ship gate, the checks and the self-checking command
   await t.ctx.settings.set('workspace.restomo.mine', 'ask');
   assert.equal(envOf(t, rec).AIDINAL_SHIP_GATE, 'ask');
   assert.equal(JSON.parse(R.showFile(origin, 'main', 'workspace.json')).ownerRules.sam, 'ask');
+  assert.equal(t.ctx.config.workspaces[0].ship, 'ask', 'your own rule is kept on this computer too');
+  // Security review of M4: a teammate who sets your rule back to checks in workspace.json changes nothing here.
+  await t.ctx.mail.change('restomo', x => ({ ...x, shipping: { gate: 'checks' }, ownerRules: { ...x.ownerRules, sam: 'checks' } }));
+  assert.equal(envOf(t, rec).AIDINAL_SHIP_GATE, 'ask', 'this computer\'s own ask holds');
+  assert.equal(fs.readFileSync(rulesOf(t, rec), 'utf8').includes('nothing reaches production without Sam\'s Yes'), true, 'and the rules file says so');
+  assert.equal(t.ctx.settings.sections().find(s => s.id === 'workspace').rows.find(r => r.key === 'workspace.restomo.mine').value, 'ask');
+  await t.ctx.settings.set('workspace.restomo.mine', 'checks');
+  assert.equal(envOf(t, rec).AIDINAL_SHIP_GATE, 'checks', 'only you loosen it, here');
 });
 
 test('the rules file of a workspace holds its shared rules, cut at 6,000 characters, and the gate\'s ship sentence', SLOW, async () => {

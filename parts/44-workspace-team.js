@@ -475,7 +475,8 @@ async function remove(state, id, login, { anyway = false } = {}) {
   const results = [first];
   for (const repo of plan.codeRepos) results.push(await takeOff(gh, repo, login, who.login));
   const keep = results.filter(r => !r.ok).map(r => r.repo);
-  dropGrants(state, id, login, keep);
+  dropGrants(state, id, login, [...keep, ...plan.elsewhere]);
+  for (const repo of plan.elsewhere) notice(state, team.SAY.leftThere(login, repo));
   await state.ctx.mail.change(id, x => team.withoutPerson(x, login, { keep }));
   const owner = covort.split('/')[0];
   if (info.ownerType === 'Organization') {

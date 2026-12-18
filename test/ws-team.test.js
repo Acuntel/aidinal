@@ -118,10 +118,10 @@ test('withoutPerson drops the member with that login, their own rule and their i
 test('removePlan takes back only what the ledger says Covort gave, of the Covort repo\'s owner, and says whether that includes the Covort repo', () => {
   const covort = 'example-org/restomo-covort';
   assert.deepEqual(team.removePlan([covort, 'example-org/restomo', 'other-org/payroll', 'Example-Org/restomo-ios'], covort),
-    { covort: true, codeRepos: ['example-org/restomo', 'Example-Org/restomo-ios'] });
-  assert.deepEqual(team.removePlan(['example-org/restomo'], covort), { covort: false, codeRepos: ['example-org/restomo'] }, 'Covort did not add them to the Covort repo');
-  assert.deepEqual(team.removePlan([], covort), { covort: false, codeRepos: [] });
-  assert.deepEqual(team.removePlan(['not a repo', 'EXAMPLE-ORG/RESTOMO-COVORT'], covort), { covort: true, codeRepos: [] });
+    { covort: true, codeRepos: ['example-org/restomo', 'Example-Org/restomo-ios'], elsewhere: ['other-org/payroll'] });
+  assert.deepEqual(team.removePlan(['example-org/restomo'], covort), { covort: false, codeRepos: ['example-org/restomo'], elsewhere: [] }, 'Covort did not add them to the Covort repo');
+  assert.deepEqual(team.removePlan([], covort), { covort: false, codeRepos: [], elsewhere: [] });
+  assert.deepEqual(team.removePlan(['not a repo', 'EXAMPLE-ORG/RESTOMO-COVORT'], covort), { covort: true, codeRepos: [], elsewhere: [] });
   assert.equal(team.SAY.askRemove('lee-gh', covort), 'Covort did not give lee-gh access to example-org/restomo-covort. Press again to remove them from it anyway.');
 });
 

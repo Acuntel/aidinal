@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const atomic = require('../lib/atomic');
 const pack = require('../lib/context-pack');
+const github = require('../lib/github');
 const rulesFile = require('../lib/rules-file');
 const workspace = require('../lib/workspace');
 
@@ -79,8 +80,12 @@ const cfg = state => (isObj(state.ctx.config) ? state.ctx.config : {});
 const person = state => (isObj(cfg(state).person) ? cfg(state).person : {});
 const configured = state => list(cfg(state).workspaces).filter(w => isObj(w) && WS_ID.test(str(w.id))).map(w => w.id);
 const knows = (state, id) => configured(state).includes(str(id));
-// The workspace is set to the repo Join set it to: someone else's, so files waiting here for it stay here.
-const joinedHere = (state, id) => list(cfg(state).workspaces).some(w => isObj(w) && w.id === id && str(w.joined).trim() && str(w.joined).trim().toLowerCase() === str(w.remote).trim().toLowerCase());
+// The workspace is set to the repo Join set it to, in any spelling: someone else's, so files waiting here stay here.
+const repoKey = text => {
+  const r = github.parseRepo(str(text).trim());
+  return (r ? `${r.owner}/${r.name}` : str(text).trim().replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/i, '')).toLowerCase();
+};
+const joinedHere = (state, id) => list(cfg(state).workspaces).some(w => isObj(w) && w.id === id && repoKey(w.joined) !== '' && repoKey(w.joined) === repoKey(w.remote));
 const generated = (state, name) => path.join(state.ctx.dataDir, 'generated', name);
 const pendingDir = (state, id) => path.join(state.ctx.dataDir, 'context', 'pending', id);
 const packFile = (state, id) => generated(state, `context-${id}.md`);

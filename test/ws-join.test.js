@@ -107,15 +107,15 @@ test('configWith adds the workspace or fills its empty remote, never changing th
   const empty = configOf([{ id: 'restomo', remote: '', branch: 'mailbox', show: 'mine', sync: false }]);
   const filled = J.configWith(empty, { id: 'restomo', repo: REPO });
   assert.equal(filled.ok, true);
-  assert.deepEqual(filled.config.workspaces, [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'mine', sync: false, joined: 'github.com/example-org/restomo-covort' }]);
+  assert.deepEqual(filled.config.workspaces, [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'mine', sync: false, joined: 'github.com/example-org/restomo-covort', ship: 'ask' }]);
   assert.equal(configLib.validate(filled.config).problems.length, 0, 'joined marks the repo Join set, so its context files stay here');
   assert.equal(empty.workspaces[0].remote, '', 'the given config is untouched');
   assert.deepEqual(J.configBack(filled.config, { id: 'restomo', before: filled.before }).workspaces, empty.workspaces);
 
   const other = configOf([{ id: 'personal-notes', remote: '' }]);
   const added = J.configWith(other, { id: 'restomo', repo: REPO });
-  assert.deepEqual(added.config.workspaces.map(w => [w.id, w.remote, w.branch, w.show, w.sync, w.joined]),
-    [['personal-notes', '', 'mailbox', 'everyone', true, undefined], ['restomo', 'github.com/example-org/restomo-covort', 'mailbox', 'everyone', true, 'github.com/example-org/restomo-covort']]);
+  assert.deepEqual(added.config.workspaces.map(w => [w.id, w.remote, w.branch, w.show, w.sync, w.joined, w.ship]),
+    [['personal-notes', '', 'mailbox', 'everyone', true, undefined, undefined], ['restomo', 'github.com/example-org/restomo-covort', 'mailbox', 'everyone', true, 'github.com/example-org/restomo-covort', 'ask']]);
   assert.equal(added.before, null);
   assert.deepEqual(J.configBack(added.config, { id: 'restomo', before: null }).workspaces, other.workspaces);
   assert.equal(configLib.validate(added.config).problems.length, 0);

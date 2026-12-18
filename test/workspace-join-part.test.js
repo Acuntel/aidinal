@@ -142,7 +142,7 @@ test('Join accepts, sets the config, connects, accepts the code repo\'s invitati
   const changed = routes(s).filter(x => /^(?:PATCH|PUT|POST|DELETE) /.test(x));
   assert.deepEqual(changed, ['PATCH user/repository_invitations/7', 'PATCH user/repository_invitations/8'], 'the Covort repo and its listed code repo only, never another');
   assert.deepEqual(s.ctx.config.workspaces.find(w => w.id === 'restomo'), { id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'everyone', sync: true,
-    repos: ['example-org/restomo'], joined: 'github.com/example-org/restomo-covort' });
+    repos: ['example-org/restomo'], joined: 'github.com/example-org/restomo-covort', ship: 'ask' });
   assert.deepEqual(s.box.connected, ['restomo']);
   assert.deepEqual(s.box.ws.members.map(m => [m.id, m.github]), [['sam', 'sam-dev'], ['pat', 'pat-dev']]);
   assert.deepEqual(s.box.ws.ownerRules, { pat: 'ask' }, 'your own ship rule is ask, so nothing ships from your orbs without your Yes');
@@ -171,6 +171,10 @@ test('Join of an owner this computer does not work with asks a separate yes nami
   assert.deepEqual(s.box.connected, []);
   await s.handle.look();
   assert.equal(joinLines(s)[0].text, ask.text, 'a look keeps the question');
+  // Only a press on the question itself joins: the same repo's plain line, put back in its place, asks again.
+  s.store.add(require('../lib/ws-join.js').lineFor({ repo: REPO, owner: 'example-org', name: 'Restomo', invitation: { id: 7, inviter: { login: 'sam-dev', name: 'Sam' } } }));
+  assert.equal(press(s, joinLines(s)[0]).did, 'asking', 'a line that is not the question never joins an owner not known here');
+  assert.deepEqual(s.box.connected, []);
   const go = press(s, joinLines(s)[0]);
   assert.deepEqual([go.ok, go.did], [true, 'joining']);
   await s.handle.joined();

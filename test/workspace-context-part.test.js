@@ -192,6 +192,12 @@ test('pending files never move into a repo joined from Needs you, at Connect or 
   const [entry] = wc(t).list('restomo');
   assert.deepEqual([entry.pending, entry.note], [true, 'Only on this computer: Covort never moves your files into a workspace you joined.']);
 
+  // Another spelling of the same joined repo holds them too.
+  const t2 = setup({ remote: 'github.com/example-org/restomo-covort' });
+  t2.ctx.setConfig({ ...t2.ctx.config, workspaces: t2.ctx.config.workspaces.map(w => ({ ...w, joined: 'github.com/example-org/restomo-covort', remote: 'https://github.com/Example-Org/restomo-covort.git' })) });
+  await wc(t2).add('restomo', { title: 'Mine too', text: 'Only for me.' });
+  assert.equal(wc(t2).list('restomo')[0].note, 'Only on this computer: Covort never moves your files into a workspace you joined.');
+
   // The person sets the private repo to one of their own: the hold was for the joined repo only, so Connect moves them.
   const own = R.bareOrigin({ 'workspace.json': WS });
   t.ctx.setConfig({ ...t.ctx.config, workspaces: t.ctx.config.workspaces.map(w => ({ ...w, remote: own })) });

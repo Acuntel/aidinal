@@ -390,7 +390,8 @@ test('a workspace may carry joined, one line naming the repo Join set it to', ()
   const ok = configLib.validate({ workspaces: [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', joined: 'github.com/example-org/restomo-covort' }] });
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.config.workspaces[0].joined, 'github.com/example-org/restomo-covort');
-  for (const bad of [{ joined: '' }, { joined: true }, { joined: 'two\nlines' }, { joined: 'x'.repeat(501) }]) {
+  assert.equal(configLib.validate({ workspaces: [{ id: 'restomo', ship: 'ask' }] }).config.workspaces[0].ship, 'ask', 'your own ship rule, kept here');
+  for (const bad of [{ joined: '' }, { joined: true }, { joined: 'two\nlines' }, { joined: 'x'.repeat(501) }, { ship: 'owner' }, { ship: true }]) {
     assert.equal(configLib.validate({ workspaces: [{ id: 'restomo', ...bad }] }).problems.length, 1, JSON.stringify(bad));
   }
 });

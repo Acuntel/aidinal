@@ -481,7 +481,7 @@ function envFor(state, rec) {
   if (space === 'personal') return { AIDINAL_SHIP_GATE: 'ask' };
   const ws = wsOf(state, space);
   const c = ws ? workspace.checksFor(ws, projectNow(state)) : { checks: [], selfChecking: [] };
-  return { AIDINAL_SHIP_GATE: workspace.gateFor(ws, me(state)), AIDINAL_CHECKS: JSON.stringify(c.checks), AIDINAL_SHIP_SELF_CHECKING: JSON.stringify(c.selfChecking) };
+  return { AIDINAL_SHIP_GATE: workspace.gateFor(ws, me(state), str((wsConfig(state, space) || {}).ship)), AIDINAL_CHECKS: JSON.stringify(c.checks), AIDINAL_SHIP_SELF_CHECKING: JSON.stringify(c.selfChecking) };
 }
 
 // The person's own context for this workspace (the personal part): never another workspace's digest, so '' when the
@@ -517,7 +517,7 @@ function rulesFor(state, rec) {
   if (space === 'personal' || !wsConfig(state, space)) return '';
   const ws = wsOf(state, space);
   const owner = myName(state);
-  const ship = workspace.shipRule({ gate: workspace.gateFor(ws, me(state)), owner, name: ws ? ws.name : titleOf(state, space), ...workspace.checksFor(ws, projectNow(state)) });
+  const ship = workspace.shipRule({ gate: workspace.gateFor(ws, me(state), str(wsConfig(state, space).ship)), owner, name: ws ? ws.name : titleOf(state, space), ...workspace.checksFor(ws, projectNow(state)) });
   const context = contextVars(state, space, rec);
   const vars = { ...state.ctx.rulesVars.all(), ...rulesFile.baseVars({ owner, root: state.ctx.ROOT }), SHIP_RULE: ship, WORKSPACE_CONTEXT: '',
     ...(context || {}), PERSONAL_CONTEXT: personalFor(state, space) };
@@ -734,10 +734,10 @@ function gateRows(state, w, k, label) {
   const edit = change => value => changeWorkspace(state, w.id, x => change(x, value));
   const gate = { key: `${k}.gate`, label: label('Ship gate'), kind: 'choice', value: ws ? ws.shipping.gate : '', options: GATE_OPTIONS, disabled: !ws,
     ...(ws ? {} : { note: SAY.gate }), run: edit((x, v) => ({ ...x, shipping: { ...x.shipping, gate: v } })) };
-  const own = ws && isObj(ws.ownerRules) && Object.prototype.hasOwnProperty.call(ws.ownerRules, me(state)) ? ws.ownerRules[me(state)] : '';
-  if (!ws || (ws.shipping.gate !== 'owner' && !own)) return [gate];   // a rule of your own (Join sets ask) shows under any gate
+  const own = [str(w.ship), ws && isObj(ws.ownerRules) && Object.prototype.hasOwnProperty.call(ws.ownerRules, me(state)) ? str(ws.ownerRules[me(state)]) : ''].reduce((a, b) => (a === 'ask' || b === 'ask' ? 'ask' : a || b), '');
+  if (!ws || (ws.shipping.gate !== 'owner' && !own)) return [gate];   // your own rule (kept here as ship too; Join sets ask) shows under any gate
   return [gate, { key: `${k}.mine`, label: label('Your own rule'), kind: 'choice', value: OWN_OPTIONS.some(o => o.value === own) ? own : '', options: OWN_OPTIONS,
-    run: edit((x, v) => ({ ...x, ownerRules: { ...x.ownerRules, [me(state)]: v } })) }];
+    run: v => { state.ctx.setConfig(withWorkspace(cfg(state), w.id, { ship: v })); return edit((x, rule) => ({ ...x, ownerRules: { ...x.ownerRules, [me(state)]: rule } }))(v); } }];
 }
 
 function rowsFor(state, w, many) {

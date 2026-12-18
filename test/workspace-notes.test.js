@@ -66,6 +66,8 @@ test('gateFor resolves the owner rule, and checksFor lists the check and self-ch
   assert.equal(workspace.gateFor({ ...WS, shipping: { gate: 'yolo' } }, 'sam'), 'ask');
   assert.equal(workspace.gateFor({ ...WS, ownerRules: { sam: 'ask' } }, 'sam'), 'ask', 'your own ask wins over the checks gate');
   assert.equal(workspace.gateFor({ ...WS, shipping: { gate: 'ask' }, ownerRules: { sam: 'checks' } }, 'sam'), 'ask', 'your own checks never loosens an ask gate');
+  assert.equal(workspace.gateFor({ ...WS, ownerRules: { sam: 'checks' } }, 'sam', 'ask'), 'ask', 'the rule kept on this computer holds whatever workspace.json says');
+  assert.equal(workspace.gateFor({ ...WS, shipping: { gate: 'owner' }, ownerRules: { sam: 'ask' } }, 'sam', 'checks'), 'ask', 'any ask of your own wins');
   assert.deepEqual(workspace.checksFor(WS, 'restomo'), { checks: ['npm test'], selfChecking: ['npm run land'] });
   const two = { ...WS, projects: [...WS.projects, { id: 'stolenmule', remotes: ['github.com/example/stolen-mule'], checks: ['npm test', 'npm run lint'], selfChecking: [] }] };
   assert.deepEqual(workspace.checksFor(two, 'stolen-mule'), { checks: ['npm test', 'npm run lint'], selfChecking: [] }, 'a project is found by its remote too');

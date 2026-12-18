@@ -457,6 +457,8 @@ test('Remove never follows workspace.json\'s granted list, and asks first for so
   assert.equal(row(other, `${K}.remove.ulee_gh`).note, undefined, 'Covort added them, so it does not ask');
   await press(other, `${K}.remove.ulee_gh`);
   assert.ok(!changing(other).some(r => r.includes('other-org')), changing(other).join(' | '));
+  assert.deepEqual(ledgerOf(other, 'lee-gh'), ['other-org/payroll'], 'what Covort gave in another owner\'s repo stays on the ledger');
+  assert.ok(other.ctx.notices.some(n => n.includes('Covort left lee-gh in other-org/payroll, which is not this workspace\'s owner\'s. Remove them there on GitHub.')), other.ctx.notices.join(' | '));
 });
 
 test('Invite keeps what it gave in this computer\'s ledger, and only what GitHub says it gave', async () => {
