@@ -279,10 +279,445 @@
     return WORDS[Object.hasOwn(SAY_BY_NAME, name) ? SAY_BY_NAME[name] : 'cannot'];
   }
 
-  function boot() { /* the page side comes next */ }
+  // ---------- the page ----------
+
+  const BOX = '[data-voice]';
+  const ROUTE = '/api/phone/voice';
+  const PAGE_HEADERS = Object.freeze({ 'x-aidinal-page': 'reloads-itself' });   // lib/phone-view.js PAGE_HEADERS
+  // The phone's own voice processing on: it is what its dictation hears, and it keeps the room's noise down.
+  const AUDIO = Object.freeze({ channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+  const PROCESS_FRAMES = 4096;                   // the sound arrives in pieces of about 85 ms at 48 kHz
+  const BARS = 28, BAR_MS = 70, STILL_MS = 300, BAR_FLOOR = 0.08, FRAME_MS = 1000 / 60;
+  const MIN_SAMPLES = Math.round(0.3 * RATE);   // Stop tapped at once holds no words, so nothing is sent
+  const PART_LIMIT_MS = 4 * 60 * 1000;           // the computer's warm door, then its slower start, for one part
+  const LIMIT_GRACE_MS = 2000;                   // the clock's own stop, should the sound ever stall before 10 minutes
+  const RETRY_STATUS = Object.freeze([429, 502, 503, 504]);
+  const REDUCED = '(prefers-reduced-motion: reduce)';
+  const OWN = '.voice-pill, .voice-note';
+  const ICON = Object.freeze({
+    mic: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2.6" width="6" height="9.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+      + '<path d="M4.7 9.4a5.3 5.3 0 0 0 10.6 0M10 14.8v2.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    stop: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="5.6" y="5.6" width="8.8" height="8.8" rx="2.2" fill="currentColor"/></svg>',
+    cancel: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.2 6.2l7.6 7.6M13.8 6.2l-7.6 7.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  });
+
+  const isBox = el => Boolean(el) && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(?:text|search|)$/i.test(el.getAttribute('type') || '')));
+  const quietly = fn => { try { const r = fn(); if (r && typeof r.catch === 'function') r.catch(() => {}); } catch { /* already gone */ } };
+  const stopTracks = stream => quietly(() => stream.getTracks().forEach(t => t.stop()));
+  const without = (map, key) => new Map([...map].filter(([k]) => k !== key));
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+  function make(doc, tag, cls, attrs = {}) {
+    const el = doc.createElement(tag);
+    el.className = cls;
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+    return el;
+  }
+  function button(doc, cls, label, icon) {
+    const b = make(doc, 'button', cls, { type: 'button', 'aria-label': label });
+    b.innerHTML = icon;
+    return b;
+  }
+
+  // Where a recording's words go: the box by its id and the orb it texts, so the same box drawn again is the same box.
+  function keyOf(st, box) {
+    const orb = box.closest('[data-orb]');
+    const named = [box.id, orb ? orb.getAttribute('data-orb') : '', box.getAttribute('data-voice') || ''].join('|');
+    if (named !== '||') return named;
+    if (!st.keys.has(box)) { st.seq += 1; st.keys.set(box, `voice-${st.seq}`); }
+    return st.keys.get(box);
+  }
+
+  // The mic before the box's send button (or just after the box), Stop beside it, the recording's pill in the box's
+  // place, and the line under the box.
+  function makeUi(st, box) {
+    const doc = st.doc, scope = box.closest('form') || box.parentElement, send = scope.querySelector('[data-send]');
+    const ui = {
+      key: keyOf(st, box), box, scope, send,
+      mic: button(doc, 'voice-mic', WORDS.mic, ICON.mic), stop: button(doc, 'voice-stop', WORDS.stop, ICON.stop),
+      pill: make(doc, 'div', 'voice-pill'), cancel: button(doc, 'voice-cancel', WORDS.cancel, ICON.cancel),
+      status: make(doc, 'span', 'voice-status vh', { role: 'status' }), dot: make(doc, 'i', 'voice-dot', { 'aria-hidden': 'true' }),
+      meter: make(doc, 'span', 'voice-meter', { 'aria-hidden': 'true' }), time: make(doc, 'span', 'voice-time num', { 'aria-hidden': 'true' }),
+      writing: make(doc, 'span', 'voice-writing', { 'aria-hidden': 'true' }),
+      note: make(doc, 'p', 'voice-note', { role: 'status' }), noteText: make(doc, 'span', 'voice-note-text'), retry: make(doc, 'button', 'voice-retry', { type: 'button' }),
+    };
+    ui.bars = Array.from({ length: BARS }, () => make(doc, 'i', 'voice-bar'));
+    ui.meter.append(...ui.bars);
+    ui.writing.textContent = WORDS.writing;
+    ui.retry.textContent = WORDS.tryAgain;
+    ui.pill.append(ui.cancel, ui.status, ui.dot, ui.meter, ui.time, ui.writing);
+    ui.note.append(ui.noteText, ui.retry);
+    [ui.stop, ui.pill, ui.note].forEach(el => { el.hidden = true; });
+    if (send) send.before(ui.mic, ui.stop); else box.after(ui.mic, ui.stop);
+    box.before(ui.pill);
+    if (scope.parentNode) scope.after(ui.note);
+    ui.mic.addEventListener('click', () => start(st, ui));
+    ui.stop.addEventListener('click', () => endRecording(st, st.session));
+    ui.cancel.addEventListener('click', () => cancel(st));
+    ui.retry.addEventListener('click', () => retry(st, ui.key));
+    return ui;
+  }
+
+  function uiFor(st, box) {
+    const had = st.wired.get(box);
+    if (had && had.mic.isConnected && had.pill.isConnected) {
+      if (!had.note.isConnected && had.scope.parentNode) had.scope.after(had.note);
+      return had;
+    }
+    if (had) [had.mic, had.stop, had.pill, had.note].forEach(el => el.remove());
+    const ui = makeUi(st, box);
+    st.wired.set(box, ui);
+    return ui;
+  }
+
+  // Every data-voice box on the page now has its mic; a recording follows its box when the box is drawn again, and
+  // stops when its box is gone; words that waited for a box go in once it is back.
+  function scan(st) {
+    if (!st.able) return;
+    const before = st.uis;
+    st.uis = [...st.doc.querySelectorAll(BOX)].filter(isBox).map(box => uiFor(st, box));
+    before.filter(u => !st.uis.includes(u) && u.note.isConnected).forEach(u => u.note.remove());
+    const s = st.session;
+    const now = s ? st.uis.find(u => u.key === s.key) : null;
+    if (s && now) s.ui = now;
+    if (s && !now && s.phase === 'starting') { cancel(st); return; }
+    if (s && !now && s.phase === 'recording') endRecording(st, s);
+    st.uis.filter(u => st.waiting.has(u.key)).forEach(u => { put(st, u, st.waiting.get(u.key)); st.waiting = without(st.waiting, u.key); });
+    render(st);
+  }
+
+  // ---------- what each box shows ----------
+
+  function show(st, ui, phase) {
+    const on = phase !== 'idle', live = phase === 'starting' || phase === 'recording';
+    const send = ui.send && ui.send.isConnected ? ui.send : ui.scope.querySelector('[data-send]');
+    ui.pill.hidden = !on;
+    ui.pill.setAttribute('data-phase', phase);
+    ui.pill.classList.toggle('is-still', live && st.reduced());
+    ui.box.classList.toggle('voice-away', on);
+    ui.mic.hidden = on;
+    ui.stop.hidden = !live;
+    if (ui.stop.disabled !== (phase === 'starting')) ui.stop.disabled = phase === 'starting';
+    if (send) { send.classList.toggle('voice-away', live); send.classList.toggle('voice-hold', phase === 'writing'); }
+    [ui.dot, ui.meter, ui.time].forEach(el => { el.hidden = !live; });
+    ui.writing.hidden = phase !== 'writing';
+    setText(ui.status, live ? WORDS.recording : phase === 'writing' ? WORDS.writing : '');
+  }
+
+  function render(st) {
+    const s = st.session;
+    st.uis.forEach(ui => {
+      const phase = s && s.key === ui.key ? s.phase : 'idle';
+      show(st, ui, phase);
+      if (phase === 'starting' || phase === 'recording') {
+        setText(ui.time, clock(phase === 'recording' ? st.now() - s.startedAt : 0));
+        drawBars(ui, s.bars);
+      }
+      const off = Boolean(ui.box.disabled || ui.box.readOnly || (s && s.key !== ui.key));
+      if (ui.mic.disabled !== off) ui.mic.disabled = off;
+      const n = st.notes.get(ui.key);
+      ui.note.hidden = !n || phase !== 'idle';
+      setText(ui.noteText, n ? n.text : '');
+      ui.note.setAttribute('role', n && n.alert ? 'alert' : 'status');
+      ui.retry.hidden = !(n && n.retry);
+    });
+  }
+
+  function drawBars(ui, levels) {
+    const pad = BARS - levels.length;
+    ui.bars.forEach((b, i) => { b.style.transform = `scaleY(${(BAR_FLOOR + (1 - BAR_FLOOR) * (i < pad ? 0 : levels[i - pad])).toFixed(3)})`; });
+  }
+
+  // Each frame while it records: the level follows the sound, a new bar every 70 ms (under reduced motion the whole
+  // row at one level, every 300 ms), and the timer.
+  function frame(st, s) {
+    const t = st.now(), dt = s.lastFrame ? (t - s.lastFrame) / FRAME_MS : 1;
+    s.lastFrame = t;
+    s.level = follow(s.level, s.target, dt);
+    const still = st.reduced();
+    if (t - s.lastBar >= (still ? STILL_MS : BAR_MS)) {
+      s.lastBar = t;
+      s.bars = still ? new Array(BARS).fill(s.level) : [...s.bars.slice(1 - BARS), s.level];
+      drawBars(s.ui, s.bars);
+    }
+    setText(s.ui.time, clock(t - s.startedAt));
+    if (t - s.startedAt > MAX_SECONDS * 1000 + LIMIT_GRACE_MS) { s.limit = true; endRecording(st, s); }
+  }
+
+  function loop(st) {
+    if (st.raf || !st.raf$) return;
+    const step = () => {
+      st.raf = 0;
+      const s = st.session;
+      if (!s || s.phase !== 'recording') return;
+      frame(st, s);
+      if (st.session === s && s.phase === 'recording') st.raf = st.raf$(step);
+    };
+    st.raf = st.raf$(step);
+  }
+
+  // ---------- recording ----------
+
+  // A tap: the AudioContext made and resumed in the tap itself, then the microphone asked for, as an iPhone needs.
+  function start(st, ui) {
+    if (st.session || ui.mic.disabled) return;
+    st.notes = without(st.notes, ui.key);
+    st.held = null;
+    let ctx = null;
+    try { ctx = new st.AC(); } catch { say(st, ui.key, { text: WORDS.cannot, alert: true }); return; }
+    quietly(() => ctx.resume());
+    const s = {
+      key: ui.key, ui, phase: 'starting', ctx, stream: null, nodes: [], proc: null, resampler: null, parts: createParts(),
+      pcm: [], texts: [], chain: Promise.resolve(), aborter: new st.AbortController(), failed: null, dropped: false, released: false,
+      startedAt: st.now(), lastFrame: 0, lastBar: -Infinity, level: 0, target: 0, bars: [], limit: false,
+    };
+    st.session = s;
+    render(st);
+    let asked;
+    try { asked = st.getUserMedia({ audio: { ...AUDIO } }); } catch (e) { asked = Promise.reject(e); }
+    Promise.resolve(asked).then(stream => open(st, s, stream), err => { if (st.session === s) end(st, s, { text: sayFor(err), alert: true }); });
+  }
+
+  function open(st, s, stream) {
+    if (st.session !== s) { stopTracks(stream); return; }
+    s.stream = stream;
+    try {
+      quietly(() => s.ctx.resume());
+      const source = s.ctx.createMediaStreamSource(stream);
+      const proc = s.ctx.createScriptProcessor(PROCESS_FRAMES, 1, 1);
+      proc.onaudioprocess = e => heard(st, s, e.inputBuffer.getChannelData(0));
+      source.connect(proc);
+      proc.connect(s.ctx.destination);   // its output stays silent; the processor runs only while connected
+      Object.assign(s, { nodes: [source, proc], proc, resampler: createResampler(s.ctx.sampleRate, RATE) });
+    } catch {
+      end(st, s, { text: WORDS.cannot, alert: true });
+      return;
+    }
+    quietly(() => stream.getTracks().forEach(t => t.addEventListener('ended', () => endRecording(st, s))));
+    Object.assign(s, { phase: 'recording', startedAt: st.now() });
+    render(st);
+    loop(st);
+  }
+
+  function heard(st, s, samples) {
+    if (st.session !== s || s.phase !== 'recording') return;
+    s.target = levelOf(rms(samples));
+    const got = s.parts.add(toPcm16(s.resampler.push(samples)));
+    got.parts.forEach(pcm => queue(st, s, pcm));
+    if (got.full) { s.limit = true; endRecording(st, s); }
+  }
+
+  // Stop (or a hidden page, a microphone that ended, the 10 minutes): the microphone let go, the last part sent.
+  function endRecording(st, s) {
+    if (!s || st.session !== s) return;
+    if (s.phase === 'starting') { cancel(st); return; }
+    if (s.phase !== 'recording') return;
+    release(st, s);
+    s.parts.add(toPcm16(s.resampler.flush())).parts.forEach(pcm => queue(st, s, pcm));
+    const last = s.parts.finish();
+    if (s.parts.total() < MIN_SAMPLES) { end(st, s, { text: WORDS.noWords }); return; }
+    if (last) queue(st, s, last);
+    s.phase = 'writing';
+    render(st);
+    s.chain.then(() => written(st, s));
+  }
+
+  function release(st, s) {
+    if (s.released) return;
+    s.released = true;
+    if (s.proc) s.proc.onaudioprocess = null;
+    s.nodes.forEach(n => quietly(() => n.disconnect()));
+    if (s.stream) stopTracks(s.stream);
+    if (s.ctx && s.ctx.state !== 'closed') quietly(() => s.ctx.close());
+    if (st.raf) { quietly(() => st.caf(st.raf)); st.raf = 0; }
+  }
+
+  function cancel(st) {
+    const s = st.session;
+    if (!s) return;
+    s.dropped = true;
+    quietly(() => s.aborter.abort());
+    end(st, s, null);
+  }
+
+  // The recording is over: the line under the box says why when it must, and the words go in.
+  function end(st, s, note, words = '') {
+    release(st, s);
+    st.session = null;
+    if (note) say(st, s.key, note);
+    if (words) deliver(st, s.key, words);
+    render(st);
+  }
+
+  function say(st, key, note) {
+    st.notes = new Map([...st.notes, [key, note]]);
+    render(st);
+  }
+
+  // ---------- writing it down ----------
+
+  function queue(st, s, pcm) {
+    const i = s.pcm.length;
+    s.pcm = [...s.pcm, pcm];
+    s.chain = s.chain.then(() => postAt(st, s, i));
+  }
+
+  async function postAt(st, s, i) {
+    if (s.failed || s.dropped || s.texts[i] !== undefined) return;
+    const r = await postPart(st, encodeWav(s.pcm[i]), s.aborter.signal);
+    if (s.dropped) return;
+    if (!r.ok) { s.failed = r; return; }
+    const texts = s.texts.slice();
+    texts[i] = r.text;
+    s.texts = texts;
+  }
+
+  /**
+   * Posts one part and reads the answer: {ok, text}, or {ok: false, error, retry} with the computer's own sentence.
+   * @param {object} st
+   * @param {Uint8Array} wav
+   * @param {AbortSignal} signal
+   * @returns {Promise<{ok: boolean, text?: string, error?: string, retry?: boolean}>}
+   */
+  async function postPart(st, wav, signal) {
+    const ctrl = new st.AbortController();
+    const quit = () => ctrl.abort();
+    const timer = st.setTimer(quit, PART_LIMIT_MS);
+    if (signal.aborted) quit(); else signal.addEventListener('abort', quit);
+    try {
+      const res = await st.fetch(ROUTE, { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'content-type': 'audio/wav', ...PAGE_HEADERS }, body: wav, signal: ctrl.signal });
+      const json = await Promise.resolve(res.json()).catch(() => null);
+      if (res.status === 200 && json && typeof json.text === 'string') return { ok: true, text: json.text };
+      const error = json && typeof json.error === 'string' && json.error.trim() ? json.error.trim() : res.status === 503 ? WORDS.speechDown : WORDS.failed;
+      return { ok: false, error, retry: RETRY_STATUS.includes(res.status) };
+    } catch {
+      return { ok: false, error: WORDS.offline, retry: true };
+    } finally {
+      st.clearTimer(timer);
+      signal.removeEventListener('abort', quit);
+    }
+  }
+
+  function written(st, s) {
+    if (st.session !== s || s.dropped) return;
+    if (s.failed) {
+      if (s.failed.retry) st.held = s;
+      end(st, s, { text: s.failed.error, alert: true, retry: s.failed.retry });
+      return;
+    }
+    const words = s.texts.filter(w => typeof w === 'string' && w.trim()).map(w => w.trim()).join(' ');
+    if (!words) { end(st, s, { text: WORDS.noWords }); return; }
+    end(st, s, s.limit ? { text: WORDS.limit } : null, words);
+  }
+
+  // Try again: the parts the computer has not written down go again, in order.
+  function retry(st, key) {
+    const s = st.held;
+    if (!s || s.key !== key || st.session) return;
+    st.held = null;
+    st.notes = without(st.notes, key);
+    Object.assign(s, { failed: null, dropped: false, phase: 'writing', aborter: new st.AbortController(), chain: Promise.resolve() });
+    st.session = s;
+    s.pcm.forEach((pcm, i) => { if (s.texts[i] === undefined) s.chain = s.chain.then(() => postAt(st, s, i)); });
+    render(st);
+    s.chain.then(() => written(st, s));
+  }
+
+  // The words go in at the box's cursor, and the box hears it as typing (so it grows); a box that is gone gets them
+  // when it is back.
+  function deliver(st, key, words) {
+    const ui = st.uis.find(u => u.key === key && u.box.isConnected);
+    if (ui) put(st, ui, words); else st.waiting = new Map([...st.waiting, [key, words]]);
+  }
+
+  function put(st, ui, words) {
+    const box = ui.box;
+    const next = insertWords(box.value, box.selectionStart, box.selectionEnd, words);
+    box.value = next.value;
+    quietly(() => box.setSelectionRange(next.caret, next.caret));
+    quietly(() => box.dispatchEvent(new st.Event('input', { bubbles: true })));
+  }
+
+  // A page that is hidden mid-recording stops it, and what it heard is written down.
+  function hide(st) {
+    const s = st.session;
+    if (s && s.phase === 'starting') cancel(st);
+    else if (s && s.phase === 'recording') endRecording(st, s);
+  }
+
+  function depsOf(win, doc) {
+    const md = win.navigator && win.navigator.mediaDevices;
+    const AC = win.AudioContext || win.webkitAudioContext;
+    const able = win.isSecureContext !== false && Boolean(md && typeof md.getUserMedia === 'function') && typeof AC === 'function';
+    return {
+      win, doc, able, AC, getUserMedia: constraints => md.getUserMedia(constraints), fetch: (url, init) => win.fetch(url, init),
+      AbortController: win.AbortController || root.AbortController, Event: win.Event || root.Event,
+      setTimer: (fn, ms) => win.setTimeout(fn, ms), clearTimer: id => win.clearTimeout(id),
+      raf$: typeof win.requestAnimationFrame === 'function' ? fn => win.requestAnimationFrame(fn) : null, caf: id => win.cancelAnimationFrame(id),
+      now: () => (win.performance && typeof win.performance.now === 'function' ? win.performance.now() : Date.now()),
+      reduced: () => { try { return Boolean(typeof win.matchMedia === 'function' && win.matchMedia(REDUCED).matches); } catch { return false; } },
+    };
+  }
+
+  /**
+   * The microphone for a page's data-voice boxes. scan adds what is missing; watch scans again whenever the page
+   * changes; busy says whether a recording is on or being written down.
+   * @param {{win: Window, doc?: Document}} o
+   * @returns {{scan: () => void, watch: () => void, busy: () => boolean, destroy: () => void}}
+   */
+  function createVoice(o) {
+    const win = o && o.win, doc = (o && o.doc) || (win && win.document);
+    if (!win || !doc) throw new Error('The microphone needs a page to draw in.');
+    const st = { ...depsOf(win, doc), wired: new WeakMap(), keys: new WeakMap(), seq: 0, uis: [], session: null, notes: new Map(),
+      held: null, waiting: new Map(), raf: 0, observer: null };
+    const onVisibility = () => { if (doc.hidden) hide(st); };
+    const onHide = () => hide(st);
+    doc.addEventListener('visibilitychange', onVisibility);
+    win.addEventListener('pagehide', onHide);
+    return {
+      scan: () => scan(st),
+      watch() {
+        if (st.observer || typeof win.MutationObserver !== 'function') { scan(st); return; }
+        let queued = false;
+        const mine = r => r.target && typeof r.target.closest === 'function' && r.target.closest(OWN);
+        st.observer = new win.MutationObserver(records => {
+          if (queued || records.every(mine)) return;
+          queued = true;
+          Promise.resolve().then(() => { queued = false; scan(st); });
+        });
+        st.observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'data-voice'] });
+        scan(st);
+      },
+      busy: () => Boolean(st.session),
+      destroy() {
+        cancel(st);
+        if (st.observer) st.observer.disconnect();
+        st.observer = null;
+        quietly(() => doc.removeEventListener('visibilitychange', onVisibility));
+        quietly(() => win.removeEventListener('pagehide', onHide));
+      },
+    };
+  }
+
+  let booted = null;
+
+  /**
+   * Starts the microphone on a page, once: every data-voice box gets its mic, now and as boxes are drawn.
+   * @param {Window} win
+   * @returns {object|null}
+   */
+  function boot(win) {
+    if (booted) return booted;
+    try { booted = createVoice({ win, doc: win.document }); booted.watch(); } catch { booted = null; }
+    return booted;
+  }
+
+  /** Whether a recording on this page is on or being written down, so a reload for a new shell waits for it. */
+  const busy = () => Boolean(booted && booted.busy());
 
   return Object.freeze({
     RATE, PART_SECONDS, MAX_SECONDS, PART_SAMPLES, MAX_SAMPLES, WORDS,
-    wavHeader, encodeWav, toPcm16, createResampler, createParts, insertWords, clock, rms, levelOf, follow, sayFor, boot,
+    wavHeader, encodeWav, toPcm16, createResampler, createParts, insertWords, clock, rms, levelOf, follow, sayFor,
+    createVoice, boot, busy,
   });
 }));
