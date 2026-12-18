@@ -398,7 +398,9 @@
     if (!feedBox) return;
     feedBox.scrollTop = follow ? feedBox.scrollHeight : top;
     fadeTop(feedBox);
-    if (follow && win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => { feedBox.scrollTop = feedBox.scrollHeight; });
+    // (not when the person scrolled up in that frame)
+    const at = feedBox.scrollTop;
+    if (follow && win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => { if (feedBox.scrollTop >= at - 1) feedBox.scrollTop = feedBox.scrollHeight; });
   }
 
   // Scrolled at all, a feed's top edge fades (web/plain-feed.js fd-faded), so a line cut there reads as more above.
