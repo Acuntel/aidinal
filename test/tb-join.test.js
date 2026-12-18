@@ -1,0 +1,310 @@
+'use strict';
+// Where TBG's growing boxes (web/grow.js) and TBV's microphone (web/phone-voice.js) meet, and what TBG left. TBG's own
+// markup, drawn by the phone's real renders and parsed into the made-up browser of test/fixtures/phone/voice-dom.js,
+// takes TBV's mic before its send button in the same form; the words a recording puts in grow the box as typed words
+// do; a recording or its writing down holds a new shell's reload back; a "you" line keeps its line breaks from the
+// message to the phone's Plain, judged for secrets and clipped exactly as before; and a helper's feed loads the jump
+// button. Made-up pages, sound and answers only: no microphone, no network, nothing on screen.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const voice = require('../web/phone-voice.js');
+const grow = require('../web/grow.js');
+const page = require('../web/phone.js');
+const sheet = require('../web/phone-sheet.js');
+const keys = require('../web/phone-keys.js');
+const newPage = require('../web/phone-new.js');
+const feedLib = require('../lib/plain-feed.js');
+const { phoneFeed } = require('../lib/phone-orbs.js');
+const { clip, keep } = require('../lib/redact.js');
+const { fakeWindow, fakeStream, FakeEvent, flush } = require('./fixtures/phone/voice-dom');
+const { onlineUi, madeUpState } = require('./fixtures/phone/stand-ins');
+const { modelsAnswer } = require('./fixtures/phone/rm6-page');
+const { bootPage } = require('./fixtures/phone/fake-page');
+
+const ROOT = path.join(__dirname, '..');
+const TAU = Math.PI * 2;
+const tone = (seconds, rate = 48000) => Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => 0.3 * Math.sin(TAU * 220 * i / rate));
+const HEARD = 'then move overhead and profit above tax and send me the new total for the Lincoln Park job.';
+
+// ---------- TBG's markup in the made-up browser ----------
+
+const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'wbr']);
+const TOKEN = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+const unescape = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&amp;/g, '&');
+
+// The page's HTML as elements of the made-up browser, under one div: tags, attributes (class as classes) and a
+// textarea's words as its value.
+function parse(doc, html) {
+  const root = doc.createElement('div'), stack = [root];
+  for (const m of html.matchAll(TOKEN)) {
+    const top = stack[stack.length - 1];
+    if (m[5] !== undefined) { if (top.tagName === 'TEXTAREA') top.value += unescape(m[5]); continue; }
+    if (m[1]) { const at = stack.map(e => e.tagName).lastIndexOf(m[2].toUpperCase()); if (at > 0) stack.length = at; continue; }
+    const el = doc.createElement(m[2]);
+    for (const a of m[3].matchAll(/([^\s=>/]+)(?:="([^"]*)")?/g)) {
+      if (a[1] === 'class') el.className = unescape(a[2] || ''); else el.setAttribute(a[1], unescape(a[2] === undefined ? '' : a[2]));
+    }
+    top.append(el);
+    if (!m[4] && !VOID.has(m[2].toLowerCase())) stack.push(el);
+  }
+  return root;
+}
+
+function mount(w, html) {
+  const root = parse(w.doc, html);
+  w.doc.body.append(root);
+  return root;
+}
+
+function voiceOn(t, w) {
+  const v = voice.createVoice({ win: w.win, doc: w.doc });
+  v.scan();
+  t.after(() => v.destroy());
+  return v;
+}
+
+// Where the mic sits for a box: before the send button in the same form, or, in a row with no send of its own, just
+// after the box.
+function placeOf(box) {
+  const form = box.closest('form'), scope = form || box.parentElement, send = scope.querySelector('[data-send]'), mic = scope.querySelector('.voice-mic');
+  const kids = mic ? mic.parentNode.children : [];
+  return { form: Boolean(form), send: Boolean(send), mic: Boolean(mic), same: Boolean(mic && send && mic.parentNode === send.parentNode),
+    before: Boolean(mic && send && kids.indexOf(mic) < kids.indexOf(send) && kids.slice(kids.indexOf(mic) + 1, kids.indexOf(send)).every(k => /voice-/.test(k.className))),
+    afterBox: Boolean(mic && kids.indexOf(mic) > kids.indexOf(box) && mic.parentNode === box.parentNode) };
+}
+
+test('every phone and remote box TBG draws has data-voice and data-send in one form, and TBV\'s mic goes just before its send', t => {
+  const w = fakeWindow();
+  const s = madeUpState();
+  const orb = s.orbs.find(o => o.own === true);
+  const color = () => '#2563eb';
+  const drawn = {
+    main: page.render(onlineUi(s)).composer,
+    sheet: sheet.sheetHtml(s, { sheet: { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name } }, true, color),
+    mainSheet: sheet.sheetHtml({ ...s, main: { running: true, say: '' } }, { sheet: { kind: 'main', id: 'main', title: 'Main orb' } }, true, color),
+  };
+  const roots = Object.fromEntries(Object.entries(drawn).map(([k, html]) => [k, mount(w, html)]));
+  const pad = keys.createPad({ doc: w.doc, onKey() {}, onLine: () => Promise.resolve(true) });
+  w.doc.body.append(pad.el);
+  voiceOn(t, w);
+  const boxes = { ...Object.fromEntries(Object.entries(roots).map(([k, r]) => [k, r.querySelector('textarea[data-voice]')])), terminal: pad.input };
+  for (const [name, box] of Object.entries(boxes)) {
+    assert.ok(box && box.hasAttribute('data-grow'), `${name}: a growing box with data-voice`);
+    assert.deepEqual(placeOf(box), { form: true, send: true, mic: true, same: true, before: true, afterBox: true }, `${name}: the mic sits before send in the box's form`);
+  }
+  assert.equal(w.doc.querySelectorAll('.voice-mic').length, 4, 'one mic a box');
+});
+
+test('the New orb first message has its mic at the end of its own row: it has no send of its own (Start is in the sheet\'s foot)', t => {
+  const w = fakeWindow();
+  const ui = { state: madeUpState(), sheet: { kind: 'new', id: 'new', title: 'New orb' }, rm: { newOrb: { models: modelsAnswer() } } };
+  const root = mount(w, newPage.html(null, ui));
+  voiceOn(t, w);
+  const box = root.querySelector('#rmn-text');
+  assert.ok(box && box.hasAttribute('data-voice') && box.hasAttribute('data-grow'));
+  assert.ok(box.parentNode.classList.contains('composer'), 'in a composer row, laid out as the other boxes');
+  assert.deepEqual(placeOf(box), { form: false, send: false, mic: true, same: false, before: false, afterBox: true });
+  assert.equal(box.parentNode.children[box.parentNode.children.indexOf(box) + 1].className, 'voice-mic', 'just after the box');
+});
+
+// ---------- the words written down grow the box ----------
+
+const LINE = 22, PAD = 12, BORDER = 1, CHARS = 30;
+const rowsOf = text => String(text).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / CHARS)), 0);
+const heightOf = text => `${rowsOf(text) * LINE + 2 * PAD + 2 * BORDER}px`;
+
+// The made-up browser with what web/grow.js reads: a box's own style, its words' height (CHARS a line), no client
+// rects while it is not shown (as a browser gives none under display:none), and events that bubble on to the document.
+function growWindow() {
+  const w = fakeWindow();
+  w.doc.root.listeners = w.doc.listeners;
+  w.win.innerHeight = 844;
+  w.win.getComputedStyle = () => ({ lineHeight: `${LINE}px`, paddingTop: `${PAD}px`, paddingBottom: `${PAD}px`, borderTopWidth: `${BORDER}px`, borderBottomWidth: `${BORDER}px` });
+  return w;
+}
+function sized(box) {
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => rowsOf(box.value) * LINE + 2 * PAD });
+  box.getClientRects = () => (box.shown ? [{}] : []);
+  return box;
+}
+
+async function dictate(w, scope, words) {
+  scope.querySelector('.voice-mic').click();
+  w.asks[w.asks.length - 1].resolve(fakeStream());
+  await flush();
+  w.audio.feed(tone(1));
+  scope.querySelector('.voice-stop').click();
+  await flush();
+  await flush();
+  w.answer(w.fetches.length - 1, 200, { text: words });
+  await flush();
+}
+
+test('words written down go in at the cursor and the box grows with them, as it does with typed words, and stays unsent', async t => {
+  const w = growWindow();
+  assert.equal(grow.wire(w.win), true);
+  const root = mount(w, page.render(onlineUi(madeUpState())).composer);
+  const box = sized(root.querySelector('#say-text'));
+  const form = box.closest('form'), sent = [];
+  form.addEventListener('submit', e => sent.push(e));
+  voiceOn(t, w);
+  box.value = 'Check the tax table,';
+  box.setSelectionRange(box.value.length, box.value.length);
+  box.dispatchEvent(new FakeEvent('input', { bubbles: true }));
+  assert.equal(box.style.height, heightOf(box.value), 'typed words fit it');
+  await dictate(w, form, HEARD);
+  assert.equal(box.value, `Check the tax table, ${HEARD}`);
+  assert.ok(rowsOf(box.value) >= 3, 'the words take more than one line');
+  assert.equal(box.style.height, heightOf(box.value), 'the box grew to show every line');
+  assert.equal(box.style.overflowY, 'hidden', 'and nothing scrolls inside it');
+  assert.equal(sent.length, 0, 'never sent');
+});
+
+test('the terminal box grows with words written down too', async t => {
+  const w = growWindow();
+  grow.wire(w.win);
+  const pad = keys.createPad({ doc: w.doc, onKey() {}, onLine: () => Promise.resolve(true) });
+  w.doc.body.append(pad.el);
+  const box = sized(pad.input);
+  voiceOn(t, w);
+  await dictate(w, box.closest('form'), HEARD);
+  assert.equal(box.value, HEARD);
+  assert.equal(box.style.height, heightOf(HEARD));
+});
+
+// ---------- a recording holds a new shell back ----------
+
+function workerKit() {
+  const listeners = [], store = new Map();
+  let reloads = 0;
+  const reg = { update: () => Promise.resolve() };
+  const sw = { controller: { state: 'activated' }, addEventListener: (type, fn) => { if (type === 'controllerchange') listeners.push(fn); }, register: () => Promise.resolve(reg) };
+  const win = { navigator: { serviceWorker: sw }, location: { reload: () => { reloads += 1; } },
+    sessionStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) } };
+  return { win, change: () => listeners.forEach(fn => fn({})), reloads: () => reloads };
+}
+
+test('a new shell never reloads the page while the mic records or its words are being written down; once done it comes', async () => {
+  const k = workerKit();
+  let busy = true;
+  const b = bootPage({ win: { ...k.win, AidinalPhoneVoice: { busy: () => busy } } });
+  await b.flush();
+  b.pending('/api/phone/state')[0].answer(200, madeUpState());
+  await b.flush();
+  k.change();
+  assert.equal(k.reloads(), 0, 'held while it records, with nothing in any box');
+  b.advance(5000);
+  assert.equal(k.reloads(), 0, 'still held, looked at again each second');
+  busy = false;
+  b.advance(1000);
+  assert.equal(k.reloads(), 1, 'written down, the page reloads once');
+});
+
+test('a page whose microphone is not loaded, or says nothing, holds nothing', async () => {
+  for (const AidinalPhoneVoice of [undefined, {}, { busy: () => false }]) {
+    const k = workerKit();
+    const b = bootPage({ win: { ...k.win, AidinalPhoneVoice } });
+    await b.flush();
+    b.pending('/api/phone/state')[0].answer(200, madeUpState());
+    await b.flush();
+    k.change();
+    assert.equal(k.reloads(), 1, JSON.stringify(AidinalPhoneVoice));
+  }
+});
+
+// ---------- a "you" line keeps its line breaks ----------
+
+const SENT = 'Check the tax table.\n\n\n  Then   move overhead\tand profit above tax.\r\nSend me the total.  ';
+const KEPT = 'Check the tax table.\n\nThen move overhead and profit above tax.\nSend me the total.';
+const youOf = feed => feedLib.wire(feed).filter(i => i.k === 'you').map(i => i.text);
+
+test('a prompt with new lines keeps them in the feed: spaces in a line become one, at most one blank line', () => {
+  const own = feedLib.fold(feedLib.empty(), { t: 5, e: 'prompt', task: SENT }, null);
+  assert.deepEqual(youOf(own), [KEPT]);
+  const main = feedLib.fold(feedLib.fold(feedLib.empty({ main: true }), { t: 5, e: 'prompt', task: 'Check the tax table.' }, null), { t: 6, e: 'who', of: 5, who: 'phone', text: SENT }, null);
+  assert.deepEqual(youOf(main), [KEPT], 'the main orb\'s whole words from a who line too');
+});
+
+test('a long "you" line is cut at the same length as before, line breaks counted as one character', () => {
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the room notes.`).join('\n');
+  const [text] = youOf(feedLib.fold(feedLib.empty(), { t: 5, e: 'prompt', task: long }, null));
+  assert.equal(text.length, clip(long, 300).length);
+  assert.ok(text.endsWith('…') && text.includes('\n'));
+  const phone = feedLib.phoneItems(feedLib.wire(feedLib.fold(feedLib.empty(), { t: 5, e: 'prompt', task: long }, null)));
+  assert.ok(phone[0].text.length <= 300 && phone[0].text.includes('\n'));
+  const [own] = phoneFeed([{ id: 'y1', t: 1, k: 'you', text: long }]);
+  assert.ok(own.text.length <= 300 && own.text.includes('\n'), 'an orb\'s feed for the phone');
+  const [main] = phoneFeed([{ id: 'y1', t: 1, k: 'you', text: long.repeat(5) }], true);
+  assert.ok(main.text.length <= 4000 && main.text.includes('\n'), 'the main orb\'s, whole');
+});
+
+test('a line break never lets through what the one line would hide: the phone gets nothing, or the private sentence', () => {
+  // Split over two lines this private key header is not one to the key shape; on one line it is.
+  const split = 'Here it is:\n-----BEGIN\nPRIVATE KEY-----';
+  assert.equal(feedLib.phoneItems([{ id: 'y1', t: 1, k: 'you', text: split }])[0].text, '');
+  assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: split }])[0].text, '');
+  assert.match(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: split }], true)[0].text, /private, so it shows only on the computer/);
+  assert.deepEqual(feedLib.phoneItems([{ id: 'y1', t: 1, k: 'you', text: KEPT }]).map(i => i.text), [KEPT], 'plain words pass with their breaks');
+  assert.deepEqual(phoneFeed([{ id: 'y1', t: 1, k: 'you', text: KEPT }]).map(i => i.text), [KEPT]);
+  assert.equal(phoneFeed([{ id: 'y1', t: 1, k: 'step', dot: 'ok', text: 'Read one\nRead two' }])[0].text, 'Read one Read two', 'other lines stay one line');
+});
+
+// The main orb's session on the fake terminal in a temp folder: a message from the phone is typed, and the hook's
+// prompt line for it (task) is written as lib/hook-run.js writes it; gives the feed's items once it has read them.
+function mainHeard(words, task) {
+  const fakePty = require('./fixtures/main-term/pty.js');
+  const fakeClock = require('./fixtures/main-term/clock.js');
+  const F = require('./fixtures/main-term/files.js');
+  const hubChat = require('../lib/hub-chat.js');
+  const { createMainSession } = require('../lib/main-session.js');
+  const clock = fakeClock.create();
+  const root = F.tempDir('tb-join');
+  const dir = path.join(root, 'main-orb');
+  fs.mkdirSync(dir, { recursive: true });
+  const pty = fakePty.create();
+  const chat = hubChat.createChat({ file: path.join(root, 'hub.json'), now: clock.now });
+  const session = createMainSession({ dir, chat, clock, pty: () => pty, model: { id: 'fable', name: 'Fable' },
+    spec: () => ({ file: 'claude.exe', args: [], cwd: root, env: {} }), exists: () => false });
+  session.start({ cols: 100, rows: 30 });
+  F.session(dir, clock.now(), {});
+  clock.tick(300);
+  assert.equal(session.say(words, 'phone').ok, true);
+  clock.tick(600);
+  F.lines(dir, { t: clock.now(), e: 'prompt', task });
+  clock.tick(300);
+  clock.tick(300);
+  const items = session.feed().items;
+  session.quit();
+  return items;
+}
+
+test('a real multi-line message from the phone shows in the phone\'s Plain with its breaks: typed, heard, folded, sent and drawn', () => {
+  const words = 'Check the tax table.\nThen send me the total.';
+  // The hook keeps a prompt on one line, 160 characters at most (lib/hook-run.js); the session adds its whole words.
+  const items = mainHeard(words, keep(words, 160));
+  assert.deepEqual(items.filter(i => i.k === 'you').map(i => [i.who, i.text]), [['phone', words]], 'the feed keeps the message whole');
+  const shown = phoneFeed(items, true);
+  assert.deepEqual(shown.filter(i => i.k === 'you').map(i => i.text), [words], 'what the phone is sent');
+  const html = sheet.plainHtml({ key: 'main', items: shown, whole: true });
+  assert.match(html, /<p class="fd-you"[^>]*><span class="fd-who">[^<]*<\/span>Check the tax table\.\nThen send me the total\.<\/p>/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8'), /\.plain \.fd-you \{[^}]*white-space:pre-wrap/, 'and the phone shows its breaks');
+});
+
+test('the main orb\'s whole words never carry what one line would hide: the feed keeps the hook\'s words then', () => {
+  const start = 'Here is the note for the tax table and the rooms.';
+  const words = `${start}\n-----BEGIN\nPRIVATE KEY-----`;
+  assert.equal(keep(words, 160), '', 'the real hook keeps none of it');
+  assert.deepEqual(mainHeard(words, start).filter(i => i.k === 'you').map(i => [i.who, i.text]), [['phone', start]], 'a line that kept its start keeps only that');
+});
+
+// ---------- a helper's feed ----------
+
+test('a helper\'s feed (viewer.html) loads Jump to the newest line, as every other feed does', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'viewer.html'), 'utf8');
+  const srcs = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(srcs.includes('/web/jump.js'), srcs.join(' '));
+  assert.ok(srcs.indexOf('/web/jump.js') < srcs.indexOf('/web/viewer.js'), 'before the page mounts its feed');
+  assert.doesNotMatch(html, /fd-latest\{|>Latest</, 'the old Latest pill is gone');
+});

@@ -280,12 +280,13 @@
   // What a reload for a new shell would lose: a message, a code, a tap or a terminal's keys still on its way (its
   // answer would never be read, and the main orb's words, kept for after the reload, would go twice), a message that was
   // not sent and cannot be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in
-  // marks its own with data-keep). One message from the home's box that was not sent is kept in that box when it is
-  // empty (keptOf), and so are the words left in a terminal's box.
+  // marks its own with data-keep), or the microphone recording or writing down (web/phone-voice.js). One message from
+  // the home's box that was not sent is kept in that box when it is empty (keptOf), and so are a terminal box's words.
   function heldWords(p) {
     const unsent = list(p.ui.pending).filter(l => l.state === 'failed');
     const kept = unsent.length === 1 && unsent[0].box === 'say' && !draftIn(p, BOXES.composer).trim();
-    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy())) return true;
+    const mic = p.win.AidinalPhoneVoice, hearing = Boolean(isObj(mic) && typeof mic.busy === 'function' && mic.busy());
+    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy()) || hearing) return true;
     const at = p.doc.activeElement;
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());

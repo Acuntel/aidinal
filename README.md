@@ -500,6 +500,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/sync-part.test.js` | The workspace part. |
 | `test/tb-computer.test.js` | The computer's boxes growing, the Needs you box among them, Paste text in Settings, and the main orb's and an orb's terminal jump. |
 | `test/tb-grow.test.js` | A box's height from its words, the 40 percent room, and Enter, Shift with Enter and Return on a phone. |
+| `test/tb-join.test.js` | Where the growing boxes and the phone microphone meet: the mic before send in every box TBG draws, the box growing with words written down, a recording holding a new shell back, and a "you" line keeping its line breaks to the phone, judged for secrets as on one line. |
 | `test/tb-jump.test.js` | Jump to the newest line: when it shows, its dot, its glide or its jump at once, in a feed and a terminal. |
 | `test/tb-lines.test.js` | A phone message with new lines going through whole inside one paste, and ESC and every other control character still refused. |
 | `test/tb-phone-boxes.test.js` | The phone's growing boxes with their microphone and send marks, the terminal box's new lines, and a multi-line message shown whole. |

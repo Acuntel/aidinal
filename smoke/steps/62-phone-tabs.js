@@ -134,7 +134,7 @@ async function sheetTabs(h, win, { who, words, terminal, file }) {
   const drawn = await h.until(async () => { const t = await h.js(win, `${SAYS_TERM} + '\\n' + ${TERM_NOTE}`); return terminal.test(t) ? t : ''; },
     { timeout: PAGE_MS, what: `${who}'s Terminal tab to draw its terminal` });
   // PT decision 3: your own orb's and the main orb's terminal takes keys like a terminal, with no autocorrect or capitals.
-  const typable = await h.js(win, "(() => { const t = document.querySelector('.term-slot textarea'); return Boolean(t) && !t.hasAttribute('readonly') && t.getAttribute('autocapitalize') === 'off' && !!document.querySelector('.term-slot .term-pad .term-line input'); })()");
+  const typable = await h.js(win, "(() => { const t = document.querySelector('.term-slot textarea'); return Boolean(t) && !t.hasAttribute('readonly') && t.getAttribute('autocapitalize') === 'off' && !!document.querySelector('.term-slot .term-pad .term-line textarea'); })()");
   h.assert(typable, `${who}'s terminal on the phone does not take keys like a terminal.`);
   const rows = await h.js(win, "[...document.querySelectorAll('.term-slot .xterm-rows > div')].filter(d => d.textContent.trim()).length");
   h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it and takes keys, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);

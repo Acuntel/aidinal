@@ -566,12 +566,13 @@
   }
 
   // The recording is over: the line under the box says why when it must, and the words go in.
+  // The box shows again before its words go in, so a box that grows (web/grow.js) is laid out when it hears them.
   function end(st, s, note, words = '') {
     release(st, s);
     st.session = null;
     if (note) say(st, s.key, note);
-    if (words) deliver(st, s.key, words);
     render(st);
+    if (words) deliver(st, s.key, words);
   }
 
   function say(st, key, note) {
