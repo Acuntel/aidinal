@@ -780,7 +780,7 @@ function start(ctx, deps = {}) {
   ctx.mail = Object.freeze({
     peers: space => peersOf(state, space), send: msg => send(state, msg), ack: (id, a, text, space) => ackFor(state, id, a, text, space),
     note: (n, space) => writeNote(state, n, space), stuck: space => stuckOf(state, space), startFrom: (view, ownerName) => suggest.startFrom(view, ownerName),
-    ownWrite: (space, fn) => ownWrite(state, space, fn), mainCopy: space => mainCopy(state, space), lastChange: (space, rel) => lastChange(state, space, rel),
+    ownWrite: (space, fn) => ownWrite(state, space, fn), mainCopy: space => mainCopy(state, space), lastChange: (space, rel) => lastChange(state, space, rel), connect: id => connect(state, id), change: (id, edit) => changeWorkspace(state, id, edit),
   });
   addSettings(state);
   ctx.bus.on('orb-open', rec => { if (isObj(rec)) state.orbSpaces.set(rec.key, spaceNow(state)); });

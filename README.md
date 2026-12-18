@@ -154,6 +154,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/feed-keeper.js` | Each open orb's Plain feed for the status part: rebuilt after a restart, its turn summaries written, sent to its page. |
 | `lib/feed-words.js` | The Plain feed's words: a step in a few past-tense words, a helper's label, a turn's summary, never code or a path. |
 | `lib/git-sync.js` | The app's own copy of a workspace's private repo, kept in step with git without forcing anything. |
+| `lib/github.js` | GitHub through the GitHub CLI's gh api only, with the person's own sign-in: gh found by its full path, names checked before a route, answers cleaned, a repo never deleted and no token ever asked for. |
 | `lib/home.js` | What the Covort home shows: the main orb first, the running orbs as sub orbs, and the entries into Settings. |
 | `lib/hook-checks.js` | A listed check's record: the commit and the working folder taken before the check runs. |
 | `lib/hook-prewrite.js` | The gates before a write and before a prompt: Covort's own files wait for the guard, and another orb's work is held. |
@@ -161,6 +162,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/hook-run.js` | What hook.js does: one event line per step, the shell files, the session and the checks. |
 | `lib/hook-settings.js` | Claude Code's hook settings for orbs, generated at each start in exec form from where the app is. |
 | `lib/hub-chat.js` | The main orb's chat log in hub.json, the messages waiting for its Claude Code to start, its brief and its Needs you lines as its page shows them. |
+| `lib/join-guide.js` | JOIN.md, the steps a new person's Claude Code follows, rendered from checked fields only, the line the inviter sends, and the Covort repos a Join line may offer. |
 | `lib/launch.js` | The program, arguments, folder and clean environment an orb or the main orb starts with. |
 | `lib/live-panel.js` | Live on screen: when an orb becomes a small panel in a corner while its agent drives the screen. |
 | `lib/mailbox.js` | The mailbox in a workspace's private repo: each computer writes only its own folder and only public keys. |
@@ -242,6 +244,8 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/windows.js` | The one window factory: every window starts hidden, has no menu bar, and is never named after a program. |
 | `lib/word-feed.js` | The main process's side of the word feed: the window the talk key talks into listens until the end. |
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
+| `lib/ws-seed.js` | A new workspace's private Covort repo: the files it starts with, its code repos as projects, and the seed that adds only the missing ones on main, never forced. |
+| `lib/ws-team.js` | Who reaches a workspace's repos, as data: the code repos typed, the Covort repo Create aims at, invites and members kept in workspace.json, what Remove takes back, the line to send naming Covort's own join guide, and the Workspace team rows. |
 
 ### parts/
 
@@ -255,6 +259,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/36-viewer.js` | The viewer windows: a helper's Plain, Terminal and Stop, resized from its corners, and teammates' orbs with Suggest and Start mine. |
 | `parts/40-sync.js` | Workspaces: the private repo kept in step, the mailbox, teammates' orbs and the ship gate. |
 | `parts/42-workspace-context.js` | Workspace context: each workspace's know-how files, Add and Remove through the sync, pending files moved on Connect, the pack and digest kept current, and one notice per teammate change. |
+| `parts/44-workspace-team.js` | Settings > Workspace: Code repos, Create (the private Covort repo made, seeded with the team's files and connected), Invite with the line to send, Remove and New workspace, through gh with the person's own sign-in, at the computer only. |
 | `parts/45-memory.js` | The memory guard in the app: free memory read every 2 seconds, ctx.memory, held orb starts let go one by one, Let them run now, an orb's waiting line, Needs you and Settings > Preferences > Memory. |
 | `parts/60-phone.js` | The phone: its listener with the remote's routes, its place in the tailnet, Connect your phone, pairing, and the asks it shows. |
 | `parts/62-artifacts.js` | Pages orbs make on claude.ai reach Needs you: every orb's terminal, the main orb's and the answers on the board are watched for artifact links. |
@@ -350,6 +355,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/feed-words.test.js` | The Plain feed's words: steps in the past, labels, summaries and the measurement line. |
 | `test/finish.test.js` | The fonts and the state colours every surface shares. |
 | `test/git-sync.test.js` | The workspace repo kept in step. |
+| `test/github.test.js` | The GitHub door on a stand-in gh: every status, header and refusal sentence, the scope check, the name checks, the calls Covort never makes and the dropped environment. |
 | `test/guard-asks.test.js` | The guard's asks on the phone: written while its window is open, closed by the phone's answer, run without a window. |
 | `test/guard-main-orb.test.js` | Any Approve window ends the main orb's driving lease in its own folder too, and leaves the rest of that folder alone. |
 | `test/guard.test.js` | The Approve guard, run without a window. |
@@ -365,6 +371,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/hub-page.test.js` | The main orb's page: its three tabs, a box per tab, words that go in at once, Plain's whole answers and Earlier, and its look. |
 | `test/hub-screen-page.test.js` | The main orb's Needs you list and its Live bar: Approve's wake, the count on the tab, and See it and Stop. |
 | `test/hub-term-page.test.js` | The main orb's Terminal tab and its tab rules, drawn by a stand-in xterm over stand-in doors. |
+| `test/join-guide.test.js` | JOIN.md word for word, the one line to send, the Join line's words and which Covort repos it offers. |
 | `test/launch.hub-fake.js` | Loads hub.js under plain Node for launch.test.js. |
 | `test/launch.spawn-check.js` | Runs one program in a real terminal for launch.test.js. |
 | `test/launch.test.js` | How an orb and the main orb start. |
@@ -528,6 +535,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/word-feed.test.js` | The word feed. |
 | `test/workspace-notes.test.js` | The workspace file and saved notes. |
 | `test/workspace-context-part.test.js` | The workspace context part with the sync part on temp bare repos: the section, Add, Remove, Connect, teammate notices and secrets. |
+| `test/workspace-team-part.test.js` | Create, Invite and Remove on a stand-in gh: Create makes, seeds and connects a temp bare repo and changes nothing pressed again, refusals before any change, only what Covort granted is taken back. |
+| `test/ws-seed.test.js` | The seed on temp bare repos: an empty remote, one with files kept, another workspace's refused, a push behind once, and JOIN.md brought up to date. |
+| `test/ws-team.test.js` | The team data: repos parsed, the Covort repo aimed at, invites and members edits, the line to send, the team files kept out, New workspace and every row key decided. |
 | `test/fixtures/` | What the tests read: made-up hook inputs, settings, repos, status files and stand-ins, in a folder for each test or topic. |
 | `test-support/` | Stand-ins the tests share. |
 | `test-support/fake-ctx.js` | A stand-in for the shell's ctx, to test a part under plain Node. |
@@ -591,6 +601,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, the page after two refused changes, and Connect your phone at its certificates step and its QR code. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |
 | `tools/render/screens/viewer.js` | The viewer: a helper's square, a rectangle and the smallest, a corner dragged and the window resized, its Plain, Terminal and Stop, a teammate's orb and its card, the account menu and Live on screen. |
+| `tools/render/screens/workspace-team.js` | Settings > Workspace with Create, Invite and its two code repo toggles, the line to send with Copy, people with Remove, Also on GitHub, and Create refused for no gh, a missing scope and a repo that holds another workspace. |
 
 ### Around the app
 

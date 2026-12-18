@@ -53,6 +53,19 @@ const TABLE = [
   ['workspace.restomo.show', 'choice', 'yes'],
   ['workspace.restomo.syncOn', 'toggle', 'yes'],
   ['workspace.w2024_team.gate', 'choice', 'yes'],
+  ['workspace.new', 'text', 'computer'],
+  ['workspace.add', 'button', 'computer'],
+  ['workspace.restomo.repos', 'text', 'computer'],
+  ['workspace.restomo.create', 'button', 'computer'],
+  ['workspace.restomo.inviteWho', 'text', 'computer'],
+  ['workspace.restomo.give.restomo_ios', 'toggle', 'computer'],
+  ['workspace.restomo.invite', 'button', 'computer'],
+  ['workspace.restomo.remove.upat_dev', 'button', 'computer'],
+  ['workspace.restomo.joinPrompt', 'shown', 'read'],
+  ['workspace.restomo.copyPrompt', 'button', 'read'],
+  ['workspace.restomo.person.upat_dev', 'shown', 'read'],
+  ['workspace.restomo.person.mpat', 'shown', 'read'],
+  ['workspace.restomo.githubToo', 'shown', 'read'],
 ];
 
 test('every key in the table is decided as the table says', () => {
