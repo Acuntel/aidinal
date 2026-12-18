@@ -191,7 +191,7 @@ async function home(kit, inject) {
   await until(page, '[data-part="chat"]');
   await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
   const whole = await shot(kit, page, 'phone-term-home.png', '[data-part="chat"]');
-  await page.js(`document.querySelector('[data-part="chat"] .term-line input').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
+  await page.js(`document.querySelector('[data-part="chat"] .term-line textarea').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
   await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('[data-part="chat"] .xterm-rows'); return Boolean(s && s.rows < ${whole.rows || 999} && r && r.children.length === s.rows); })()`, 20000);
   const typing = await shot(kit, page, 'phone-term-keyboard.png', '[data-part="chat"]', { rows: whole.rows });
   page.close();
@@ -206,7 +206,7 @@ async function sheets(kit, inject) {
   await page.js(`document.querySelector('.sheet [data-act="tab"][data-tab="term"]').click(); true`);
   await until(page, '.sheet');
   const whole = await shot(kit, page, 'phone-term-sheet.png', '.sheet');
-  await page.js(`document.querySelector('.sheet .term-line input').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
+  await page.js(`document.querySelector('.sheet .term-line textarea').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
   await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('.sheet .xterm-rows'); return Boolean(s && s.rows < ${whole.rows || 999} && r && r.children.length === s.rows); })()`, 20000);
   const typing = await shot(kit, page, 'phone-term-sheet-keyboard.png', '.sheet', { rows: whole.rows });
   await page.js(`window.__keyboard(0); document.activeElement.blur(); document.querySelector('.sheet [data-act="close"]').click(); true`);

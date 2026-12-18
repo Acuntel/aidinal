@@ -30,7 +30,7 @@ test('its look: round, at the bottom right, a ring for the keyboard, shown and h
   assert.match(css, /\.jump-bar\.is-over\{position:absolute;/, 'over a terminal it sits in a corner of the view');
   assert.match(css, /\.jump\{[^}]*position:absolute;right:[^;]+;bottom:[^;]+;[^}]*border-radius:50%/);
   assert.match(css, /\.jump\{[^}]*visibility:hidden/, 'hidden, it is out of the tab order and unseen by screen readers');
-  assert.match(css, /\.jump\.is-on\{[^}]*visibility:visible/);
+  assert.match(css, /\.jump\.is-on\{[^}]*visibility:inherit/, 'shown, it is only as visible as its view, so a tab hidden by visibility hides it too');
   assert.match(css, /\.jump:focus-visible[^}]*outline:2px solid #c2efd0/);
   assert.match(css, /\.jump\.has-dot \.jump-dot\{[^}]*transform:scale\(1\)/);
   assert.match(css, /\.jump-dot\{[^}]*background:#c2efd0/, 'mint: new output, never the orange of needs you');

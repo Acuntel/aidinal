@@ -406,14 +406,31 @@
   // The orb whose Plain shows in a part: the sheet's own, or the home's main orb.
   const feedKeyOf = (p, k) => (k === 'sheet' ? sheetPage.viewOf(p.ui.state, p.ui.sheet).key || str(isObj(p.ui.sheet) ? p.ui.sheet.id : '') : sheetPage.MAIN);
 
+  // The message box under a part's Plain (the page's own on the home, the sheet's in a sheet), which floats over the
+  // Plain's foot while the page or the sheet scrolls; the button keeps above it (--jump-lift), never over send.
+  const boxUnder = (p, k) => (k === 'chat' ? footOf(p) : p.el.sheet && typeof p.el.sheet.querySelector === 'function' ? p.el.sheet.querySelector('.tell-bar') : null);
+  const rectOf = el => (el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null);
+  function liftJump(p, k, box) {
+    const foot = rectOf(boxUnder(p, k)), feed = rectOf(box);
+    const lift = foot && feed && foot.height > 0 ? Math.max(0, Math.round(feed.bottom - foot.top)) : 0;
+    if (box.style && typeof box.style.setProperty === 'function') box.style.setProperty('--jump-lift', `${lift}px`);
+  }
+
   // A part's Plain shows its button while it is scrolled up more than about a line, with a dot once new lines came.
   function showJumpIn(p, k) {
     const box = p.el[k] && typeof p.el[k].querySelector === 'function' ? p.el[k].querySelector('.plain') : null;
     const button = box && typeof box.querySelector === 'function' ? box.querySelector('.jump') : null;
     if (!button || !jumpPage) return;
+    liftJump(p, k, box);
     const away = jumpPage.awayOf(box), was = isObj(p.jumps[k]) ? p.jumps[k] : { key: '', dot: false };
     if (!away && was.dot) p.jumps = { ...p.jumps, [k]: { ...was, dot: false } };
     jumpPage.showJump(button, { on: away, dot: away && was.dot });
+  }
+
+  // The buttons are placed again a frame after the page scrolls, a box grows or the window changes.
+  function placeJumps(p) {
+    if (p.jumpFrame || typeof p.win.requestAnimationFrame !== 'function') return;
+    p.jumpFrame = p.win.requestAnimationFrame(() => { p.jumpFrame = 0; ['chat', 'sheet'].forEach(k => showJumpIn(p, k)); });
   }
 
   // A part's Plain was written again: words it did not show before, in the same orb's Plain while it was scrolled up
@@ -734,6 +751,7 @@
     const form = e.target.form;
     if (form && form.dataset.act === 'reply') p.ui = { ...p.ui, drafts: { ...p.ui.drafts, [form.dataset.id]: e.target.value } };
     if (p.updater) p.updater.check();   // a box emptied lets a new shell that waits come in
+    placeJumps(p);   // a box that grew may cover more of the Plain above it
   }
 
   function onChange(p, e) {
@@ -762,7 +780,8 @@
     p.win.addEventListener('online', () => load(p));
     // Back (or an iPhone's edge swipe) and a new window size, for the plug-in's sheets and its layout.
     p.win.addEventListener('popstate', () => emit(p, 'popstate', { hash: str(p.win.location && p.win.location.hash) }));
-    p.win.addEventListener('resize', () => { if (!remote()) return; markLayout(p); emit(p, 'resize'); });
+    p.win.addEventListener('resize', () => { placeJumps(p); if (!remote()) return; markLayout(p); emit(p, 'resize'); });
+    p.win.addEventListener('scroll', () => placeJumps(p), { passive: true });
   }
 
   return Object.freeze({ render, boot, esc, dropColor, WORDS, MODES, PARTS, SLASH_EVENT });

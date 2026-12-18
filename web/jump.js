@@ -38,7 +38,8 @@
     'box-shadow:0 7px 16px -7px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.06);opacity:0;visibility:hidden;transform:translateY(6px) scale(.9);',
     'transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.16,1,.3,1),visibility 0s linear .28s,border-color .15s ease,background-color .15s ease}',
     '.jump::before{content:"";position:absolute;inset:-7px;border-radius:50%}',
-    '.jump.is-on{opacity:1;visibility:visible;transform:none;transition-delay:0s}',
+    // shown, it is as visible as its view: a view hidden by its tab (visibility:hidden) hides it too
+    '.jump.is-on{opacity:1;visibility:inherit;transform:none;transition-delay:0s}',
     '.jump:hover{border-color:#6f8f80;background:#142019;color:#eef2ed}.jump:active{transform:translateY(1px)}',
     '.jump:focus-visible{outline:2px solid #c2efd0;outline-offset:2px}',
     '.jump svg{width:15px;height:15px}',

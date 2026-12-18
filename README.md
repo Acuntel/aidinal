@@ -273,6 +273,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 |---|---|
 | `web/` | Scripts and files the pages load. |
 | `web/context-page.js` | Settings, Context, drawn from data: each group of files, and a file opened in place with Open in editor and Show in folder. |
+| `web/grow.js` | A message box that grows with its words from one line to 40 percent of the visible height, then scrolls inside; Enter sends with a keyboard, Return makes a new line on a phone. |
 | `web/hub-needs.js` | The main orb's Needs you tab: its lines and buttons, an answer typed in place, Approve's wake, the count on the tab and the Live bar's words. |
 | `web/hub-term.js` | The main orb's Terminal tab, its real Claude Code drawn over the hub doors, its keys, and the rules for which tab shows. |
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
@@ -298,6 +299,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone-icon-180.png` | The phone's home screen icon. |
 | `web/plain.js` | An orb's Plain face, drawn from data. |
 | `web/plain-feed.js` | The Plain feed drawn from data, kept in an orb's page as a history that follows its newest line, with the drop that jiggles while it works. |
+| `web/jump.js` | Jump to the newest line: the round button at the bottom right of a feed or a terminal scrolled up, with a dot for new output, and its smooth glide back. |
 | `web/satellites.js` | The satellite drops' water, and a button over each drop, so it can be clicked and found by a screen reader. |
 | `web/settings.js` | The settings page and the Commands list, drawn from data. |
 | `web/viewer.js` | The viewer, the orb's account menu and the Live panel, drawn from data. |
@@ -491,6 +493,11 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/step-words-redact.test.js` | Steps in plain words, and nothing private leaving the computer. |
 | `test/stop-now.test.js` | A helper's Stop never types into an orb that waits. |
 | `test/sync-part.test.js` | The workspace part. |
+| `test/tb-computer.test.js` | The computer's boxes growing, the Needs you box among them, Paste text in Settings, and the main orb's and an orb's terminal jump. |
+| `test/tb-grow.test.js` | A box's height from its words, the 40 percent room, and Enter, Shift with Enter and Return on a phone. |
+| `test/tb-jump.test.js` | Jump to the newest line: when it shows, its dot, its glide or its jump at once, in a feed and a terminal. |
+| `test/tb-lines.test.js` | A phone message with new lines going through whole inside one paste, and ESC and every other control character still refused. |
+| `test/tb-phone-boxes.test.js` | The phone's growing boxes with their microphone and send marks, the terminal box's new lines, and a multi-line message shown whole. |
 | `test/tailscale-auth.test.js` | The phone's setup through Tailscale, and pairing. |
 | `test/term-mask.test.js` | Keys and passwords masked in a terminal's output, even split between two pieces. |
 | `test/term-mask-artifacts.test.js` | A whole claude.ai artifact link stays readable in the phone's terminal while every other secret-looking run is still masked. |
@@ -571,6 +578,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/remote-settings.js` | Settings and Context on the remote at 390, 1024 and 1440 px from made-up route answers. |
 | `tools/render/screens/remote-orbs.js` | New orb and an orb's controls on the remote at phone size, pressed through a stand-in page as the plug-in places them. |
 | `tools/render/screens/remote-helpers.js` | The helpers sheet at 390 by 844: the way in, the list, a shell's output, a Stop that offers the whole orb, its confirm, and Resume. |
+| `tools/render/screens/tb-grow.js` | Boxes that grow and Jump to the newest line: the phone's main orb box with four lines, a sheet's and the terminal's boxes grown, the button on a scrolled feed and terminal on the phone and the computer, and the main orb's Plain box grown. |
 | `tools/render/screens/plain.js` | The orb's Plain feed at each size, scrolled back with Latest, a question and a failure, the terminal that opens for keys, the satellite drops and a bench. |
 | `tools/render/screens/settings.js` | The settings page and the Commands list, each scrolled to its end, the page after two refused changes, and Connect your phone at its certificates step and its QR code. |
 | `tools/render/screens/voice.js` | The listening look at silence, a normal voice and a loud voice, with a made-up microphone, and where holding still talks. |

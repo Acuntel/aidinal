@@ -340,7 +340,7 @@ const termScript = (part, pageBox) => `(() => {
   const area = box.querySelector('textarea'), rows = box.querySelectorAll('.xterm-rows > div').length, page = document.querySelector(${JSON.stringify(pageBox)});
   return { room: box.clientHeight - 20, screen: Math.round(at(screen).height), row: Math.round(at(screen).height / Math.max(1, rows)),
     padGap: Math.round(at(pad).top - at(box).bottom), padBottom: Math.round(at(pad).bottom), view: innerHeight, keys: pad.querySelectorAll('.term-key').length,
-    typable: Boolean(area) && !area.readOnly && area.getAttribute('autocapitalize') === 'off', line: Boolean(pad.querySelector('.term-line input')),
+    typable: Boolean(area) && !area.readOnly && area.getAttribute('autocapitalize') === 'off', line: Boolean(pad.querySelector('.term-line textarea')),
     pageBox: Boolean(page) && getComputedStyle(page).display !== 'none' && at(page).height > 0 };
 })()`;
 
@@ -393,7 +393,7 @@ const FAKE_WORKER = `(() => {
 })();`;
 const LOADS = "Number(sessionStorage.getItem('render-loads'))";
 const TYPED = 'Send me the owner report draft';
-const TERM_LINE = '[data-part="chat"] .term-line input';   // the home terminal's one-line box
+const TERM_LINE = '[data-part="chat"] .term-line textarea';   // the home terminal's one-line box
 
 // A page in the middle of a reload answers nothing for a moment; this waits through it.
 async function untilAfterReload(page, code, ms = 15000) {

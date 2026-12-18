@@ -198,7 +198,7 @@
      phone does not have */
   .plain .fd-you { display:block; -webkit-line-clamp:unset; overflow:visible; white-space:pre-wrap; }
   /* Jump to the newest line (web/plain-feed.js jumpHtml): a little larger on the phone, its tap target 44 px */
-  .plain .jump, .term-box .jump { width:38px; height:38px; right:8px; bottom:12px; } .plain .jump svg, .term-box .jump svg { width:18px; height:18px; }
+  .plain .jump, .term-box .jump { width:38px; height:38px; right:8px; bottom:12px; } .plain .jump { bottom:calc(12px + var(--jump-lift, 0px)); } .plain .jump svg, .term-box .jump svg { width:18px; height:18px; }
   .plain .jump::before, .term-box .jump::before { inset:-3px; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
