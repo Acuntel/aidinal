@@ -176,6 +176,30 @@ test('pending files move into your folder on Connect and reach the private repo,
   assert.equal(R.showFile(origin, 'main', 'people/sam/workspace-context/testing.md'), null, 'and so does a Remove');
 });
 
+// Security review M3: a workspace joined from Needs you is someone else's repo, so what waits for it here stays here.
+test('pending files never move into a repo joined from Needs you, at Connect or any sync after, and say why they stay', SLOW, async () => {
+  const origin = R.bareOrigin({ 'workspace.json': WS });
+  const t = setup({ remote: origin });
+  t.ctx.setConfig({ ...t.ctx.config, workspaces: t.ctx.config.workspaces.map(w => ({ ...w, joined: origin })) });
+  const added = await wc(t).add('restomo', { title: 'My own notes', text: 'Only for me.' });
+  assert.equal(added.pending, true);
+  await connect(t);
+  await t.handle.tick();
+  await mainSync(t);
+  await mainSync(t);
+  assert.equal(R.showFile(origin, 'main', 'people/sam/workspace-context/my-own-notes.md'), null, 'never pushed');
+  assert.deepEqual(fs.readdirSync(path.join(t.data, 'context', 'pending', 'restomo')), ['my-own-notes.md'], 'still waiting on this computer');
+  const [entry] = wc(t).list('restomo');
+  assert.deepEqual([entry.pending, entry.note], [true, 'Only on this computer: Covort never moves your files into a workspace you joined.']);
+
+  // The person sets the private repo to one of their own: the hold was for the joined repo only, so Connect moves them.
+  const own = R.bareOrigin({ 'workspace.json': WS });
+  t.ctx.setConfig({ ...t.ctx.config, workspaces: t.ctx.config.workspaces.map(w => ({ ...w, remote: own })) });
+  await connect(t);
+  await t.handle.tick();
+  assert.match(R.showFile(own, 'main', 'people/sam/workspace-context/my-own-notes.md'), /Only for me\./);
+});
+
 // ---------- a teammate's change ----------
 
 test('a teammate\'s change makes one notice and one context-block line; files there at the first read after Connect make none', SLOW, async () => {

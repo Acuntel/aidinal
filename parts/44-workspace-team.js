@@ -315,7 +315,7 @@ async function create(state, id) {
   const kit = kitFiles(w);
   const files = { ...Object.fromEntries(Object.entries(core).filter(([rel]) => !(held && rel === WS_FILE))), ...kit.files };
   await seedAll(state, { id, name, remote, repo: target.repo, files });
-  if (target.derived) state.ctx.setConfig({ ...cfg(state), workspaces: list(cfg(state).workspaces).map(x => (isObj(x) && x.id === id ? { ...x, remote } : x)) });
+  if (target.derived || str(w.joined)) state.ctx.setConfig(team.ownEntry(cfg(state), id, target.derived ? remote : ''));
   await connectNow(state, id);
   await adoptRepos(state, id);
   notice(state, made.created ? team.SAY.made(target.repo, name) : team.SAY.there(target.repo, name));

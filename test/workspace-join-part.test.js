@@ -63,7 +63,8 @@ function github(over = {}) {
 }
 
 /** The part on a fake ctx. box.ws is the workspace.json ctx.mail.change edits; box.connected the ids connected. */
-function setup({ gh = github(), workspaces = [{ id: 'restomo', remote: '' }], person = PAT, mail, smoke = false, lines = [] } = {}) {
+// By default this computer already works with example-org (a code repo of it typed in Restomo), so Join goes at once.
+function setup({ gh = github(), workspaces = [{ id: 'restomo', remote: '', repos: ['example-org/restomo'] }], person = PAT, mail, smoke = false, lines = [] } = {}) {
   const dataDir = tempDir('data');
   const calls = [];
   const box = { ws: wsOf(), connected: [], changes: 0, connectGate: null };
@@ -138,7 +139,8 @@ test('Join accepts, sets the config, connects, accepts the code repo\'s invitati
   await s.handle.joined();
   const changed = routes(s).filter(x => /^(?:PATCH|PUT|POST|DELETE) /.test(x));
   assert.deepEqual(changed, ['PATCH user/repository_invitations/7', 'PATCH user/repository_invitations/8'], 'the Covort repo and its listed code repo only, never another');
-  assert.deepEqual(s.ctx.config.workspaces.find(w => w.id === 'restomo'), { id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'everyone', sync: true });
+  assert.deepEqual(s.ctx.config.workspaces.find(w => w.id === 'restomo'), { id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'everyone', sync: true,
+    repos: ['example-org/restomo'], joined: 'github.com/example-org/restomo-covort' });
   assert.deepEqual(s.box.connected, ['restomo']);
   assert.deepEqual(s.box.ws.members.map(m => [m.id, m.github]), [['sam', 'sam-dev'], ['pat', 'pat-dev']]);
   assert.deepEqual(texts(s), [JOINED], 'the joining line went, the joined notice stays');
@@ -148,11 +150,46 @@ test('Join accepts, sets the config, connects, accepts the code repo\'s invitati
   assert.equal(s.box.ws.members.length, 2, 'the member is added once');
 });
 
+// Security review M3: Join of a repo whose owner this computer has no workspace or code repo with asks a separate yes
+// that names the owner first; one it works with already goes at once.
+test('Join of an owner this computer does not work with asks a separate yes naming it, and only that yes joins', async () => {
+  const s = setup({ workspaces: [{ id: 'restomo', remote: '' }] });
+  await s.handle.look();
+  const [line] = joinLines(s);
+  const r = press(s, line);
+  assert.deepEqual([r.ok, r.did], [true, 'asking']);
+  const [ask] = joinLines(s);
+  assert.equal(ask.text, 'Join Restomo in example-org? None of your workspaces or code repos are there yet.');
+  assert.match(ask.detail, /^example-org owns example-org\/restomo-covort\./);
+  assert.deepEqual(ask.buttons, ['join', 'dismiss']);
+  assert.deepEqual(routes(s).filter(x => !x.startsWith('GET ')), [], 'nothing changed on GitHub yet');
+  assert.deepEqual(s.box.connected, []);
+  await s.handle.look();
+  assert.equal(joinLines(s)[0].text, ask.text, 'a look keeps the question');
+  const go = press(s, joinLines(s)[0]);
+  assert.deepEqual([go.ok, go.did], [true, 'joining']);
+  await s.handle.joined();
+  assert.deepEqual(s.box.connected, ['restomo']);
+
+  const dismissed = setup({ workspaces: [{ id: 'restomo', remote: '' }] });
+  await dismissed.handle.look();
+  press(dismissed, joinLines(dismissed)[0]);
+  press(dismissed, joinLines(dismissed)[0], 'dismiss');
+  assert.equal(joinLines(dismissed).length, 0);
+  assert.deepEqual(dismissed.box.connected, []);
+
+  const known = setup({ workspaces: [{ id: 'restomo', remote: '' }, { id: 'field', remote: '', repos: ['Example-Org/field-app'] }] });
+  await known.handle.look();
+  assert.equal(press(known, joinLines(known)[0]).did, 'joining', 'a code repo of example-org here: no separate yes');
+  await known.handle.joined();
+  assert.deepEqual(known.box.connected, ['restomo']);
+});
+
 test('a repo an org owner reaches with no invitation joins too, named by who invited that login, by name only', async () => {
   const s = setup({ gh: github({ [INVITES_ROUTE]: { status: 200, body: [] }, [REPOS_ROUTE]: { status: 200, body: [{ full_name: REPO, private: true }] } }) });
   await s.handle.look();
   assert.deepEqual(joinLines(s).map(l => l.text), ['Sam invited you to Restomo in example-org.']);
-  assert.match(joinLines(s)[0].detail, /This computer's own Restomo workspace connects to it, with any context files waiting in it\./, 'it says what of this computer goes along');
+  assert.match(joinLines(s)[0].detail, /This computer's own Restomo workspace connects to it; context files waiting for it here stay on this computer\./, 'it says what of this computer stays');
   press(s, joinLines(s)[0]);
   await s.handle.joined();
   assert.ok(!routes(s).some(x => x.startsWith('PATCH ')), 'no invitation, nothing to accept');
@@ -194,7 +231,7 @@ const nothingChanged = (s, config) => {
 
 test('each refusal says why, changes nothing here, and the Join line shows again', async () => {
   const cases = [
-    { name: 'another remote', workspaces: [{ id: 'restomo', remote: 'github.com/other-org/restomo-covort' }],
+    { name: 'another remote', workspaces: [{ id: 'restomo', remote: 'github.com/other-org/restomo-covort', repos: ['example-org/restomo'] }],
       want: 'This computer already connects Restomo to github.com/other-org/restomo-covort. Change its private repo in Settings first. Press Join again when it shows.' },
     { name: 'a member with my id', gh: github({ [WS_ROUTE]: raw(wsOf({ members: [{ id: 'sam', name: 'Sam', color: '#8ccbff', github: 'sam-dev' }, { id: 'pat', name: 'Pat', color: '#e3a6ff', github: 'other-pat' }] })) }),
       want: 'Restomo already has a member called pat. Change who you are in Settings > Account first. Press Join again when it shows.' },
@@ -254,12 +291,13 @@ test('a Connect that fails puts the config back and says why; a code repo or mem
   s.box.connectFails = 'Connect could not reach the private repo (made up)';
   const notice = await joinAndRead(s);
   assert.equal(notice.detail, 'Connect could not reach the private repo (made up). Press Join again when it shows.');
-  assert.deepEqual(s.ctx.config.workspaces, [{ id: 'restomo', remote: '', branch: 'mailbox', show: 'everyone', sync: true }], 'the empty remote is back');
+  assert.deepEqual(s.ctx.config.workspaces, [{ id: 'restomo', remote: '', branch: 'mailbox', show: 'everyone', sync: true, repos: ['example-org/restomo'] }], 'the empty remote is back, joined with it');
 
-  const added = setup({ workspaces: [] });
+  const field = [{ id: 'field', remote: '', branch: 'mailbox', show: 'everyone', sync: true, repos: ['example-org/field'] }];
+  const added = setup({ workspaces: field });
   added.box.connectFails = 'No';
   await joinAndRead(added);
-  assert.deepEqual(added.ctx.config.workspaces, [], 'a new entry is taken out again');
+  assert.deepEqual(added.ctx.config.workspaces, field, 'a new entry is taken out again');
 
   const partly = setup({ gh: github({ 'PATCH user/repository_invitations/8': { status: 403, body: { message: 'Must have admin rights' } } }) });
   partly.box.ws = wsOf({ members: Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, color: '#8ccbff' })) });

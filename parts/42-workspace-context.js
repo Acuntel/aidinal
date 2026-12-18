@@ -4,7 +4,8 @@
 // removes the person's own (through the sync queue, ctx.mail.ownWrite, so they reach a teammate's computer within
 // about a minute), gives the section a workspace orb's rules file ends with, and the digest an orb outside every
 // workspace gets. A workspace not connected here keeps the person's files in <data>/context/pending/<space>/, read at
-// once by this computer's orbs, and Connect moves them into the person's own folder. After each main sync it reads the
+// once by this computer's orbs, and Connect moves them into the person's own folder, never into a repo joined from
+// Needs you (config's joined names it while it is the remote; security review M3). After each main sync it reads the
 // files again: the pack and the digest are written to <data>/generated/ when their hash changes, the bus hears
 // workspace-context {space, hash}, every change this app did not write itself (a teammate's, or a push into your own
 // folder) makes one Needs notice naming the git author and the lines changed, and an orb already running gets one
@@ -34,6 +35,7 @@ const SAY = Object.freeze({
   notYours: 'You can remove only your own context files. To change a teammate\'s, add your own or suggest a change.',
   gone: 'That context file is not there anymore.',
   pending: space => `Only on this computer until ${space}'s private repo is connected.`,
+  held: 'Only on this computer: Covort never moves your files into a workspace you joined.',
   changed: (space, time) => `The ${space} context changed at ${time}. Read it again from the file your rules name before work it covers.`,
   teammate: (name, space, title) => `${name} changed the ${space} context: ${title}.`,
   removedBy: (name, space, file) => `${name} removed ${file} from the ${space} context.`,
@@ -77,6 +79,8 @@ const cfg = state => (isObj(state.ctx.config) ? state.ctx.config : {});
 const person = state => (isObj(cfg(state).person) ? cfg(state).person : {});
 const configured = state => list(cfg(state).workspaces).filter(w => isObj(w) && WS_ID.test(str(w.id))).map(w => w.id);
 const knows = (state, id) => configured(state).includes(str(id));
+// The workspace is set to the repo Join set it to: someone else's, so files waiting here for it stay here.
+const joinedHere = (state, id) => list(cfg(state).workspaces).some(w => isObj(w) && w.id === id && str(w.joined).trim() && str(w.joined).trim().toLowerCase() === str(w.remote).trim().toLowerCase());
 const generated = (state, name) => path.join(state.ctx.dataDir, 'generated', name);
 const pendingDir = (state, id) => path.join(state.ctx.dataDir, 'context', 'pending', id);
 const packFile = (state, id) => generated(state, `context-${id}.md`);
@@ -354,7 +358,7 @@ const readOrNull = file => { try { return fs.readFileSync(file, 'utf8'); } catch
 function movePending(state, id) {
   const dir = pendingDir(state, id);
   const mail = state.ctx.mail;
-  if (!pendingNames(dir).length || !isObj(mail) || typeof mail.ownWrite !== 'function') return Promise.resolve({ ok: true, moved: 0 });
+  if (joinedHere(state, id) || !pendingNames(dir).length || !isObj(mail) || typeof mail.ownWrite !== 'function') return Promise.resolve({ ok: true, moved: 0 });
   return mail.ownWrite(id, own => {
     const target = ownFolder(own);
     const moved = pendingNames(dir).filter(n => {
@@ -377,7 +381,7 @@ function onMain(state, e) {
   if (!knows(state, id)) return;
   try {
     const sp = rebuild(state, id, { first: e.connected === true });
-    if (sp.connected && sp.files.some(f => f.origin === 'pending')) movePending(state, id);
+    if (sp.connected && !joinedHere(state, id) && sp.files.some(f => f.origin === 'pending')) movePending(state, id);
   } catch (err) {
     report(state, SAY.writeFailed(upperFirst(id), why(err)));
   }
@@ -458,7 +462,7 @@ function entryOf(state, sp, f) {
   const pending = f.origin === 'pending';
   return {
     id: f.id, title: str(f.title) || f.name, headings: list(f.headings).map(h => h.text), rel: f.rel, file: f.file, by: f.by, byName: f.byName, byColor: f.byColor,
-    mine: pending || (f.origin === 'person' && f.by === me), pending, note: pending ? SAY.pending(sp.name) : '', size: Number(f.size) || 0, hash: str(f.hash),
+    mine: pending || (f.origin === 'person' && f.by === me), pending, note: pending ? (joinedHere(state, sp.id) ? SAY.held : SAY.pending(sp.name)) : '', size: Number(f.size) || 0, hash: str(f.hash),
     skipped: f.why ? leftOutLine(f, sp.name, me) : '',
   };
 }

@@ -385,6 +385,16 @@ test('a workspace may carry a one-line name, at most 10 code repos as Owner/repo
   }
 });
 
+// Security review M3: joined names the repo Join set, so context files waiting on this computer never move into it.
+test('a workspace may carry joined, one line naming the repo Join set it to', () => {
+  const ok = configLib.validate({ workspaces: [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', joined: 'github.com/example-org/restomo-covort' }] });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.config.workspaces[0].joined, 'github.com/example-org/restomo-covort');
+  for (const bad of [{ joined: '' }, { joined: true }, { joined: 'two\nlines' }, { joined: 'x'.repeat(501) }]) {
+    assert.equal(configLib.validate({ workspaces: [{ id: 'restomo', ...bad }] }).problems.length, 1, JSON.stringify(bad));
+  }
+});
+
 test('set gives a new config, and refuses unknown keys and values that are not valid', () => {
   const { config } = configLib.validate({});
   const next = configLib.set(config, 'look.jiggle', 0.8);

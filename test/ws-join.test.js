@@ -60,7 +60,8 @@ test('a repo reached with no invitation names the member who invited this login 
   assert.equal(J.lineFor(candidate(), { ws: named, me }).text, 'Sam invited you to Lincoln Park Field in example-org.', 'the workspace\'s own name once read');
   assert.equal(J.lineFor({ ...candidate(), repo: 'example-org/restomo' }, { ws: named, me }), null, 'only a Covort repo becomes a line');
   const waiting = J.lineFor(candidate(), { ws: wsOf(), me, config: configOf([{ id: 'restomo', remote: '' }]) });
-  assert.match(waiting.detail, / in example-org\. This computer's own Restomo workspace connects to it, with any context files waiting in it\. Press it only/);
+  assert.match(waiting.detail, /This computer's own Restomo workspace connects to it; context files waiting for it here stay on this computer\./);
+  assert.doesNotMatch(waiting.detail, /with any context files waiting in it/, 'Join never moves them (security review M3)');
   assert.doesNotMatch(J.lineFor(candidate(), { ws: wsOf(), me, config: configOf([{ id: 'field', remote: '' }]) }).detail, /This computer's own/);
 });
 
@@ -104,14 +105,15 @@ test('configWith adds the workspace or fills its empty remote, never changing th
   const empty = configOf([{ id: 'restomo', remote: '', branch: 'mailbox', show: 'mine', sync: false }]);
   const filled = J.configWith(empty, { id: 'restomo', repo: REPO });
   assert.equal(filled.ok, true);
-  assert.deepEqual(filled.config.workspaces, [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'mine', sync: false }]);
+  assert.deepEqual(filled.config.workspaces, [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', branch: 'mailbox', show: 'mine', sync: false, joined: 'github.com/example-org/restomo-covort' }]);
+  assert.equal(configLib.validate(filled.config).problems.length, 0, 'joined marks the repo Join set, so its context files stay here');
   assert.equal(empty.workspaces[0].remote, '', 'the given config is untouched');
   assert.deepEqual(J.configBack(filled.config, { id: 'restomo', before: filled.before }).workspaces, empty.workspaces);
 
   const other = configOf([{ id: 'personal-notes', remote: '' }]);
   const added = J.configWith(other, { id: 'restomo', repo: REPO });
-  assert.deepEqual(added.config.workspaces.map(w => [w.id, w.remote, w.branch, w.show, w.sync]),
-    [['personal-notes', '', 'mailbox', 'everyone', true], ['restomo', 'github.com/example-org/restomo-covort', 'mailbox', 'everyone', true]]);
+  assert.deepEqual(added.config.workspaces.map(w => [w.id, w.remote, w.branch, w.show, w.sync, w.joined]),
+    [['personal-notes', '', 'mailbox', 'everyone', true, undefined], ['restomo', 'github.com/example-org/restomo-covort', 'mailbox', 'everyone', true, 'github.com/example-org/restomo-covort']]);
   assert.equal(added.before, null);
   assert.deepEqual(J.configBack(added.config, { id: 'restomo', before: null }).workspaces, other.workspaces);
   assert.equal(configLib.validate(added.config).problems.length, 0);
@@ -202,4 +204,25 @@ test('the sentences of a Join that GitHub refuses', () => {
   }
   assert.deepEqual(J.remotesOf(configOf([{ id: 'a', remote: 'github.com/x-org/a-covort' }, { id: 'b', remote: '' }])), ['github.com/x-org/a-covort']);
   assert.deepEqual(J.remotesOf(null), []);
+});
+
+// Security review M3: an owner this computer has no workspace or code repo with gets a separate yes that names it.
+test('the owners this computer trusts: its own login, its typed code repos and its own private repos, never one it joined', () => {
+  const config = configOf([
+    { id: 'restomo', remote: 'github.com/example-org/restomo-covort', joined: 'github.com/example-org/restomo-covort' },
+    { id: 'shop', remote: 'https://github.com/Pat-Shop/shop-covort.git' },
+    { id: 'field', remote: '', repos: ['Field-Org/app'] },
+    { id: 'local', remote: 'C:/repos/local' },
+  ]);
+  assert.deepEqual([...J.trustedOwners(config, 'Pat-Dev')].sort(), ['field-org', 'pat-dev', 'pat-shop']);
+  assert.equal(J.needsYes(config, 'pat-dev', 'example-org/restomo-covort'), true, 'a joined workspace is not one of your own');
+  assert.equal(J.needsYes(config, 'pat-dev', 'PAT-SHOP/other-covort'), false);
+  assert.equal(J.needsYes(config, 'pat-dev', 'pat-dev/notes-covort'), false, 'your own account');
+  assert.equal(J.needsYes(config, 'pat-dev', 'field-org/ops-covort'), false);
+  assert.equal(J.needsYes(configOf([]), '', 'example-org/restomo-covort'), true);
+  const ask = valid(J.askLine(candidate(), 'Restomo'));
+  assert.equal(ask.text, 'Join Restomo in example-org? None of your workspaces or code repos are there yet.');
+  assert.match(ask.detail, /^example-org owns example-org\/restomo-covort\. Its people can change the rules, checks and ship gate your Restomo orbs follow\. Press Join again only if you expected a workspace in example-org\.$/);
+  assert.deepEqual([ask.buttons, ask.dedupe, ask.data], [['join', 'dismiss'], 'join|example-org/restomo-covort', { repo: REPO, ask: true }]);
+  assert.ok(valid(J.askLine(candidate(), `W${'x'.repeat(59)}`)).text.length <= 140);
 });

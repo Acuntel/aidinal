@@ -180,10 +180,14 @@ test('Sam creates and invites, Brady joins from Needs you, and each computer rea
   const brady = computer('brady', { env, workspaces: [{ id: 'restomo', remote: '', branch: 'mailbox', show: 'everyone', sync: true }] });
   const bradyCalls = [];
   const join = joinPart.start(brady.ctx, { run: fakeGh(bradyGithub(origin), { calls: bradyCalls }), ghFile: GH_FILE, env: () => ({ PATH: '' }), setTimeout: () => ({ unref() {} }), clearTimeout: () => {} });
+  const kept = await wc(brady).add('restomo', { title: 'Brady private', text: 'My own Restomo notes.' });
+  assert.equal(kept.pending, true, 'a file Brady kept for Restomo before he was invited');
   await join.look();
-  const [ask] = brady.ctx.needs.list().filter(l => l.dedupe === `join|${COVORT}`);
-  assert.equal(ask.text, 'GitHub user sam-dev invited you to Restomo in example-org.');
-  const pressed = brady.ctx.needs.act(ask.id, 'join');
+  const joinLine = () => brady.ctx.needs.list().find(l => l.dedupe === `join|${COVORT}`);
+  assert.equal(joinLine().text, 'GitHub user sam-dev invited you to Restomo in example-org.');
+  assert.equal(brady.ctx.needs.act(joinLine().id, 'join').did, 'asking', 'Brady works with nothing in example-org yet, so Join asks first');
+  assert.equal(joinLine().text, 'Join Restomo in example-org? None of your workspaces or code repos are there yet.');
+  const pressed = brady.ctx.needs.act(joinLine().id, 'join');
   assert.deepEqual([pressed.ok, pressed.did], [true, 'joining'], 'the press answers at once');
   await join.joined();
   assert.deepEqual(bradyCalls.filter(c => c.req.method === 'PATCH').map(c => c.req.route), ['user/repository_invitations/7', 'user/repository_invitations/8']);
@@ -191,6 +195,7 @@ test('Sam creates and invites, Brady joins from Needs you, and each computer rea
   assert.ok(brady.ctx.mail.mainCopy('restomo'), 'Brady is connected');
   assert.ok(brady.ctx.needs.list().some(l => l.text === 'You joined Restomo. Covort syncs it now, and Restomo orbs get its context.'));
   assert.deepEqual(JSON.parse(R.showFile(origin, 'main', 'workspace.json')).members.map(m => [m.id, m.github]), [['sam', 'sam-dev'], ['brady', 'brady-dev']]);
+  assert.equal(brady.ctx.config.workspaces[0].joined, `github.com/${COVORT}`);
 
   // Brady adds his own know-how; then each computer syncs and reads the other.
   const his = await wc(brady).add('restomo', { title: 'Field checks', text: 'Photos before and after every room.' });
@@ -200,9 +205,11 @@ test('Sam creates and invites, Brady joins from Needs you, and each computer rea
   const bradySees = brady.ctx.mail.peers('restomo');
   assert.deepEqual(samSees.map(p => [p.person, p.name, p.computer, p.online]), [['brady', 'Brady', 'bradypc0a1b', true]], 'Sam reads Brady\'s mailbox status');
   assert.deepEqual(bradySees.map(p => [p.person, p.name, p.computer, p.online]), [['sam', 'Sam', 'sampc0a1b', true]], 'Brady reads Sam\'s mailbox status');
-  await until(() => wc(brady).list('restomo').length === 2 && wc(sam).list('restomo').length === 2, 'both know-how files on both computers');
+  await until(() => wc(brady).list('restomo').length === 3 && wc(sam).list('restomo').length === 2, 'both know-how files on both computers');
+  assert.equal(R.showFile(origin, 'main', 'people/brady/workspace-context/brady-private.md'), null, 'Join never moved Brady\'s waiting file into Sam\'s repo');
+  assert.deepEqual(wc(brady).list('restomo').filter(f => f.pending).map(f => f.title), ['Brady private'], 'it stays on Brady\'s computer');
   for (const t of [sam, brady]) {
-    assert.deepEqual(wc(t).list('restomo').map(f => f.title).sort(), ['Field checks', 'How we build Restomo'], `${t.me} reads the workspace context`);
+    assert.deepEqual(wc(t).list('restomo').filter(f => !f.pending).map(f => f.title).sort(), ['Field checks', 'How we build Restomo'], `${t.me} reads the workspace context`);
     assert.match(wc(t).section('restomo'), /We ship small pieces every day\.[\s\S]*Photos before and after every room\.|Photos before and after every room\.[\s\S]*We ship small pieces every day\./);
   }
 });

@@ -4,7 +4,10 @@
 // becomes one Needs you line, "GitHub user <login> invited you to <Workspace> in <owner>.", with Join and Dismiss. Join
 // accepts the invitation, checks the repo and its workspace.json, sets the workspace in this computer's config,
 // connects it through ctx.mail.connect, accepts the invitations to its code repos, and adds the person to its members
-// through ctx.mail.change. Join is pressed on the computer only: a paired device's buttons never include it.
+// through ctx.mail.change. When none of this computer's own workspaces or code repos is in the repo's owner, the first
+// Join turns the line into a separate yes that names the owner, and only Join on that joins (security review M3).
+// Join never moves context files waiting on this computer into the repo (config's joined marks it). Join is pressed on
+// the computer only: a paired device's buttons never include it.
 // GitHub is reached only through lib/github.js, with the person's own gh sign-in; while gh is missing or signed out,
 // nothing shows. The self-check never calls GitHub, so in it this part does nothing.
 const github = require('../lib/github');
@@ -103,6 +106,7 @@ async function lookOnce(state) {
   if (!reached.ok) return { ok: false, why: reached.why };
   const cands = guide.candidates({ invitations: invited.invitations, repos: reached.repos.filter(r => r.private), connected: join.remotesOf(cfg(state)), dismissed: held(state) });
   const me = { id: str(personOf(state).id), login: who.login };
+  state.login = who.login;
   const shown = [];
   const kept = new Set();
   for (const cand of cands) {
@@ -110,7 +114,7 @@ async function lookOnce(state) {
     if (read.failed) kept.add(cand.dedupe);
     if (!cand.invitation && !read.ws) continue;
     state.cands.set(lower(cand.repo), cand);
-    shown.push(join.lineFor(cand, { ws: read.ws, me, config: cfg(state) }));
+    shown.push(state.asked.has(lower(cand.repo)) ? join.askLine(cand, join.spaceName(read.ws || state.wsCache.get(lower(cand.repo)), cand)) : join.lineFor(cand, { ws: read.ws, me, config: cfg(state) }));
   }
   if (state.stopped) return { ok: false, why: SAY_QUIT };
   // A line pressed or dismissed while this look waited on GitHub stays away.
@@ -275,6 +279,13 @@ function enqueue(state, fn) {
   return run;
 }
 
+// The separate yes: the Join line becomes one naming the repo's owner, in its place, and Join on it joins.
+function askFirst(state, key, cand) {
+  state.asked.add(key);
+  addLine(state, join.askLine(cand, join.spaceName(state.wsCache.get(key), cand)));
+  return { ok: true, did: 'asking' };
+}
+
 // Join and Dismiss on a Join line act here; every other press goes on as it was. Join acts only on a line this part's
 // own look made since Covort started, for a Covort repo, and never twice for one repo: any other line shaped like one
 // (left from before a start, or added by something else) waits for the next look and joins nothing.
@@ -284,8 +295,10 @@ function act(state, id, button, words) {
   const key = lower(line.data.repo);
   const cand = state.cands.get(key);
   if (button === 'join' && !cand) return { ok: false, why: join.SAY.checking };
+  if (button === 'join' && !state.asked.has(key) && join.needsYes(cfg(state), state.login, line.data.repo)) return askFirst(state, key, cand);
   const r = state.base.act(id, button, words);
   if (!isObj(r) || !r.ok) return r;
+  state.asked.delete(key);
   if (button === 'dismiss') {
     state.dismissed.add(key);
     return r;
@@ -320,7 +333,7 @@ function wrapNeeds(state) {
 function start(ctx, deps = {}) {
   if (!isObj(ctx)) throw new Error('The Join part needs the shell context.');
   const d = { env: () => process.env, run: undefined, ghFile: '', setTimeout, clearTimeout, ...(isObj(deps) ? deps : {}) };
-  const state = { ctx, d, base: null, dismissed: new Set(), joining: new Set(), cands: new Map(), wsCache: new Map(), queue: Promise.resolve(),
+  const state = { ctx, d, base: null, dismissed: new Set(), joining: new Set(), asked: new Set(), login: '', cands: new Map(), wsCache: new Map(), queue: Promise.resolve(),
     last: Promise.resolve(null), looking: null, again: false, timer: null, stopped: false };
   const idle = { look: async () => ({ ok: false, why: join.SAY.smoke }), joined: async () => null, stop: () => {} };
   if (ctx.SMOKE || !wrapNeeds(state)) return idle;

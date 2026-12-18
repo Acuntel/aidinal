@@ -322,3 +322,10 @@ test('Remove armed for someone Covort did not add to the Covort repo asks first,
   const plain = rowsAre(team.slotRows({ ...view, armed: { login: 'lee-gh', until: 2000 } }, ACT)).find(r => r.key === 'workspace.restomo.remove.ulee_gh');
   assert.equal(plain.note, undefined);
 });
+
+test('Create makes a workspace the person\'s own: the remote it derived set, and joined dropped, so its waiting context files go in', () => {
+  const config = { person: { id: 'pat' }, workspaces: [{ id: 'restomo', remote: 'github.com/example-org/restomo-covort', joined: 'github.com/example-org/restomo-covort' }, { id: 'side', remote: '' }] };
+  assert.deepEqual(team.ownEntry(config, 'restomo', '').workspaces[0], { id: 'restomo', remote: 'github.com/example-org/restomo-covort' });
+  assert.deepEqual(team.ownEntry(config, 'side', 'github.com/pat-dev/side-covort').workspaces[1], { id: 'side', remote: 'github.com/pat-dev/side-covort' });
+  assert.equal(config.workspaces[0].joined, 'github.com/example-org/restomo-covort', 'the config given is not changed');
+});
