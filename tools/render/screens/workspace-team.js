@@ -36,22 +36,26 @@ const options = (...pairs) => pairs.map(([value, label]) => ({ value, label }));
 
 // ---------- the data, from the real part ----------
 
-// The workspace part's rows, in the shape parts/40-sync.js gives them, and the Main orb's Space row of the same group.
+// The workspace part's rows, in the shape parts/40-sync.js gives them, added as its section and given by ctx.mail.rows
+// as it gives them, so the team part places Code repos and Create before Connect as in the app; and the Main orb's
+// Space row of the same group. Gives the rows.
 function standIns(model, connected) {
   model.addSection({ id: 'main', title: 'Main orb', order: 70, say: 'The main orb holds Needs you, Plain and its terminal. New orbs join the space it shows.', rows: [
     { key: 'main.space', label: 'Space', kind: 'choice', value: 'restomo', options: options(['personal', 'Personal'], ['restomo', 'Restomo']) },
   ] });
+  const rows = [
+    { key: `${K}.remote`, label: 'Private repo', kind: 'text', value: connected ? `github.com/${COVORT}` : '', placeholder: 'github.com/owner/repo' },
+    { key: `${K}.connect`, label: 'Connect', kind: 'button', value: connected ? 'Connect again' : 'Connect', disabled: !connected,
+      say: 'Connect signs in to the private repo once, with you here. Windows may ask you to sign in to GitHub.', ...(connected ? {} : { note: 'Type the private repo first, then press Connect.' }) },
+    { key: `${K}.state`, label: 'Sync', kind: 'shown', value: connected ? 'Synced at 9:41.' : 'Type the private repo, then press Connect.' },
+    { key: `${K}.gate`, label: 'Ship gate', kind: 'choice', value: connected ? 'checks' : '', disabled: !connected,
+      options: options(['checks', 'After its checks pass'], ['ask', 'Always ask'], ['owner', 'Each person\'s own rule']), ...(connected ? {} : { note: 'Connect first. The gate is kept in the private repo, for everyone in it.' }) },
+    { key: `${K}.show`, label: 'Show', kind: 'choice', value: 'everyone', options: options(['everyone', 'Everyone\'s orbs'], ['mine', 'Only mine']) },
+    { key: `${K}.syncOn`, label: 'Sync on this computer', kind: 'toggle', value: true },
+  ];
   model.addSection({ id: 'workspace', title: 'Workspace', group: 'workspace', order: 60,
-    say: 'The private repo keeps a workspace in step: who is working on what, suggestions, the shared rules, notes and the ship gate.', rows: [
-      { key: `${K}.remote`, label: 'Private repo', kind: 'text', value: connected ? `github.com/${COVORT}` : '', placeholder: 'github.com/owner/repo' },
-      { key: `${K}.connect`, label: 'Connect', kind: 'button', value: connected ? 'Connect again' : 'Connect', disabled: !connected,
-        say: 'Connect signs in to the private repo once, with you here. Windows may ask you to sign in to GitHub.', ...(connected ? {} : { note: 'Type the private repo first, then press Connect.' }) },
-      { key: `${K}.state`, label: 'Sync', kind: 'shown', value: connected ? 'Synced at 9:41.' : 'Type the private repo, then press Connect.' },
-      { key: `${K}.gate`, label: 'Ship gate', kind: 'choice', value: connected ? 'checks' : '', disabled: !connected,
-        options: options(['checks', 'After its checks pass'], ['ask', 'Always ask'], ['owner', 'Each person\'s own rule']), ...(connected ? {} : { note: 'Connect first. The gate is kept in the private repo, for everyone in it.' }) },
-      { key: `${K}.show`, label: 'Show', kind: 'choice', value: 'everyone', options: options(['everyone', 'Everyone\'s orbs'], ['mine', 'Only mine']) },
-      { key: `${K}.syncOn`, label: 'Sync on this computer', kind: 'toggle', value: true },
-    ] });
+    say: 'The private repo keeps a workspace in step: who is working on what, suggestions, the shared rules, notes and the ship gate.', rows });
+  return rows;
 }
 
 function connectedWs() {
@@ -96,9 +100,10 @@ async function sceneData(scene, dataDir) {
     mail: {
       mainCopy: id => (box.ws && id === 'restomo' ? { dir: dataDir, workspace: box.ws, me: 'pat' } : null),
       connect: async () => {}, change: async (id, edit) => { box.ws = workspace.validate(edit(structuredClone(box.ws))).workspace; },
+      rows: id => (id === 'restomo' ? own : []),
     },
   };
-  standIns(settingsModel.of(ctx), connected);
+  const own = standIns(settingsModel.of(ctx), connected);
   const handle = teamPart.start(ctx, {
     findGh: () => (scene === 'nogh' ? '' : GH_FILE), run: fakeGh(tableFor(scene)), env: () => ({}), now: () => NOW, sleep: async () => {}, copy: () => {},
     source: async () => ({ branch: 'main', commit: 'bc231e94f0a7d2c6185e3b9a40d7f6c2e15a8b03' }), seed: async o => ({ ok: true, added: Object.keys(o.files) }),

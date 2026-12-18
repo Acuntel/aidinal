@@ -113,4 +113,5 @@ test('a long shown value, such as the line to send, runs under its words, left-a
   const css = fs.readFileSync(path.join(__dirname, '..', 'settings.html'), 'utf8');
   assert.match(css, /\.row\.long \{[^}]*flex-direction: column;[^}]*align-items: stretch;/);
   assert.match(css, /\.shown\.long \{[^}]*text-align: left;[^}]*overflow-wrap: anywhere;[^}]*user-select: text;[^}]*max-width: none;/);
+  assert.match(css, /\.row:not\(\.kind-text\):not\(\.long\) \.what \{ flex: 1 1 210px; \}/, 'in a narrow window its words do not take 210 px of height');
 });
