@@ -202,6 +202,27 @@ test('a new shell never reloads the page while the mic records or its words are 
   assert.equal(k.reloads(), 1, 'written down, the page reloads once');
 });
 
+test('words written down for a box that went away keep the mic busy until they are in it, so no reload loses them', async t => {
+  const w = fakeWindow();
+  const root = mount(w, page.render(onlineUi(madeUpState())).composer);
+  const form = root.querySelector('form');
+  const v = voiceOn(t, w);
+  form.querySelector('.voice-mic').click();
+  w.asks[0].resolve(fakeStream());
+  await flush();
+  w.audio.feed(tone(1));
+  form.remove();
+  v.scan();
+  await flush();
+  w.answer(0, 200, { text: HEARD });
+  await flush();
+  assert.equal(v.busy(), true, 'the words wait for their box');
+  root.append(form);
+  v.scan();
+  assert.equal(form.querySelector('textarea').value, HEARD);
+  assert.equal(v.busy(), false, 'in the box, nothing is held');
+});
+
 test('a page whose microphone is not loaded, or says nothing, holds nothing', async () => {
   for (const AidinalPhoneVoice of [undefined, {}, { busy: () => false }]) {
     const k = workerKit();

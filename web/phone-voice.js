@@ -698,7 +698,7 @@
 
   /**
    * The microphone for a page's data-voice boxes. scan adds what is missing; watch scans again whenever the page
-   * changes; busy says whether a recording is on or being written down.
+   * changes; busy says whether a recording is on, being written down, or its words wait for their box.
    * @param {{win: Window, doc?: Document}} o
    * @returns {{scan: () => void, watch: () => void, busy: () => boolean, destroy: () => void}}
    */
@@ -725,7 +725,7 @@
         st.observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'data-voice'] });
         scan(st);
       },
-      busy: () => Boolean(st.session),
+      busy: () => Boolean(st.session) || st.waiting.size > 0,   // words waiting for their box are held too
       destroy() {
         cancel(st);
         if (st.observer) st.observer.disconnect();
