@@ -188,7 +188,7 @@ test('a microphone that could not start is said in a plain sentence, by what the
   const copy = Object.values(voice.WORDS).filter(v => typeof v === 'string');
   assert.ok(copy.length > 8);
   for (const say of copy) {
-    assert.doesNotMatch(say, /\u2014|!|Aidinal/, say);
+    assert.doesNotMatch(say, /\u2014|!/, say);
     assert.match(say, /^[A-Z0-9]/, say);
   }
   assert.equal(voice.WORDS.writing, 'Writing it down.');

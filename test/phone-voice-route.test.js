@@ -72,7 +72,7 @@ function fakeDoor(o = {}) {
 
 // The route module alone, behind a stand-in for the listener: its deps as the listener makes them, the device named by
 // a header, and the module's own match. ORIGIN is the page's own.
-async function standIn(t, { door = fakeDoor(), clock = { t: T0 }, writes = 60, config = {} } = {}) {
+async function standIn(t, { door = fakeDoor(), clock = { t: T0 }, writes = 60, config = {}, idleMs } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-voice-route-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const reports = [];
@@ -84,7 +84,7 @@ async function standIn(t, { door = fakeDoor(), clock = { t: T0 }, writes = 60, c
   const limiter = max => auth.rateLimiter({ max, windowMs: MINUTE, now: () => clock.t });
   const deps = { ctx: { config }, file: '', send: sendJson, security: {}, origins: () => ['http://127.0.0.1:47318', `https://${MADE_UP_DNS}:8443`],
     stateFor: () => ({}), broadcast: () => 0, reportOnce: line => reports.push(line), now: () => clock.t, budget: { reads: limiter(240), writes: limiter(writes) } };
-  const made = voiceRoutes.create(deps, { transcribe: door.api, tmp, env: { LOCALAPPDATA: tmp } });
+  const made = voiceRoutes.create(deps, { transcribe: door.api, tmp, env: { LOCALAPPDATA: tmp }, ...(idleMs ? { idleMs } : {}) });
   const server = http.createServer((req, res) => {
     const route = voiceRoutes.match(req.method, req.url);
     if (!route) { sendJson(res, 404, { error: 'There is nothing here.' }); return; }
@@ -273,17 +273,37 @@ test('a second part from the same device while one is being written down waits i
   await waitFor(() => door.calls.some(c => c[0] === 'runWarm'));
   const again = await post(port, wav);
   assert.deepEqual([again.status, again.json], [429, { error: 'Covort is still writing down this device\'s last part, so wait a moment and try again.' }]);
+  assert.equal(again.headers['retry-after'], '2', 'the page waits and sends it again by itself');
+  for (let i = 0; i < 10; i++) assert.equal((await post(port, wav)).status, 429);
   const second = post(port, wav, { headers: { 'x-device': 'd2' } });
   await waitFor(() => door.calls.filter(c => c[0] === 'runWarm').length === 2);
   const third = await post(port, wav, { headers: { 'x-device': 'd3' } });
   assert.deepEqual([third.status, third.json], [429, { error: 'Covort is writing down two recordings already, so wait a moment and try again.' }]);
+  assert.equal(third.headers['retry-after'], '2');
   door.release();
   const answers = await Promise.all([first, second]);
   assert.deepEqual(answers.map(r => r.status), [200, 200]);
   const next = post(port, wav);
   await waitFor(() => door.calls.filter(c => c[0] === 'runWarm').length === 3);
   door.release();
-  assert.equal((await next).status, 200, 'once written down, the device may send again');
+  assert.equal((await next).status, 200, 'once written down, the device may send again, and the eleven refused while it waited used none of its minute');
+});
+
+test('a part that stops arriving is let go after a quiet while, so a slow device cannot hold its turn', async t => {
+  const { port, door } = await standIn(t, { idleMs: 200 });
+  const answer = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: ROUTE, setHost: false,
+      headers: { host: `127.0.0.1:${port}`, 'content-type': 'audio/wav', 'content-length': 100000 } }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+    });
+    req.on('error', reject);
+    req.write(wavOf(pcmOf(0.1)).subarray(0, 1000));
+  });
+  assert.deepEqual(answer, { status: 408, json: { error: 'The recording stopped arriving, so Covort could not write it down.' } });
+  assert.deepEqual(door.calls, []);
+  assert.equal((await post(port, wavOf(pcmOf(0.1)))).status, 200, 'its turn is free again');
 });
 
 async function waitFor(check, ms = 5000) {
@@ -335,6 +355,20 @@ test('the phone listener lists the route and lets in only a paired phone, from i
     assert.equal(r.status, status, `${why}: ${r.text}`);
   }
   assert.equal((await post(port, wav, { at: ROUTE, headers: { ...own, cookie }, type: 'application/json' })).status, 415);
+});
+
+test('a route module other than the microphone\'s that says raw still has its body read as JSON, at most 16 KB', async t => {
+  const seen = [];
+  const sneaky = { ROUTES: [{ method: 'POST', path: '/api/phone/sneaky' }], match: (m, p) => (m === 'POST' && p === '/api/phone/sneaky' ? { name: 'go', raw: true } : null),
+    create: () => ({ handlers: { go: ({ res, body }) => { seen.push(body); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); } }, close() {} }) };
+  const ctx = withCommand(phoneCtx(t));
+  const { port } = await startServer(t, ctx, { modules: [sneaky] });
+  const { cookie } = await pairPhone(ctx, port);
+  const own = { cookie, origin: `http://127.0.0.1:${port}` };
+  assert.equal((await post(port, Buffer.from(JSON.stringify({ a: 1 })), { type: 'application/json', at: '/api/phone/sneaky', headers: own })).status, 200);
+  assert.deepEqual(seen, [{ a: 1 }], 'its body was read for it');
+  const big = await post(port, Buffer.from(JSON.stringify({ a: 'x'.repeat(17 * 1024) })), { type: 'application/json', at: '/api/phone/sneaky', headers: own });
+  assert.equal(big.status, 413);
 });
 
 test('through the listener a paired phone\'s part, past the 16 KB other posts take, is written down by the transcribe setting and nothing is left', async t => {

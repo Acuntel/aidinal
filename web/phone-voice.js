@@ -6,13 +6,17 @@
 // seconds into parts posted in order to /api/phone/voice (lib/phone-voice.js), at most 10 minutes in all. The tracks are
 // stopped when it ends, so the phone's microphone light goes off, and a page that is hidden stops the recording and
 // writes down what it heard. Nothing is kept on the device once the words are in. Under reduced motion the level holds
-// still between slow steps.
-// In a page this is window.AidinalPhoneVoice and boots itself; Node loads it with require, for tests.
+// still between slow steps. The sound is taken on the audio thread by an AudioWorklet, so a busy page (the water drops,
+// a terminal) drops none of it; the worklet's module is this same file, as the page's CSP takes scripts from itself
+// only. A browser without AudioWorklet (an iPhone before iOS 14.5) uses a script processor instead.
+// In a page this is window.AidinalPhoneVoice and boots itself; loaded as an AudioWorklet module it registers its
+// processor and nothing else; Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const api = build(root);
   if (hasModule) module.exports = api;
+  if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') { api.registerWorklet(registerProcessor, AudioWorkletProcessor); return; }
   if (!hasModule || typeof window === 'object') root.AidinalPhoneVoice = api;
   if (!hasModule && typeof document === 'object' && document.documentElement) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(root) {
@@ -286,13 +290,19 @@
   const PAGE_HEADERS = Object.freeze({ 'x-aidinal-page': 'reloads-itself' });   // lib/phone-view.js PAGE_HEADERS
   // The phone's own voice processing on: it is what its dictation hears, and it keeps the room's noise down.
   const AUDIO = Object.freeze({ channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true });
-  const PROCESS_FRAMES = 4096;                   // the sound arrives in pieces of about 85 ms at 48 kHz
+  const MODULE_URL = '/web/phone-voice.js';      // this file, as the phone listener serves it, loaded as the worklet
+  const WORKLET = 'covort-voice';
+  const WORKLET_FRAMES = 2048;                   // the worklet hands the sound over in pieces of about 43 ms at 48 kHz
+  const FLUSH_MS = 600;                          // how long Stop waits for the worklet's last piece
+  const FIRST_SOUND_MS = 4000;                   // an open microphone that gives no sound by then could not start
+  const PROCESS_FRAMES = 4096;                   // without a worklet, the sound arrives in pieces of about 85 ms
   // The level row: a bar every 70 ms, each as tall as the level then, curved so a normal voice is not always at the top.
   const BARS = 28, BAR_MS = 70, STILL_MS = 300, BAR_FLOOR = 0.08, BAR_CURVE = 1.6, FRAME_MS = 1000 / 60;
   const MIN_SAMPLES = Math.round(0.3 * RATE);   // Stop tapped at once holds no words, so nothing is sent
   const PART_LIMIT_MS = 4 * 60 * 1000;           // the computer's warm door, then its slower start, for one part
   const LIMIT_GRACE_MS = 2000;                   // the clock's own stop, should the sound ever stall before 10 minutes
   const RETRY_STATUS = Object.freeze([429, 502, 503, 504]);
+  const WAIT_TOP_S = 10, WAIT_TRIES = 30;       // a part told to wait its turn goes again by itself, for about a minute
   const REDUCED = '(prefers-reduced-motion: reduce)';
   const OWN = '.voice-pill, .voice-note';
   const ICON = Object.freeze({
@@ -394,7 +404,6 @@
     const send = ui.send && ui.send.isConnected ? ui.send : ui.scope.querySelector('[data-send]');
     ui.pill.hidden = !on;
     ui.pill.setAttribute('data-phase', phase);
-    ui.pill.classList.toggle('is-still', live && st.reduced());
     ui.box.classList.toggle('voice-away', on);
     ui.mic.hidden = on;
     ui.stop.hidden = !live;
@@ -468,9 +477,10 @@
     try { ctx = new st.AC(); } catch { say(st, ui.key, { text: WORDS.cannot, alert: true }); return; }
     quietly(() => ctx.resume());
     const s = {
-      key: ui.key, ui, phase: 'starting', ctx, stream: null, nodes: [], proc: null, resampler: null, parts: createParts(),
+      key: ui.key, ui, phase: 'starting', ctx, stream: null, nodes: [], proc: null, port: null, resampler: null, parts: createParts(),
       pcm: [], texts: [], chain: Promise.resolve(), aborter: new st.AbortController(), failed: null, dropped: false, released: false,
-      startedAt: st.now(), lastFrame: 0, lastBar: -Infinity, level: 0, target: 0, bars: [], limit: false,
+      captured: false, flushTimer: 0, startedAt: st.now(), lastFrame: 0, lastBar: -Infinity, level: 0, target: 0, bars: [], limit: false,
+      worklet: loadWorklet(st, ctx),
     };
     st.session = s;
     render(st);
@@ -479,46 +489,88 @@
     Promise.resolve(asked).then(stream => open(st, s, stream), err => { if (st.session === s) end(st, s, { text: sayFor(err), alert: true }); });
   }
 
-  function open(st, s, stream) {
+  // The worklet's module, asked for in the tap: true once it is loaded, false where there is none or it failed.
+  function loadWorklet(st, ctx) {
+    if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function' || typeof st.Worklet !== 'function') return Promise.resolve(false);
+    try { return Promise.resolve(ctx.audioWorklet.addModule(MODULE_URL)).then(() => true, () => false); } catch { return Promise.resolve(false); }
+  }
+
+  // The node that takes the sound: the worklet (its pieces come as messages, then done once told to stop), or the
+  // script processor. Either is connected to the speakers with a silent output, as it runs only while connected.
+  function sinkOf(st, s, worklet) {
+    if (worklet) {
+      const node = new st.Worklet(s.ctx, WORKLET, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1,
+        channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      node.port.onmessage = e => { if (e.data === 'done') captured(st, s); else if (e.data && typeof e.data.length === 'number') heard(st, s, e.data); };
+      s.port = node.port;
+      return node;
+    }
+    const proc = s.ctx.createScriptProcessor(PROCESS_FRAMES, 1, 1);
+    proc.onaudioprocess = e => heard(st, s, e.inputBuffer.getChannelData(0));
+    s.proc = proc;
+    return proc;
+  }
+
+  async function open(st, s, stream) {
     if (st.session !== s) { stopTracks(stream); return; }
     s.stream = stream;
+    const worklet = await s.worklet;
+    if (st.session !== s) return;   // cancelled while the worklet loaded: the stream was let go then
     try {
       quietly(() => s.ctx.resume());
-      const source = s.ctx.createMediaStreamSource(stream);
-      const proc = s.ctx.createScriptProcessor(PROCESS_FRAMES, 1, 1);
-      proc.onaudioprocess = e => heard(st, s, e.inputBuffer.getChannelData(0));
-      source.connect(proc);
-      proc.connect(s.ctx.destination);   // its output stays silent; the processor runs only while connected
-      Object.assign(s, { nodes: [source, proc], proc, resampler: createResampler(s.ctx.sampleRate, RATE) });
+      s.resampler = createResampler(s.ctx.sampleRate, RATE);
+      const source = s.ctx.createMediaStreamSource(stream), sink = sinkOf(st, s, worklet);
+      source.connect(sink);
+      sink.connect(s.ctx.destination);
+      s.nodes = [source, sink];
     } catch {
       end(st, s, { text: WORDS.cannot, alert: true });
       return;
     }
     quietly(() => stream.getTracks().forEach(t => t.addEventListener('ended', () => endRecording(st, s))));
-    Object.assign(s, { phase: 'recording', startedAt: st.now() });
+    s.flushTimer = st.setTimer(() => { if (st.session === s && s.phase === 'starting') end(st, s, { text: WORDS.cannot, alert: true }); }, FIRST_SOUND_MS);
+  }
+
+  // It records from the first sound that arrives, not from the moment the nodes were joined: the audio device can take
+  // a moment to start, and the timer and Stop must not say it records before it does.
+  function begin(st, s) {
+    quietly(() => st.clearTimer(s.flushTimer));
+    Object.assign(s, { phase: 'recording', startedAt: st.now(), flushTimer: 0 });
     render(st);
     loop(st);
   }
 
   function heard(st, s, samples) {
-    if (st.session !== s || s.phase !== 'recording') return;
+    if (st.session !== s || s.captured || s.dropped || !s.resampler) return;
+    if (s.phase === 'starting') begin(st, s);
     s.target = levelOf(rms(samples));
     const got = s.parts.add(toPcm16(s.resampler.push(samples)));
     got.parts.forEach(pcm => queue(st, s, pcm));
     if (got.full) { s.limit = true; endRecording(st, s); }
   }
 
-  // Stop (or a hidden page, a microphone that ended, the 10 minutes): the microphone let go, the last part sent.
+  // Stop (or a hidden page, a microphone that ended, the 10 minutes): the microphone let go at once, so its light goes
+  // off; the worklet hands over the piece it holds (or a moment passes), then the last part is sent.
   function endRecording(st, s) {
     if (!s || st.session !== s) return;
     if (s.phase === 'starting') { cancel(st); return; }
     if (s.phase !== 'recording') return;
+    s.phase = 'writing';
+    if (s.stream) stopTracks(s.stream);
+    render(st);
+    if (!s.port) { captured(st, s); return; }
+    quietly(() => s.port.postMessage('stop'));
+    s.flushTimer = st.setTimer(() => captured(st, s), FLUSH_MS);
+  }
+
+  function captured(st, s) {
+    if (st.session !== s || s.dropped || s.captured) return;
+    s.captured = true;
     release(st, s);
     s.parts.add(toPcm16(s.resampler.flush())).parts.forEach(pcm => queue(st, s, pcm));
     const last = s.parts.finish();
     if (s.parts.total() < MIN_SAMPLES) { end(st, s, { text: WORDS.noWords }); return; }
     if (last) queue(st, s, last);
-    s.phase = 'writing';
     render(st);
     s.chain.then(() => written(st, s));
   }
@@ -526,6 +578,8 @@
   function release(st, s) {
     if (s.released) return;
     s.released = true;
+    if (s.flushTimer) quietly(() => st.clearTimer(s.flushTimer));
+    if (s.port) s.port.onmessage = null;
     if (s.proc) s.proc.onaudioprocess = null;
     s.nodes.forEach(n => quietly(() => n.disconnect()));
     if (s.stream) stopTracks(s.stream);
@@ -560,12 +614,21 @@
   function queue(st, s, pcm) {
     const i = s.pcm.length;
     s.pcm = [...s.pcm, pcm];
-    s.chain = s.chain.then(() => postAt(st, s, i));
+    s.chain = s.chain.then(() => postAt(st, s, i)).catch(broke(s));
   }
+
+  // A part that could not even be posted is a failure the person can see, never a recording stuck on Writing it down.
+  const broke = s => () => { if (!s.failed) s.failed = { ok: false, error: WORDS.failed, retry: false }; };
+  const pause = (st, ms) => new Promise(resolve => { st.setTimer(resolve, ms); });
 
   async function postAt(st, s, i) {
     if (s.failed || s.dropped || s.texts[i] !== undefined) return;
-    const r = await postPart(st, encodeWav(s.pcm[i]), s.aborter.signal);
+    let r = await postPart(st, encodeWav(s.pcm[i]), s.aborter.signal);
+    for (let tries = 1; !r.ok && r.wait && tries < WAIT_TRIES && !s.dropped; tries += 1) {
+      await pause(st, r.wait);
+      if (s.dropped) return;
+      r = await postPart(st, encodeWav(s.pcm[i]), s.aborter.signal);
+    }
     if (s.dropped) return;
     if (!r.ok) { s.failed = r; return; }
     const texts = s.texts.slice();
@@ -574,11 +637,12 @@
   }
 
   /**
-   * Posts one part and reads the answer: {ok, text}, or {ok: false, error, retry} with the computer's own sentence.
+   * Posts one part and reads the answer: {ok, text}, or {ok: false, error, retry, wait} with the computer's own
+   * sentence, wait being how long it said to wait (Retry-After) before the same part goes again, or 0.
    * @param {object} st
    * @param {Uint8Array} wav
    * @param {AbortSignal} signal
-   * @returns {Promise<{ok: boolean, text?: string, error?: string, retry?: boolean}>}
+   * @returns {Promise<{ok: boolean, text?: string, error?: string, retry?: boolean, wait?: number}>}
    */
   async function postPart(st, wav, signal) {
     const ctrl = new st.AbortController();
@@ -590,7 +654,8 @@
       const json = await Promise.resolve(res.json()).catch(() => null);
       if (res.status === 200 && json && typeof json.text === 'string') return { ok: true, text: json.text };
       const error = json && typeof json.error === 'string' && json.error.trim() ? json.error.trim() : res.status === 503 ? WORDS.speechDown : WORDS.failed;
-      return { ok: false, error, retry: RETRY_STATUS.includes(res.status) };
+      const after = res.status === 429 && res.headers && typeof res.headers.get === 'function' ? Number(res.headers.get('retry-after')) : 0;
+      return { ok: false, error, retry: RETRY_STATUS.includes(res.status), wait: after > 0 ? Math.min(after, WAIT_TOP_S) * 1000 : 0 };
     } catch {
       return { ok: false, error: WORDS.offline, retry: true };
     } finally {
@@ -619,7 +684,7 @@
     st.notes = without(st.notes, key);
     Object.assign(s, { failed: null, dropped: false, phase: 'writing', aborter: new st.AbortController(), chain: Promise.resolve() });
     st.session = s;
-    s.pcm.forEach((pcm, i) => { if (s.texts[i] === undefined) s.chain = s.chain.then(() => postAt(st, s, i)); });
+    s.pcm.forEach((pcm, i) => { if (s.texts[i] === undefined) s.chain = s.chain.then(() => postAt(st, s, i)).catch(broke(s)); });
     render(st);
     s.chain.then(() => written(st, s));
   }
@@ -652,7 +717,7 @@
     const able = win.isSecureContext !== false && Boolean(md && typeof md.getUserMedia === 'function') && typeof AC === 'function';
     return {
       win, doc, able, AC, getUserMedia: constraints => md.getUserMedia(constraints), fetch: (url, init) => win.fetch(url, init),
-      AbortController: win.AbortController || root.AbortController, Event: win.Event || root.Event,
+      AbortController: win.AbortController || root.AbortController, Event: win.Event || root.Event, Worklet: win.AudioWorkletNode,
       setTimer: (fn, ms) => win.setTimeout(fn, ms), clearTimer: id => win.clearTimeout(id),
       raf$: typeof win.requestAnimationFrame === 'function' ? fn => win.requestAnimationFrame(fn) : null, caf: id => win.cancelAnimationFrame(id),
       now: () => (win.performance && typeof win.performance.now === 'function' ? win.performance.now() : Date.now()),
@@ -700,6 +765,37 @@
     };
   }
 
+  /**
+   * Registers the worklet's processor (in an AudioWorkletGlobalScope, with its own registerProcessor and base class): it
+   * hands the sound over in pieces of WORKLET_FRAMES, and when told stop, the piece it holds and then done.
+   * @param {(name: string, ctor: Function) => void} register
+   * @param {Function} Base AudioWorkletProcessor
+   */
+  function registerWorklet(register, Base) {
+    register(WORKLET, class VoiceTaker extends Base {
+      constructor() {
+        super();
+        this.piece = new Float32Array(WORKLET_FRAMES);
+        this.held = 0;
+        this.on = true;
+        this.port.onmessage = e => { if (e.data === 'stop') { this.hand(); this.on = false; this.port.postMessage('done'); } };
+      }
+      hand() {
+        if (this.held) this.port.postMessage(this.piece.slice(0, this.held));
+        this.held = 0;
+      }
+      process(inputs) {
+        const ch = this.on && inputs[0] && inputs[0][0];
+        for (let i = 0; ch && i < ch.length; i++) {
+          this.piece[this.held] = ch[i];
+          this.held += 1;
+          if (this.held === WORKLET_FRAMES) this.hand();
+        }
+        return this.on;
+      }
+    });
+  }
+
   let booted = null;
 
   /**
@@ -719,6 +815,6 @@
   return Object.freeze({
     RATE, PART_SECONDS, MAX_SECONDS, PART_SAMPLES, MAX_SAMPLES, WORDS,
     wavHeader, encodeWav, toPcm16, createResampler, createParts, insertWords, clock, rms, levelOf, follow, sayFor,
-    createVoice, boot, busy,
+    createVoice, boot, busy, registerWorklet,
   });
 }));

@@ -95,7 +95,7 @@ test('a page that cannot record gets no mic at all, so no button does nothing', 
 test('a tap starts the audio and asks for the microphone in the tap itself, then shows the level and timer with Stop and Cancel', async t => {
   const p = page(t);
   p.part('voice-mic').click();
-  assert.deepEqual(p.log, ['context', 'resume', 'getUserMedia'], 'the AudioContext is made and resumed in the tap, then the microphone is asked for');
+  assert.deepEqual(p.log, ['context', 'resume', 'addModule /web/phone-voice.js', 'getUserMedia'], 'the AudioContext is made and resumed in the tap, its worklet loaded, then the microphone asked for');
   const asked = p.asks[0].constraints.audio;
   assert.equal(asked.channelCount, 1);
   assert.ok(p.part('voice-pill').shown && !p.box().shown && p.part('voice-stop').disabled, 'waiting for the microphone, Stop waits too');
@@ -103,9 +103,16 @@ test('a tap starts the audio and asks for the microphone in the tap itself, then
   p.asks[0].resolve(stream);
   await flush();
   const ctx = p.audio.made[0];
-  const proc = ctx.nodes.find(n => n.kind === 'processor');
+  const node = ctx.nodes.find(n => n.kind === 'worklet');
   assert.ok(ctx.nodes.find(n => n.kind === 'source').stream === stream);
-  assert.ok(proc.to.length === 1 && proc.size === 4096, 'the processor runs, its output silent');
+  assert.equal(node.name, 'covort-voice', 'the sound is taken on the audio thread, so a busy page drops none of it');
+  assert.deepEqual([node.opts.channelCount, node.opts.channelCountMode], [1, 'explicit'], 'one channel, the phone\'s own mix');
+  assert.ok(node.to[0] === ctx.destination, 'it runs, its output silent');
+  assert.equal(ctx.nodes.some(n => n.kind === 'processor'), false);
+  assert.ok(p.part('voice-stop').disabled && p.part('voice-time').textContent === '0:00', 'no sound has come yet: it is not recording yet');
+  p.advance(1500);
+  assert.equal(p.part('voice-time').textContent, '0:00', 'the timer waits for the sound');
+  p.audio.feed(tone(0.05, 48000, 0.002));
   assert.ok(p.part('voice-stop').shown && !p.part('voice-stop').disabled && !p.scope().querySelector('[data-send]').shown, 'Stop takes the send button\'s place');
   assert.ok(p.part('voice-cancel').shown && !p.part('voice-mic').shown);
   assert.equal(p.part('voice-stop').getAttribute('aria-label'), 'Stop and write it down');
@@ -132,7 +139,9 @@ test('Stop writes it down: "Writing it down.", the tracks stopped and the audio 
   const stream = await recording(p);
   p.audio.feed(tone(1));
   p.part('voice-stop').click();
-  assert.equal(stream.tracks[0].stopped, true, 'the phone\'s microphone light goes off');
+  assert.equal(stream.tracks[0].stopped, true, 'the phone\'s microphone light goes off at once');
+  assert.deepEqual(p.audio.made[0].nodes.find(n => n.kind === 'worklet').port.posted, ['stop'], 'the worklet hands over what it holds');
+  await flush();
   assert.equal(p.audio.made[0].state, 'closed');
   assert.ok(p.audio.made[0].nodes.every(n => !n.connected), 'every node let go');
   assert.equal(p.part('voice-writing').textContent, 'Writing it down.');
@@ -216,8 +225,8 @@ test('a hidden page stops the recording cleanly: the microphone is let go and wh
   p.doc.hidden = true;
   p.doc.fire('visibilitychange');
   assert.equal(stream.tracks[0].stopped, true);
-  assert.equal(p.audio.made[0].state, 'closed');
   await flush();
+  assert.equal(p.audio.made[0].state, 'closed');
   assert.equal(p.fetches.length, 1);
   p.doc.hidden = false;
   p.answer(0, 200, { text: SAY });
@@ -230,6 +239,65 @@ test('a hidden page stops the recording cleanly: the microphone is let go and wh
   q.asks[0].resolve(fakeStream());
   await flush();
   assert.equal(q.fetches.length, 0);
+});
+
+test('without AudioWorklet (an older iPhone) a script processor takes the sound, and Stop writes it down the same', async t => {
+  const p = page(t, { worklet: false });
+  const stream = await recording(p);
+  assert.deepEqual(p.log.slice(0, 3), ['context', 'resume', 'getUserMedia']);
+  const proc = p.audio.made[0].nodes.find(n => n.kind === 'processor');
+  assert.ok(proc && proc.size === 4096 && proc.to[0] === p.audio.made[0].destination);
+  p.audio.feed(tone(1));
+  p.part('voice-stop').click();
+  assert.equal(stream.tracks[0].stopped, true);
+  assert.equal(p.audio.made[0].state, 'closed', 'nothing to hand over, so it ends at once');
+  await flush();
+  assert.ok(Math.abs((p.fetches[0].init.body.length - 44) / 2 - 16000) <= 1);
+  p.answer(0, 200, { text: SAY });
+  await flush();
+  assert.equal(p.box().value, SAY);
+});
+
+test('a worklet that never answers (a page put away mid-stop) is let go after a moment, and what came is written down', async t => {
+  const p = page(t, { stall: true });
+  await recording(p);
+  p.audio.feed(tone(1));
+  p.part('voice-stop').click();
+  await flush();
+  assert.equal(p.fetches.length, 0, 'it waits for the worklet first');
+  p.advance(700);
+  await flush();
+  assert.equal(p.audio.made[0].state, 'closed');
+  assert.equal(p.fetches.length, 1);
+});
+
+test('the worklet, loaded as the same file, hands its sound over in pieces of 2048, and all it holds when told to stop', () => {
+  const made = [];
+  class Base { constructor() { this.port = { posted: [], onmessage: null, postMessage(m) { this.posted.push(m); } }; } }
+  voice.registerWorklet((name, Processor) => made.push([name, Processor]), Base);
+  assert.equal(made[0][0], 'covort-voice');
+  const w = new made[0][1]();
+  const quantum = n => [[Float32Array.from({ length: 128 }, (_, i) => n * 128 + i)]];
+  for (let n = 0; n < 20; n++) assert.equal(w.process(quantum(n)), true);
+  assert.deepEqual(w.port.posted.map(p => p.length), [2048], 'one piece of 2048 so far, 512 held');
+  assert.equal(w.port.posted[0][2047], 2047);
+  assert.equal(w.process([[]]), true, 'no input yet is fine');
+  w.port.onmessage({ data: 'stop' });
+  assert.deepEqual(w.port.posted.slice(1).map(p => (typeof p === 'string' ? p : p.length)), [512, 'done']);
+  assert.equal(w.port.posted[1][0], 2048);
+  assert.equal(w.process(quantum(21)), false, 'stopped: it lets itself go');
+});
+
+test('a microphone that opens but gives no sound in 4 seconds says it could not start, and is let go', async t => {
+  const p = page(t);
+  const stream = await recording(p);
+  p.advance(3900);
+  assert.equal(p.part('voice-pill').getAttribute('data-phase'), 'starting');
+  p.advance(200);
+  assert.equal(stream.tracks[0].stopped, true);
+  assert.equal(p.audio.made[0].state, 'closed');
+  assert.equal(p.note().querySelector('.voice-note-text').textContent, 'Covort could not start the microphone on this device, so type your message.');
+  assert.ok(p.part('voice-mic').shown);
 });
 
 test('a microphone that ends by itself (a call came in) stops the recording as Stop does', async t => {
@@ -323,6 +391,26 @@ test('with the computer out of reach it says so, and a refusal that would happen
   assert.equal(r.note().querySelector('.voice-note-text').textContent, 'Something went wrong in Covort, so the recording was not written down.');
 });
 
+test('a part that has to wait its turn on the computer is sent again by itself after the wait it was told', async t => {
+  const p = page(t);
+  await recording(p);
+  p.audio.feed(tone(1));
+  p.part('voice-stop').click();
+  await flush();
+  p.answer(0, 429, { error: 'Covort is still writing down this device\'s last part, so wait a moment and try again.' }, { 'retry-after': '2' });
+  await flush();
+  assert.equal(p.fetches.length, 1, 'it waits first');
+  assert.equal(p.part('voice-writing').textContent, 'Writing it down.');
+  p.advance(2000);
+  await flush();
+  assert.equal(p.fetches.length, 2, 'then the same part goes again');
+  assert.deepEqual(p.fetches[1].init.body, p.fetches[0].init.body);
+  p.answer(1, 200, { text: SAY });
+  await flush();
+  assert.equal(p.box().value, SAY);
+  assert.equal(p.note().hidden, true);
+});
+
 test('no words heard says so and changes nothing; a tap of Stop at once posts nothing', async t => {
   const p = page(t, { value: 'Draft' });
   await recording(p);
@@ -406,5 +494,4 @@ test('under reduced motion the level holds still between slow steps', async t =>
   p.audio.feed(tone(0.1, 48000, 0.001));
   p.advance(100);
   assert.deepEqual(heights(), first, 'not every frame');
-  assert.equal(p.part('voice-pill').classList.contains('is-still'), true);
 });

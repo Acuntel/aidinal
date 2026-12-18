@@ -9,7 +9,8 @@
 // No microphone is opened and nothing is heard: getUserMedia is replaced, before the page's own scripts run, with a
 // made-up voice (noise whose loudness rises and falls like syllables) from the page's own Web Audio, and the window is
 // muted. The boxes get data-voice and data-send here, as TBG gives them. The route answers as the screen says: held
-// open, or the words. Each part posted is read back and its WAV header checked.
+// open, or the words. Each part posted is read back and its WAV header checked, the sound must have been taken by the
+// page's AudioWorklet, and the first part must hold as many seconds as were recorded, so none was dropped.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -44,7 +45,9 @@ function state(now) {
 
 // Runs in the page before its own scripts: getUserMedia answers a made-up voice, or refuses as a person who said no.
 function fakeMicrophone() {
-  const voice = window.__voice = { mode: 'allow', asked: 0 };
+  const voice = window.__voice = { mode: 'allow', asked: 0, worklets: 0 };
+  const RealNode = window.AudioWorkletNode;
+  if (RealNode) window.AudioWorkletNode = class CountedNode extends RealNode { constructor(...a) { super(...a); voice.worklets += 1; } };
   Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async () => {
     voice.asked += 1;
     if (voice.mode === 'deny') throw new DOMException('Permission denied', 'NotAllowedError');
@@ -139,6 +142,7 @@ async function home(kit, how) {
 
   if (!(await page.js(tap('.voice-mic')))) kit.fail('The mic could not be tapped.');
   await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'recording'`);
+  const began = await page.js('performance.now()');
   await page.wait(RECORD_MS);
   const rec = await shot(kit, page, 'phone-voice-recording.png', '#say-text');
   const r = rec.seen;
@@ -148,6 +152,7 @@ async function home(kit, how) {
   out.push(rec);
 
   how.voice = 'hold';
+  const recorded = ((await page.js('performance.now()')) - began) / 1000;
   await page.js(tap('.voice-stop'));
   await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'writing'`);
   const writing = await shot(kit, page, 'phone-voice-writing.png', '#say-text');
@@ -179,9 +184,11 @@ async function home(kit, how) {
   const parts = how.parts.slice();
   const good = parts.length === 2 && parts.every(p => p.ok && p.sized && p.rate === 16000 && p.channels === 1 && p.bits === 16 && /^audio\/wav/.test(p.type));
   if (!good) kit.fail(`The parts posted are not 16 kHz mono 16-bit WAV: ${JSON.stringify(parts)}.`);
-  if (!(parts[0] && parts[0].seconds > 4 && parts[0].seconds < 9)) kit.fail(`The first part holds ${parts[0] && parts[0].seconds} seconds, not the five or so recorded.`);
+  if (!(parts[0] && Math.abs(parts[0].seconds - recorded) < 0.3)) kit.fail(`The first part holds ${parts[0] && parts[0].seconds} seconds of the ${recorded.toFixed(2)} recorded.`);
+  const worklets = await page.js('window.__voice.worklets');
+  if (worklets !== 2) kit.fail(`The page took the sound with ${worklets} AudioWorklet nodes, not one for each of its two recordings.`);
   await page.close();
-  return { shots: out, parts };
+  return { shots: out, parts, recorded, worklets };
 }
 
 // An orb's sheet: its box gets the mic too.

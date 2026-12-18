@@ -2,7 +2,8 @@
 // A browser for web/phone-voice.js under Node: elements in a tree with attributes, classes, hidden, disabled, a text
 // box's value and cursor, events that bubble, and the simple selectors the module and its tests use (a tag, #id, .class, [attr] and
 // [attr="value"], joined); a window with timers and animation frames the test moves by hand, matchMedia, fetch and
-// getUserMedia that the test answers, and an AudioContext whose script processor the test feeds with made-up sound.
+// getUserMedia that the test answers, and an AudioContext whose worklet (or, without one, script processor) the test
+// feeds with made-up sound; the worklet answers done when told to stop, unless it stalls as a suspended one would.
 // Nothing here opens a microphone, plays a sound, opens a socket or draws.
 
 class FakeEvent {
@@ -127,12 +128,14 @@ function fakeStream() {
   return { tracks, getTracks: () => tracks, getAudioTracks: () => tracks };
 }
 
-// Audio contexts the module makes, each remembered: resumed, its nodes connected, and closed.
-function fakeAudio(rate = 48000, log = []) {
+// Audio contexts the module makes, each remembered: resumed, its nodes connected, and closed. worklet: false is a
+// browser without AudioWorklet; stall: a worklet that never says done.
+function fakeAudio(rate = 48000, log = [], { worklet = true, stall = false } = {}) {
   const made = [];
   class AudioContext {
     constructor(opts) {
       Object.assign(this, { sampleRate: rate, state: 'suspended', destination: { name: 'destination' }, opts, nodes: [] });
+      if (worklet) this.audioWorklet = { addModule: url => { log.push(`addModule ${url}`); return Promise.resolve(); } };
       made.push(this);
       log.push('context');
     }
@@ -147,31 +150,44 @@ function fakeAudio(rate = 48000, log = []) {
     createScriptProcessor(size, inputs, outputs) { const n = this.node('processor'); Object.assign(n, { size, inputs, outputs, onaudioprocess: null }); return n; }
     createGain() { const n = this.node('gain'); n.gain = { value: 1 }; return n; }
   }
-  // Hands the newest context's processor this much sound, in pieces of size samples.
+  class AudioWorkletNode {
+    constructor(ctx, name, opts) {
+      const n = ctx.node('worklet');
+      const port = { onmessage: null, posted: [] };
+      port.postMessage = m => {
+        port.posted.push(m);
+        if (m === 'stop' && !stall) Promise.resolve().then(() => { if (port.onmessage) port.onmessage({ data: 'done' }); });
+      };
+      Object.assign(n, { name, opts, port });
+      return n;
+    }
+  }
+  // Hands the newest context's worklet (as its messages) or processor this much sound, in pieces of size samples.
   const feed = (samples, size = 4096) => {
     const ctx = made[made.length - 1];
-    const proc = ctx && ctx.nodes.find(n => n.kind === 'processor');
-    if (!proc || typeof proc.onaudioprocess !== 'function') return false;
-    for (let at = 0; at < samples.length; at += size) {
-      const piece = samples.subarray(at, at + size);
-      proc.onaudioprocess({ inputBuffer: { numberOfChannels: 1, length: piece.length, getChannelData: () => piece } });
-    }
+    const node = ctx && ctx.nodes.find(n => n.kind === 'worklet' || n.kind === 'processor');
+    if (!node) return false;
+    const hear = node.kind === 'worklet'
+      ? node.port.onmessage && (piece => node.port.onmessage({ data: Float32Array.from(piece) }))
+      : node.onaudioprocess && (piece => node.onaudioprocess({ inputBuffer: { numberOfChannels: 1, length: piece.length, getChannelData: () => piece } }));
+    if (!hear) return false;
+    for (let at = 0; at < samples.length; at += size) hear(samples.subarray(at, at + size));
     return true;
   };
-  return { AudioContext, made, feed, log };
+  return { AudioContext, AudioWorkletNode: worklet ? AudioWorkletNode : undefined, made, feed, log };
 }
 
 // ---------- the window ----------
 
-function fakeWindow({ rate = 48000, reduced = false } = {}) {
+function fakeWindow({ rate = 48000, reduced = false, worklet = true, stall = false } = {}) {
   const doc = fakeDocument();
   const log = [];
-  const audio = fakeAudio(rate, log);
+  const audio = fakeAudio(rate, log, { worklet, stall });
   let now = 0, next = 1, timers = new Map(), frames = new Map();
   const fetches = [];
   const asks = [];
   const win = {
-    document: doc, Event: FakeEvent, AbortController, AudioContext: audio.AudioContext, listeners: {},
+    document: doc, Event: FakeEvent, AbortController, AudioContext: audio.AudioContext, AudioWorkletNode: audio.AudioWorkletNode, listeners: {},
     performance: { now: () => now }, Date: { now: () => now },
     setTimeout: (fn, ms) => { const id = next++; timers.set(id, { fn, at: now + (Number(ms) || 0) }); return id; },
     clearTimeout: id => { timers.delete(id); },
@@ -199,7 +215,8 @@ function fakeWindow({ rate = 48000, reduced = false } = {}) {
       due.forEach(([, fn]) => fn(now));
     }
   }
-  const answer = (i, status, json) => fetches[i].resolve({ status, ok: status >= 200 && status < 300, json: () => Promise.resolve(json) });
+  const answer = (i, status, json, headers = {}) => fetches[i].resolve({ status, ok: status >= 200 && status < 300, json: () => Promise.resolve(json),
+    headers: { get: name => (Object.hasOwn(headers, name.toLowerCase()) ? headers[name.toLowerCase()] : null) } });
   return { win, doc, audio, log, fetches, asks, advance, answer, clock: () => now, build: spec => build(doc, spec) };
 }
 
