@@ -246,6 +246,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/workspace.js` | The workspace.json file in a workspace's private repo: its people, its ship gate and its checks. |
 | `lib/ws-grants.js` | What Covort itself gave each GitHub login in a workspace, kept on this computer only in `<data>/workspaces/<id>/grants.json`: Remove takes back only what is there, never what a workspace.json lists. |
 | `lib/ws-join.js` | The pure half of Join: the Needs you line naming who invited and which account owns the Covort repo, the refusals before any change, the config entry Join sets and puts back, the member it adds once, and its notices. |
+| `lib/remove-tree.js` | Removes a folder whole, read-only git files included, which Windows otherwise refuses to delete. |
 | `lib/ws-seed.js` | A new workspace's private Covort repo: the files it starts with, its code repos as projects, and the seed that adds only the missing ones on main, never forced. |
 | `lib/ws-team.js` | Who reaches a workspace's repos, as data: the code repos typed, the Covort repo Create aims at, invites and members kept in workspace.json, what Remove takes back, and the Workspace team rows before and after the workspace part's own. |
 
@@ -543,6 +544,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/workspace-team-part.test.js` | Create, Invite and Remove on a stand-in gh: Create makes, seeds and connects a temp bare repo and changes nothing pressed again, refusals before any change, only what Covort granted is taken back. |
 | `test/ws-grants.test.js` | The grant ledger: where it lives, grants added and taken out, a round trip on disk, and a forged, broken, oversized or other-version file read as nothing it is not. |
 | `test/ws-join.test.js` | The Join line's words, the refusals, the config entry and its putting back, the member added once, the code repos' invitations and the notices. |
+| `test/remove-tree.test.js` | A folder with read-only git objects goes whole, a missing one is nothing, a link inside is removed as a link, and the seed and sync use it. |
 | `test/ws-seed.test.js` | The seed on temp bare repos: an empty remote, one with files kept, another workspace's refused, a push behind once, and JOIN.md brought up to date. |
 | `test/ws-team.test.js` | The team data: repos parsed, the Covort repo aimed at, invites and members edits, the team files kept out, New workspace, the rows before and after Connect, and every row key decided. |
 | `test/fixtures/` | What the tests read: made-up hook inputs, settings, repos, status files and stand-ins, in a folder for each test or topic. |
