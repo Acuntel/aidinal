@@ -1,6 +1,7 @@
 // The remote's navigation (briefs/RM.md D8, D9), the phone page's plug-in (web/phone.js): a round Settings button in
 // the head, a New tile leading the orbs row (and a button when none is open), and the remote's own sheets. Each sheet
-// has an address (#settings/<group>, #new, #orb/<id>, #orb/<owner>/<id>, #mock/<id>, #helpers/<id>): opening one
+// has an address (#settings/<group>, #new, #orb/<id>, #orb/<owner>/<id>, #mock/<id>, #helpers/<id>, #needs for the full
+// Needs you page web/phone.js opens from See more): opening one
 // pushes a history entry, so Back or an iPhone's edge swipe closes it, Close goes back that entry itself, a reload opens
 // it again, and a Settings group replaces it. An orb's helpers push on top of the orb, so Back goes to the orb. A sheet's views are asked for with an ETag, again on the settings event and
 // every 15 s while Settings is open and seen. From 760 px the page is two panes: the head, the orbs as a list, Needs
@@ -28,11 +29,12 @@
   const GROUPS = Object.freeze(['account', 'preferences', 'devices', 'workspace', 'context']);
   const ID = /^[A-Za-z0-9_-]{1,80}$/, OWNER = /^[a-z0-9_-]{1,40}$/;
   const OWN_ACTS = Object.freeze(['rm-settings', 'rm-new', 'rm-group', 'rm-retry']);
+  const NEEDS = 'needs';               // the Needs you page's sheet (web/phone-needs.js PAGE)
   // Which module draws and answers a sheet's parts, the open sheet's own asked first.
   const MODULES = Object.freeze({ settings: 'AidinalPhoneSettings', context: 'AidinalPhoneContext', new: 'AidinalPhoneNew', tools: 'AidinalPhoneOrbTools', helpers: 'AidinalPhoneHelpers' });
   const FIRST = Object.freeze({ settings: ['settings', 'context'], new: ['new'], helpers: ['helpers'], orb: ['tools'], main: ['tools'] });
   const WORDS = Object.freeze({
-    settings: 'Settings', newOrb: 'New orb', start: 'Start a new orb', newTile: 'New', helpers: 'Helpers', mainOrb: 'Main orb', groups: 'Settings groups',
+    settings: 'Settings', newOrb: 'New orb', start: 'Start a new orb', newTile: 'New', helpers: 'Helpers', mainOrb: 'Main orb', groups: 'Settings groups', needs: 'Needs you',
     asking: 'Asking your computer.', unreachable: 'Covort cannot be reached right now.', tryAgain: 'Try again', on: 'On', off: 'Off',
     readOnly: 'Change these on the computer for now.', newLater: 'Start an orb on the computer for now.', helpersLater: 'See this orb\'s helpers on the computer for now.',
     group: Object.freeze({ account: 'Account', preferences: 'Preferences', devices: 'Devices', workspace: 'Workspace', context: 'Context' }),
@@ -147,6 +149,7 @@
     const id = ID.test(str(sh.id)) ? sh.id : '';
     if (sh.kind === 'settings') return `#settings/${GROUPS.includes(sh.group) ? sh.group : GROUPS[0]}`;
     if (sh.kind === 'new') return '#new';
+    if (sh.kind === NEEDS) return '#needs';
     if (sh.kind === 'main') return '#orb/main';
     if (!id) return '';
     if (sh.kind === 'orb') return OWNER.test(str(sh.owner)) && sh.owner !== personOf(ui) ? `#orb/${sh.owner}/${id}` : `#orb/${id}`;
@@ -167,6 +170,13 @@
     return line ? { kind: 'mock', id, title: str(line.title) } : null;
   }
 
+  // The full Needs you page, once the state has come and while anything waits on it (it closes by itself when empty).
+  function needsSheet(ui) {
+    const s = isObj(ui) ? ui.state : null;
+    if (!isObj(s)) return { pending: true };
+    return list(s.needs).length || list(s.asks).length ? { kind: NEEDS, id: NEEDS, title: WORDS.needs } : null;
+  }
+
   /** The sheet an address names, {pending: true} for one that waits for the state, or null for none.
    * @param {string} hash @param {object} ui what the page holds (state, tab) @returns {object|null} */
   function sheetOfHash(hash, ui) {
@@ -174,6 +184,7 @@
     if (!str(hash).startsWith('#') || rest.some(p => !ID.test(p))) return null;
     if (head === 'settings' && rest.length <= 1) return GROUPS.includes(rest[0] || GROUPS[0]) ? { kind: 'settings', id: 'settings', title: WORDS.settings, group: rest[0] || GROUPS[0] } : null;
     if (head === 'new' && !rest.length) return { kind: 'new', id: 'new', title: WORDS.newOrb };
+    if (head === NEEDS && !rest.length) return needsSheet(ui);
     if (head === 'helpers' && rest.length === 1) return { kind: 'helpers', id: rest[0], title: WORDS.helpers };
     if (head === 'mock' && rest.length === 1) return mockSheet(ui, rest[0]);
     if (head !== 'orb' || !rest.length || rest.length > 2) return null;
