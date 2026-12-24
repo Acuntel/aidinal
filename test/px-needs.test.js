@@ -46,14 +46,14 @@ test('the home draws one line with its buttons, the count badge, and See 2 more 
   assert.match(html, /<h2 id="needs-h" class="label">Needs you <span class="badge num">3<\/span><\/h2>/, 'the badge counts every line');
   assert.deepEqual(shownIds(html), ['q1'], 'only the most relevant line shows');
   assert.match(html, /data-act="open" data-id="q1" data-button="answer">Answer<\/button>/, 'with its buttons as today');
-  assert.match(html, /<button type="button" class="needs-more" data-act="needs-more" aria-haspopup="dialog">See 2 more<svg class="needs-chev"[^>]*>.*<\/svg><\/button>/);
-  assert.ok(html.indexOf('needs-more') > html.indexOf('data-id="q1"'), 'See more sits under the line');
+  assert.match(html, /<button type="button" class="see-more" data-act="needs-more" aria-haspopup="dialog">See 2 more<svg class="see-chev"[^>]*>.*<\/svg><\/button>/);
+  assert.ok(html.indexOf('see-more') > html.indexOf('data-id="q1"'), 'See more sits under the line');
 });
 
 test('one line has no See more; none says nothing needs you', () => {
   const one = homeOf(withNeeds([line('q1', 'question', 10)]));
   assert.deepEqual(shownIds(one), ['q1']);
-  assert.doesNotMatch(one, /needs-more/);
+  assert.doesNotMatch(one, /see-more/);
   assert.match(homeOf(withNeeds([line('q1', 'question', 10), line('n1', 'notice', 1)])), />See 1 more</);
   assert.match(homeOf(withNeeds([])), /<p class="empty">Nothing needs you right now\.<\/p>/);
 });

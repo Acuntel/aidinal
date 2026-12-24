@@ -79,10 +79,10 @@ function routes(kit, how) {
 // Runs in the page: what it says, words cut off, overflow, controls too small to press, the fonts in use.
 const MEASURE = `(() => {
   const text = document.body.innerText, shown = e => e.offsetParent !== null;
-  const cut = [...document.querySelectorAll('.line-text, .line-detail, .btn, .needs-more, .rmt-clabel, .rmt-isay, .rmt-forsay, .rmc-bad, .rmt-held, .sheet-bar h2')].filter(shown)
+  const cut = [...document.querySelectorAll('.line-text, .line-detail, .btn, .see-more, .rmt-clabel, .rmt-isay, .rmt-forsay, .rmc-bad, .rmt-held, .sheet-bar h2')].filter(shown)
     .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
   const reach = e => { const r = e.getBoundingClientRect(), b = getComputedStyle(e, '::before'); const pad = b.content !== 'none' ? -parseFloat(b.top) - parseFloat(b.bottom) : 0; return r.height + Math.max(0, pad); };
-  const small = [...document.querySelectorAll('.rmt-chip, .orb-model, .needs-more, .rmt-item, .rmt-pill, .rmt-btn')].filter(shown).filter(e => reach(e) < ${TAP_MIN_PX} - 0.5)
+  const small = [...document.querySelectorAll('.rmt-chip, .orb-model, .see-more, .rmt-item, .rmt-pill, .rmt-btn')].filter(shown).filter(e => reach(e) < ${TAP_MIN_PX} - 0.5)
     .map(e => (e.textContent.trim() || e.dataset.act) + ' ' + Math.round(reach(e)));
   const font = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : ''; };
   return { text, cut, small, overflow: document.documentElement.scrollWidth > innerWidth,

@@ -47,7 +47,7 @@
   // Opens in a page of its own: the arrow out of a box, as the computer's Needs you draws it.
   const OUT = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3H3v10h10V9.5M9.5 3H13v3.5M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   // See more opens a page: the chevron pointing on.
-  const ON = '<svg class="needs-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.6 2.8 7.8 6l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ON = '<svg class="see-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.6 2.8 7.8 6l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   // What waits for the person (an ask too) comes before notices, artifacts and finished lines.
   const WAITS = Object.freeze(['question', 'keys', 'failed', 'approval', 'model', 'account', 'suggestion', 'overlap']);
   const PAGE = 'needs';
@@ -216,7 +216,7 @@
     if (!isObj(s)) return '';
     const ui = isObj(u) ? u : {};
     const all = orderOf(s);
-    const more = all.length > 1 ? `<button type="button" class="needs-more" data-act="needs-more" aria-haspopup="dialog">${WORDS.seeMore(all.length - 1)}${ON}</button>` : '';
+    const more = all.length > 1 ? `<button type="button" class="see-more" data-act="needs-more" aria-haspopup="dialog">${WORDS.seeMore(all.length - 1)}${ON}</button>` : '';
     const body = all.length ? `<ul class="lines">${itemHtml(all[0], pageOpen(ui) ? { ...ui, open: null } : ui, live, list(s.orbs))}</ul>${more}` : `<p class="empty">${WORDS.none}</p>`;
     return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${badgeOf(all.length)}</h2>${body}</section>`;
   }
