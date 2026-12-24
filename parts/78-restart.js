@@ -57,8 +57,9 @@ const plainLine = s => clip(str(s).replace(CONTROLS, ' ').replace(/\s+/g, ' ').t
 // ---------- the terminals: this computer's orbs and the main orb ----------
 
 const statusOf = rec => (path.isAbsolute(str(rec.dir)) ? atomic.readJson(path.join(rec.dir, 'status.json'), null) : null);
-// Its own turn open, however quiet, or working: the model switch's own rule (lib/model-switch.js holdOf).
-const midTurn = status => ms.holdOf({ status, ready: true }) === 'turn';
+// Its own turn open, however quiet, working, or a message of this app's going in (its Enter not yet typed, which a
+// restart would lose): the model switch's own rule (lib/model-switch.js holdOf).
+const midTurn = (status, typing = false) => ms.holdOf({ status, ready: true, typing }) === 'turn';
 // The main orb's watch facts as an orb's status reads (lib/main-model.js statusOf).
 const mainStatus = f => ({ state: f.busy ? 'working' : 'idle', local: { turn: f.running ? 'running' : 'none', exited: f.exited === true } });
 const MAIN_COLOR = '#ff8a1f';                                        // the main orb's own orange (hub.html)
@@ -66,9 +67,13 @@ const MAIN_COLOR = '#ff8a1f';                                        // the main
 const colorOf = (state, rec) => identity.cleanColor(rec.color) || str(((isObj(state.ctx.cfg) && Array.isArray(state.ctx.cfg.models) ? state.ctx.cfg.models : []).find(m => isObj(m) && m.id === rec.id) || {}).color);
 const nameOf = (rec, st) => upperFirst(mailbox.plainText(str(isObj(st) ? st.name : ''), NAME_MAX) || mailbox.plainText(str(rec.boardName), NAME_MAX) || 'An orb');
 
+// Words this app put in its prompt with no Enter yet (the viewer part's count, as the model switch reads it).
+const unsentIn = (ctx, rec) => typeof ctx.unsentIn === 'function' && safe(() => ctx.unsentIn(rec), false) === true;
+
 function orbTarget(state, rec) {
   const st = statusOf(rec);
-  return { key: rec.key, name: nameOf(rec, st), main: false, color: colorOf(state, rec), running: Boolean(rec.term) && !isObj(rec.held), midTurn: midTurn(st), rec };
+  return { key: rec.key, name: nameOf(rec, st), main: false, color: colorOf(state, rec), running: Boolean(rec.term) && !isObj(rec.held),
+    midTurn: midTurn(st, rec.typing === true), unsent: unsentIn(state.ctx, rec), rec };
 }
 
 function mainTarget(ctx) {
@@ -87,20 +92,24 @@ const recByKey = (state, key) => (state.ctx.orbs instanceof Map ? [...state.ctx.
 
 // ---------- admit, restart and the chat back ----------
 
-function admit(state, t) {
+// The gate's own orb start, asked with when this terminal first asked (as a held orb asks), so it keeps its place in
+// the gate's line however long it waits.
+function admit(state, t, item) {
   const memory = state.ctx.memory;
   if (!can(memory, 'admitOrb')) return { ok: true };
-  const r = memory.admitOrb(t.main ? MAIN_GATE : t.rec);
+  const who = t.main ? MAIN_GATE : { key: t.rec.key, orbId: t.rec.orbId };
+  const r = memory.admitOrb({ ...who, held: { at: Number(item && item.askedAt) || state.d.now() } });
   return isObj(r) && r.ok === false ? { ok: false, say: str(r.say) } : { ok: true };
 }
 
-// The main orb's own terminal is heard once: its output for a lost chat, its end before its chat came back.
+// The main orb's own terminal is heard once: a second start after its restart (it began a new chat by itself, as its
+// own chat was gone), and its end before its chat came back.
 function hearMain(state) {
   if (state.mainHeard || !can(state.ctx.hub, 'termTap')) return;
   const tap = safe(() => state.ctx.hub.termTap(), null);
   if (!can(tap, 'on')) return;
   state.mainHeard = true;
-  safe(() => { tap.on('data', d => state.engine.output(MAIN, d)); tap.on('exit', () => state.engine.exited(MAIN)); }, null);
+  safe(() => { tap.on('started', () => state.engine.lostChat(MAIN)); tap.on('exit', () => state.engine.exited(MAIN)); }, null);
 }
 
 const refusal = ctx => plainLine(can(ctx.gate, 'refusal') ? safe(() => ctx.gate.refusal(), '') : '');
@@ -286,7 +295,7 @@ function start(ctx, deps = {}) {
     modelsFile: str(given.modelsFile) };
   const state = { ctx, d, engine: null, mainHeard: false, finishedAt: 0 };
   state.engine = ra.createRestartAll({
-    targets: () => targetsOf(state), admit: t => admit(state, t), restart: (t, item) => restart(state, t, item),
+    targets: () => targetsOf(state), admit: (t, item) => admit(state, t, item), restart: (t, item) => restart(state, t, item),
     ready: (t, since) => t.main === true && mainReady(state, since), onFailed: (t, f) => tellFailed(state, t, f), onWaiting: t => tellWaiting(state, t),
     onView: v => { if (v.finished && !state.finishedAt) state.finishedAt = d.now(); if (v.running) state.finishedAt = 0; tellView(state, v); }, now: () => d.now(),
   });

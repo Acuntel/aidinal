@@ -211,3 +211,56 @@ test('joinNames reads as a sentence', () => {
   assert.equal(ra.joinNames(['A', 'B']), 'A and B');
   assert.equal(ra.joinNames(['A', 'B', 'C']), 'A, B and C');
 });
+
+test('a tick from inside a restart (the main orb\'s started event reaches the bus at once) never restarts it twice', () => {
+  let engine = null;
+  const restarts = [];
+  engine = ra.createRestartAll({ targets: () => [{ key: 'main', name: 'The main orb', main: true, running: false, midTurn: false }], admit: () => ({ ok: true }),
+    restart: t => { restarts.push(t.key); engine.tick(); return { ok: true }; }, now: () => T0 });
+  engine.again('main', 'resume');
+  assert.deepEqual(restarts, ['main'], 'once');
+  assert.equal(engine.view().items[0].step, 'restarting');
+});
+
+test('words waiting in an orb\'s prompt hold it, with their own line, until they are sent or cleared', () => {
+  const r = rig([{ ...ORBS[0], unsent: true }, ORBS[1]]);
+  r.engine.run();
+  assert.deepEqual(r.calls.restart.map(c => c.key), ['opus#2']);
+  const held = r.engine.view().items[0];
+  assert.equal(held.step, 'turn');
+  assert.equal(held.say, 'Restarts once the words in its prompt are sent or cleared.');
+  assert.match(r.engine.view().say, /Fable 1 restarts once the words in its prompt are sent or cleared\./);
+  r.engine.ready('opus#2');
+  r.set('fable#1', { unsent: false });
+  r.engine.tick();
+  assert.deepEqual(r.calls.restart.map(c => c.key), ['opus#2', 'fable#1']);
+});
+
+test('an orb whose chat came back is restarted even when its history mentions a lost chat; the main orb\'s second start is a lost chat', () => {
+  const r = rig([ORBS[0]]);
+  r.engine.run();
+  r.engine.output('fable#1', 'We fixed the No conversation found message last week.');
+  r.engine.ready('fable#1');
+  assert.equal(r.engine.view().say, 'Restarted 1 of 1.');
+  assert.deepEqual(r.calls.failed, []);
+  let ready = false;
+  const m = rig([ORBS[3]], { ready: () => ready });
+  m.engine.run();
+  m.engine.lostChat('main');
+  ready = true;
+  m.engine.tick();
+  assert.deepEqual(m.calls.failed.map(f => [f.key, f.why]), [['main', 'lost']]);
+  m.engine.lostChat('nobody');
+});
+
+test('a terminal the memory gate holds keeps its first ask, so it keeps its place in the gate\'s line', () => {
+  const asks = [];
+  const r = rig([ORBS[0]], { admit: (t, item) => { asks.push(item.askedAt); return asks.length < 3 ? { ok: false, say: 'Wait.' } : { ok: true }; } });
+  r.engine.run();
+  r.clock.now += 2000;
+  r.engine.tick();
+  r.clock.now += 2000;
+  r.engine.tick();
+  assert.deepEqual(asks, [T0, T0, T0]);
+  assert.equal(r.calls.restart.length, 1);
+});

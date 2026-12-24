@@ -47,7 +47,7 @@ function setup({ admit = () => ({ ok: true }), restartOk = () => true, mainFacts
   const main = { running: true, ready: true, startedAt: 1, busy: false, turn: false, taps: {} };
   const ctx = fakeCtx({
     dataDir, ROOT: dataDir, SMOKE: false, cfg: JSON.parse(JSON.stringify(MODELS)), notices: [],
-    memory: { admitOrb: rec => { calls.admit.push(rec.key || rec.orbId); return admit(rec); } },
+    memory: { admitOrb: rec => { calls.admit.push(rec.key || rec.orbId); calls.asked = [...(calls.asked || []), rec]; return admit(rec); } },
     restartTerm: rec => { calls.restart.push({ key: rec.key, session: rec.session, id: rec.id }); if (!restartOk(rec)) { rec.term = null; return false; } rec.term = { write() {} }; return true; },
     typeWhenReady: (rec, words, o = {}) => { calls.typed.push({ key: rec.key, words, enter: o.enter === true }); return 'queued'; },
     gate: { refusal: () => 'The start check found a problem, so no orb starts.' },
@@ -204,7 +204,7 @@ test('the main orb resumes through its own restart, and is counted once its chat
   assert.equal(t.api.view().say, 'Restarted 1 of 1.');
   const lost = setup();
   lost.api.run();
-  lost.main.taps.data('No conversation found with session ID');
+  lost.main.taps.started({ startedAt: 2 });
   lost.main.ready = true;
   lost.api.tick();
   const [line] = myLines(lost);
@@ -329,4 +329,24 @@ test('an orb closed during the run leaves it, and the part stops its timer on qu
   part.start(ctx, { tickMs: 5, every: () => 7, stop: h => { stopped = h; } });
   ctx.bus.emit('quit');
   assert.equal(stopped, 7);
+});
+
+test('a message going in, or words waiting in an orb\'s prompt, hold its restart; the gate hears the first ask', () => {
+  const t = setup({ admit: () => ({ ok: true }) });
+  t.main.running = false;
+  const typing = openOrb(t), drafted = openOrb(t, { id: 'sonnet' });
+  typing.typing = true;
+  t.ctx.unsentIn = rec => rec === drafted;
+  t.api.run();
+  assert.deepEqual(t.calls.restart, [], 'neither goes');
+  const says = t.api.view().items.map(i => i.say);
+  assert.deepEqual(says, ['Restarts when this turn ends.', 'Restarts once the words in its prompt are sent or cleared.']);
+  typing.typing = false;
+  t.api.tick();
+  assert.deepEqual(t.calls.restart.map(c => c.key), [typing.key]);
+  assert.deepEqual(t.calls.asked.at(-1), { key: typing.key, orbId: typing.orbId, held: { at: t.clock.now } }, 'its own place in the gate\'s line');
+  t.ctx.bus.emit('orb-ready', typing);
+  t.ctx.unsentIn = () => false;
+  t.api.tick();
+  assert.deepEqual(t.calls.restart.map(c => c.key), [typing.key, drafted.key]);
 });
