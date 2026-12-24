@@ -425,6 +425,30 @@ test('a tap on the terminal opens the keyboard on it, unless it ended a selectio
   assert.equal(t.focused, 1, 'a selection is left to be copied');
 });
 
+test('a tap on Jump to the newest line, or on a link in the output, never opens the keyboard over the terminal', async () => {
+  const { t, box } = await running();
+  const inside = matches => ({ closest: sel => (sel.split(',').map(s => s.trim()).some(s => matches.includes(s)) ? {} : null) });
+  box.fire('click', { target: inside(['button', '.jump-bar']) });
+  assert.equal(t.focused, undefined, 'Jump keeps the person reading, with no keyboard over half the terminal');
+  box.fire('click', { target: inside(['a']) });
+  assert.equal(t.focused, undefined, 'a link opens, and the keyboard stays down');
+  box.fire('click', { target: inside([]) });
+  assert.equal(t.focused, 1, 'a tap on the terminal itself still opens the keyboard on it');
+  box.fire('click', { target: {} });
+  assert.equal(t.focused, 2, 'a target that cannot say where it is counts as the terminal');
+  t.opts.linkHandler.activate({}, 'https://example.com/report');
+  box.fire('click', { target: inside([]) });
+  assert.equal(t.focused, 2, 'a link xterm drew in the output opened in a page of its own, and the tap opens no keyboard');
+});
+
+test('the tap on a link the links addon found opens no keyboard either', async () => {
+  const { b, t, box } = await running({ links: true });
+  t.addons[0].open({}, 'https://example.com/report');
+  assert.deepEqual(b.opened.map(o => o[0]), ['https://example.com/report']);
+  box.fire('click', { target: {} });
+  assert.equal(t.focused, undefined);
+});
+
 test('the picker keys show only while the orb waits for a key or a picker, and send exactly what a picker needs', async () => {
   const { b, v, t, posts } = await running();
   const pick = dockOf(v).children[0];

@@ -64,6 +64,8 @@
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const SLASH_EVENT = 'aidinal-phone-slash';   // web/phone.js SLASH_EVENT
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);   // what the stream says an orb waits for that only a key answers
+  const CONTROLS = 'button, a, .jump-bar';   // a tap on one of these in the terminal's box is its own, never the keyboard's
+  const LINK_TAP_MS = 800;                   // a tap this soon after a link in the output opened was that link's
   // xterm's text box takes the phone's keyboard as a terminal does: no autocorrect, capitals or spelling marks; Return sends.
   const AS_TERMINAL = Object.freeze({ autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'send' });
   const WORDS = Object.freeze({
@@ -285,7 +287,7 @@
     // way; wait: what the orb waits for that only a key answers; line: words to put back once Claude Code runs
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
-      typing: null, wait: '', line: str(o.line) };
+      typing: null, wait: '', line: str(o.line), linkAt: 0 };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => { if (v.typing) v.typing.reset(); type(keys.seqOf(id, appCursor())); } });
     const p = parts(doc, o, pick);
@@ -420,12 +422,19 @@
       events.addEventListener('error', broke);
     }
 
+    // A link in the output opens in a page of its own; the tap that opened it is noted, so it opens no keyboard.
+    function follow(uri) { v.linkAt = Date.now(); return openLink(win, uri); }
+    function ownTap(e) {
+      const t = isObj(e) ? e.target : null;
+      return Boolean(t && has(t, 'closest') && t.closest(CONTROLS)) || Date.now() - v.linkAt < LINK_TAP_MS;
+    }
+
     function start(ok) {
       if (v.stopped) return;
       if (!ok) { say(WORDS.noXterm); return; }
       v.term = new win.Terminal({ fontFamily: FONT, fontSize: SIZE.start, lineHeight: 1.12, cols: v.grid.cols, rows: v.grid.rows, scrollback: SCROLLBACK,
         cursorBlink: false, cursorInactiveStyle: 'none', allowTransparency: true, theme: { ...THEME },
-        linkHandler: { activate: (e, uri) => openLink(win, uri), allowNonHttpProtocols: false } });
+        linkHandler: { activate: (e, uri) => follow(uri), allowNonHttpProtocols: false } });
       v.shown = { ...v.grid };
       v.term.open(p.screen);
       // its Jump to the newest line, at the foot of the box that scrolls it; a tap follows the newest line again
@@ -435,14 +444,15 @@
       if (area && has(p.screen, 'addEventListener')) v.typing = keys.createTyping({ host: p.screen, area, send: type, onCompose: text => composeAt(p.screen, v.term, text) });
       if (has(v.term, 'onData')) v.term.onData(type);
       const links = isObj(win.WebLinksAddon) && typeof win.WebLinksAddon.WebLinksAddon === 'function' ? win.WebLinksAddon.WebLinksAddon : null;
-      if (links && has(v.term, 'loadAddon')) v.term.loadAddon(new links((e, uri) => openLink(win, uri)));
+      if (links && has(v.term, 'loadAddon')) v.term.loadAddon(new links((e, uri) => follow(uri)));
       fit();
       connect();
     }
 
     if (has(p.box, 'addEventListener')) p.box.addEventListener('scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
-    // A tap on the terminal opens the phone's keyboard on it, unless the tap ended a selection.
-    if (has(p.box, 'addEventListener')) p.box.addEventListener('click', () => { if (v.term && !v.stopped && !(has(v.term, 'hasSelection') && v.term.hasSelection())) v.term.focus(); });
+    // A tap on the terminal opens the phone's keyboard on it, unless the tap ended a selection, pressed Jump to the newest
+    // line (in the same box) or opened a link: the person is reading, and the keyboard would cover half of it.
+    if (has(p.box, 'addEventListener')) p.box.addEventListener('click', e => { if (!ownTap(e) && v.term && !v.stopped && !(has(v.term, 'hasSelection') && v.term.hasSelection())) v.term.focus(); });
     if (has(p.voice, 'addEventListener')) p.voice.addEventListener('input', onVoice);
     // Heard before the view is on the page (its part waited under a field being typed in), it comes into sight once it is.
     const onSlash = e => {
