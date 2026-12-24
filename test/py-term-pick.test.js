@@ -121,10 +121,17 @@ test('a lone quoted > line, or a pointer with one choice, is not a picker', () =
 });
 
 test('a quoted > line in the output above a real picker: the lowest pointer row is the picker\'s', () => {
-  const screen = ['> Fix the tax table', '  and the totals', '', 'Pick one:', '> Keep it', '  Undo it', '', 'Esc to cancel'];
+  const screen = ['> Fix the tax table', '  and the totals', '', 'Pick one:', '> 1. Keep it', '  2. Undo it', '', 'Esc to cancel'];
   const p = pick.pickerOf(screen);
   assert.deepEqual(p, { pointer: 0, choices: [{ first: 4, last: 4 }, { first: 5, last: 5 }], footer: 7 });
   assert.equal(pick.tapOf(p, 0), null, 'the quoted line is output');
+});
+
+test('what you said, wrapped onto a second line as Claude Code shows it, is not a picker: a > pointer needs numbered choices', () => {
+  assert.equal(pick.pickerOf(['> Wire quantities to the room size, then tax, then', '  the summary.', '', '\u25cf Bash(npm test)', '\u2502 >  \u2502']), null);
+  assert.equal(pick.pickerOf(['> Keep it', '  Undo it']), null, 'unnumbered > choices are not read');
+  assert.deepEqual(pick.pickerOf(['> 1. Keep it', '  2. Undo it']).choices, [{ first: 0, last: 0 }, { first: 1, last: 1 }]);
+  assert.deepEqual(pick.pickerOf([' \u276f Keep going', '   Stop here']).choices, [{ first: 0, last: 0 }, { first: 1, last: 1 }], '\u276f needs no numbers');
 });
 
 test('with \u276f and > both on screen, \u276f wins even above a > row', () => {

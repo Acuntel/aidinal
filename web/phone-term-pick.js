@@ -1,7 +1,8 @@
 // A key wait answered in the phone's terminal itself, with no keys (PY decision 3). While an orb's terminal stream says
 // it waits for a key, a picker or a sign-in (web/phone-term.js), the view reads the picker from the screen's visible
 // rows with pickerOf: a leading border (│ or |) and its matching trailing one are set aside, columns kept; the pointer row
-// is the lowest whose first character is ❯ (or, with no ❯ on screen, > with one space and a word); its column is P and
+// is the lowest whose first character is ❯ (or, with no ❯ on screen, > with one space and a word, for a numbered picker
+// only, as Claude Code shows what you said as "> " with its wrapped lines two spaces in); its column is P and
 // its label starts at P+2; a choice row has only spaces before P, a space (or the pointer) at P and a word at P+2, a
 // numbered one when the pointer's label is numbered; a row indented past P+2 continues the choice above it (a wrapped
 // label or a description); the block stops at a blank row, a border row or any other row, and holds two choices at
@@ -142,7 +143,9 @@
     const found = pointerOf(rows);
     if (!found) return null;
     const at = { ...found, numbered: NUMBERED.test(rows[found.row].slice(found.col + 2)) };
-    if (kindOf(rows, at.row, at) !== 'choice') return null;
+    // Claude Code shows what you said as "> " and its wrapped lines two spaces in, which reads as a list: a > pointer
+    // counts only for a numbered picker.
+    if (kindOf(rows, at.row, at) !== 'choice' || (at.mark === QUOTE && !at.numbered)) return null;
     const up = grouped(above(rows, at)), down = grouped(below(rows, at));
     const choices = [...up, ...down];
     if (choices.length < LEAST_CHOICES) return null;
