@@ -412,6 +412,20 @@ test('a message that waits for its files goes to its own orb with its own words,
   assert.equal(bodyOf(says(b2)[0]).to, 'o1');
 });
 
+test('a press on a button in the field keeps the focus in the words: its mousedown is cancelled, and its click still comes', async () => {
+  const b = await onlineWith(attachStandIn({ count: 0 }));
+  const asked = [];
+  const press = hit => { let cancelled = false; b.docFire('mousedown', { target: { closest: sel => { asked.push(sel); return sel === '.composer-field button' ? hit : null; } }, preventDefault() { cancelled = true; } }); return cancelled; };
+  assert.equal(press({ tagName: 'BUTTON' }), true, 'send, the +, the mic, Stop or Cancel in the field');
+  assert.ok(asked.includes('.composer-field button'));
+  assert.equal(press(null), false, 'the words themselves, or a button outside the field');
+  b.docFire('mousedown', { target: null, preventDefault() { throw new Error('nothing to cancel'); } });
+  b.docFire('mousedown', { target: {}, preventDefault() { throw new Error('nothing to cancel'); } });
+  b.say('Still sends.');
+  await flushAll(b);
+  assert.equal(bodyOf(says(b)[0]).text, 'Still sends.', 'the press still sends');
+});
+
 test('a tap on the field\'s own padding puts the caret in its words; a tap on a button in it does not', async () => {
   const b = await onlineWith(attachStandIn({ count: 0 }));
   const focused = [];

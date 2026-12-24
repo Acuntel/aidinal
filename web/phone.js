@@ -687,6 +687,15 @@
     load(p);
   }
 
+  // A press on a button in a box's field (send, the +, the mic, Stop, Cancel) leaves the focus in the words: iOS does not
+  // focus a tapped button, so the words would blur, the keyboard's sheet rules drop and the bar moves under the finger
+  // before the click. The click still comes; onSubmit's blur lets the keyboard go once the message is sent.
+  const FIELD_BUTTON = '.composer-field button';
+  function keepWordsFocus(e) {
+    const t = e && e.target;
+    if (t && typeof t.closest === 'function' && t.closest(FIELD_BUTTON)) e.preventDefault();
+  }
+
   function wire(p) {
     p.app.addEventListener('click', e => onClick(p, e));
     p.app.addEventListener('submit', e => onSubmit(p, e));
@@ -699,6 +708,7 @@
       if (p.jumps) p.jumps.scrolled(e.target);
     }, { capture: true, passive: true });
     p.doc.addEventListener('keydown', e => onKey(p, e));
+    p.doc.addEventListener('mousedown', keepWordsFocus);
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else { p.drops.loop(); sync(p); } });
     p.win.addEventListener('online', () => load(p));
     // Back (or an iPhone's edge swipe) and a new window size, for the plug-in's sheets and its layout.

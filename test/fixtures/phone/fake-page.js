@@ -106,6 +106,8 @@ function bootPage(opts = {}) {
     p, parts, fetches, streams, flush, doc,
     advance: ms => time.advance(ms),
     fire: (type, more = {}) => (handlers[type] || []).forEach(fn => fn({ type, ...more })),
+    // An event on the document, as its listeners hear it (a press, a key).
+    docFire: (type, more = {}) => (docHandlers[type] || []).forEach(fn => fn({ type, ...more })),
     // The page goes to the background, or is seen again.
     hide: () => seen(true),
     show: () => seen(false),
