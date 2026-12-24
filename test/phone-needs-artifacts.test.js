@@ -10,7 +10,8 @@ const needsPage = require('../web/phone-needs.js');
 const PUBLIC = 'https://claude.ai/public/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 const SITE = 'https://claude.site/artifacts/00000000-0000-4e8a-9b1c-2d3e4f5a6b7c';
 const base = { kind: 'artifact', title: 'Calendar', tone: '', color: '#5ad1c8', text: 'Calendar made a page for you to review.', detail: '', options: [], buttons: ['dismiss'], opens: [], mock: false, note: '' };
-const html = (lines, live = true) => needsPage.needsHtml({ needs: lines, asks: [], orbs: [] }, {}, live);
+// Every line, as the Needs you page lists them (PX decision 2: the home shows the most relevant one).
+const html = (lines, live = true) => needsPage.pageHtml({ needs: lines, asks: [], orbs: [] }, {}, live);
 
 test('an artifact line opens its link in a new tab with no opener, says where it opens, and clears with Done', () => {
   const out = html([{ ...base, id: 'a1', link: PUBLIC }]);

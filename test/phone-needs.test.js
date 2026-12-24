@@ -12,6 +12,8 @@ const { renderCases, ASK, GUARDED } = require('./fixtures/phone/render-cases');
 
 const LIVE = true;
 const needsOf = (s, more = {}, live = LIVE) => needsPage.needsHtml(s, deepFreeze(onlineUi(s, more)), live);
+// Every line, on the Needs you page (PX decision 2: the home shows the most relevant one, then See more).
+const pageOf = (s, more = {}, live = LIVE) => needsPage.pageHtml(s, deepFreeze(onlineUi(s, more)), live);
 
 test('web/phone.js draws Needs you exactly as web/phone-needs.js does, for every page it is checked over', () => {
   for (const c of renderCases()) {
@@ -58,8 +60,8 @@ test('an ask is drawn in its orb\'s own colour', () => {
 });
 
 test('each line offers only the phone\'s buttons and says the rest is answered on the computer; words are escaped', () => {
-  const html = needsOf(madeUpState());
-  assert.match(html, /<span class="badge num">4<\/span>/);
+  assert.match(needsOf(madeUpState()), /<span class="badge num">4<\/span>/);
+  const html = pageOf(madeUpState());
   assert.match(html, /data-act="open" data-id="l1" data-button="answer">Answer<\/button>/);
   assert.match(html, /data-act="mock" data-id="l2" data-button="">Open mock<\/button>/);
   assert.match(html, /data-act="send" data-id="l3" data-button="yes">.*Yes<\/button>/);
@@ -74,13 +76,13 @@ test('each line offers only the phone\'s buttons and says the rest is answered o
 
 test('an open reply keeps its draft, escaped; a reword starts from the line\'s words; a busy line\'s buttons are off; a refusal is said', () => {
   const s = madeUpState();
-  assert.match(needsOf(s, { open: { id: 'l1', button: 'answer' }, drafts: { l1: 'The <second> one' } }), /value="The &lt;second&gt; one"/);
-  const reword = needsOf(s, { open: { id: 'l3', button: 'reword' } });
+  assert.match(pageOf(s, { open: { id: 'l1', button: 'answer' }, drafts: { l1: 'The <second> one' } }), /value="The &lt;second&gt; one"/);
+  const reword = pageOf(s, { open: { id: 'l3', button: 'reword' } });
   assert.match(reword, /data-button="reword"><label class="vh" for="r-l3">Your words<\/label>/);
   assert.match(reword, /value="Put overhead and profit above tax\."/);
-  assert.match(needsOf(s, { busy: { l3: true } }), /<button disabled type="button" class="btn primary" data-act="send" data-id="l3" data-button="yes">/);
-  assert.match(needsOf(s, { errors: { l1: 'That line is no longer in the list.' } }), /<p class="bad" role="alert">That line is no longer in the list\.<\/p>/);
-  assert.match(needsOf(s, {}, false), /<button disabled type="button" class="btn primary" data-act="open" data-id="l1"/, 'offline: nothing can be pressed');
+  assert.match(pageOf(s, { busy: { l3: true } }), /<button disabled type="button" class="btn primary" data-act="send" data-id="l3" data-button="yes">/);
+  assert.match(pageOf(s, { errors: { l1: 'That line is no longer in the list.' } }), /<p class="bad" role="alert">That line is no longer in the list\.<\/p>/);
+  assert.match(pageOf(s, {}, false), /<button disabled type="button" class="btn primary" data-act="open" data-id="l1"/, 'offline: nothing can be pressed');
 });
 
 // A made-up page (web/phone.js pageOf): its ui changes through setUi only, posts answer as the test says.

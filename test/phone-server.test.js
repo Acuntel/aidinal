@@ -644,7 +644,8 @@ test('web/phone.js exports a pure render(state) that runs under Node with no win
   const ui = deepFreeze(onlineUi(madeUpState()));
   const out = page.render(ui);
   assert.deepEqual(out, page.render(ui), 'the same state gives the same page');
-  const all = Object.values(out).join('\n');
+  // every Needs you line, as its page lists them (PX decision 2: the home shows the most relevant one)
+  const all = [...Object.values(out), page.render(deepFreeze(onlineUi(madeUpState(), { sheet: { kind: 'needs', id: 'needs', title: 'Needs you' } }))).sheet].join('\n');
   for (const shown of ['Updates', 'Restomo', 'Estimates', 'Owner report', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
     'The mock is ready to open.', 'Open mock', 'From Brady', 'Yes', 'No', 'Reword', 'Answer this question on the computer.', 'Keep it', 'Is Brady on the room scan?',
     'Yes. He is on step 2 of 6.', 'Message the main orb']) {
@@ -663,7 +664,7 @@ test('web/phone.js exports a pure render(state) that runs under Node with no win
   const quiet = Object.values(page.render(deepFreeze(onlineUi(noMain)))).join('\n');
   assert.match(quiet, /The main orb is not running\./);
   assert.match(quiet, /<textarea[^>]*disabled/);
-  const open = Object.values(page.render(deepFreeze(onlineUi(madeUpState(), { open: { id: 'l1', button: 'answer' }, drafts: { l1: 'The <second> one' } })))).join('\n');
+  const open = Object.values(page.render(deepFreeze(onlineUi(madeUpState(), { open: { id: 'l1', button: 'answer' }, drafts: { l1: 'The <second> one' }, sheet: { kind: 'needs', id: 'needs', title: 'Needs you' } })))).join('\n');
   assert.match(open, /value="The &lt;second&gt; one"/, 'a draft comes back escaped');
 });
 

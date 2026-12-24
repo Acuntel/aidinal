@@ -115,6 +115,17 @@
   .reply { display:flex; flex-direction:column; gap:9px; }
   .reply input { height:48px; padding:0 14px; border-radius:12px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
   input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
+  /* the home shows the most relevant line, then See more (PX decision 2): a quiet row in the page's green that opens the
+     full Needs you page, the phone's sheet frame listing every line */
+  .needs-more { display:flex; align-items:center; gap:6px; width:100%; min-height:44px; margin:0; padding:0 4px; border:0; background:none; color:var(--mint);
+                font:600 14px/1 "Segoe UI", system-ui, sans-serif; text-align:left; }
+  .needs-more:active { color:var(--mint-hi); }
+  .needs-chev { flex:none; width:12px; height:12px; transition:transform .2s cubic-bezier(.16,1,.3,1); }
+  .needs-more:active .needs-chev { transform:translateX(2px); }
+  .sheet.is-needs .needs-all { padding:2px 0 8px; }
+  .sheet.is-needs .needs-all > .line:last-child { border-bottom:0; }
+  .sheet-bar h2 .badge { margin-left:8px; vertical-align:3px; font-family:Consolas, monospace; }
+  @media (prefers-reduced-motion: reduce) { .needs-chev { transition:none; } .needs-more:active .needs-chev { transform:none; } }
 
   /* the main orb on the home (web/phone-main.js): its orange ring (the main orb is the one orange orb) and name, which open
      it full screen, then its Plain and Terminal right there. It takes the rest of the page down to its box, and its

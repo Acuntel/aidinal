@@ -35,7 +35,7 @@ test('an ask on the phone is drawn in its orb\'s own colour, and computer use\'s
   });
   assert.deepEqual(s.asks.map(a => [a.id, a.color]), [[ask.id, '#ed4a78'], [guard.id, '#e2620e']], 'the orb\'s own glass, else the colour the ask came with');
   assert.deepEqual(s.needs.map(l => l.id), ['l10'], 'the line of an ask the phone shows is not shown twice; one with no ask here still says so');
-  const drawn = page.render(deepFreeze(onlineUi(s))).needs;
+  const drawn = page.render(deepFreeze(onlineUi(s, { sheet: { kind: 'needs', id: 'needs', title: 'Needs you' } }))).sheet;   // every ask, on the Needs you page (PX decision 2)
   assert.match(drawn, /<li class="line ask" data-ask="0123456789abcdef"><p class="line-head needs" style="--c:#ed4a78">/);
 });
 

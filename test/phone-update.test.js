@@ -232,9 +232,10 @@ test('in a page: words in a sheet\'s box hold the reload until they are sent, an
 test('in a page: an open reply holding words holds the reload; emptied, the page reloads', async () => {
   const k = workerKit();
   const b = await onlineWith(k);
+  b.tap({ act: 'needs-more' });   // l1 is on the Needs you page (PX decision 2), where its reply opens
   b.tap({ act: 'open', id: 'l1', button: 'answer' });
   await b.flush();
-  const box = b.parts.needs.querySelector('form.reply input');
+  const box = b.parts.sheet.querySelector('form.reply input');
   box.value = 'The second';
   k.change();
   assert.equal(k.reloads(), 0);

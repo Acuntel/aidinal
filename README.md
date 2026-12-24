@@ -452,6 +452,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-send.test.js` | A message from the phone shows at once, is replaced by its real line, keeps its words when it fails; a slash command runs and Terminal shows. |
 | `test/phone-update.test.js` | The phone reloading once for a new shell, never over held words and never in a loop, and what comes back after. |
 | `test/phone-needs.test.js` | Needs you on the phone, drawn and pressed, the remote's new buttons, and See his orb and Open orb opening a sheet. |
+| `test/px-needs.test.js` | Needs you on the phone shows its most relevant line and See more, which opens the full Needs you page, closing by itself once nothing is left. |
 | `test/phone-drops.test.js` | The phone's orbs row and its water drops, exactly as the page drew them before they moved out. |
 | `test/phone-plugin.test.js` | The phone page's plug-in point: byte for byte the same page without one, and its parts, taps and events with one. |
 | `test/phone-server-modules.test.js` | The phone listener's route modules: each gets every shared check, is closed with the listener, and hears no broadcast after. |

@@ -149,6 +149,7 @@
   // The open sheet: one of the remote's own as the plug-in draws it, else the page's, with the plug-in's tools under an
   // orb's name.
   function sheetOf(s, u, live) {
+    if (isObj(u.sheet) && u.sheet.kind === needsPage.PAGE) return sheetPage.frameHtml({ title: needsPage.pageTitle(s), cls: 'is-needs', body: needsPage.pageHtml(s, u, live) });
     const own = sheetPage.viewOf(s, u.sheet).kind === 'remote' ? plug('sheetHtml', s, u, live) : '';
     return own || sheetPage.sheetHtml(s, u, live, dropColor, remote() ? v => plug('orbToolsHtml', s, u, v) : undefined);
   }
@@ -291,7 +292,8 @@
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
     const keeps = p.el.sheet && typeof p.el.sheet.querySelectorAll === 'function' ? [...p.el.sheet.querySelectorAll('[data-keep]')] : [];
-    return typing || holds(p.el.needs.querySelector('form.reply input')) || holds(boxOf(p, BOXES.sheet)) || keeps.some(holds);
+    const replies = [p.el.needs, p.el.sheet].map(part => (part ? part.querySelector('form.reply input') : null));
+    return typing || replies.some(holds) || holds(boxOf(p, BOXES.sheet)) || keeps.some(holds);
   }
 
   // Runs one of the page's posts, counted from before its first paint until its answer is read and drawn; then a new
@@ -451,6 +453,7 @@
     setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...wake(p, state), ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
     follow(p, d);
     if (state) { p.feeds.refresh(); emit(p, 'state', { state }); }
+    if (state && isObj(p.ui.sheet) && p.ui.sheet.kind === needsPage.PAGE && !needsPage.orderOf(state).length) closeSheet(p);   // nothing left on it
   }
 
   // An ask seen here for the first time keeps its Approve asleep for a moment, then wakes it.
@@ -673,6 +676,7 @@
     if (what === 'close') { closeSheet(p); return; }
     if (what === 'tab') { setTab(p, t.dataset.tab); return; }
     if (what === 'main-tab') { setTab(p, t.dataset.tab, 'home'); return; }
+    if (what === 'needs-more') { openSheet(p, { kind: needsPage.PAGE, id: needsPage.PAGE, title: WORDS.page }, '[data-act="needs-more"]'); return; }
     if (what === 'main') { openSheet(p, { kind: 'main', id: sheetPage.MAIN, title: SHEET.mainTitle, tab: p.tab }, '[data-act="main"]'); return; }
     if (what === 'mock-file') { needsPage.openFile(p.page, id); return; }   // a picture or a PDF: its keyed address in a new tab
     if (what === 'mock') {
@@ -687,8 +691,10 @@
     }
   }
 
+  // On the Needs you page while it shows, else on the home.
   function focusReply(p, id) {
-    const input = p.el.needs.querySelector(`form.reply[data-id="${safeId(id)}"] input`);
+    const part = isObj(p.ui.sheet) && p.ui.sheet.kind === needsPage.PAGE ? p.el.sheet : p.el.needs;
+    const input = part.querySelector(`form.reply[data-id="${safeId(id)}"] input`);
     if (!input) return;
     input.focus();
     const end = input.value.length;
