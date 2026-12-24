@@ -346,8 +346,10 @@
       // gliding: a tap on Jump to the newest line is still scrolling it down, so it follows
       const feedBox = p.el[k].querySelector('.plain'), gliding = Boolean(p.jumps && p.jumps.gliding(k));
       const follow = !feedBox || !feedPage || gliding || feedPage.atEnd(feedBox), lines = feedBox && p.jumps ? p.jumps.linesOf(feedBox) : null;
+      const top = k === 'sheet' ? frameTop(p) : 0;
       p.el[k].innerHTML = out[k];
       p.shown = { ...p.shown, [k]: out[k] };
+      if (k === 'sheet') keepFrameTop(p, top);
       if (said !== null) restoreDraft(p, box, said);
       if (k === 'composer' && boxOf(p, BOXES.composer)) p.keptSay = '';
       followFeed(p.el[k], follow, feedBox ? feedBox.scrollTop : 0, p.win);
@@ -361,6 +363,20 @@
     sync(p);
     p.peek.watch(p.el.chat ? p.el.chat.querySelector('.main-panel') : null, footOf(p));
     if (p.updater) p.updater.check();
+  }
+
+  // A sheet's frame scrolls itself (the Needs you page is one), and writing its part again makes a new frame at the top.
+  // While the same sheet stays open, the new frame is put back where the person was, so a press that marks a line, an
+  // answer or a new line never jumps the page to its top; a sheet that opens starts at its own top.
+  const sheetKey = sh => (isObj(sh) ? `${str(sh.kind)}|${str(sh.owner)}|${str(sh.id)}` : '');
+  function frameTop(p) {
+    const frame = p.drawnSheet && p.drawnSheet === sheetKey(p.ui.sheet) ? p.el.sheet.querySelector('.sheet') : null;
+    return frame ? Number(frame.scrollTop) || 0 : 0;
+  }
+  function keepFrameTop(p, top) {
+    p.drawnSheet = sheetKey(p.ui.sheet);
+    const frame = top > 0 ? p.el.sheet.querySelector('.sheet') : null;
+    if (frame) frame.scrollTop = top;
   }
 
   // The box at the foot of the page that the home's panel must not peek out above as a sliver: its form, or the line

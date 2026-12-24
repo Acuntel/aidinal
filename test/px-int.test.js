@@ -389,3 +389,22 @@ test('Back from an orb or a mock opened on the Needs you page shows the page aga
   b.tap({ act: 'main' });
   assert.equal(b.history.entries.filter(e => e.hash).length, 1, 'a sheet that takes another\'s place still replaces its entry');
 });
+
+// ---------- the Needs you page keeps its place while lines change ----------
+
+test('the Needs you page keeps where it was scrolled to when a press marks its line, and a new sheet starts at the top', async t => {
+  const b = await navPage(t);
+  b.tap({ act: 'needs-more' });
+  const frame = b.parts.sheet.querySelector('.sheet');
+  assert.ok(frame, 'the page is the sheet\'s frame, which scrolls itself');
+  frame.scrollTop = 420;
+  const before = b.parts.sheet.innerHTML;
+  b.tap({ act: 'send', id: 'l3', button: 'yes' });
+  await b.flush();
+  assert.notEqual(b.parts.sheet.innerHTML, before, 'the press marked its line, so the page was drawn again');
+  const after = b.parts.sheet.querySelector('.sheet');
+  assert.notEqual(after, frame, 'a new frame, as a browser makes one');
+  assert.equal(after.scrollTop, 420, 'still where the person was, under the line they pressed');
+  b.tap({ act: 'orb', orb: '0', tab: 'plain' });
+  assert.equal(b.parts.sheet.querySelector('.sheet').scrollTop, 0, 'another sheet opens at its top');
+});
