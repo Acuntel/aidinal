@@ -299,9 +299,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live, at the grid the phone holds at 12 px so all of it shows, typed straight into, with the microphone at its bottom right and the picker keys only while a picker waits. |
 | `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
 | `web/phone-update.js` | The phone keeping itself current: it reloads once for a new shell when no words would be lost, and looks for one when it comes back. |
-| `web/phone-needs.js` | Needs you on the phone: the asks waiting for Approve first, then each line with only the phone's buttons, and See his orb and Open orb opening that orb's sheet here. |
+| `web/phone-needs.js` | Needs you on the phone: the most relevant line on the home with See more, which opens the full Needs you page listing every ask and line with the same buttons; See his orb and Open orb open that orb's sheet here. |
 | `web/phone-drops.js` | The phone's orbs row: each orb's water drop in its own glass with its name and count, the working ones moving every frame. |
-| `web/phone-nav.js` | The remote's navigation: the Settings button, the New tile, the remote's own sheets with an address each, two panes on a wide screen, and the hand-off to the Settings, New orb, orb tools and helpers modules. |
+| `web/phone-nav.js` | The remote's navigation: the Settings button, the New tile, the remote's own sheets and the Needs you page with an address each, two panes on a wide screen, and the hand-off to the Settings, New orb, orb tools and helpers modules. |
 | `web/phone-nav-look.js` | The look of the remote's navigation: the Settings button, the New tile's ring, and the two panes from 760 px with the orbs as a list. |
 | `web/phone-settings.js` | Settings on the remote: the computer's five groups from the settings route, each row drawn by kind, changed through it, read-only and computer-only rows with their reason, one-way rows greyed, confirms in place. |
 | `web/phone-settings-look.js` | The look of Settings on the remote: its title, Close and groups staying put over the status bar while the rows scroll, each kind of row, and the groups as a list down the left when wide. |
@@ -461,6 +461,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/px-model-chip.test.js` | The model chip and its menu: Model and the model's name, Switching to while a switch is on its way, the home's menus, picks through the model route, and nothing for a teammate's orb. |
 | `test/px-home-models.test.js` | The phone's home with the remote: the main orb's chip under its name and each own orb's model in the orbs row opening the same menu without the sheet. |
 | `test/px-needs.test.js` | Needs you on the phone shows its most relevant line and See more, which opens the full Needs you page, closing by itself once nothing is left. |
+| `test/px-int.test.js` | Where the PX packages meet: Start again on an orb Restart all could not resume, an opus orb back on Opus 5.6, the main orb's unsent words holding its restart, a model switch held while the picker keys show, and the Needs you page's address. |
 | `test/phone-drops.test.js` | The phone's orbs row and its water drops, exactly as the page drew them before they moved out. |
 | `test/phone-plugin.test.js` | The phone page's plug-in point: byte for byte the same page without one, and its parts, taps and events with one. |
 | `test/phone-server-modules.test.js` | The phone listener's route modules: each gets every shared check, is closed with the listener, and hears no broadcast after. |
