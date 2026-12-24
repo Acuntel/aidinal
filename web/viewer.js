@@ -475,17 +475,19 @@
   // unless it can put words in or take them out; so does a single control key not named here.
   const PROMPT_ADDS = /^(?:\x1b\[200~|\x1b(?:\[[\d;]*|O)[AB]$|\x1bv$|[\x07\x0e\x10\x12\x16\x19\x1f]$)/;   // paste; Up, Down; Alt+V; Ctrl+G N P R V Y _
   const PROMPT_TAKES = /^(?:\x1b\[3(?:;\d+)?~|\x1b[\x7f\x08d]|[\x04\x09\x0b\x13\x15\x17])$/;          // Delete; Alt+Backspace, D; Ctrl+D, Tab, K S U W
-  const PROMPT_TEXT = /^[^\x00-\x09\x0b\x0c\x0e-\x1f\x7f]+$/;                                            // words, with Enter (CR) and LF
+  const PROMPT_KEYS = /^[^\x00-\x07\x09\x0b\x0c\x0e-\x1f]+$/;                                            // words, Enter (CR), LF and Backspace (DEL, BS)
   const EMPTY_PROMPT = Object.freeze({ n: 0, exact: true, last: '' });
   const onMenu = s => isObj(s) && (s.waiting === 'keys' || (s.waiting === 'question' && list(s.options).length > 0));
   const promptOf = (p, sent) => Object.freeze({ n: p.n, exact: p.exact, last: p.last, unsent: p.n > 0 || !p.exact, sent });
 
-  // Typed words counted one character at a time. Enter sends the prompt, unless the line ends in a backslash, which
-  // makes it a new line.
+  // Typed words counted one key at a time, as a phone typed straight into sends several in one post (a predictive fix
+  // goes as Backspaces, then letters). Backspace takes one off while the count is known. Enter sends the prompt, unless
+  // the line ends in a backslash, which makes it a new line.
   function typedInto(p, text) {
     let next = p, sent = false;
     for (const ch of text) {
-      if (ch !== '\r') next = { ...next, n: next.n + 1, last: ch };
+      if (ch === '\x7f' || ch === '\x08') next = next.exact ? { ...next, n: Math.max(0, next.n - 1), last: '' } : next;
+      else if (ch !== '\r') next = { ...next, n: next.n + 1, last: ch };
       else if (next.exact && next.last === '\\') next = { ...next, last: '\n' };
       else { next = EMPTY_PROMPT; sent = true; }
     }
@@ -495,8 +497,9 @@
   /**
    * What waits unsent in Claude Code's prompt, as far as the orb's page can tell, after one more thing goes there: the
    * bytes of a key, a paste or dictated words, or {clear: true} when the page cleared it (two quick slashes). Typed
-   * words are counted, so erasing them all empties it again; a paste, a picture or an earlier prompt are not, so only
-   * sending or clearing empties it. Enter sends it and Ctrl+C clears it. While Claude Code waits on a menu or a picker,
+   * words are counted, so erasing them all empties it again (letters, Backspaces and Enter that come in one post are
+   * counted key by key); a paste, a picture, an earlier prompt or a post that mixes in another control key are not, so
+   * only sending or clearing empties it. Enter sends it and Ctrl+C clears it. While Claude Code waits on a menu or a picker,
    * keys answer that, and the prompt stays as it was.
    * @param {{n: number, exact: boolean, last: string}|null} was the last answer, or null for an empty prompt
    * @param {string|{clear: true}} input
@@ -508,9 +511,8 @@
     const d = isObj(input) && input.clear === true ? input : str(input);
     if (!d || onMenu(status)) return promptOf(p, false);
     if (isObj(d) || d === '\x03') return promptOf(EMPTY_PROMPT, true);
-    if (d === '\x7f' || d === '\x08') return promptOf(p.exact ? { ...p, n: Math.max(0, p.n - 1), last: '' } : p, false);
     if (d === '\x1b\r') return promptOf({ ...p, n: p.n + 1, last: '\n' }, false);   // Alt+Enter: a new line
-    if (PROMPT_TEXT.test(d)) return typedInto(p, d);
+    if (PROMPT_KEYS.test(d)) return typedInto(p, d);
     const empty = p.n === 0 && p.exact, mixed = d.length > 1 && d[0] !== '\x1b';
     return promptOf(mixed || PROMPT_ADDS.test(d) || (!empty && PROMPT_TAKES.test(d)) ? { ...p, exact: false, last: '' } : p, false);
   }

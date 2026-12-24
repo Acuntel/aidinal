@@ -288,6 +288,14 @@ test('the orb\'s page tells what waits unsent in Claude Code\'s prompt from what
   }
   for (const k of ['\x1b[3~', '\x15', '\x17', '\x0b', '\t', '\x1b\x7f']) assert.equal(after([k]).unsent, false, `${JSON.stringify(k)} takes nothing from an empty prompt`);
   assert.equal(after(['ab', '\x15', '\x7f', '\x7f']).unsent, true, 'after Ctrl+U the count is not known, so only sending or clearing empties it');
+  // The phone's terminal is typed straight into, so one post often carries Backspaces and letters together.
+  assert.deepEqual(pair(after(['teh', '\x7f\x7fhe ', ...Array(4).fill('\x7f')])), [false, false], 'a predictive-bar fix is counted key by key, so erasing it all empties the prompt');
+  assert.deepEqual(pair(after(['ab\x7f', '\x7f'])), [false, false], 'a quick Backspace merged with the letter before it');
+  assert.deepEqual(pair(after(['fix it', `${'\x7f'.repeat(7)}fix it`, ...Array(6).fill('\x7f')])), [false, false], 'Backspace at the start of the box: the words go and come back');
+  assert.deepEqual(pair(after(['draft\x7f\x7f\r'])), [false, true], 'Enter after Backspaces in the same post sends it');
+  assert.deepEqual(pair(after(['ab\x08\x08'])), [false, false], 'Ctrl+H is a Backspace too');
+  assert.equal(after(['\x1b[200~pasted\x1b[201~', 'x\x7f\x7f\x7f']).unsent, true, 'after a paste the count is not known, so erasing in one post is not counted either');
+  assert.equal(after(['ab', 'c\x15']).unsent, true, 'another control key in the post still leaves the count unknown');
   const menu = { waiting: 'keys', options: [] }, picker = { waiting: 'question', options: ['Yes', 'No'] };
   assert.deepEqual(pair(after(['2', '\r'], menu)), [false, false], 'keys on a menu answer it and never reach the prompt');
   assert.deepEqual(pair(VIEW.promptAfter(after(['draft']), '\r', picker)), [true, false], 'Enter on a picker answers it, and the words wait on');
