@@ -338,6 +338,21 @@ test('a press that throws says so under the row instead of going quiet', async (
   assert.equal(T(page).error, 'Something went wrong in Covort. Try again.');
 });
 
+test('the home\'s model presses (PX decision 3) reach the chip module through this module\'s act and run', async () => {
+  const page = fakePage({ ui: { state: stateWith(), sheet: null, rm: {} }, answers: { 'GET /api/phone/orb/o1/model': ok(MODEL_MENU) } });
+  assert.equal(await tools.run(page, button('rm-model-open', { orb: 'o1' })), true);
+  assert.equal(page.ui.rm.home.open, 'o1');
+  assert.deepEqual(page.ui.rm.home.orbs.o1.model, MODEL_MENU);
+  assert.equal(tools.act(page, button('rm-model-dismiss')), true);
+  await new Promise(r => setImmediate(r));
+  assert.equal(page.ui.rm.home.open, '');
+  const asked = [];
+  const own = tools.create({ chip: { owns: () => true, run: () => { asked.push('run'); return Promise.resolve(true); }, act: () => { asked.push('act'); return true; } } });
+  await own.run(page, button('rm-model-open', { orb: 'o1' }));
+  own.act(page, button('rm-model-open', { orb: 'o1' }));
+  assert.deepEqual(asked, ['run', 'act']);
+});
+
 test('act takes only its own presses', () => {
   const page = pageFor(OWN, {}, {});
   assert.equal(tools.act(page, button('rm-new-start')), false);

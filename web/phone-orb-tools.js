@@ -205,7 +205,7 @@
   function create(o = {}) {
     const clock = isObj(o.clock) && typeof o.clock.set === 'function' ? o.clock : CLOCK;
     const newPage = isObj(o.newPage) && typeof o.newPage.startFrom === 'function' ? o.newPage : defaultNew;
-    const chip = isObj(o.chip) && typeof o.chip.act === 'function' ? o.chip : defaultChip;   // the home's model presses
+    const chip = isObj(o.chip) && ['owns', 'run', 'act'].every(k => typeof o.chip[k] === 'function') ? o.chip : defaultChip;   // the home's model presses
     let modelTimer = 0;
     // A route's answer kept in the row's state; a refusal closes the menu that waited for it and says why.
     async function fetchInto(page, c, menu, url, patchOf) {
