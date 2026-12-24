@@ -2,7 +2,8 @@
 // Made-up terminal screens for the phone's Terminal tab in the render screens (tools/render/screens/phone.js): a sub
 // orb's Claude Code at 64 columns mid-turn, the main orb's at 72 columns after it told an orb something and again
 // mid-turn on a message from the phone, and a wide orb's at 110 columns, with the colours Claude Code draws in. stream(screen) is the terminal route's answer: the replay, then the stream ends with a
-// long retry, so the page keeps what it drew. Every path, name and number here is made up.
+// long retry, so the page keeps what it drew; the cursor hidden and parked at the input line, as Claude Code leaves it.
+// Every path, name and number here is made up.
 const E = '\x1b[';
 const paint = (code, s) => `${E}${code}m${s}${E}0m`;
 const ORANGE = '38;5;173', GREEN = '32', DIM = '2', GRAY = '90', BOLD = '1';
@@ -85,13 +86,18 @@ const WIDE = Object.freeze({
   ],
 });
 
+// Claude Code hides the terminal's cursor (DECTCEM) and parks it at its input line, just after "> " in the prompt box
+// (two rows above its foot: the box's bottom edge and the status line are under it), so the phone draws its own caret
+// there (PY decision 4).
+const parked = screen => `${E}?25l${screen.lines.join('\r\n')}${E}${Math.min(screen.lines.length, screen.rows) - 2};5H`;
+
 /**
  * The terminal route's answer for a screen: retry, then the replay, as lib/phone-orbs.js sends it.
  * @param {{cols: number, rows: number, lines: string[]}} screen
  * @returns {string}
  */
 function stream(screen) {
-  const replay = { data: `${screen.lines.join('\r\n')}`, running: true, startedAt: 1, ended: 0, cols: screen.cols, rows: screen.rows };
+  const replay = { data: parked(screen), running: true, startedAt: 1, ended: 0, cols: screen.cols, rows: screen.rows };
   return `retry: 600000\n\nevent: replay\ndata: ${JSON.stringify(replay)}\n\n`;
 }
 

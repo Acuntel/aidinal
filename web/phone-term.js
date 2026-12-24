@@ -208,6 +208,8 @@
     Object.entries({ 'data-attach': '', 'data-attach-into': 'term', 'data-orb': str(o.orb) }).forEach(([k, v]) => attach.setAttribute(k, v));
     attach.innerHTML = PLUS;
     copy.textContent = WORDS.copyAll;
+    copy.hidden = true;                    // shown only while a selection is open
+    if (!py.look) attach.hidden = true;    // a page without the terminal's look keeps the + out of sight, unstyled
     box.setAttribute('role', 'region');
     box.setAttribute('aria-label', o.main === true ? WORDS.mainLabel : WORDS.label);
     box.tabIndex = 0;
@@ -309,7 +311,8 @@
   const nowOf = win => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
   const later = (win, fn) => (has(win, 'requestAnimationFrame') ? win.requestAnimationFrame(fn) : (fn(), 0));
   const storageOf = win => { try { return isObj(win.localStorage) ? win.localStorage : null; } catch { return null; } };
-  const inLink = e => Boolean(isObj(e) && has(e.target, 'closest') && e.target.closest('a'));
+  // A tap on a link or a button inside the box (Jump to the newest line) is that control's, never the keyboard's.
+  const onControl = e => Boolean(isObj(e) && has(e.target, 'closest') && e.target.closest('a, button'));
 
   /**
    * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
@@ -328,7 +331,7 @@
     // text layer over xterm's rows; selecting: a selection is open in it; graced: a key wait has had time to draw its picker
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
-      typing: null, wait: '', line: str(o.line), text: null, selecting: false, focused: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
+      typing: null, wait: '', line: str(o.line), text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
       unselect: 0, noteTimer: 0, downSelected: false, swipe: null };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
@@ -356,8 +359,11 @@
     const paste = words => { const d = keys.pasteOf(words); if (d) press(d); };
     const onVoice = () => { const words = str(p.voice.value); p.voice.value = ''; paste(words); };
     const textArea = () => (has(p.screen, 'querySelector') ? p.screen.querySelector('textarea') : null);
+    // xterm's text box has the focus (on a phone: its keyboard is up). Read from the page, as a page without the focus
+    // of its window moves the focus without saying so.
+    const focused = () => { const a = textArea(); return Boolean(a) && doc.activeElement === a; };
     // The caret shows while you type in the terminal: its text box focused, no key wait up and no selection open.
-    const caret = () => { if (v.text) v.text.caret.show(v.focused && !v.wait && !v.selecting); };
+    const caret = () => { if (v.text) v.text.caret.show(focused() && !v.wait && !v.selecting); };
 
     // The picker on the screen's visible rows (web/phone-term-pick.js), or null: none, no module, or a read that failed.
     function readPicker() {
@@ -388,16 +394,17 @@
       caret();
     }
 
-    // A tap on the terminal: nothing when it ended a selection or landed on a link; a choice or the Esc line while a key
+    // A tap on the terminal: nothing when it ended a selection or landed on a link or a button; a choice or the Esc line while a key
     // wait is up (never opening the keyboard); Paste offered on a second tap on the caret's row; else the keyboard opens.
     function onTap(e) {
       if (!v.term || v.stopped) return;
       const ended = v.downSelected || (has(v.term, 'hasSelection') && v.term.hasSelection());
       v.downSelected = false;
-      if (ended || inLink(e)) return;
+      if (ended || onControl(e)) return;
       if (v.wait && answer(e)) return;
       if (secondTap(e)) { offerPaste(); return; }
       v.term.focus();
+      caret();
     }
     function answer(e) {
       const line = v.text && isObj(e) ? v.text.lineAt(e.clientY) : -1;
@@ -406,7 +413,7 @@
       press(act.esc ? keys.seqOf('esc') : act.enter ? keys.seqOf('enter') : keys.seqOf(act.up ? 'up' : 'down', appCursor()).repeat(act.up || act.down) + keys.seqOf('enter'));
       return true;
     }
-    const secondTap = e => Boolean(v.text && v.focused && isObj(e) && v.text.caretLine() >= 0 && v.text.lineAt(e.clientY) === v.text.caretLine());
+    const secondTap = e => Boolean(v.text && focused() && isObj(e) && v.text.caretLine() >= 0 && v.text.lineAt(e.clientY) === v.text.caretLine());
     // iOS shows its own Paste bubble for the clipboard read; a tap on it pastes. A refusal says nothing.
     function offerPaste() {
       const clip = isObj(win.navigator) && isObj(win.navigator.clipboard) && has(win.navigator.clipboard, 'readText') ? win.navigator.clipboard : null;
@@ -435,8 +442,9 @@
     // waiting claim is asked.
     function onSelecting(open) {
       clear('unselect');
-      if (open) { v.selecting = true; p.el.classList.toggle('selecting', true); caret(); return; }
-      v.unselect = win.setTimeout(() => { v.unselect = 0; v.selecting = false; p.el.classList.toggle('selecting', false); unsay(WORDS.tapCopy); caret(); fit(); }, SELECT_LINGER_MS);
+      const mark = on => { v.selecting = on; p.el.classList.toggle('selecting', on); p.copy.hidden = !on; caret(); };
+      if (open) { mark(true); return; }
+      v.unselect = win.setTimeout(() => { v.unselect = 0; mark(false); unsay(WORDS.tapCopy); fit(); }, SELECT_LINGER_MS);
     }
     function copyAll() {
       if (!v.text) return;
@@ -508,7 +516,7 @@
       const drawn = changed ? 0 : was;
       size(mine ? v.grid.rows : rowsFor({ height: room.height - (f.scroll ? BAR_PX : 0), rowPx: drawn || f.size * ROW_GUESS, rows: v.grid.rows }));
       keepUp();
-      if (v.text) v.text.update();
+      if (v.text) { v.text.update(); caret(); }
       if (changed && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => fit());
       return true;
     }
@@ -583,14 +591,12 @@
       v.jump = mountJump();
       const area = textArea();
       asTerminal(area);
-      if (has(area, 'addEventListener')) {
-        area.addEventListener('focus', () => { v.focused = true; caret(); });
-        area.addEventListener('blur', () => { v.focused = false; caret(); });
-      }
+      if (has(area, 'addEventListener')) ['focus', 'blur'].forEach(n => area.addEventListener(n, caret));
       if (area && has(p.screen, 'addEventListener')) v.typing = keys.createTyping({ host: p.screen, area, send: type, onCompose: text => composeAt(p.screen, v.term, text) });
       if (has(v.term, 'onData')) v.term.onData(type);
       // Claude Code draws its picker after the stream says it waits: the screen is read again after each write meanwhile.
-      if (has(v.term, 'onWriteParsed')) v.term.onWriteParsed(() => { if (v.wait && !v.judging) v.judging = later(win, judgeWait); });
+      // Each write looks at the caret again too, as a focus the page was not told of shows only in its active element.
+      if (has(v.term, 'onWriteParsed')) v.term.onWriteParsed(() => { caret(); if (v.wait && !v.judging) v.judging = later(win, judgeWait); });
       const links = isObj(win.WebLinksAddon) && typeof win.WebLinksAddon.WebLinksAddon === 'function' ? win.WebLinksAddon.WebLinksAddon : null;
       if (links && has(v.term, 'loadAddon')) v.term.loadAddon(new links((e, uri) => openLink(win, uri)));
       fit();

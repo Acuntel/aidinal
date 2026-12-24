@@ -1,6 +1,6 @@
 // The phone terminal's own look for what PY added (PY decisions 2 to 7), put in the page once with style(doc), after
 // phone.html's own rules, so where it overrides one of them (the dock's order, the microphone's margin, the helpers'
-// layer, the Jump button's layer) it wins at equal specificity. What it draws: the text layer over xterm's rows, its
+// layer, the Jump button's layer, xterm's own scroll bar) it wins at equal specificity. What it draws: the text layer over xterm's rows, its
 // words transparent until a selection opens and then an opaque snapshot in the box's ground, its selection in the page's
 // green, its scroll bar hidden as xterm's is, and a swipe right left to the page while a key wait is up; the caret, a
 // 2 px mint bar that blinks in whole steps (on half a second, off half a second), solid just after a key and steady
@@ -47,13 +47,15 @@
     '@keyframes term-caret-blink{50%{opacity:0}}',
     // xterm's helpers (its text box and an IME's composition view) above the text layer, letting every touch through
     '.term-box .xterm-helpers{z-index:7;pointer-events:none}',
+    // the text layer is the terminal's scroller now: xterm's own bar (drawn with inline styles) is not shown
+    '.term-box .xterm-scrollable-element>.scrollbar{display:none !important}',
     '.term-box .jump-bar{z-index:9}',
     // the dock: the + then the microphone at the right of the terminal's bottom line, 8 px apart
     '.term-dock{justify-content:flex-end}',
     '.term-voice{margin-left:0}',
     '.term-attach{flex:none;position:relative;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:50%;background:none;',
     `color:var(--soft);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:color .15s ease}`,
-    `.term-attach::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid var(--edge);transition:border-color .15s ease,background-color .15s ease,transform .15s ${EASE}}`,
+    `.term-attach::before{content:"";position:absolute;inset:4px;box-sizing:border-box;border-radius:50%;border:1px solid var(--edge);transition:border-color .15s ease,background-color .15s ease,transform .15s ${EASE}}`,
     '.term-attach .icon{position:relative;width:16px;height:16px}',
     '.term-attach:hover{color:var(--text)}.term-attach:hover::before{border-color:#6f8f80}',
     '.term-attach:active::before{background:#ffffff0a;transform:scale(.94)}',

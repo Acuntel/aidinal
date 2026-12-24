@@ -32,6 +32,7 @@
   const CARET_ROWS = 12;          // Claude Code's own caret is looked for in the screen's last rows
   const TRUST_COLS = 2;           // a parked cursor is trusted with text this close to its left
   const SPACING_EPS = 0.01;       // px of letter spacing too small to set
+  const ROW_SLACK_PX = 0.5;       // a scroll position this close above a row's start is on that row (scrollTop is device pixels)
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const FIND_WEB = /https?:\/\/[^\s<>"']+/gi;
   const TRAIL = /[.,;:!?)\]}'"]+$/;   // punctuation that ends a sentence, not an address
@@ -217,7 +218,7 @@
     const onSelecting = typeof o.onSelecting === 'function' ? o.onSelecting : () => {};
     const view = parts(doc);
     screen.append(view.el);
-    const s = { rows: [], keys: [], length: term.buffer.active.length, dirty: new Set(), frame: 0, rebuild: true, trims: 0, own: false, follow: true, geo: null, rebuiltAt: -Infinity, later: 0,
+    const s = { rows: [], keys: [], length: term.buffer.active.length, pitch: 1, dirty: new Set(), frame: 0, rebuild: true, trims: 0, own: false, follow: true, geo: null, rebuiltAt: -Infinity, later: 0,
       frozen: false, open: false, shown: true, caretOn: false, solid: 0, hold: 0, touch: null, caretLine: -1, stopped: false };
     const measure = measurer(doc);
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
@@ -258,7 +259,7 @@
       s.rows = s.rows.slice(n);
       s.keys = s.keys.slice(n);
       s.dirty = new Set([...s.dirty].map(i => i - n).filter(i => i >= 0));
-      if (!s.follow) view.el.scrollTop = Math.max(0, view.el.scrollTop - n * s.geo.row);
+      if (!s.follow) view.el.scrollTop = Math.max(0, view.el.scrollTop - n * s.pitch);
     }
 
     function catchUp() {
@@ -309,15 +310,28 @@
       place();
     }
 
+    // The distance from one line to the next as laid out (each line takes xterm's row height, which layout keeps to its
+    // own fractions of a pixel, as it does xterm's rows); xterm's row height until the lines are laid out.
+    function pitchOf() {
+      const r = s.rows.length && has(view.lines, 'getBoundingClientRect') ? view.lines.getBoundingClientRect() : null;
+      return r && r.height > 0 ? r.height / s.rows.length : s.geo.row;
+    }
+    // The line a scroll position rests on, and what is left over past it.
+    function lineOf(top) {
+      const line = Math.min(buf().baseY, Math.max(0, Math.floor((top + ROW_SLACK_PX) / s.pitch)));
+      return { line, rest: top - line * s.pitch };
+    }
+
     // The layer's size and scroll, xterm on the same line, the leftover fraction as a shift of xterm's screen, the caret.
     function place() {
       const g = s.geo, b = buf(), el = view.el;
       Object.assign(el.style, { height: `${g.rows * g.row}px`, width: `${g.cols * g.cell}px`, fontSize: `${g.size}px`, fontFamily: g.family });
       if (has(el.style, 'setProperty')) el.style.setProperty('--term-row', `${g.row}px`);
-      if (s.follow) el.scrollTop = Math.max(0, (s.rows.length - g.rows) * g.row);
-      const line = Math.min(b.baseY, Math.max(0, Math.floor(el.scrollTop / g.row + 1e-6)));
-      if (line !== b.viewportY) to(line);
-      shift(el.scrollTop - line * g.row);
+      s.pitch = pitchOf();
+      if (s.follow) el.scrollTop = Math.max(0, (s.rows.length - g.rows) * s.pitch);
+      const at = lineOf(el.scrollTop);
+      if (at.line !== b.viewportY) to(at.line);
+      shift(at.rest);
       drawCaret();
     }
 
@@ -336,11 +350,11 @@
     function onLayerScroll() {
       const g = s.geo;
       if (s.frozen || !g) return;
-      const el = view.el, b = buf(), max = Math.max(0, (s.rows.length - g.rows) * g.row);
-      s.follow = el.scrollTop >= max - g.row / 2;
-      const line = Math.min(b.baseY, Math.max(0, Math.floor(el.scrollTop / g.row + 1e-6)));
-      if (line !== b.viewportY) to(line);
-      shift(el.scrollTop - line * g.row);
+      const el = view.el, max = Math.max(0, (s.rows.length - g.rows) * s.pitch);
+      s.follow = el.scrollTop >= max - s.pitch / 2;
+      const at = lineOf(el.scrollTop);
+      if (at.line !== buf().viewportY) to(at.line);
+      shift(at.rest);
       drawCaret();
     }
 
@@ -353,7 +367,7 @@
       view.caret.classList.toggle(CLASS.on, on);
       view.patch.classList.toggle(CLASS.on, on && cell.inverse);
       if (!on) return;
-      const left = `${round(cell.x * g.cell)}px`, top = `${round(cell.line * g.row)}px`, row = `${g.row}px`;
+      const left = `${round(cell.x * g.cell)}px`, top = `${round(cell.line * s.pitch)}px`, row = `${g.row}px`;
       Object.assign(view.caret.style, { left, top, height: row });
       if (!cell.inverse) return;
       const c = b.getLine(cell.line).getCell(cell.x), width = Math.max(1, c ? c.getWidth() : 1), ch = (c && str(c.getChars())) || ' ';
@@ -457,11 +471,11 @@
       lineAt(clientY) {
         const r = has(view.el, 'getBoundingClientRect') ? view.el.getBoundingClientRect() : null;
         if (!s.geo || !r || !isNum(clientY)) return -1;
-        const line = Math.floor((clientY - r.top + view.el.scrollTop) / s.geo.row);
+        const line = Math.floor((clientY - r.top + view.el.scrollTop) / s.pitch);
         return line >= 0 && line < s.rows.length ? line : -1;
       },
       caretLine: () => s.caretLine,
-      scrollToLine(n) { if (s.geo && isNum(n)) { s.follow = false; view.el.scrollTop = Math.max(0, n) * s.geo.row; onLayerScroll(); } },
+      scrollToLine(n) { if (s.geo && isNum(n)) { s.follow = false; view.el.scrollTop = Math.max(0, n) * s.pitch; onLayerScroll(); } },
       scrollToBottom() { s.follow = true; if (s.geo && !s.frozen) place(); else schedule(); },
       reset() { s.rebuild = true; s.follow = true; schedule(); },
       stop() {

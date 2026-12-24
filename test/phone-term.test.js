@@ -777,7 +777,8 @@ test('the Terminal tab is only the terminal: its look is in the page, the + is a
   assert.equal(plus.fire('pointerdown').prevented, true, 'the keyboard does not flicker');
   assert.equal(plus.fire('mousedown').prevented, true);
   const copy = q('.term-copy');
-  assert.deepEqual([copy.textContent, copy.attrs.type], ['Copy all', 'button']);
+  assert.deepEqual([copy.textContent, copy.attrs.type, copy.hidden], ['Copy all', 'button', true], 'out of sight until a selection opens');
+  assert.equal(plus.hidden, false, 'the + shows, with the terminal\'s look in the page');
   assert.equal(copy.fire('pointerdown').prevented, true);
   assert.equal(q('.term-text').parentNode, q('.term-screen'), 'the text layer lies over xterm\'s rows');
   assert.equal(v.el.querySelectorAll('.term-key').filter(k => !k.parentNode.hidden).length, 0, 'no key anywhere');
@@ -884,6 +885,7 @@ test('the caret shows only while the terminal is typed in, with no key wait and 
   b.frame();
   const caret = q('.term-caret');
   assert.equal(caret.classList.contains('is-on'), false, 'not tapped in');
+  b.doc.activeElement = t.area;
   t.area.fire('focus');
   assert.equal(caret.classList.contains('is-on'), true);
   t.type('x');
@@ -892,6 +894,7 @@ test('the caret shows only while the terminal is typed in, with no key wait and 
   assert.equal(caret.classList.contains('is-on'), false, 'a key wait is up');
   b.sources[0].fire('wait', { wait: '' });
   assert.equal(caret.classList.contains('is-on'), true);
+  b.doc.activeElement = null;
   t.area.fire('blur');
   assert.equal(caret.classList.contains('is-on'), false);
 });
@@ -903,6 +906,7 @@ test('a selection open: Copy all shows in the dock, the grid waits, and the tap 
   b.selection.addRange({ node: q('.tt-row') });
   b.doc.fire('selectionchange');
   assert.equal(v.el.classList.contains('selecting'), true);
+  assert.equal(q('.term-copy').hidden, false, 'Copy all shows');
   q('.term-copy').fire('click');
   await settle();
   assert.equal(copied.length, 1);
@@ -910,6 +914,7 @@ test('a selection open: Copy all shows in the dock, the grid waits, and the tap 
   assert.equal(v.el.classList.contains('selecting'), true, 'Copy all stays a moment after the selection closed');
   b.pass(350);
   assert.equal(v.el.classList.contains('selecting'), false);
+  assert.equal(q('.term-copy').hidden, true);
   b.pass(2000);
   assert.equal(q('.term-note').hidden, true, 'the line clears after 2 s');
   b.win.navigator.clipboard = { writeText: () => Promise.reject(new Error('NotAllowedError')) };
@@ -938,7 +943,7 @@ test('while a selection is open or a touch is held still, no new grid is claimed
   assert.equal(b.posts.filter(p => p.url.endsWith('/size')).length, 1, 'let go: the claim is asked');
 });
 
-test('a tap that ends a selection or lands on a link never opens the keyboard; a second tap on the caret\'s row offers Paste, pasted with no Enter', async () => {
+test('a tap that ends a selection or lands on a link or a button never opens the keyboard; a second tap on the caret\'s row offers Paste, pasted with no Enter', async () => {
   const { b, t, q, keyPosts, tap } = await pyRunning();
   const box = q('.term-box');
   b.selection.addRange({ node: q('.tt-row') });
@@ -950,13 +955,17 @@ test('a tap that ends a selection or lands on a link never opens the keyboard; a
   q('.term-text').append(link);
   box.fire('click', { target: link, clientY: 50 });
   assert.equal(t.focused, undefined);
+  const jump = b.doc.createElement('button');
+  box.append(jump);
+  box.fire('click', { target: jump, clientY: 50 });
+  assert.equal(t.focused, undefined, 'a tap on Jump to the newest line is the button\'s, never the keyboard\'s');
   t.csi('?', 'l', [25]);
   t.set(9, '> hi');
   Object.assign(t.buffer.active, { cursorX: 4, cursorY: 9 });
   b.frame();
   tap(9);
   assert.equal(t.focused, 1, 'the first tap opens the keyboard');
-  t.area.fire('focus');
+  b.doc.activeElement = t.area;
   let asked = 0;
   b.win.navigator.clipboard = { readText: () => { asked += 1; return Promise.resolve('npm test\r\n'); } };
   tap(5);

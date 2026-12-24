@@ -10,6 +10,7 @@ const MARKUP = 'The text layer must never build from markup.';
 // ---------- the document ----------
 
 function matches(el, sel) {
+  if (sel.includes(',')) return sel.split(',').some(one => matches(el, one));
   const m = /^([a-z]*)((?:\.[\w-]+)*)$/i.exec(sel.trim());
   if (!m || el.nodeType !== 1) return false;
   const classes = m[2].split('.').filter(Boolean);
