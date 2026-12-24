@@ -421,6 +421,39 @@ test('Office files: only a Word, Excel or PowerPoint main part, and never macros
   assert.equal((await upload(port, many, { type: TYPE.xlsx })).status, 200, '2,000 parts are fine');
 });
 
+test('a type named like a property every object has is refused with 415 before the body is read, so no cap is skipped', async t => {
+  const { w, port } = await ready(t, { opts: { limits: { idleMs: 200 } } });
+  for (const type of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+    const r = upload(port, Buffer.alloc(0), { type, declared: 30 * 1024 * 1024, hold: true });
+    const got = await r.answer;
+    r.req.destroy();
+    assert.deepEqual([got.status, got.json && got.json.error], [415, SAY.type], type);
+  }
+  assert.deepEqual(filesIn(inboxOf(w)), [], 'nothing was kept');
+  for (const declared of ['constructor', '__proto__', 'toString']) {
+    for (const bytes of [TEXT, JPEG, PDF, DOCX]) assert.deepEqual(uploads.sniff(bytes, declared), { status: 415, error: SAY.mismatch }, declared);
+  }
+});
+
+test('Office content types: one named like an object\'s own property is never a main part, and an escaped one is refused', async t => {
+  assert.deepEqual(uploads.officeOf(office('constructor')), { status: 415, error: SAY.mismatch }, 'no main part at all');
+  assert.deepEqual(uploads.officeOf(office([MAIN_PART.docx, 'toString'])), { kind: 'docx' }, 'an odd extra type is not a second main part');
+  assert.deepEqual(uploads.officeOf(office([MAIN_PART.xlsx, '__proto__'])), { kind: 'xlsx' });
+  const { w, port } = await ready(t);
+  const escaped = [
+    ['a vbaProject type with a character reference', office([MAIN_PART.xlsx, 'application/vnd.ms-office.vbaPro&#106;ect'], [{ name: 'xl/project.dat', data: 'x' }]), TYPE.xlsx],
+    ['a macroEnabled type with a character reference', office([MAIN_PART.docx, 'application/vnd.ms-word.document.macro&#69;nabled.main+xml']), TYPE.docx],
+    ['an escaped main part', office(`${OOXML}spreadsheetml.sheet.main&#43;xml`), TYPE.xlsx],
+    ['a named entity', office([MAIN_PART.pptx, 'application/vnd.ms-office.vbaProject&amp;']), TYPE.pptx],
+  ];
+  for (const [why, bytes, type] of escaped) {
+    const r = await upload(port, bytes, { type });
+    assert.deepEqual([r.status, r.json && r.json.error], [415, SAY.mismatch], why);
+  }
+  assert.deepEqual(filesIn(inboxOf(w)), [], 'nothing was kept');
+  assert.equal((await upload(port, XLSX, { type: TYPE.xlsx })).status, 200, 'a plain workbook still goes');
+});
+
 test('the name from the phone is cleaned and cut, kept only in memory; a body cut short or past its kind\'s cap is refused', async t => {
   const { w, port } = await ready(t);
   const names = [['IMG_4411.HEIC', 'IMG_4411'], ['Lincoln Park "final" <estimate>.pdf', 'Lincoln Park final estimate'], ['../../evil\u202e.txt', '....evil'],
@@ -518,6 +551,34 @@ test('when the terminal turns the paste away the file is removed and the phone h
   const r = await upload(port, JPEG, { into: true });
   assert.deepEqual([r.status, r.json.error], [409, SAY.off]);
   assert.deepEqual(filesIn(inboxOf(w)), []);
+});
+
+// Starts an into=term upload, lets its headers pass the early checks, turns a key wait on, then sends the rest.
+async function waitArrives(port, o, turnOn) {
+  const going = upload(port, JPEG.subarray(0, 20), { into: true, declared: JPEG.length, hold: true, ...o });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  turnOn();
+  going.req.end(JPEG.subarray(20));
+  return going.answer;
+}
+
+test('a key wait that starts while the file is still arriving refuses the paste: nothing is typed and the file is removed', async t => {
+  const { w, port } = await ready(t);
+  const status = path.join(w.dataDir, 'orbs', ORB, 'status.json');
+  const r = await waitArrives(port, {}, () => fs.writeFileSync(status, JSON.stringify({ v: 2, id: ORB, owner: 'sam', state: 'keys', waiting: 'picker' })));
+  assert.deepEqual([r.status, r.json.error], [409, SAY.waits]);
+  assert.deepEqual(w.typed, [], 'nothing was typed into the wait');
+  assert.deepEqual(filesIn(inboxOf(w)), [], 'the file was removed');
+  const main = world(t);
+  const s2 = await standIn(t, main);
+  const r2 = await waitArrives(s2.port, { orb: 'main' }, () => { main.ctx.hub.state = () => ({ running: true, waiting: 'auth' }); });
+  assert.deepEqual([r2.status, r2.json.error], [409, SAY.waits]);
+  assert.deepEqual(main.typed, [], 'nothing was typed into the main orb\'s sign-in');
+  assert.deepEqual(filesIn(path.join(main.dataDir, 'main-orb', 'inbox')), []);
+  fs.writeFileSync(status, JSON.stringify({ v: 2, id: ORB, owner: 'sam', state: 'idle' }));
+  const r3 = await waitArrives(port, {}, () => {});
+  assert.equal(r3.status, 200, 'with no wait the path goes in');
+  assert.equal(w.typed.length, 1);
 });
 
 // ---------- drop, expiry and compose ----------
