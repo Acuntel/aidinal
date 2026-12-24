@@ -2,7 +2,7 @@
 // TB decisions 1 to 3 on the phone and any paired device. Every message box (the home's main orb box, an orb sheet's
 // box, the New orb first message) is a textarea that starts one line high and grows (web/grow.js), with data-voice on
 // it and data-send on its send button, so the microphone (web/phone-voice.js) can sit beside send without changing this
-// markup. Return makes a new line on a touch device. The terminal has no box since PX decision 4 (it is typed straight
+// markup; since PY decision 8 the textarea, its + and send share one field, the visible box. Return makes a new line on a touch device. The terminal has no box since PX decision 4 (it is typed straight
 // into); its microphone's words keep a new line inside their one paste, with no Enter, and every other control
 // character and paste mark is taken out. A multi-line message
 // shows whole in Plain, its line breaks kept. Every Plain feed carries the Jump to the newest line button, and the page
@@ -85,7 +85,8 @@ test('the New orb first message is a growing textarea with data-voice in a row o
   assert.match(html, /<div class="composer rmn-row"><textarea id="rmn-text" name="text" rows="1" data-grow data-voice data-act="rm-new-text" data-keep [^>]*>Plan the\nprice book<\/textarea><\/div>/);
   const added = [];
   newOrb.style({ head: { append: el => added.push(el) }, createElement: () => ({}), getElementById: () => null });
-  assert.match(added[0].textContent, /\.rmn textarea\{[^}]*min-height:50px/);
+  assert.match(added[0].textContent, /\.rmn textarea\{[^}]*min-height:36px/, 'a bare line inside the row, which has the field look (PY decision 8)');
+  assert.match(added[0].textContent, /\.rmn \.rmn-row\{[^}]*min-height:48px;[^}]*border-radius:24px/);
   assert.deepEqual(newOrb.checkWords('Plan the\nprice book'), { ok: true, text: 'Plan the price book' }, 'the first message still goes as one line');
 });
 
@@ -101,9 +102,10 @@ test('the page loads the box and the jump button before what uses them, and the 
   assert.match(sw, /'\/web\/jump\.js'/);
 });
 
-test('the boxes keep the approved look: the same radius, colours and type, the send button at the bottom right as a box grows', () => {
-  assert.match(HTML, /\.composer \{ display:flex; align-items:flex-end;/);
-  assert.match(HTML, /\.composer textarea \{[^}]*min-height:48px;[^}]*border-radius:24px;[^}]*background:var\(--panel\);[^}]*font-size:16px;[^}]*resize:none/);
+test('the boxes keep the approved look in one field (PY decision 8): the same radius, colours and type, send at the bottom right as a box grows', () => {
+  assert.match(HTML, /\.composer-field \{ position:relative; display:flex; align-items:flex-end;/);
+  assert.match(HTML, /\.composer-field \{[^}]*min-height:48px;[^}]*border:1px solid var\(--edge\); border-radius:24px; background:var\(--panel\);/);
+  assert.match(HTML, /\.composer textarea \{[^}]*min-height:36px;[^}]*background:transparent;[^}]*font-size:16px; line-height:22px; resize:none/);
   assert.match(HTML, /button, input, select, textarea \{ font:inherit; color:inherit; \}/);
   assert.match(HTML, /textarea::placeholder/);
 });

@@ -3,10 +3,13 @@
 // computer's Plain tab, newest at the bottom, from the feed route (the state's newest part until it answers); the main
 // orb's starts with its Earlier messages, and its answers stay whole. While the orb works, the slot for the small
 // jiggling drop (web/phone-main.js createDrop) sits at the foot of Plain beside the step it is on; no word says it
-// works. Terminal is a slot the page puts the live terminal in (web/phone-term.js). Under either tab the message box
-// texts that orb, and what is sent shows in its Plain at once, marked while it is on its way, with the drop under it,
-// until its real line comes in the feed; one that failed keeps its words and offers to go again (PT decision 4:
-// pendingLine, settlePending). A teammate's orb shows Plain only, its feed made from its public view, never their words, and has no
+// works. Terminal is a slot the page puts the live terminal in (web/phone-term.js). Under Plain the message box texts
+// that orb: one field (boxHtml, PY decision 8) with the + for photos and files at its left and send at its right, which
+// the home's box shares. What is sent shows in its Plain at once, marked while it is on its way, with the drop under
+// it, until its real line comes in the feed; one that failed keeps its words and offers to go again (PT decision 4:
+// pendingLine, settlePending); one with files says how many. createSender sends them, in order, waiting first for any
+// file still going up (web/phone-attach.js, PY decision 9). A teammate's orb shows Plain only, its feed made from its
+// public view, never their words, and has no
 // box. The tabs and panels take a scope, so the home's main orb (web/phone-main.js) draws the same ones. sheetHtml is
 // pure; createFeedLoader runs in a page: it asks the feed route for the open feed, then every 3 s while the page is
 // seen, with the ETag it got, so an unchanged feed costs a 304. The remote's own sheets (settings, new, helpers) have
@@ -17,7 +20,9 @@
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
-  const deps = { copy: need('AidinalCopy', '../lib/copy.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js'), jump: need('AidinalJump', './jump.js') };
+  // The attach module's LEAD, looked for each time: it loads after this file (web/phone-attach.js)
+  const lead = () => { const a = root ? root.AidinalPhoneAttach : null; return a && typeof a === 'object' && typeof a.LEAD === 'string' ? a.LEAD : ''; };
+  const deps = { copy: need('AidinalCopy', '../lib/copy.js'), feedPage: need('AidinalPlainFeed', './plain-feed.js'), jump: need('AidinalJump', './jump.js'), lead };
   if (!deps.copy || !deps.feedPage) throw new Error('The phone\'s sheets need /x/copy.js and /web/plain-feed.js, so load them first.');
   const api = build(deps);
   if (hasModule) module.exports = api;
@@ -25,6 +30,7 @@
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
   const { copy, feedPage, jump } = deps;
+  const leadOf = () => deps.lead() || LEAD;
 
   const MAIN = 'main';
   const MAIN_COLOR = '#ff8a1f';     // the main orb is the one orange orb
@@ -49,7 +55,15 @@
     mainKeys: 'The main orb is waiting for a key, so answer it in its Terminal.', mainPick: 'The main orb is waiting for a choice in a menu, so pick it in its Terminal.',
     mainAuth: 'The main orb needs you to sign in again on the computer.', keptMain: 'Your message goes in once the main orb starts.',
     notSent: 'Not sent. Tap to try again.', shell: 'Words that start with ! run as a shell command, so type them in the Terminal.',
+    attach: 'Add a photo or file', filesFirst: 'Sending the files first.', fileFailed: 'A file did not reach the computer, so try it again or remove it.',
+    slashFiles: 'A slash command cannot carry files, so send the files in a message of their own.',
+    attached: n => (n === 1 ? '1 file is attached.' : `${n} files are attached.`),
   });
+  // How a message the phone sent with files starts in its orb's feed when it has no words of its own (lib/phone-uploads.js
+  // composes it; web/phone-attach.js says the same LEAD)
+  const LEAD = 'I attached';
+  const FILE_ID = /^[A-Za-z0-9_-]{8,64}$/;   // an upload's id, as the upload route gives it (16 random bytes in base64url)
+  const FILES_MOST = 5;                       // files a message carries at most
   const PENDING_MOST = 20;          // lines on their way a page holds at most
   const PENDING_STATES = Object.freeze(['sending', 'sent', 'failed']);
   const MATCH_MIN = 24;             // a feed's line cut short matches what was sent by its start, from this many characters
@@ -57,6 +71,7 @@
   const SHELL_LINE = /^\s*!/, SLASH_LINE = /^\s*\//;
   const CID = /^[A-Za-z0-9_-]{8,64}$/;   // a message's id, as the say route takes it (lib/phone-server.js SAY_ID)
   const SEND_ICON = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const PLUS_ICON = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.25v11.5M4.25 10h11.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = v => (typeof v === 'string' ? v : '');
@@ -139,17 +154,20 @@
   /**
    * A message's line, the moment it is sent: its words, the orb it goes to, the box it came from, the ids of the "you"
    * lines its Plain showed then, so an older line with the same words is never taken for it, and the id it goes to the
-   * computer with (cid, a short safe token or ''), the same on Try again, so the computer types it once.
-   * @param {{id: string, key: string, text: string, box: 'say'|'tell', seen?: string[], cid?: string}} o
-   * @returns {{id: string, key: string, text: string, box: string, slash: boolean, seen: string[], cid: string, state: 'sending'}}
+   * computer with (cid, a short safe token or ''), the same on Try again, so the computer types it once, and the ids of
+   * the files that go with it (safe tokens, each once, at most FILES_MOST); with files its words may be empty.
+   * @param {{id: string, key: string, text: string, box: 'say'|'tell', seen?: string[], cid?: string, files?: string[]}} o
+   * @returns {{id: string, key: string, text: string, box: string, slash: boolean, seen: string[], cid: string, files: string[], state: 'sending'}}
    */
   function pendingLine(o) {
     const x = isObj(o) ? o : {};
     const text = str(x.text).trim();
+    const files = [...new Set(list(x.files).filter(id => FILE_ID.test(str(id))))].slice(0, FILES_MOST);
     return { id: str(x.id), key: str(x.key), text, box: x.box === 'tell' ? 'tell' : 'say', slash: commandOf(text) === 'slash',
-      seen: list(x.seen).filter(id => typeof id === 'string'), cid: CID.test(str(x.cid)) ? x.cid : '', state: 'sending' };
+      seen: list(x.seen).filter(id => typeof id === 'string'), cid: CID.test(str(x.cid)) ? x.cid : '', files, state: 'sending' };
   }
-  const isPending = l => isObj(l) && str(l.id) !== '' && str(l.text) !== '' && PENDING_STATES.includes(l.state);
+  const filesOf = l => list(isObj(l) ? l.files : []);
+  const isPending = l => isObj(l) && str(l.id) !== '' && (str(l.text) !== '' || filesOf(l).length > 0) && PENDING_STATES.includes(l.state);
 
   /** The lines with one more at the end, the oldest let go past PENDING_MOST. @param {object[]} lines @param {object} one @returns {object[]} */
   const addPending = (lines, one) => [...list(lines).filter(isPending), one].slice(-PENDING_MOST);
@@ -172,6 +190,14 @@
     const head = a.replace(CUT, '').trimEnd();
     return CUT.test(a) && head.length >= MATCH_MIN && b.startsWith(head);
   }
+  // A message with files reaches its feed with the file lines after its words (lib/phone-uploads.js compose), so its
+  // feed line starts with its words, or with no words starts with LEAD.
+  function sameStart(shown, sent) {
+    const a = wordsKey(shown), b = wordsKey(sent);
+    if (b === '') return a.startsWith(wordsKey(leadOf()));
+    return a.startsWith(b) || sameWords(shown, sent);
+  }
+  const matches = (shown, l) => (filesOf(l).length ? sameStart(shown, l.text) : sameWords(shown, l.text));
 
   /**
    * The items an orb's Plain shows now: the main orb's feed from its route (the state's chat until it answers), or
@@ -210,19 +236,21 @@
     const lines = list(isObj(u) ? u.pending : []).filter(l => isPending(l) && !expired(l));
     const used = new Set();
     return lines.filter(l => {
-      const real = shownItems(s, u, l.key).find(i => isObj(i) && i.k === 'you' && !l.seen.includes(i.id) && !used.has(`${l.key}|${i.id}`) && sameWords(i.text, l.text));
+      const real = shownItems(s, u, l.key).find(i => isObj(i) && i.k === 'you' && !l.seen.includes(i.id) && !used.has(`${l.key}|${i.id}`) && matches(i.text, l));
       if (real) used.add(`${l.key}|${real.id}`);
       return !real;
     });
   }
 
-  // A line on its way, marked while it goes; one that failed keeps its words and offers to go again.
+  // A line on its way, marked while it goes; one that failed keeps its words and offers to go again. A line with files
+  // says how many under its words, muted.
   function pendingHtml(lines, whole) {
     const who = whole ? `<span class="fd-who">${esc(feedPage.WORDS.phone)}</span>` : '';
+    const files = l => (filesOf(l).length ? `<span class="fd-attached">${WORDS.attached(filesOf(l).length)}</span>` : '');
     return list(lines).filter(isPending).map(l => (l.state === 'failed'
-      ? `<div class="fd-pending is-failed" data-pending="${esc(l.id)}"><p class="fd-you">${who}${esc(l.text)}</p>`
+      ? `<div class="fd-pending is-failed" data-pending="${esc(l.id)}"><p class="fd-you">${who}${esc(l.text)}${files(l)}</p>`
         + `<button type="button" class="fd-retry" data-act="resend" data-pending="${esc(l.id)}">${WORDS.notSent}</button></div>`
-      : `<p class="fd-you fd-pending${l.state === 'sending' ? ' is-sending' : ''}" data-pending="${esc(l.id)}">${who}${esc(l.text)}</p>`)).join('');
+      : `<p class="fd-you fd-pending${l.state === 'sending' ? ' is-sending' : ''}" data-pending="${esc(l.id)}">${who}${esc(l.text)}${files(l)}</p>`)).join('');
   }
   const pendingFor = (u, key) => list(isObj(u) ? u.pending : []).filter(l => isPending(l) && l.key === key);
 
@@ -266,17 +294,36 @@
 
   const routed = (u, key) => (isObj(u.feed) && u.feed.key === key ? u.feed : null);
 
-  // A message box for your own orb or the main orb: what is typed goes in as its next prompt. An orb waiting for a key
-  // or a choice in a menu says so instead, and that its Terminal (with its key bar) answers it.
+  /**
+   * A message box (PY contract C1): one field, the + for photos and files at its left (web/phone-attach.js owns its
+   * taps), the words that grow (web/grow.js), and send as the field's last child, so the microphone (web/phone-voice.js)
+   * goes just before it inside the field. A box whose files are still going up holds send (data-hold).
+   * @param {{act: 'say'|'tell', orb?: string, id: string, hint: string, off?: boolean, hold?: boolean}} o hint: plain
+   *   words, escaped here; orb: the tell form's orb
+   * @returns {string}
+   */
+  function boxHtml(o) {
+    const x = isObj(o) ? o : {}, hint = esc(x.hint), id = esc(x.id), off = disabled(x.off === true);
+    const form = x.act === 'tell' ? `<form class="composer" data-act="tell" data-orb="${esc(x.orb)}">` : '<form class="composer" data-act="say">';
+    return `${form}<label class="vh" for="${id}">${hint}</label><div class="composer-field"><button type="button" class="attach" data-attach aria-label="${WORDS.attach}"${off}>${PLUS_ICON}</button>`
+      + `<textarea id="${id}" name="text" rows="1" data-grow data-voice placeholder="${hint}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" maxlength="2000"${off}></textarea>`
+      + `<button type="submit" class="send" data-send aria-label="${WORDS.send}"${x.hold === true ? ' data-hold aria-disabled="true"' : ''}${off}>${SEND_ICON}</button></div></form>`;
+  }
+
+  /**
+   * The line under a box: the computer's reason a message did not go, or what a message that went says.
+   * @param {{error?: string, said?: string}} t
+   * @returns {string}
+   */
+  const toldHtml = t => (str(t.error) ? `<p class="say-error bad" role="alert">${esc(t.error)}</p>` : str(t.said) ? `<p class="say-error muted" role="status">${esc(t.said)}</p>` : '');
+
+  // The bar at the foot of your own orb's sheet or the main orb's: what is typed goes in as its next prompt. An orb
+  // waiting for a key or a choice in a menu says so instead, and that its Terminal answers it.
   function tellHtml(id, name, waits, u, live) {
     if (waits) return `<div class="tell-bar"><p class="line-note">${waits}</p></div>`;
     const t = isObj(u.tell) && u.tell.orb === id ? u.tell : {};
-    const off = !live || t.busy === true;
-    const hint = esc(id === MAIN ? WORDS.tellMain : WORDS.tell(shortName(name)));
-    const said = str(t.error) ? `<p class="say-error bad" role="alert">${esc(t.error)}</p>` : str(t.said) ? `<p class="say-error muted" role="status">${esc(t.said)}</p>` : '';
-    return `<div class="tell-bar"><form class="composer" data-act="tell" data-orb="${esc(id)}"><label class="vh" for="tell-text">${hint}</label>`
-      + `<textarea id="tell-text" name="text" rows="1" data-grow data-voice placeholder="${hint}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" `
-      + `maxlength="2000"${disabled(off)}></textarea><button type="submit" class="send" data-send aria-label="${WORDS.send}"${disabled(off)}>${SEND_ICON}</button></form>${said}</div>`;
+    const hint = id === MAIN ? WORDS.tellMain : WORDS.tell(shortName(name));
+    return `<div class="tell-bar">${boxHtml({ act: 'tell', orb: id, id: 'tell-text', hint, off: !live || t.busy === true, hold: t.hold === true })}${toldHtml(t)}</div>`;
   }
 
   function waitsOf(orb) {
@@ -422,7 +469,126 @@
     };
   }
 
+  // ---------- in a page: sending a message (PT decision 4, PY contract C4) ----------
+
+  const SETTLE_MS = 120000;         // a message waits this long at most for its files to finish going up (the uploads' own limit)
+  const MESSAGE_ID_BYTES = 16;
+  const SAY_URL = '/api/phone/say';
+
+  // A message's own id (crypto.randomUUID where the page has it), sent with it and again on Try again, so a message the
+  // computer took just as the phone gave up waiting is typed once (lib/phone-server.js createSayMemory).
+  function messageId(win) {
+    const c = isObj(win) ? win.crypto : null;
+    if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+    const bytes = c && typeof c.getRandomValues === 'function' ? c.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES))
+      : Array.from({ length: MESSAGE_ID_BYTES }, () => Math.floor(Math.random() * 256));
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // The line under a box, by the box it came from: the home's (say) or an orb sheet's (tell).
+  const toldPatch = (line, patch) => (line.box === 'say' ? { say: { error: '', busy: false, said: '', ...patch } }
+    : { tell: { orb: line.key, busy: false, error: '', said: '', ...patch } });
+
+  // What a sent message says: a message kept because the main orb's Claude Code did not start says why, and one that
+  // waits for its orb to be ready says so. A message that went says nothing: its line in Plain shows it.
+  function saidOf(line, json) {
+    const refused = line.key === MAIN ? str(json.refused) : '';
+    if (refused) return `${refused} ${WORDS.keptMain}`;
+    if (line.box === 'say' || json.queued !== true) return '';
+    return line.key === MAIN ? WORDS.queued : WORDS.toldLater;
+  }
+
+  // Why words (and files) cannot go from a phone's box, or ''.
+  const refusalOf = (text, files) => (commandOf(text) === 'shell' ? WORDS.shell : files > 0 && commandOf(text) === 'slash' ? WORDS.slashFiles : '');
+
+  /**
+   * Sends the phone's messages. A message shows the instant it is sent: its line goes in its orb's Plain at once,
+   * marked while it is on its way, and the box empties; messages go to the computer one at a time, in order. With the
+   * attach module (window.AidinalPhoneAttach) holding files for the box, the message first waits for any still going up
+   * (send held, "Sending the files first."), is not sent if one failed, and otherwise carries their ids; without it, or
+   * with none attached, it goes as before. A shell command (!), and a slash command with files, are refused here.
+   * @param {{win: Window, post: (url: string, body: object) => Promise<{status: number, json: object|null}>, ui: () => object,
+   *   setUi: (patch: object) => void, boxOf: (box: 'say'|'tell') => HTMLTextAreaElement|null, grow?: object|null,
+   *   onPair?: () => void, onSlash?: (key: string) => void, onSent?: () => void}} o boxOf: the box on the page now;
+   *   onSlash: a slash command went in; onSent: a message went in
+   * @returns {{send: (key: string, box: 'say'|'tell', input: {value: string}) => Promise<void>, resend: (id: string) => Promise<void>}}
+   */
+  function createSender(o) {
+    if (!isObj(o) || !isObj(o.win) || typeof o.post !== 'function' || typeof o.ui !== 'function' || typeof o.setUi !== 'function' || typeof o.boxOf !== 'function') {
+      throw new Error('The sender needs a window, a way to post, the page\'s state and its boxes.');
+    }
+    const win = o.win, holding = new Set();
+    let seq = 0, chain = Promise.resolve();
+    const call = (fn, ...a) => { if (typeof fn === 'function') fn(...a); };
+    const attach = () => { const a = win.AidinalPhoneAttach; return isObj(a) && ['count', 'sending', 'failed', 'settle', 'ready', 'clear'].every(k => typeof a[k] === 'function') ? a : null; };
+    const many = (a, k, key) => { try { return Number(a[k](key)) || 0; } catch { return 0; } };
+    const inTurn = run => { const turn = chain.then(run); chain = turn.catch(() => {}); return turn; };
+    const empty = el => { if (!el) return; if (o.grow && typeof o.grow.set === 'function') o.grow.set(el, '', win); else el.value = ''; };
+
+    // Files still going up: the box holds its send and says so, then waits; true when every file is ready.
+    async function filesReady(a, key, at) {
+      if (holding.has(key)) return false;   // a second press while it waits
+      if (many(a, 'sending', key) > 0) {
+        holding.add(key);
+        o.setUi(toldPatch(at, { said: WORDS.filesFirst, hold: true }));
+        try { await a.settle(key, SETTLE_MS); } catch { /* what is left going or failed is counted below */ } finally { holding.delete(key); }
+      }
+      if (many(a, 'failed', key) > 0 || many(a, 'sending', key) > 0) { o.setUi(toldPatch(at, { error: WORDS.fileFailed })); return false; }
+      return true;
+    }
+
+    async function send(key, box, input) {
+      const at = { key, box }, akey = box === 'say' ? 'say' : `tell:${key}`, a = attach();
+      const files = a ? many(a, 'count', akey) : 0;
+      if (!str(input.value).trim() && !files) return;
+      const refused = refusalOf(str(input.value).trim(), files);
+      if (refused) { o.setUi(toldPatch(at, { error: refused })); return; }
+      const waited = files > 0 && many(a, 'sending', akey) > 0;
+      if (files > 0 && !(await filesReady(a, akey, at))) return;
+      // After a wait, the words in the box on the page now (drawn again since, its words put back), checked again
+      const text = str(((waited && o.boxOf(box)) || input).value).trim();
+      const ids = files > 0 ? list(a.ready(akey)) : [];
+      const late = waited ? refusalOf(text, ids.length) : '';
+      if (late || (!text && !ids.length)) { o.setUi(toldPatch(at, late ? { error: late } : {})); return; }
+      seq += 1;
+      const ui = o.ui();
+      const line = pendingLine({ id: `p${seq}`, key, text, box, seen: youIdsOf(ui.state, ui, key), cid: messageId(win), files: ids });
+      [input, o.boxOf(box)].forEach(empty);
+      if (ids.length) a.clear(akey);
+      o.setUi({ pending: addPending(o.ui().pending, line), ...toldPatch(line, {}) });
+      return inTurn(() => deliver(line));
+    }
+
+    // One line to the computer. Taken: its mark goes, or for a slash command its line goes and its orb's Terminal shows.
+    // Not taken: the line stays with its words and Not sent, and the computer's reason, when it gave one, is said.
+    async function deliver(line) {
+      const files = filesOf(line);
+      const got = await o.post(SAY_URL, { text: line.text, ...(line.box === 'say' ? {} : { to: line.key }), ...(line.cid ? { id: line.cid } : {}), ...(files.length ? { files } : {}) });
+      const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
+      if (!ok) {
+        const error = isObj(got.json) && str(got.json.error) ? got.json.error : '';
+        o.setUi({ pending: markPending(o.ui().pending, line.id, 'failed'), ...toldPatch(line, { error }) });
+        if (got.status === 401) call(o.onPair);
+        return;
+      }
+      const pending = line.slash ? dropPending(o.ui().pending, line.id) : markPending(o.ui().pending, line.id, 'sent', Date.now());
+      o.setUi({ pending, ...toldPatch(line, { said: saidOf(line, got.json) }) });
+      if (line.slash) call(o.onSlash, line.key);
+      call(o.onSent);
+    }
+
+    // A failed line tapped: the same words go again, from the same box, to the same orb, with the same id and files.
+    function resend(id) {
+      const line = list(o.ui().pending).find(l => isObj(l) && l.id === id && l.state === 'failed');
+      if (!line) return Promise.resolve();
+      o.setUi({ pending: markPending(o.ui().pending, id, 'sending') });
+      return inTurn(() => deliver(line));
+    }
+
+    return { send, resend };
+  }
+
   return Object.freeze({ sheetHtml, frameHtml, viewOf, feedUrl, createFeedLoader, tabsHtml, termHtml, plainHtml, mainPlainHtml, chatItems, mainWaits, mainRuns, esc,
-    commandOf, pendingLine, addPending, markPending, dropPending, settlePending, youIdsOf, WORDS, MAIN, MAIN_COLOR, FEED_MS, REMOTE_KINDS, PENDING_MOST,
-    SENT_KEEP_MS });
+    commandOf, pendingLine, addPending, markPending, dropPending, settlePending, youIdsOf, boxHtml, toldHtml, createSender, WORDS, MAIN, MAIN_COLOR, FEED_MS,
+    REMOTE_KINDS, PENDING_MOST, SENT_KEEP_MS, LEAD, FILES_MOST, SETTLE_MS });
 }));

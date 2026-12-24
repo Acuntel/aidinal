@@ -4,7 +4,9 @@
 // boxes' said and refused lines. test/fixtures/phone/render-digests.json holds the digest of each part of each, taken
 // from the page before RM0 moved its Needs you and drops into their own files; test/phone-plugin.test.js compares. RM9
 // changed one part on purpose: the pairing form's title, "Pair this device" (briefs/RM.md D11), and its review fix the
-// pairing form's sentence, which no longer names a row the computer calls Pair another phone once one is paired.
+// pairing form's sentence, which no longer names a row the computer calls Pair another phone once one is paired. PY
+// (decision 8, contract C1) changed every message box on purpose: one field holds the + for photos and files, the words
+// and send, so the composer part of 21 cases and the sheet part of 5 (the own orb and main orb sheets) were taken again.
 const { onlineUi, madeUpState, sats } = require('./stand-ins');
 
 const ASK = Object.freeze({
