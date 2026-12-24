@@ -6,9 +6,9 @@
 // and a shell's exact command (shown nowhere else). Raw output reaches the page as text and colours only. Its Stop goes
 // through the orb's own Claude Code by lib/sat-control.js's rules: a queued TaskStop message, or Esc with its sentence,
 // or why it cannot and what can be stopped instead, and nothing while the orb waits on a menu or holds words unsent in
-// its prompt (sat.prompt); stopping the whole orb asks first, ends Claude Code's whole process tree and offers to
-// resume. ctx.sats gives the remote (lib/remote-helper-routes.js) the same helpers, Stop and newest output, by an open
-// orb's record. Teammates' orbs (ctx.mail, P15) show as small windows in a column
+// its prompt (sat.prompt, and a paired phone's keys: phone-keys); stopping the whole orb asks first, ends Claude Code's
+// whole process tree and offers to resume. ctx.sats gives the remote (lib/remote-helper-routes.js) the same helpers,
+// Stop and newest output, by an open orb's record. Teammates' orbs (ctx.mail, P15) show as small windows in a column
 // while the workspace shows Everyone, with no taskbar button, and open a card in Plain only with Suggest and Start
 // mine; only their public view ever reaches a page, and Only mine opens none. Clicks on a viewer's see-through part go
 // to what is behind it when its page says so (viewer.through). A helper's viewer is a square of water, resized from its
@@ -26,6 +26,7 @@ const plainModel = require('../lib/plain-model.js');
 const mailbox = require('../lib/mailbox.js');
 const suggest = require('../lib/suggest.js');
 const paths = require('../lib/paths.js');
+const { promptAfter } = require('../web/viewer.js');
 
 const KIND = 'viewer';
 const PAGE = 'viewer';
@@ -367,7 +368,22 @@ function terminalOf(state, payload, caller) {
 // Enter are known here: still queued, typed as a start's session began (orb-ready), or routed by voice from another orb.
 const queuedUnsent = rec => { const q = list(rec.queued), last = q[q.length - 1]; return isObj(last) && last.enter !== true && Boolean(str(last.words)); };
 const promptOf = (state, rec) => state.prompts.get(rec.key) || { own: false, app: false };
-const holdsUnsent = (state, rec) => { const p = promptOf(state, rec); return p.own || p.app || queuedUnsent(rec); };
+const holdsUnsent = (state, rec) => { const p = promptOf(state, rec); return p.own || p.app || queuedUnsent(rec) || phoneUnsent(state, rec); };
+
+// Keys a paired phone typed into the orb (main.js hears them at its terminal's door, lib/term-size.js orbDoor) are
+// counted here by the orb page's own rule (web/viewer.js promptAfter), for the start they went to, and kept apart from
+// what the orb's page says, which counts only the computer's keys. While Claude Code waits on a menu, a picker or its
+// keys, keys answer that and the prompt stays as it was. An Enter or a Ctrl+C on the computer sends or clears it all.
+const startOf = rec => Number(rec.startedAt) || 0;
+const waitsOnKeys = s => isObj(s) && (s.state === 'keys' || s.waiting === 'keys' || stopNow.waitsOnMenu(s));
+const phonePrompt = (state, rec) => { const e = state.phone.get(rec.key); return e && e.startedAt === startOf(rec) ? e.p : null; };
+const phoneUnsent = (state, rec) => { const p = phonePrompt(state, rec); return Boolean(p && p.unsent); };
+function phoneKeys(state, rec, keys) {
+  if (!isObj(rec) || typeof rec.key !== 'string' || !rec.key || typeof keys !== 'string' || !keys) return;
+  const status = typeof rec.dir === 'string' && rec.dir ? readJson(path.join(rec.dir, 'status.json'), state.d.readFile) : null;
+  const p = promptAfter(phonePrompt(state, rec), keys, waitsOnKeys(status) ? { waiting: 'keys' } : null);
+  state.phone.set(rec.key, { startedAt: startOf(rec), p });
+}
 const setPrompt = (state, rec, change) => { if (isObj(rec) && typeof rec.key === 'string') state.prompts.set(rec.key, { ...promptOf(state, rec), ...change }); };
 
 function promptSaid(state, payload, caller) {
@@ -375,8 +391,10 @@ function promptSaid(state, payload, caller) {
   if (!rec) return { error: SAY.noOrb };
   // main.js types routed words, with no Enter, into the first other orb of that model, opening one when there is none.
   if (MODEL_ID.test(str(p.routed))) setPrompt(state, [...state.ctx.orbs.values()].find(o => isObj(o) && o.id === p.routed && o !== rec), { app: true });
-  else if (typeof p.unsent === 'boolean') setPrompt(state, rec, p.sent === true ? { own: p.unsent, app: false } : { own: p.unsent });
-  else return { error: SAY.promptHow };
+  else if (typeof p.unsent === 'boolean') {
+    setPrompt(state, rec, p.sent === true ? { own: p.unsent, app: false } : { own: p.unsent });
+    if (p.sent === true) state.phone.delete(rec.key);
+  } else return { error: SAY.promptHow };
   return { ok: true };
 }
 
@@ -675,16 +693,17 @@ function start(ctx, deps) {
   const given = isObj(deps) ? deps : {};
   const d = { workArea: defaultWorkArea, killTree: control.killTree, env: process.env, now: Date.now, setInterval, clearInterval, readFile: fs.readFileSync, readRange,
     ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined && v !== null)) };
-  const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), drags: new Map(), satSize: null, stopped: false, timer: null };
+  const state = { ctx, d, wins: new Map(), sent: new Map(), prompts: new Map(), phone: new Map(), drags: new Map(), satSize: null, stopped: false, timer: null };
   ctx.pages.add(PAGE, path.join(ctx.ROOT, 'viewer.html'));
   openDoors(state); ctx.unsentIn = rec => isObj(rec) && holdsUnsent(state, rec);   // the model part asks it before /model (MS)
   ctx.sats = control.createSats({ ctx, live: rec => liveRec(state, rec.key), statusOf: rec => statusOf(state, rec), unsent: rec => holdsUnsent(state, rec),
     killTree: pid => d.killTree(pid), now: () => d.now(), read: (rec, status, sat) => newestOf(state, rec, status, sat) });
   ctx.bus.on('config', () => syncPeers(state));
   ctx.bus.on('orb-ready', rec => setPrompt(state, rec, { app: isObj(rec) && queuedUnsent(rec) }));
-  ctx.bus.on('term-exit', rec => { if (isObj(rec)) state.prompts.delete(rec.key); });
+  ctx.bus.on('phone-keys', (rec, keys) => phoneKeys(state, rec, keys));
+  ctx.bus.on('term-exit', rec => { if (isObj(rec)) { state.prompts.delete(rec.key); state.phone.delete(rec.key); } });
   ctx.bus.on('orb-closed', rec => {
-    if (isObj(rec)) state.prompts.delete(rec.key);
+    if (isObj(rec)) { state.prompts.delete(rec.key); state.phone.delete(rec.key); }
     const mine = [...state.wins].filter(([w, t]) => t.type === 'sat' && isObj(rec) && t.orbKey === rec.key && !w.isDestroyed());
     for (const [w] of mine) w.close();
   });

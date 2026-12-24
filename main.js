@@ -107,7 +107,7 @@ const ctx = {
   notice: line => { if (line && !ctx.notices.includes(line)) ctx.notices.push(line); },
   // ok, refusal and results give the last check; recheck checks again now and says whether orbs may start.
   gate: { ok: () => startGate.ok(), refusal: () => startGate.refusal(), results: () => startGate.results(), recheck: () => doctor.canStartOrbs(startGate.run()) },
-  bus: parts.createBus(problem),                           // orb-open, orb-closed, orb-ready, term-data, term-exit, status, quit
+  bus: parts.createBus(problem),                           // orb-open, orb-closed, orb-ready, term-data, term-exit, phone-keys, status, quit
   // Who sets each orb's terminal size, the computer or a paired phone showing it, and the phone's keys into it (PT).
   termSize: termSizes.createTermSize({ report: problem }),
   doors: createDoors({ kindOf: x => kindOf(x), callerOf: sender => callerOf(sender) }),
@@ -340,7 +340,8 @@ function openOrb(id, opt = {}) {
     stateSeen: '', ready: false, queued: [], queuedAt: 0, startedAt: 0, sessionAt: 0, held: null };
   orbs.set(key, rec);
   // A paired phone reaches its terminal through this door (lib/term-size.js); the window focused takes the size back.
-  rec.sizeOff = ctx.termSize.attach(termSizes.keyOf(rec), termSizes.orbDoor(rec, gridOf));
+  // The keys it typed are heard (phone-keys), so words a phone leaves unsent in the prompt hold a restart or a /model.
+  rec.sizeOff = ctx.termSize.attach(termSizes.keyOf(rec), termSizes.orbDoor(rec, gridOf, keys => ctx.bus.emit('phone-keys', rec, keys)));
   win.on('focus', () => ctx.termSize.used(termSizes.keyOf(rec)));
   // Each beat looks at what Claude Code's hooks say it is doing, and whether its session has started.
   rec.watch = setInterval(() => beat(rec), BEAT_MS);

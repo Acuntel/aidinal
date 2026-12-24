@@ -480,6 +480,47 @@ test('words this app typed into the orb with no Enter count too: routed by voice
   assert.equal(r.typed.length, 4);
 });
 
+test('words a phone types into the orb with no Enter count too, apart from what the computer\'s page says', async t => {
+  const r = rig(t);
+  writeStatus(r, [sat()]);
+  const win = await viewerFor(r, 'toolu_bg1');
+  const stopHow = async () => (await r.viewerCall('sat.stop', {}, win)).how;
+  const phone = keys => r.ctx.bus.emit('phone-keys', r.rec, keys);
+  phone('fix the tests');
+  assert.equal(r.ctx.unsentIn(r.rec), true, 'typed on the phone with no Enter, they wait in the prompt');
+  assert.equal(await stopHow(), 'unsent');
+  await r.orbCall('sat.prompt', { unsent: false });
+  assert.equal(r.ctx.unsentIn(r.rec), true, 'the computer\'s page counts only its own keys, so its word never clears the phone\'s');
+  phone('\r');
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'Enter on the phone sent them');
+  assert.equal(await stopHow(), 'ask-orb');
+  phone('teh');
+  phone('\x7f\x7fhe ');
+  phone('\x7f\x7f\x7f\x7f');
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'typed and erased on the phone, in posts of several keys, the prompt is empty');
+  phone('draft');
+  await r.orbCall('sat.prompt', { unsent: false, sent: true });
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'Enter or Ctrl+C on the computer sends or clears the whole prompt, the phone\'s words too');
+  phone('draft');
+  r.ctx.bus.emit('term-exit', r.rec, 0);
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'a Claude Code that ended took its prompt with it');
+  phone('draft');
+  r.rec.startedAt = NOW + 1;
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'words typed before a new start are not in its prompt');
+  phone('again');
+  assert.equal(r.ctx.unsentIn(r.rec), true);
+  r.ctx.bus.emit('orb-closed', r.rec);
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'what a closed orb held goes with it');
+  writeStatus(r, [sat()], {}, { state: 'waiting', waiting: 'keys' });
+  phone('2');
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'keys typed while the orb waits on a menu answer it, never its prompt');
+  writeStatus(r, [sat()], {}, { state: 'waiting', waiting: 'question', options: ['Yes', 'No'] });
+  phone('1');
+  assert.equal(r.ctx.unsentIn(r.rec), false, 'nor while it shows a picker');
+  for (const bad of [null, 7, '', { key: 'x' }]) assert.doesNotThrow(() => r.ctx.bus.emit('phone-keys', bad, bad === null ? 'x' : bad));
+  assert.equal(r.ctx.unsentIn(r.rec), false);
+});
+
 test('sat.prompt takes only an orb page\'s word: true or false, with sent, or the model words were routed to', async t => {
   const r = rig(t);
   writeStatus(r, [sat()]);

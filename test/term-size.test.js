@@ -213,6 +213,24 @@ test('a sub orb\'s door types only into a running terminal and keeps its size on
   assert.deepEqual(s.phone('orb:fable#1', 'p1', { cols: 44, rows: 52 }), { ok: true, cols: 44, rows: 52 }, 'a terminal that cannot resize stops nothing');
 });
 
+test('a sub orb\'s door hands the keys it typed on, so words a phone leaves unsent are counted as the main orb\'s are', () => {
+  const counted = [], writes = [];
+  const rec = { term: { write: d => writes.push(d), resize() {} }, grid: { cols: 80, rows: 24 } };
+  const door = sizes.orbDoor(rec, (c, r) => ({ cols: c, rows: r }), k => counted.push(k));
+  assert.equal(door.write('fix the'), true);
+  assert.deepEqual([writes, counted], [['fix the'], ['fix the']]);
+  rec.term = null;
+  assert.equal(door.write(' tests'), false);
+  assert.deepEqual(counted, ['fix the'], 'keys that went nowhere are not counted');
+  rec.term = { write() { throw new Error('closed'); }, resize() {} };
+  assert.throws(() => door.write('x'), /closed/);
+  assert.deepEqual(counted, ['fix the'], 'nor keys the terminal refused');
+  rec.term = { write() {}, resize() {} };
+  assert.equal(sizes.orbDoor(rec, (c, r) => ({ cols: c, rows: r })).write('x'), true, 'a door with no one to tell still types');
+  const quiet = sizes.orbDoor(rec, (c, r) => ({ cols: c, rows: r }), () => { throw new Error('broke'); });
+  assert.equal(quiet.write('y'), true, 'a counter that breaks never stops the keys');
+});
+
 test('the main orb\'s door is its session\'s write and resize, and keys it took reach its model switch', () => {
   const said = [], counted = [];
   let running = true, wrote = { ok: true };

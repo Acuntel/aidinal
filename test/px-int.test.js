@@ -4,6 +4,8 @@
 //     pressing it starts that orb again on its own chat;
 //   - Restart all brings an opus orb back on the Opus models.json names now (claude-opus-5-6);
 //   - the main orb's words waiting unsent in its prompt, or a message of its own going in, hold its restart;
+//   - words a phone types into your own orb with no Enter hold its model switch and Restart all, and a phone's posts
+//     of several keys (a predictive fix, Backspace at the start of its box) are counted key by key;
 //   - a model switch is held whenever the phone's terminal shows its picker keys, so the two never fight;
 //   - the Needs you page has its own address, so Back closes it like the phone's other full pages.
 // Folders are temp ones with made-up people; nothing starts a program, and the servers listen on this computer only.
@@ -24,6 +26,10 @@ const { keyWaitOf } = require('../lib/phone-orbs.js');
 const { createMainModel } = require('../lib/main-model.js');
 const configLib = require('../lib/config.js');
 const part = require('../parts/78-restart.js');
+const viewerPart = require('../parts/36-viewer.js');
+const modelPart = require('../parts/77-model.js');
+const termSizes = require('../lib/term-size.js');
+const { createDoors } = require('../lib/doors');
 const phoneNeeds = require('../web/phone-needs.js');
 const nav = require('../web/phone-nav.js');
 const { phoneCtx, ask, startServer, pairPhone, madeUpState } = require('./fixtures/phone/stand-ins');
@@ -207,6 +213,84 @@ test('the main orb\'s model says when words wait unsent in its prompt, from the 
   assert.equal(mm.unsent(), true);
   mm.keys('\r');
   assert.equal(mm.unsent(), false, 'Enter sent them');
+});
+
+test('the main orb\'s model counts a phone\'s posts of several keys one key at a time, so an erased prompt is empty again', t => {
+  const dir = tempDir('aidinal-pxx-main-');
+  const term = { running: true, ready: true, startedAt: 5 };
+  const session = { own: () => ({ ok: true }), restart: () => ({ ok: true }), facts: () => ({ busy: false, waiting: '' }), termState: () => term, tap: () => ({ on: () => () => {} }) };
+  const mm = createMainModel({ dir, models: () => MODELS.models, fallback: 'fable', session: () => session, facts: () => ({}), usage: () => null,
+    account: { current: () => null, next: () => null, use: () => true }, send: () => {}, changed: () => {} });
+  t.after(() => mm.stop());
+  mm.keys('teh');
+  mm.keys('\x7f\x7fhe ');
+  assert.equal(mm.unsent(), true, 'a predictive fix leaves "the " in the prompt');
+  for (let i = 0; i < 4; i++) mm.keys('\x7f');
+  assert.equal(mm.unsent(), false, 'erased key by key, nothing waits');
+  mm.keys('draft');
+  mm.keys(`${'\x7f'.repeat(6)}draft`);
+  mm.keys('\x7f'.repeat(5));
+  assert.equal(mm.unsent(), false, 'Backspace at the start of the box, then the line erased');
+});
+
+// ---------- the phone's keys into your own orb hold its model switch and Restart all ----------
+
+const READY = Object.freeze({ accounts: [{ id: 'pat-main', provider: 'claude', signedIn: true, ready: true }], ollama: { up: true, disk: {} }, tools: { claude: 'x' } });
+
+// The viewer part, the model part and the Restart all part on one stand-in shell, with a terminal door for each orb
+// attached as main.js attaches it: the keys a phone typed are heard as phone-keys.
+function phoneShell() {
+  const dataDir = tempDir('aidinal-pxx-phone-');
+  const clock = { now: 1767000000000 };
+  const calls = { typed: [], restart: [] };
+  const ctx = fakeCtx({
+    dataDir, ROOT: path.join(__dirname, '..'), SMOKE: false, cfg: JSON.parse(JSON.stringify(MODELS)), notices: [],
+    doors: createDoors({ kindOf: s => (s && s.kind) || null, callerOf: s => ({ rec: s && s.rec, win: s && s.win }) }),
+    models: { facts: () => READY }, memory: { admitOrb: () => ({ ok: true }) },
+    accounts: { accountOf: () => ({ id: 'pat-main', label: 'Main', provider: 'claude', slot: '' }), next: () => ({ action: 'wait', account: null }), setAccount() {} },
+    typeWhenReady: (rec, words, o = {}) => { calls.typed.push({ key: rec.key, words, enter: o.enter === true }); return 'typed'; },
+    restartTerm: rec => { calls.restart.push({ key: rec.key, session: rec.session }); rec.startedAt = clock.now; return true; },
+    hub: null, settingsApi: null, needs: null, mail: { peers: () => [] },
+  });
+  ctx.termSize = termSizes.createTermSize({ now: () => clock.now });
+  viewerPart.start(ctx, { workArea: () => ({ x: 0, y: 0, width: 1920, height: 1040 }), setInterval: () => 0, clearInterval: () => {}, now: () => clock.now });
+  modelPart.start(ctx, { tickMs: 0, now: () => clock.now, fetch: async () => ({ json: async () => ({ models: [] }) }) });
+  const api = part.start(ctx, { tickMs: 0, now: () => clock.now });
+  return { ctx, api, calls, clock, dataDir };
+}
+
+function phoneOrb(s) {
+  const orbId = 'desk1_mb2k1x9z_0p01', dir = path.join(s.dataDir, 'orbs', orbId), writes = [];
+  const rec = { key: 'fable#41', id: 'fable', orbId, dir, number: 1, slot: 1, color: '#ed4a78', boardName: 'Fable 1', name: '', mode: 'open', session: SESSION, held: null,
+    term: { write: d => writes.push(d), resize() {} }, ready: true, startedAt: s.clock.now - 60000, grid: { cols: 90, rows: 30 },
+    win: { isDestroyed: () => false, webContents: { send() {} } } };
+  statusFile(rec, 'idle');
+  s.ctx.orbs.set(rec.key, rec);
+  s.ctx.bus.emit('orb-open', rec);
+  s.ctx.termSize.attach(termSizes.keyOf(rec), termSizes.orbDoor(rec, (c, r) => ({ cols: c, rows: r }), keys => s.ctx.bus.emit('phone-keys', rec, keys)));
+  return { rec, writes, type: keys => s.ctx.termSize.typed(termSizes.keyOf(rec), 'phone1', keys) };
+}
+
+test('words a phone types into your own orb with no Enter hold its model switch and Restart all, as the computer\'s do', async () => {
+  const s = phoneShell();
+  const o = phoneOrb(s);
+  assert.deepEqual(o.type('fix the login page'), { ok: true });
+  assert.deepEqual(o.writes, ['fix the login page'], 'typed straight into Claude Code\'s prompt, with no Enter');
+  assert.equal(s.ctx.unsentIn(o.rec), true);
+
+  const r = await s.ctx.doors.run('orb.switchModel', { model: 'opus' }, { kind: 'orb', rec: o.rec });
+  assert.deepEqual(r, { ok: true, did: 'held', say: 'Switches to Opus once the words in its prompt are sent or cleared.' });
+  assert.equal(s.ctx.orbModels.menu(o.rec).held, 'prompt');
+  assert.deepEqual(s.calls.typed, [], '/model never goes in after the phone\'s words, which would send them as a prompt');
+
+  s.api.run();
+  assert.deepEqual(s.calls.restart, [], 'Restart all would lose them, so it waits');
+  assert.match(s.api.view().say, /Fable 1 restarts once the words in its prompt are sent or cleared\./);
+
+  o.type('\x7f'.repeat('fix the login page'.length));
+  assert.equal(s.ctx.unsentIn(o.rec), false, 'erased on the phone, the prompt is empty');
+  s.api.tick();
+  assert.deepEqual(s.calls.restart.map(c => c.key), [o.rec.key], 'then it restarts, on its own chat');
 });
 
 // ---------- 4. the picker keys and the model chip never fight ----------
