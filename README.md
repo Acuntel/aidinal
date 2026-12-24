@@ -291,9 +291,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone.js` | The phone page, drawn from the state its route gives. |
 | `web/phone-sw.js` | The phone page's service worker: the page opens and says Offline even when the computer is away, and a page too old to reload itself is reloaded once, when nobody can be typing in it. |
 | `web/phone-sheet.js` | The phone's sheets: an orb's and the main orb's, with their Plain and Terminal tabs and message box. |
-| `web/phone-keys.js` | The phone terminal's keys: the key bar, the one-line box sent as a paste and Enter, and the sender that posts keys in order. |
+| `web/phone-keys.js` | The phone terminal's keys: typing straight in through xterm's own box (each change sent once, predictive bar and IME included), the picker keys, the microphone's paste with no Enter, and the sender that posts keys in order. |
 | `web/phone-voice.js` | The microphone in every phone and remote message box: it records after a tap, shows the level and timer with Stop and Cancel, turns the sound into 16 kHz WAV parts, and puts the words at the cursor, not sent. |
-| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live, at the grid the phone holds at 12 px so all of it shows, taking keys like a terminal. |
+| `web/phone-term.js` | The phone's Terminal tab: an orb's real terminal, live, at the grid the phone holds at 12 px so all of it shows, typed straight into, with the microphone at its bottom right and the picker keys only while a picker waits. |
 | `web/phone-main.js` | The main orb on the phone's home: its own Plain and Terminal tabs right there, and the drop of water that jiggles while an orb works. |
 | `web/phone-update.js` | The phone keeping itself current: it reloads once for a new shell when no words would be lost, and looks for one when it comes back. |
 | `web/phone-needs.js` | Needs you on the phone: the asks waiting for Approve first, then each line with only the phone's buttons, and See his orb and Open orb opening that orb's sheet here. |
@@ -440,13 +440,13 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-needs-artifacts.test.js` | The phone's Needs you for a page an orb made: Open in a new tab and Done, and a picture or a PDF opened at its keyed address in a new tab. |
 | `test/phone-state-artifacts.test.js` | The phone's state for artifacts: an artifact line's link and Done, a picture or PDF mock named, and a chat message with an artifact link kept. |
 | `test/phone-orb-keys.test.js` | A phone's keys and size for a terminal: your own orbs and the main orb only, and every teammate, site, flood and stopped orb refused. |
-| `test/phone-keys.test.js` | The phone terminal's keys: the key bar's bytes, the paste line, the ordered sender and the pad. |
+| `test/phone-keys.test.js` | The phone terminal's keys: typing through xterm's box with the events a phone sends (letters, the predictive bar, an IME, Backspace in an empty box), the picker keys, the paste and the ordered sender. |
 | `test/phone-voice.test.js` | The phone microphone's sound: the resampler keeping a tone whole and dropping what is above 8 kHz, the WAV header byte for byte, parts of 110 seconds, the words at the cursor and its sentences. |
 | `test/phone-voice-page.test.js` | The phone microphone on a page: the mic before each send button, the audio started in the tap, Stop, Cancel, a hidden page, parts in order, the words at the cursor, and what it says when it cannot. |
 | `test/phone-voice-route.test.js` | The phone microphone's route: the warm door, then the slower start from a temp file that is gone after, and every refusal: another site, not a WAV, too large or long, too often, two at once, and no paired phone. |
 | `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
 | `test/phone-tabs.test.js` | The phone page with the main orb's row, its tabs and its words. |
-| `test/phone-term.test.js` | The phone's Terminal tab: the grid it takes at 12 px, the keys it sends, its links, a grid the computer holds fitted by font size, and what it says when it cannot show. |
+| `test/phone-term.test.js` | The phone's Terminal tab: the grid it takes at 12 px, typing straight in, the picker keys while a picker waits, the microphone's paste, its links, a grid the computer holds fitted by font size, and what it says when it cannot show. |
 | `test/phone-term-wait.test.js` | The terminal stream's wait event: what an orb waits for that only a key answers (keys, a picker, the main orb's sign-in), said after the replay and when it changes. |
 | `test/phone-term-page.test.js` | The phone page with its terminal: a slash command from Plain opens that orb's Terminal on the home and a sheet, and words in a terminal's box survive a reload. |
 | `test/phone-main.test.js` | The main orb on the phone's home: its tabs, its Plain mid-turn with the drop and no status words, and the drop itself. |

@@ -14,6 +14,7 @@ const grow = require('../web/grow.js');
 const page = require('../web/phone.js');
 const sheet = require('../web/phone-sheet.js');
 const keys = require('../web/phone-keys.js');
+const term = require('../web/phone-term.js');
 const newPage = require('../web/phone-new.js');
 const { phoneFeed } = require('../lib/phone-orbs.js');
 const { keep } = require('../lib/redact.js');
@@ -87,15 +88,13 @@ test('every phone and remote box TBG draws has data-voice and data-send in one f
     mainSheet: sheet.sheetHtml({ ...s, main: { running: true, say: '' } }, { sheet: { kind: 'main', id: 'main', title: 'Main orb' } }, true, color),
   };
   const roots = Object.fromEntries(Object.entries(drawn).map(([k, html]) => [k, mount(w, html)]));
-  const pad = keys.createPad({ doc: w.doc, onKey() {}, onLine: () => Promise.resolve(true) });
-  w.doc.body.append(pad.el);
   voiceOn(t, w);
-  const boxes = { ...Object.fromEntries(Object.entries(roots).map(([k, r]) => [k, r.querySelector('textarea[data-voice]')])), terminal: pad.input };
+  const boxes = Object.fromEntries(Object.entries(roots).map(([k, r]) => [k, r.querySelector('textarea[data-voice]')]));
   for (const [name, box] of Object.entries(boxes)) {
     assert.ok(box && box.hasAttribute('data-grow'), `${name}: a growing box with data-voice`);
     assert.deepEqual(placeOf(box), { form: true, send: true, mic: true, same: true, before: true, afterBox: true }, `${name}: the mic sits before send in the box's form`);
   }
-  assert.equal(w.doc.querySelectorAll('.voice-mic').length, 4, 'one mic a box');
+  assert.equal(w.doc.querySelectorAll('.voice-mic').length, 3, 'one mic a box (the terminal has no box of its own: PX decision 4)');
 });
 
 test('the New orb first message has its mic at the end of its own row: it has no send of its own (Start is in the sheet\'s foot)', t => {
@@ -163,16 +162,27 @@ test('words written down go in at the cursor and the box grows with them, as it 
   assert.equal(sent.length, 0, 'never sent');
 });
 
-test('the terminal box grows with words written down too', async t => {
-  const w = growWindow();
-  grow.wire(w.win);
-  const pad = keys.createPad({ doc: w.doc, onKey() {}, onLine: () => Promise.resolve(true) });
-  w.doc.body.append(pad.el);
-  const box = sized(pad.input);
+// PX decision 4: the terminal has no box; its microphone floats at the end of the terminal's room, on a hidden box of
+// its own, and what it writes down goes into Claude Code's input line as one bracketed paste with no Enter.
+test('the terminal\'s microphone sits at the end of its dock, and what it writes down goes into the terminal as one paste with no Enter', async t => {
+  const w = fakeWindow();
+  w.doc.head = w.doc.createElement('head');
+  w.win.EventSource = class { constructor(url) { this.url = url; } addEventListener() {} close() {} };
+  w.win.getComputedStyle = () => ({});
+  w.win.removeEventListener = () => {};
+  const view = term.createTermView({ win: w.win, doc: w.doc, orb: 'pc1_estimates' });
+  t.after(() => view.stop());
+  w.doc.body.append(view.el);
   voiceOn(t, w);
-  await dictate(w, box.closest('form'), HEARD);
-  assert.equal(box.value, HEARD);
-  assert.equal(box.style.height, heightOf(HEARD));
+  const dock = view.el.querySelector('.term-dock'), wrap = dock.querySelector('.term-voice'), box = wrap.querySelector('textarea[data-voice]');
+  assert.deepEqual(placeOf(box), { form: false, send: false, mic: true, same: false, before: false, afterBox: true }, 'no send of its own: the mic just after its box');
+  const laidOut = dock.children.filter(c => !c.classList.contains('voice-note'));   // the note floats above the mic when it says something
+  assert.deepEqual(laidOut.map(c => c.className), ['term-pick', 'term-voice'], 'the picker keys at the dock\'s left, the microphone at its right end');
+  assert.equal(dock.querySelectorAll('.voice-mic').length, 1);
+  await dictate(w, wrap, HEARD);
+  const typed = w.fetches.filter(f => /\/keys$/.test(f.url)).map(f => JSON.parse(f.init.body).d);
+  assert.deepEqual(typed, [`${keys.PASTE_START}${HEARD}${keys.PASTE_END}`], 'one paste, no Enter: put right, then sent with Return');
+  assert.equal(box.value, '', 'the hidden box is empty again');
 });
 
 // ---------- a recording holds a new shell back ----------
