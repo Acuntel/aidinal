@@ -459,6 +459,66 @@ test('the terminal\'s +: one file goes with into=term, the + shows its ring and 
   assert.equal(p.lines.at(-1), 'Sending the document.');
 });
 
+test('the main orb\'s own sheet takes files too: its + opens the picker, the file goes to the main orb, and ready gives its id', async t => {
+  const p = page(t);
+  const sheet = boxForm(p, 'tell', 'main');
+  p.doc.body.append(sheet);
+  p.a.scan();
+  const plus = sheet.querySelector('.attach');
+  assert.equal(attach.keyOf(plus), 'tell:main');
+  assert.equal(attach.keyOf(sheet.querySelector('textarea')), 'tell:main');
+  const input = p.doc.body.querySelector('input');
+  let opened = 0;
+  input.addEventListener('click', () => { opened += 1; });
+  plus.click();
+  assert.equal(opened, 1, 'a tap opens the picker');
+  input.files = [pdf('Scope.pdf')];
+  input.dispatchEvent(new FakeEvent('change'));
+  await settleAll();
+  assert.equal(p.a.count('tell:main'), 1);
+  assert.equal(p.a.count('say'), 0, 'not the home box');
+  assert.equal(sheet.children[0], p.chips(sheet), 'its chips are the sheet form\'s first child');
+  assert.equal(p.x.all[0].url, '/api/phone/orb/main/files');
+  assert.equal(plus.getAttribute('data-attach-state'), 'sending');
+  const waited = p.a.settle('tell:main', 120000);
+  p.x.all[0].respond(200, { id: 'MMMMMMMMMMMMMMMMMMMMMM', kind: 'pdf', name: 'Scope', size: 3000 });
+  await waited;
+  assert.deepEqual(p.a.ready('tell:main'), ['MMMMMMMMMMMMMMMMMMMMMM']);
+  assert.deepEqual(p.a.ready('say'), []);
+});
+
+test('a refusal in the terminal stays while the rest of its files go, and clears only when new files are picked', async t => {
+  const p = page(t);
+  const mismatch = 'This file is not the kind it says it is, so it was not sent.';
+  p.a.pick('term:main', [pdf('Scope.pdf'), fakeFile('notes.txt', '', 10)]);
+  await settleAll();
+  assert.equal(p.lines.at(-1), 'Sending 2 files.');
+  p.x.all[0].respond(415, { error: mismatch });
+  await settleAll();
+  assert.equal(p.x.all.length, 2, 'the next file went');
+  assert.equal(p.lines.at(-1), mismatch, 'not written over by the file still going');
+  assert.equal(p.termPlus().getAttribute('data-attach-state'), 'sending', 'the ring still shows what goes');
+  p.x.all[1].respond(200, { id: 'AAAAAAAAAAAAAAAAAAAAAA', kind: 'text', name: 'notes', size: 10 });
+  await settleAll();
+  assert.equal(p.lines.at(-1), mismatch, 'not cleared when the rest went');
+  p.a.pick('term:main', []);
+  assert.equal(p.lines.at(-1), mismatch, 'a pick with no file leaves it');
+  p.a.pick('term:main', [pdf('Again.pdf')]);
+  await settleAll();
+  assert.equal(p.lines.at(-1), 'Sending the PDF.', 'new files clear it');
+  p.x.all[2].respond(200, { id: 'BBBBBBBBBBBBBBBBBBBBBB', kind: 'pdf', name: 'Again', size: 3000 });
+  await settleAll();
+  assert.equal(p.lines.at(-1), '');
+  p.a.pick('term:main', [fakeFile('virus.exe', 'application/octet-stream', 10), pdf('Good.pdf')]);
+  await settleAll();
+  assert.equal(p.x.all.length, 4, 'the good one went');
+  assert.equal(p.lines.at(-1), WORDS.kind, 'the refusal of the mixed pick shows while the good one goes');
+  p.x.all[3].respond(200, { id: 'CCCCCCCCCCCCCCCCCCCCCC', kind: 'pdf', name: 'Good', size: 3000 });
+  await settleAll();
+  assert.equal(p.lines.at(-1), WORDS.kind, 'and stays after it went');
+  assert.ok(!p.lines.includes('Sending the PDF.', p.lines.lastIndexOf(WORDS.kind)), 'never written over');
+});
+
 test('the page API without a page answers as if nothing is attached; style puts the look in the page once', async () => {
   assert.deepEqual([attach.count('say'), attach.sending('say'), attach.failed('say'), attach.ready('say'), attach.busy()], [0, 0, 0, [], false]);
   await attach.settle('say', 10);

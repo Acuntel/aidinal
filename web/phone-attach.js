@@ -368,6 +368,7 @@ form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column 
     if (!/^(?:say|tell:[A-Za-z0-9_-]{1,80}|term:[A-Za-z0-9_-]{1,80})$/.test(str(key))) return;
     const room = isTerm(key) ? MOST : MOST - listOf(st, key).length;
     const given = [...(files || [])];
+    if (given.length) unkeep(st, key);
     if (given.length > room) note(st, key, WORDS.most);
     const fresh = given.slice(0, Math.max(0, room)).flatMap(file => {
       const info = file ? typeOf(file.name, file.type) : null;
@@ -558,14 +559,22 @@ form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column 
     });
   }
 
-  // The terminal's line: what is going, or '' once it went. Said from its + so the view hears it.
+  // The terminal's line: what is going, or '' once it went. A refusal is kept until new files are picked. Said from its +
+  // so the view hears it.
   function lines(st) {
     [...st.doc.querySelectorAll('[data-attach-into="term"]')].forEach(btn => {
-      const key = keyOf(btn), left = listOf(st, key).filter(going);
-      if (!left.length) { if (st.lines.get(key) && !st.lines.get(key).kept) line(st, key, ''); return; }
+      const key = keyOf(btn), had = st.lines.get(key), left = listOf(st, key).filter(going);
+      if (had && had.kept) return;
+      if (!left.length) { if (had) line(st, key, ''); return; }
       const active = left.find(p => p.lid === st.active) || left[0];
       line(st, key, left.length > 1 ? say.many(left.length) : WORDS.sending[active.kind]);
     });
+  }
+
+  // New files picked: the terminal's kept refusal may give way to what goes now (its words stay until then).
+  function unkeep(st, key) {
+    const had = st.lines.get(key);
+    if (had && had.kept) st.lines = new Map([...st.lines, [key, { ...had, kept: false }]]);
   }
 
   function line(st, key, text) {
@@ -583,8 +592,8 @@ form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column 
   // ---------- the page ----------
 
   /**
-   * The box a + or a field belongs to: 'say' (the home's box), 'tell:<orbId>' (an orb's sheet) or 'term:<orbId|main>'
-   * (a terminal's +); '' for anything else.
+   * The box a + or a field belongs to: 'say' (the home's box), 'tell:<orbId|main>' (an orb's sheet, the main orb's
+   * included) or 'term:<orbId|main>' (a terminal's +); '' for anything else.
    * @param {Element|null} el
    * @returns {string}
    */
@@ -596,7 +605,7 @@ form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column 
     if (!form) return '';
     const act = form.getAttribute('data-act'), orb = str(form.getAttribute('data-orb'));
     if (act === 'say') return 'say';
-    return act === 'tell' && ORB.test(orb) && orb !== 'main' ? `tell:${orb}` : '';
+    return act === 'tell' && ORB.test(orb) ? `tell:${orb}` : '';
   }
 
   function hiddenInput(st) {
