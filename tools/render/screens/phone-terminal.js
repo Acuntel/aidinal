@@ -133,6 +133,12 @@ function standIns(computer, draw) {
   };
 }
 
+// A model chip's menu (the remote's model route), so the main orb's chip on the home names its model as PXA draws it.
+function modelMenu(current) {
+  const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models.filter(m => m.kind === 'claude');
+  return { current, items: models.map(m => ({ id: m.id, name: m.name, short: m.name, full: m.full, kind: m.kind, color: m.color.toLowerCase(), on: true, say: '' })) };
+}
+
 // Sam's two orbs and one of Brady's, the main orb mid-turn.
 function state(now) {
   const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
@@ -157,7 +163,7 @@ function routes(kit) {
     kit.route(`GET /api/phone/orb/${orb}/feed`, () => ({ v: 1, orb, items: [], earlier: [] }));
     kit.route(`POST /api/phone/orb/${orb}/size`, () => ({ ok: true }));
     kit.route(`POST /api/phone/orb/${orb}/keys`, () => ({ ok: true }));
-    kit.route(`GET /api/phone/orb/${orb}/model`, () => ({ current: 'fable', items: [] }));
+    kit.route(`GET /api/phone/orb/${orb}/model`, () => modelMenu(orb === 'main' ? 'opus' : 'fable'));
   }
   kit.route('GET /api/phone/orb/o1/account', () => ({ current: '', items: [], usage: {} }));
   // A message from Plain: taken, as the computer takes a slash command it types into the orb with Enter.
