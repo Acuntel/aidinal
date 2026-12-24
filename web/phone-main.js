@@ -2,7 +2,7 @@
 // same tabs there), then its two tabs right there, Plain and Terminal, as the computer's main orb has them. Plain is its
 // feed inline: what you said, its steps folded as on the computer, its answers whole with their links, Earlier above,
 // from the feed route (the state's chat until it answers), with the small jiggling drop at its foot while it works and
-// never a word that says so. Terminal is a slot the page puts its live, read-only terminal in (web/phone-term.js). The
+// never a word that says so. Terminal is a slot the page puts its live terminal in, typed straight into (web/phone-term.js). The
 // box at the foot of the page texts it, as before. mainHtml is pure. createDrop runs in a page: the one drop of water
 // (web/plain-feed.js createLoader, Jiggle 0.4, still under reduced motion), kept across repaints and put in the slot
 // of the Plain that shows, in its orb's colour. While memory is low on the computer the card opens with that line and how

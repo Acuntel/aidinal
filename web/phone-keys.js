@@ -4,7 +4,9 @@
 // sent as the keys that make the same change in Claude Code's input line, exactly once: xterm is never let send a
 // letter, an input or a composition itself. A Backspace in an empty box still deletes; Return, the arrows, Tab, Esc and
 // Control keys stay xterm's. createPicker is the small row of exactly the keys a picker needs (up, down, Enter, Esc),
-// shown only while the orb waits for one. pasteOf is how the microphone's words go: one bracketed paste with no Enter,
+// kept only for a key wait whose picker cannot be read from the screen (PY decision 3: a picker that can be read is
+// answered by a tap in the terminal itself, web/phone-term-pick.js); seqOf gives the bytes of each, the arrows as the
+// terminal asks for them. pasteOf is how the microphone's words go: one bracketed paste with no Enter,
 // so they can be put right and sent with Return. The sender posts keys to the orb's keys route in the order they were
 // typed, one post at a time, what was typed meanwhile merged into the next, each post at most 8 KB, with the grid this
 // phone holds, so typing takes the terminal's size for this phone. A busy route (429) is tried again a moment later; any
@@ -237,8 +239,9 @@
   }
 
   /**
-   * The keys a picker needs, up, down, Enter and Esc, in a row that shows only while the orb waits for one. A press
-   * never takes the focus, so the phone's keyboard stays where it is.
+   * The keys a picker needs, up, down, Enter and Esc, in a row that shows only while the orb waits for one whose picker
+   * cannot be read from the screen (the safety net of PY decision 3). A press never takes the focus, so the phone's
+   * keyboard stays where it is.
    * @param {{doc: Document, onKey: (id: string) => void}} o
    * @returns {{el: HTMLElement, show: (on: boolean) => void, shown: () => boolean}}
    */

@@ -1,5 +1,6 @@
 'use strict';
-// The phone terminal's picker keys (PX decision 4): an orb's terminal stream (lib/phone-orbs.js) says what that orb waits
+// What the phone terminal waits for (PX decision 4; PY decision 3 answers it in the terminal itself, with a tap or a swipe,
+// and shows the picker keys only when its picker cannot be read): an orb's terminal stream (lib/phone-orbs.js) says what that orb waits
 // for that only a key answers, as a wait event: 'keys' (a menu or a permission), 'picker' (a picker, such as the one
 // /model opens) or 'auth' (the main orb's sign-in), and '' once that wait ends. Nothing is said while nothing waits, so
 // a stream starts with its replay as before; a fresh replay (a slow phone caught up) is followed by the wait again. The
