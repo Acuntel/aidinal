@@ -40,11 +40,11 @@ function needsWithModelsWrap(dir, heard) {
   return api;
 }
 
-function setup({ admit = () => ({ ok: true }), restartOk = () => true, mainFacts = {}, modelsFile = null, peers = [] } = {}) {
+function setup({ admit = () => ({ ok: true }), restartOk = () => true, mainFacts = {}, modelsFile = null, peers = [], chats = null } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-pxr-part-'));
   temps.push(dataDir);
-  const calls = { restart: [], typed: [], admit: [], mainRestart: 0, modelsHeard: [], settingsSet: [] };
-  const main = { running: true, ready: true, startedAt: 1, busy: false, turn: false, taps: {} };
+  const calls = { restart: [], typed: [], admit: [], mainRestart: 0, mainHow: [], modelsHeard: [], settingsSet: [], chats: [] };
+  const main = { running: true, ready: true, startedAt: 1, busy: false, turn: false, taps: {}, chat: '' };
   const ctx = fakeCtx({
     dataDir, ROOT: dataDir, SMOKE: false, cfg: JSON.parse(JSON.stringify(MODELS)), notices: [],
     memory: { admitOrb: rec => { calls.admit.push(rec.key || rec.orbId); calls.asked = [...(calls.asked || []), rec]; return admit(rec); } },
@@ -55,11 +55,12 @@ function setup({ admit = () => ({ ok: true }), restartOk = () => true, mainFacts
     mail: { peers: () => peers },
     orbModels: { menu: rec => ({ current: rec.id, pending: '', items: MODELS.models.map(m => ({ id: m.id, short: m.name })) }) },
     hub: {
-      restartTerm: () => { calls.mainRestart += 1; main.startedAt = clock.now; main.ready = false; return { ok: true, started: true }; },
-      termState: () => ({ running: main.running, ready: main.ready, startedAt: main.startedAt }),
+      restartTerm: how => { calls.mainRestart += 1; calls.mainHow.push(how); main.startedAt = clock.now; main.ready = false; return { ok: true, started: true }; },
+      termState: () => ({ running: main.running, ready: main.ready, startedAt: main.startedAt }), chatId: () => main.chat,
       facts: () => ({ busy: main.busy, running: main.turn, waiting: null, exited: false, ...mainFacts }),
       termTap: () => ({ on: (name, fn) => { main.taps[name] = fn; return () => {}; } }),
     },
+    ...(chats ? { accounts: { hasChat: (rec, id) => { calls.chats.push([rec ? rec.key : null, id]); return chats(rec, id); } } } : {}),
     settingsApi: {
       sections: () => [{ id: 'look', title: 'Look', group: 'preferences', rows: [{ key: 'look.jiggle', label: 'Jiggle', kind: 'slider', value: 0.4, min: 0, max: 1.2, step: 0.05 }] }],
       set: async (key, value) => { calls.settingsSet.push([key, value]); return {}; },
@@ -154,6 +155,55 @@ test('an orb whose resume fails is named in Needs you, and Start again begins a 
   assert.equal(t.calls.restart.at(-1).session, '', 'a new chat, as the old one was not found');
   assert.equal(t.calls.typed.length, 0, 'no work in its status, so nothing is typed for the person');
   assert.equal(myLines(t).length, 0, 'the line leaves');
+});
+
+test('an orb whose chat was never saved starts fresh and is counted as restarted, never named as one that could not resume', () => {
+  const saved = new Set(['00000000-0000-4000-8000-0000000000a9']);
+  const t = setup({ chats: (rec, id) => saved.has(id) });
+  t.main.running = false;
+  const opened = openOrb(t), kept = openOrb(t, { id: 'opus' });
+  kept.session = '00000000-0000-4000-8000-0000000000a9';
+  writeJson(path.join(opened.dir, 'status.json'), { v: 2, state: 'idle', waiting: null, options: [], name: 'Estimates', doing: '', done: [], local: { turn: 'none', turnAt: 1, exited: false } });
+  t.api.run();
+  assert.deepEqual(t.calls.chats[0], [opened.key, SESSION], 'its account\'s Claude Code folder is asked for the chat');
+  assert.deepEqual(t.calls.restart[0], { key: opened.key, session: '', id: 'fable' }, 'opened but never prompted: a fresh start, as --resume would find nothing');
+  assert.equal(opened.session, '');
+  assert.deepEqual(t.calls.typed, [], 'nothing in its status to carry, so nothing is typed');
+  t.ctx.bus.emit('orb-ready', opened);
+  assert.deepEqual(t.calls.restart[1], { key: kept.key, session: kept.session, id: 'opus' }, 'a saved chat is resumed');
+  t.ctx.bus.emit('orb-ready', kept);
+  assert.equal(t.api.view().say, 'Restarted 2 of 2.');
+  assert.deepEqual(myLines(t), [], 'no line in Needs you for an orb that had nothing to lose');
+
+  const busy = setup({ chats: () => false });
+  busy.main.running = false;
+  const worked = openOrb(busy);
+  writeJson(path.join(worked.dir, 'status.json'), { v: 2, state: 'done', waiting: null, options: [], name: 'Price book import', doing: 'Reading the price list', done: ['Read the file'],
+    local: { turn: 'none', turnAt: 1, exited: false } });
+  busy.api.run();
+  assert.equal(busy.calls.restart[0].session, '');
+  assert.equal(busy.calls.typed.length, 1, 'work its status shows is carried into the new chat in plain words');
+  assert.equal(busy.calls.typed[0].enter, true);
+});
+
+test('the main orb with no saved chat restarts fresh, and is told nothing about a lost chat', () => {
+  const t = setup({ chats: () => false });
+  t.main.chat = SESSION;
+  t.api.run();
+  assert.deepEqual(t.calls.chats, [[null, SESSION]], 'the main orb\'s account is asked');
+  assert.deepEqual(t.calls.mainHow, [{ fresh: true }], 'a fresh start, as its resume would fail');
+  t.main.ready = true;
+  t.api.tick();
+  assert.equal(t.api.view().say, 'Restarted 1 of 1.');
+  assert.deepEqual(myLines(t), []);
+  assert.deepEqual(t.ctx.notices.filter(n => /resume|chat/.test(n)), [], 'and no notice of a lost chat');
+  const kept = setup({ chats: () => true });
+  kept.main.chat = SESSION;
+  kept.api.run();
+  assert.deepEqual(kept.calls.mainHow, [{ fresh: false }], 'a saved chat is resumed');
+  const none = setup({ chats: () => false });
+  none.api.run();
+  assert.deepEqual([none.calls.chats, none.calls.mainHow], [[], [{ fresh: false }]], 'no chat id at all: nothing to ask, and its restart resumes nothing');
 });
 
 test('a refused restart is named with why, and Start again resumes it; No only puts the line away', () => {

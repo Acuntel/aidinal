@@ -11,7 +11,8 @@
 // opens it in Terminal with the person. An orb keeps the space it opened in, and with it that space's pooled accounts.
 // This part starts no program of its own.
 //
-// It gives ctx.accounts, ctx.usage (which /api/usage answers from), the doors orb.accounts, orb.usage,
+// It gives ctx.accounts (hasChat among them: whether a chat is saved for --resume), ctx.usage (which /api/usage answers
+// from), the doors orb.accounts, orb.usage,
 // orb.switchAccount and hub.accounts, the 'account' event to an orb's page, and the Accounts settings section.
 const os = require('os');
 const path = require('path');
@@ -181,6 +182,13 @@ function mainAccountFor(state) {
   try { id = state.ctx.hub && typeof state.ctx.hub.account === 'function' ? state.ctx.hub.account() : ''; } catch { id = ''; }
   const named = typeof id === 'string' ? accountsLib.byId(state.doc, id) : null;
   return named && usable(state, named, currentSpace(state)) ? named : mainAccount(state);
+}
+
+// The Claude Code folder an orb's chats are saved in (the main orb's with no record): its account's, or ~/.claude when
+// that account has no slot folder here, as such a start runs on Main. Restart all asks it before a --resume (PXX).
+function chatDirOf(state, rec) {
+  const acc = isObj(rec) ? accountOf(state, rec) : mainAccountFor(state);
+  return (acc ? configDirOf(state, acc) : '') || state.places.homeClaude;
 }
 
 // How an account is tagged where it is shown: as in the menu; outside it, by whose it is, so a teammate's account is
@@ -638,6 +646,7 @@ function ctxApi(state) {
     accountOf: rec => accountOf(state, rec),
     setAccount: (rec, id) => setAccount(state, rec, id),
     switchOrb: (rec, id) => switchOrb(state, rec, id),
+    hasChat: (rec, session) => slots.hasSession(chatDirOf(state, rec), str(session)),
     envFor: id => mainEnvFor(state, accountsLib.byId(state.doc, id)),
     next: ({ model, current }) => switcher.next({ model, current, menu: menuItems(state), usage: state.usage, ready: id => Boolean(state.facts[id] && state.facts[id].ready),
       auto: isObj(state.ctx.config.accounts) && state.ctx.config.accounts.switchAutomatically === true, models: models(state) }),

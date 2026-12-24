@@ -7,7 +7,8 @@
 // name, colour, model, account, folder and tabs: only its Claude Code starts again. The steps are lib/restart-all.js's:
 // idle and waiting terminals one after another through the memory gate (ctx.memory.admitOrb), a working one when its
 // turn ends (its chip's line says so), and one that could not resume named in Needs you, where Start again starts it.
-// A teammate's orb is never one of them: only ctx.orbs (this computer's) and the main orb are.
+// One whose chat was never saved (opened but never prompted, or just /clear'ed: ctx.accounts.hasChat) starts fresh
+// instead of failing its resume, and counts as restarted. A teammate's orb is never one of them: only ctx.orbs (this computer's) and the main orb are.
 //
 // It gives the main orb's window the doors restart.plan, restart.run and restart.state and the event restart (the view),
 // ctx.restartAll {plan, run, view, again, tick}, and a paired device its row terminals.restartAll in Settings >
@@ -68,8 +69,18 @@ const MAIN_COLOR = '#ff8a1f';                                        // the main
 const colorOf = (state, rec) => identity.cleanColor(rec.color) || str(((isObj(state.ctx.cfg) && Array.isArray(state.ctx.cfg.models) ? state.ctx.cfg.models : []).find(m => isObj(m) && m.id === rec.id) || {}).color);
 const nameOf = (rec, st) => upperFirst(mailbox.plainText(str(isObj(st) ? st.name : ''), NAME_MAX) || mailbox.plainText(str(rec.boardName), NAME_MAX) || 'An orb');
 
-// Words this app put in its prompt with no Enter yet (the viewer part's count, as the model switch reads it).
+// Words waiting unsent in its prompt: typed on the computer's orb page or on a phone, or put there by this app with no
+// Enter yet (the viewer part's count, as the model switch reads it).
 const unsentIn = (ctx, rec) => typeof ctx.unsentIn === 'function' && safe(() => ctx.unsentIn(rec), false) === true;
+
+// Whether a chat is saved for --resume to find (lib/slots.js hasSession, in the Claude Code folder of the account it
+// runs on: ctx.accounts.hasChat, rec null for the main orb). An orb opened but never prompted, or just /clear'ed, has a
+// session id from its SessionStart and no saved chat, so its resume would end Claude Code with "No conversation found".
+// With no session id, or no accounts part to ask, there is nothing to check.
+function chatSaved(ctx, rec, session) {
+  if (!str(session) || !can(ctx.accounts, 'hasChat')) return true;
+  return safe(() => ctx.accounts.hasChat(rec, session), true) === true;
+}
 
 function orbTarget(state, rec) {
   const st = statusOf(rec);
@@ -78,8 +89,9 @@ function orbTarget(state, rec) {
 }
 
 // The main orb as a terminal: its turn open, or a message of its own going in (its terminal's pending keys while it is
-// ready; one queued before it is ready waits through a restart, which keeps it), holds it as a turn; words the person typed in its Terminal, on the computer or a phone, that wait unsent in its prompt hold it as
-// an orb's do (lib/main-model.js unsent). Its Plain box keeps its own draft in the page, which a restart never touches.
+// ready; one queued before it is ready waits through a restart, which keeps it), holds it as a turn; words the person
+// typed in its Terminal, on the computer or a phone, that wait unsent in its prompt hold it as an orb's do
+// (lib/main-model.js unsent). Its Plain box keeps its own draft in the page, which a restart never touches.
 function mainTarget(ctx) {
   const hub = ctx.hub;
   if (!can(hub, 'restartTerm') || !can(hub, 'termState')) return null;
@@ -119,10 +131,11 @@ function hearMain(state) {
 
 const refusal = ctx => plainLine(can(ctx.gate, 'refusal') ? safe(() => ctx.gate.refusal(), '') : '');
 
-// An orb starts again on its own chat (restartTerm keeps its session, so launch adds --resume once), or, for a Start
-// again after a lost chat, in a new chat with its plain-words summary (the model switch's own fresh start).
+// An orb starts again on its own chat (restartTerm keeps its session, so launch adds --resume once), or in a new chat
+// with its plain-words summary (the model switch's own fresh start) for a Start again after a lost chat, and for one
+// whose chat was never saved, which then counts as restarted like any other.
 function restartOrb(state, rec, item) {
-  const fresh = item.how === 'fresh';
+  const fresh = item.how === 'fresh' || !chatSaved(state.ctx, rec, rec.session);
   if (fresh) rec.session = '';                                        // the shell's own record, as the model part clears it
   const ran = safe(() => state.ctx.restartTerm(rec), false) === true && Boolean(rec.term);
   if (!ran) return { ok: false, error: refusal(state.ctx) };
@@ -131,10 +144,12 @@ function restartOrb(state, rec, item) {
   return { ok: true };
 }
 
+// The main orb resumes its own chat, or starts a new one when that chat was never saved, so it is told of no lost chat.
 function restart(state, t, item) {
   if (!t.main) return restartOrb(state, t.rec, item);
   hearMain(state);
-  const r = safe(() => state.ctx.hub.restartTerm(), null);
+  const hub = state.ctx.hub, chat = can(hub, 'chatId') ? str(safe(() => hub.chatId(), '')) : '';
+  const r = safe(() => hub.restartTerm({ fresh: !chatSaved(state.ctx, null, chat) }), null);
   return isObj(r) && r.ok === true ? { ok: true } : { ok: false, error: plainLine(isObj(r) ? r.error : '') };
 }
 

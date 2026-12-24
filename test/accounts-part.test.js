@@ -733,6 +733,20 @@ test('ctx.accounts.menuFor gives an orb\'s menu in the space it opened in, and r
 });
 
 // Review fix (2026-12-16): New orb on the remote checks the account in the space it joins before the main orb moves.
+test('ctx.accounts.hasChat says whether a chat is saved for --resume in the Claude Code folder an orb or the main orb runs on', async () => {
+  const t = setup();
+  const rec = openOrb(t);
+  const never = '00000000-0000-4000-8000-0000000000f1';
+  assert.equal(t.ctx.accounts.hasChat(rec, SESSION), true, 'its chat is in ~/.claude, where Main runs');
+  assert.equal(t.ctx.accounts.hasChat(rec, never), false, 'opened but never prompted: a session id and no saved chat');
+  assert.equal(t.ctx.accounts.hasChat(null, SESSION), true, 'the main orb asks for its own account');
+  assert.equal(t.ctx.accounts.hasChat(null, never), false);
+  for (const bad of ['', '../x', 7, null]) assert.equal(t.ctx.accounts.hasChat(rec, bad), false, JSON.stringify(bad));
+  assert.deepEqual(await t.ctx.doors.run('orb.switchAccount', { account: 'pat-1' }, { kind: 'orb', rec }), { ok: true, did: 'resumed', account: 'pat-1' });
+  assert.equal(t.ctx.accounts.hasChat(rec, SESSION), true, 'on a slot account its own Claude Code folder is looked in, which reaches the shared chats');
+  assert.equal(t.ctx.accounts.hasChat(rec, never), false);
+});
+
 test('ctx.accounts.menuIn gives the menu a new orb would have in a named space, and the space in use without one', () => {
   const t = setup();
   leeLinked(t);

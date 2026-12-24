@@ -44,3 +44,38 @@ test('Restart all over the real main orb: its restart through the part, counted 
   api.tick();
   assert.equal(api.view().say, 'Restarted 1 of 1.');
 });
+
+test('ctx.hub names the chat its restart would resume, and restarts fresh when asked', t => {
+  const dir = tempDir(t);
+  fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ v: 2, session: SESSION, term: true, chat: [], queue: [] }));
+  const m = startMain(t, { dir });
+  m.cc.ready();
+  assert.equal(m.hub.chatId(), F.SESSION, 'the chat its Claude Code is in now');
+  assert.equal(m.hub.restartTerm({ fresh: true }).ok, true);
+  assert.equal(m.pty.spawned.length, 2);
+  assert.equal(m.cc.term().args.includes('--resume'), false, 'a new chat');
+  m.cc.ready();
+  assert.equal(m.hub.restartTerm({ fresh: false }).ok, true);
+  assert.deepEqual(m.cc.term().args.slice(-2), ['--resume', F.SESSION], 'not fresh: its chat goes on');
+});
+
+test('Restart all over the real main orb whose chat was never saved: a fresh start, counted, with no line that its chat was lost', t => {
+  const dir = tempDir(t);
+  fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ v: 2, session: SESSION, term: true, chat: [], queue: [] }));
+  const asked = [];
+  const m = startMain(t, { dir, ctx: { accounts: { hasChat: (rec, id) => { asked.push([rec, id]); return false; }, list: () => [], menu: () => [], next: () => ({ action: 'wait', account: null }) } } });
+  m.cc.ready();
+  m.S.cfg = JSON.parse(JSON.stringify(m.S.cfg));
+  m.S.hub = m.hub;
+  const api = part.start(m.S, { tickMs: 0, modelsFile: path.join(dir, 'no-models.json') });
+  assert.equal(api.run().ok, true);
+  assert.deepEqual(asked, [[null, F.SESSION]], 'its account is asked whether the chat is saved');
+  assert.equal(m.pty.spawned.length, 2, 'one start, never a failed resume and a second one');
+  assert.equal(m.cc.term().args.includes('--resume'), false);
+  t.mock.timers.tick(1);
+  m.cc.ready();
+  api.tick();
+  assert.equal(api.view().say, 'Restarted 1 of 1.');
+  assert.deepEqual(m.S.needs.list().filter(l => l.data && l.data.restartAll === true), [], 'no line in Needs you');
+  assert.equal(m.rec.notices.some(n => /could not resume/.test(n)), false);
+});
