@@ -68,6 +68,15 @@ test('editKeys turns a change in the mirrored line into the keys that make it in
   assert.equal(keys.editKeys(null, undefined), '');
 });
 
+test('editKeys counts what a person sees as one character: an emoji made of several parts is one Backspace', () => {
+  const thumb = '\u{1F44D}\u{1F3FD}', flag = '\u{1F1FA}\u{1F1F8}', family = '\u{1F469}\u200D\u{1F469}\u200D\u{1F467}';
+  assert.equal(keys.editKeys(`a${thumb}`, 'a'), DEL, 'a thumb with its skin tone');
+  assert.equal(keys.editKeys(flag, ''), DEL, 'a flag');
+  assert.equal(keys.editKeys(`ok ${family}`, 'ok '), DEL, 'a family joined into one');
+  assert.equal(keys.editKeys(`${thumb}`, `${thumb}x`), 'x');
+  assert.equal(keys.editKeys('e\u0301', 'e'), `${DEL}e`, 'an accent typed on its own changes the letter it sits on');
+});
+
 test('chunksOf splits keys into posts that fit the route, never inside a character', () => {
   assert.deepEqual(keys.chunksOf('abc', 100), ['abc']);
   const esc = '\x1b'.repeat(40);
@@ -248,7 +257,7 @@ function typingKit() {
 
 test('every listener hears in the capture phase, on the terminal\'s element, before xterm\'s own', () => {
   const k = typingKit();
-  ['keydown', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend'].forEach(type => {
+  ['keydown', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend', 'blur'].forEach(type => {
     assert.equal((k.heard[type] || []).length, 1, type);
     assert.equal(k.heard[type][0].capture, true, `${type} in the capture phase`);
   });
@@ -395,4 +404,16 @@ test('events for anything but xterm\'s text box are left alone, and reset emptie
   k.set('a'.repeat(keys.MIRROR_MAX + 1));
   k.fire('input', { inputType: 'insertText', data: 'a' });
   assert.equal(k.area.value, '', 'a very long line starts the box afresh');
+});
+
+test('the keyboard closing (xterm empties its box on blur) starts the mirror afresh, so the next key never takes out Claude Code\'s line', () => {
+  const k = typingKit();
+  'fix the bug'.split('').forEach(ch => k.key(ch));
+  k.fire('compositionstart', { data: '' });
+  k.fire('blur', {});
+  k.area.value = '';
+  k.caret(0);
+  k.key('s');
+  assert.deepEqual(k.sent.slice(-1), ['s'], 'only the new letter, never eleven Backspaces');
+  assert.deepEqual(k.composed.slice(-1), [''], 'and an unfinished composition is no longer shown');
 });

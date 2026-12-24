@@ -398,6 +398,24 @@ test('an IME\'s words show at the cursor while they are being made, in xterm\'s 
   assert.deepEqual(posts.filter(p => p.url.endsWith('/keys')).map(p => p.body.d), ['\u65e5\u672c']);
 });
 
+test('keys that did not go, or a Claude Code that started, ended or was replayed afresh, start the typing mirror afresh', async () => {
+  const { b, t, posts } = await running();
+  const area = t.el.textarea, screen = t.el;
+  const fire = (type, init) => (screen.listeners[type] || []).forEach(fn => fn({ type, target: area, preventDefault() {}, stopPropagation() {}, ...init }));
+  const typeLine = text => { area.value = text; area.selectionStart = area.selectionEnd = text.length; fire('input', { inputType: 'insertText', data: text.slice(-1) }); };
+  const keyPosts = () => posts.filter(p => p.url.endsWith('/keys'));
+  typeLine('ab');
+  await settle();
+  keyPosts()[0].answer(409, { error: 'Claude Code is not running in this orb, so nothing was typed.' });
+  await settle();
+  assert.equal(area.value, '', 'the keys did not go: the box starts afresh');
+  for (const [event, data] of [['started', { startedAt: 9 }], ['exit', { code: 0 }], ['replay', { data: '> ', running: true, cols: 120, rows: 40 }]]) {
+    typeLine('xy');
+    b.sources[0].fire(event, data);
+    assert.equal(area.value, '', `after ${event} the box starts afresh`);
+  }
+});
+
 test('a tap on the terminal opens the keyboard on it, unless it ended a selection', async () => {
   const { t, box } = await running();
   box.fire('click');

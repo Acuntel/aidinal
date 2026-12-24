@@ -151,3 +151,38 @@ test('the bus is heard only while a terminal stream is open', async t => {
   await new Promise(r => setTimeout(r, 60));
   assert.equal(live.size, before, 'let go once the last stream closed');
 });
+
+test('a Claude Code that ended waits for nothing; started again, the stream says its wait afresh, as the phone forgot it', async t => {
+  const { ctx, rec, taps } = withOrb(t, { state: 'keys', waiting: 'keys' });
+  const { port } = await startServer(t, ctx, { taps, watchMs: 40 });
+  const { cookie } = await pairPhone(ctx, port);
+  const s = await openTerm(port, { orb: ORB, cookie });
+  await s.waitFor(e => e.some(x => x.event === 'wait'), 'the wait');
+  const ended = { ...rec, term: null };
+  ctx.orbs.set(rec.key, ended);
+  ctx.bus.emit('term-exit', ended, 0);
+  await s.waitFor(e => e.some(x => x.event === 'exit'), 'the exit');
+  await new Promise(r => setTimeout(r, 150));
+  assert.deepEqual(waits(s), ['keys'], 'its status still says keys, but an orb with no terminal waits for nothing, and the phone cleared the keys itself');
+  const again = { ...rec, startedAt: T0 + 5000 };
+  ctx.orbs.set(rec.key, again);
+  ctx.bus.emit('term-data', again, 'again\r\n');
+  await s.waitFor(e => e.filter(x => x.event === 'wait').length === 2, 'the wait said afresh after the start');
+  assert.deepEqual(s.events.filter(x => ['started', 'wait', 'exit'].includes(x.event)).map(x => x.event), ['wait', 'exit', 'started', 'wait']);
+  s.close();
+  await s.ended;
+});
+
+test('the main orb not running waits for nothing', async t => {
+  const tap = fakeTap({ data: '> ', startedAt: T0 });
+  const { ctx } = withOrb(t);
+  ctx.hub = { ...mainHub({ tap }), state: () => ({ busy: false, waiting: 'picker', running: false }) };
+  const { port } = await startServer(t, ctx);
+  const { cookie } = await pairPhone(ctx, port);
+  const s = await openTerm(port, { orb: 'main', cookie });
+  await s.waitFor(e => e.some(x => x.event === 'replay'), 'the replay');
+  await new Promise(r => setTimeout(r, 60));
+  assert.deepEqual(waits(s), []);
+  s.close();
+  await s.ended;
+});

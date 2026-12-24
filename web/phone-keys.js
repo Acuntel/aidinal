@@ -55,7 +55,11 @@
   const COMPOSING = new Set(['Process', 'Unidentified', 'Dead']);
   const KEYCODE_COMPOSING = 229;
   const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph', 'Fn', 'OS']);
-  const HEARS = Object.freeze(['keydown', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend']);
+  const HEARS = Object.freeze(['keydown', 'keypress', 'beforeinput', 'input', 'compositionstart', 'compositionupdate', 'compositionend', 'blur']);
+  // What a person sees as one character (a letter with its accent, an emoji of several parts), as Claude Code's own input
+  // deletes it with one Backspace; code points where the browser cannot tell.
+  const GRAPHEMES = typeof Intl === 'object' && Intl !== null && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const charsOf = text => (GRAPHEMES ? Array.from(GRAPHEMES.segment(text), x => x.segment) : [...text]);
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = v => (typeof v === 'string' ? v : '');
@@ -94,15 +98,16 @@
   /**
    * The keys that turn the line Claude Code has (before, what the box held when last sent) into the box's line now:
    * Backspace back to the first character that differs, then the rest of the new line, then Enter if a new line came.
-   * No arrow keys, so a menu Claude Code shows under its input never takes them. Characters, not UTF-16 halves, count.
+   * No arrow keys, so a menu Claude Code shows under its input never takes them. Characters as a person sees them count:
+   * an emoji of several parts is one Backspace.
    * @param {string} before
    * @param {string} after
    * @returns {string}
    */
   function editKeys(before, after) {
-    const a = [...str(before).replace(CONTROL, '').replace(/\n/g, '')];
+    const a = charsOf(str(before).replace(CONTROL, '').replace(/\n/g, ''));
     const now = str(after).replace(CONTROL, '');
-    const b = [...now.replace(/\n/g, '')];
+    const b = charsOf(now.replace(/\n/g, ''));
     let same = 0;
     while (same < a.length && same < b.length && a[same] === b[same]) same += 1;
     return DEL.repeat(a.length - same) + b.slice(same).join('') + (now.includes('\n') ? '\r' : '');
@@ -266,7 +271,8 @@
    * the capture phase, before xterm's own listeners: what the box gains or loses is sent (editKeys), and xterm never
    * sends a letter, an input or a composition itself, so nothing goes twice. While an IME composes, nothing goes until
    * it commits; onCompose is told the words being made, to show them, and '' when they are done. Return, the arrows,
-   * Tab, Esc and Control keys are xterm's, after which the box starts afresh, as does a paste (xterm sends it).
+   * Tab, Esc and Control keys are xterm's, after which the box starts afresh, as it does after a paste (xterm sends it)
+   * and when the keyboard closes (xterm empties its box on blur).
    * @param {{host: HTMLElement, area: HTMLTextAreaElement, send: (keys: string) => void, onCompose?: (text: string) => void}} o
    * @returns {{reset: () => void, stop: () => void}} reset: Claude Code's line changed some other way, so the box starts afresh
    */
@@ -278,7 +284,7 @@
     const reset = () => { mirror = ''; if (area.value) area.value = ''; };
     const atStart = () => area.selectionStart === 0 && area.selectionEnd === 0;
     // Backspace with nothing before the cursor in the box: the character before the box's words goes, and they come back.
-    const backAtStart = () => send(DEL.repeat([...mirror].length + 1) + mirror);
+    const backAtStart = () => send(DEL.repeat(charsOf(mirror).length + 1) + mirror);
     function sync() {
       if (composing) return;
       const now = str(area.value);
@@ -286,7 +292,7 @@
       const keys = editKeys(mirror, now);
       mirror = now;
       if (keys) send(keys);
-      if (now.includes('\n') || [...now].length > MIRROR_MAX) reset();
+      if (now.includes('\n') || now.length > MIRROR_MAX) reset();
     }
     function keydown(e) {
       if (composing || composingKey(e)) { e.stopPropagation(); return; }
@@ -310,6 +316,8 @@
       compositionstart: e => { e.stopPropagation(); composing = true; },
       compositionupdate: e => { e.stopPropagation(); onCompose(str(e.data)); },
       compositionend: e => { e.stopPropagation(); composing = false; onCompose(''); sync(); },
+      // heard before xterm empties its box, so the mirror never holds a line the box no longer has
+      blur: () => { composing = false; onCompose(''); reset(); },
     });
     const handlers = HEARS.map(type => [type, e => { if (isObj(e) && e.target === area) on[type](e); }]);
     handlers.forEach(([type, fn]) => host.addEventListener(type, fn, true));

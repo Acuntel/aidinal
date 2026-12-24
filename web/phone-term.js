@@ -293,7 +293,7 @@
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
     const sender = canPost ? keys.createSender({ win, url: () => routeOf(o.orb, 'keys'), grid: () => (v.wants && v.claim ? { ...v.claim } : null),
-      onError: text => { v.keyError = true; say(text); }, onSent: () => { if (v.keyError) { v.keyError = false; say(''); } } }) : null;
+      onError: text => { v.keyError = true; say(text); if (v.typing) v.typing.reset(); }, onSent: () => { if (v.keyError) { v.keyError = false; say(''); } } }) : null;
     // Keys typed go to Claude Code, and the view follows the newest line again, so its input line is in sight.
     function type(data) {
       if (!sender || !str(data) || keys.isReport(data)) return;
@@ -387,6 +387,7 @@
         v.fails = 0; v.term.reset(); v.shown = { cols: 0, rows: 0 };
         runs(x.running === true);
         setWait('');
+        if (v.typing) v.typing.reset();
         setGrid(x.cols, x.rows);
         if (str(x.data)) v.term.write(x.data);
         keepUp();
@@ -394,8 +395,8 @@
         if (x.running === true && v.line) { paste(v.line); v.line = ''; }
       },
       data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
-      started: () => { v.term.reset(); say(''); runs(true); setWait(''); fit(); },
-      exit: () => { runs(false); setWait(''); say(main ? WORDS.mainEnded : WORDS.ended); },
+      started: () => { v.term.reset(); say(''); runs(true); setWait(''); if (v.typing) v.typing.reset(); fit(); },
+      exit: () => { runs(false); setWait(''); if (v.typing) v.typing.reset(); say(main ? WORDS.mainEnded : WORDS.ended); },
       resize: x => { if (cell(x.cols) && cell(x.rows)) setGrid(x.cols, x.rows); },
       gone: () => { runs(false); setWait(''); say(WORDS.gone); if (v.events) v.events.close(); },
       wait: x => setWait(str(x.wait)),
