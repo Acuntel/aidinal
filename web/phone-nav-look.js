@@ -43,7 +43,7 @@
       bottom:17px; margin:0; padding:8px; border-radius:0 0 21px 21px; background:rgb(11 17 16 / .88); }`,
     // an orb sheet's bar reaches the pane's rounded foot; with its box focused and the keyboard up the pane holds the visible part
     `${W} .sheet:has(> .tell-bar):not(:has(> .term-panel)) { padding-bottom:0; }
-      html[data-keyboard="open"] ${W} .sheet:has(> .tell-bar textarea:focus) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
+      html[data-keyboard="open"] ${W} .sheet:has(> .tell-bar .composer:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
     `${SHUT} > [data-part="composer"], ${SHUT} [data-part="chat"] :is(.tabs, .main-panel, .main-note) { display:none; } ${SHUT} > [data-part="chat"] { flex:none; }`,
     // the orbs as a list down the left: drop, name, count; the one docked on the right marked
     `${W} .orbs-wrap { --side-l:0px; --side-r:0px; margin:12px 0 0; } ${W} .orbs { flex-direction:column; gap:2px; padding:6px 0 12px; overflow:visible; scroll-snap-type:none; }
