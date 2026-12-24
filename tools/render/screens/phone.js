@@ -8,8 +8,8 @@
 //                      home, its Plain mid-turn (Earlier, a whole answer with its link, a long message from the phone
 //                      with all its lines, a plan at 2 of 5) with its drop of water at the foot beside the step it is
 //                      on, and no status word
-//   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the card down to its key bar
-//                      and one-line box, which take the place of the page's box (PT decision 3)
+//   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the card, typed straight into
+//                      with its microphone at its bottom right, in the place of the page's box (PX decision 4)
 //   phone-approve.png  asks waiting for Approve at the top of the Needs you page, as the Guard board has it: who wants what,
 //                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
 //                      guard's send, and computer use's Send in Outlook with its dot in its orb's own colour
@@ -21,17 +21,17 @@
 //                      workflow running, an agent done, the step it is on), scrolled to its newest line, with a box to
 //                      message it, which takes the focus and gives it back on Escape
 //   phone-orb-term.png the same orb on its Terminal tab: its Claude Code at 64 columns, the size the computer holds,
-//                      drawn by xterm from the replay and fitted to the phone's width by font size; it takes keys, its
-//                      key bar and one-line box in place of the message box (tools/render/screens/phone-terminal.js
+//                      drawn by xterm from the replay and fitted to the phone's width by font size; it is typed
+//                      straight into, its microphone in place of the message box (tools/render/screens/phone-terminal.js
 //                      draws the grid the phone takes for itself)
 //   phone-main.png     the main orb's row tapped: its sheet on Plain, its Earlier messages, then its feed and answer
 //   phone-main-term.png  the main orb on Terminal: its Claude Code at 72 columns, after it told an orb something
 //   phone-wide-term.png  an orb opened wide on the computer, 110 columns: drawn at 9 px and scrolled sideways
 //   phone-mock.png     Open mock: the finished line's page in its sandbox, in the same kind of sheet
 //   phone-pair.png     the first open in the installed app: the six digits of the pairing code
-//   phone-update-held.png  a new shell arrives while words are typed in the main orb's terminal box: the page waits
-//   phone-update.png   typing stopped: the page reloaded itself once, the words back in the terminal's box, the
-//                      Terminal tab kept;
+//   phone-update-held.png  a new shell arrives while the main orb's terminal is typed in (xterm's own box focused):
+//                      the page waits
+//   phone-update.png   typing stopped: the page reloaded itself once, the Terminal tab kept;
 //                      a second new worker within 30 s reloads nothing (no loop)
 //   phone-narrow-plain.png, phone-narrow-term.png  the home's main orb at 320 by 568, the narrowest phone, on both tabs
 //   phone-same.png     three Fable orbs, each drawn in its own colour, two named by their number, and Brady's orb with
@@ -343,35 +343,35 @@ function judgeDrop(kit, file, room, words) {
   if (words && room.doing !== words) kit.fail(`${file}: the drop stands beside ${JSON.stringify(room.doing)}, not ${JSON.stringify(words)}.`);
 }
 
-// Runs in the page: the terminal that shows in a part, how much of its room it fills, its keys right under it, whether
-// it takes keys like a terminal, and whether the page's own box (pageBox) still shows below it.
+// Runs in the page: the terminal that shows in a part, how much of its room it fills, its microphone in the dock at its
+// foot, whether it is typed into as a terminal, and whether the page's own box (pageBox) still shows below it.
 const termScript = (part, pageBox) => `(() => {
   const root = document.querySelector(${JSON.stringify(part)}), at = el => el.getBoundingClientRect();
-  const box = root && root.querySelector('.term-box'), screen = box && box.querySelector('.xterm-screen'), pad = root && root.querySelector('.term-pad');
-  if (!box || !screen || !pad) return null;
-  const area = box.querySelector('textarea'), rows = box.querySelectorAll('.xterm-rows > div').length, page = document.querySelector(${JSON.stringify(pageBox)});
-  return { room: box.clientHeight - 20, screen: Math.round(at(screen).height), row: Math.round(at(screen).height / Math.max(1, rows)),
-    padGap: Math.round(at(pad).top - at(box).bottom), padBottom: Math.round(at(pad).bottom), view: innerHeight, keys: pad.querySelectorAll('.term-key').length,
-    typable: Boolean(area) && !area.readOnly && area.getAttribute('autocapitalize') === 'off', line: Boolean(pad.querySelector('.term-line textarea')),
+  const box = root && root.querySelector('.term-box'), screen = box && box.querySelector('.xterm-screen'), dock = root && root.querySelector('.term-dock');
+  if (!box || !screen || !dock) return null;
+  const area = box.querySelector('textarea.xterm-helper-textarea'), rows = box.querySelectorAll('.xterm-rows > div').length, page = document.querySelector(${JSON.stringify(pageBox)});
+  const mic = dock.querySelector('.term-voice .voice-mic'), pick = dock.querySelector('.term-pick'), cs = getComputedStyle(box);
+  return { room: box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), screen: Math.round(at(screen).height), row: Math.round(at(screen).height / Math.max(1, rows)),
+    mic: Boolean(mic) && Math.round(at(mic).width) >= 44, micBottom: mic ? Math.round(at(mic).bottom) : 0, micClear: Boolean(mic) && at(mic).top >= at(screen).bottom - 1, view: innerHeight,
+    picker: Boolean(pick) && !pick.hidden, oldPad: Boolean(root.querySelector('.term-pad, .term-line, .term-keys')),
+    typable: Boolean(area) && !area.readOnly && area.getAttribute('autocapitalize') === 'off' && area.getAttribute('enterkeyhint') === 'send',
     pageBox: Boolean(page) && getComputedStyle(page).display !== 'none' && at(page).height > 0 };
 })()`;
 
-// The terminal fills its room down to its keys, which are on screen right under it, all of them; it takes keys like a
-// terminal, and the page's own message box gives way to its one-line box (PT decisions 2 and 3).
+// The terminal fills its room, typed straight into, with no key bar and no box, its microphone on screen in the room it
+// keeps clear at its foot, the picker keys hidden while nothing waits, and the page's own message box gone (PX decision 4).
 function judgeTerm(kit, file, t) {
-  if (!t) { kit.fail(`${file}: the terminal, its screen or its keys are missing.`); return; }
+  if (!t) { kit.fail(`${file}: the terminal, its screen or its dock are missing.`); return; }
   const why = [];
   if (t.screen < t.room - t.row - 8) why.push('the terminal does not fill its room');
-  if (t.padGap < 0 || t.padGap > PAD_GAP) why.push(`its keys are ${t.padGap} px from it, not right under it`);
-  if (t.padBottom > t.view + 1) why.push(`its keys end at ${t.padBottom} px, below the ${t.view} px on screen`);
-  if (t.keys !== KEY_COUNT || !t.typable || !t.line) why.push('it does not take keys like a terminal, with its key bar and one-line box');
+  if (!t.mic || !t.micClear) why.push('its microphone is missing, or covers part of the terminal');
+  if (t.micBottom > t.view + 1) why.push(`its microphone ends at ${t.micBottom} px, below the ${t.view} px on screen`);
+  if (t.oldPad || t.picker || !t.typable) why.push('it is not typed straight into: a key bar or a box shows, or its own text box is not set as a terminal\'s');
   if (t.pageBox) why.push('the page\'s message box still shows under it');
   why.forEach(w => kit.fail(`${file}: ${w}. ${JSON.stringify(t)}`));
 }
 
 const scrolledToFoot = "window.scrollTo(0, document.documentElement.scrollHeight); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))";
-const PAD_GAP = 12;       // the terminal's keys start this close under it
-const KEY_COUNT = 9;      // Esc, Tab, Shift Tab, the four arrows, Ctrl C and Enter (web/phone-keys.js)
 
 // The home's main orb on its two tabs, scrolled to the foot of the page: Plain mid-turn with its drop, then Terminal
 // filling its card down to its keys. Back on Plain and at the top after, as the rest of the screen expects.
@@ -404,8 +404,7 @@ const FAKE_WORKER = `(() => {
   window.__render_worker = { change: () => sw.dispatchEvent(new Event('controllerchange')) };
 })();`;
 const LOADS = "Number(sessionStorage.getItem('render-loads'))";
-const TYPED = 'Send me the owner report draft';
-const TERM_LINE = '[data-part="chat"] .term-line textarea';   // the home terminal's one-line box
+const TERM_AREA = '[data-part="chat"] textarea.xterm-helper-textarea';   // the home terminal's own text box, typed straight into
 
 // A page in the middle of a reload answers nothing for a moment; this waits through it.
 async function untilAfterReload(page, code, ms = 15000) {
@@ -417,25 +416,24 @@ async function untilAfterReload(page, code, ms = 15000) {
   }
 }
 
-// A new shell arrives while words are typed in the main orb's terminal box (its one-line box, on Terminal): the page
-// waits. Typing stops: it reloads once, and the words and the tab come back. A second new worker within 30 s reloads
-// nothing.
+// A new shell arrives while the main orb's terminal is typed in (its own text box focused, on Terminal): the page waits.
+// Typing stops: it reloads once, and the tab comes back. A second new worker within 30 s reloads nothing.
 async function updated(kit, how) {
   how.mode = 'online';
   const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [FAKE_WORKER] });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
-  await page.until(`!!document.querySelector(${JSON.stringify(TERM_LINE)})`, 20000);
-  await page.js(`(() => { const i = document.querySelector(${JSON.stringify(TERM_LINE)}); i.focus(); i.value = ${JSON.stringify(TYPED)}; return true; })()`);
+  await page.until(`!!document.querySelector(${JSON.stringify(TERM_AREA)})`, 20000);
+  await page.js(`(() => { const i = document.querySelector(${JSON.stringify(TERM_AREA)}); i.focus({ preventScroll: true }); return document.activeElement === i; })()`);
   await page.js('window.__render_worker.change(); true');
   await page.wait(SETTLE_MS);
   await page.js(scrolledToFoot);
   const held = await shoot(kit, page, 'phone-update-held.png');
   if (await page.js(LOADS) !== 1) kit.fail('phone-update-held.png: the page reloaded under words being typed.');
   await page.js('document.activeElement.blur(); true');
-  const back = `${LOADS} === 2 && ${modeIs('online')} && (document.querySelector(${JSON.stringify(TERM_LINE)}) || {}).value === ${JSON.stringify(TYPED)}`;
+  const back = `${LOADS} === 2 && ${modeIs('online')}`;
   await untilAfterReload(page, back, 20000).catch(async e => {
-    const seen = await page.js(`({ loads: ${LOADS}, mode: document.getElementById('app').dataset.mode, box: (document.querySelector(${JSON.stringify(TERM_LINE)}) || {}).value })`).catch(() => null);
+    const seen = await page.js(`({ loads: ${LOADS}, mode: document.getElementById('app').dataset.mode })`).catch(() => null);
     throw new Error(`${e.message} The page: ${JSON.stringify(seen)}`);
   });
   await untilAfterReload(page, "Boolean(document.querySelector('[data-part=\"chat\"] .xterm-rows'))", 20000);

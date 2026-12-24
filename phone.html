@@ -196,9 +196,6 @@
   .voice-stop:active { background:var(--mint-hi); transform:scale(.96); }
   .voice-stop .icon { width:18px; height:18px; }
   .voice-mic:disabled, .voice-stop:disabled { opacity:.45; cursor:default; transform:none; }
-  /* the terminal's one-line box has a 44px send, so its mic, Stop and pill match it */
-  .term-line :is(.voice-mic, .voice-stop) { width:44px; height:44px; }
-  .term-line .voice-pill { height:44px; border-radius:22px; }
   .voice-away { display:none !important; }
   .voice-hold { opacity:.45; pointer-events:none; }
   .voice-pill { flex:1; min-width:0; display:flex; align-items:center; gap:10px; height:48px; padding:0 16px 0 2px; border-radius:24px; border:1px solid var(--edge);
@@ -266,6 +263,7 @@
   .plain .fd-you { display:block; -webkit-line-clamp:unset; overflow:visible; white-space:pre-wrap; }
   /* Jump to the newest line (web/plain-feed.js jumpHtml): a little larger on the phone, its tap target 44 px */
   .jump-bar.is-after .jump, .term-box .jump { width:38px; height:38px; right:8px; bottom:12px; } .jump-bar.is-after .jump { bottom:calc(12px + var(--jump-lift, 0px)); }
+  .term-box .jump { right:0; bottom:2px; }   /* the box's foot keeps the dock's room, so this stands just above the microphone, on its line */
   .jump-bar.is-after .jump svg, .term-box .jump svg { width:18px; height:18px; } .jump-bar.is-after .jump::before, .term-box .jump::before { inset:-3px; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
@@ -280,16 +278,20 @@
          transition:color .2s ease; }
   .tab[aria-selected="true"] { color:var(--text); }
   .tab:focus-visible { outline-offset:-2px; }
-  /* the terminal (web/phone-term.js): while it shows, the phone holds its size, the grid its box holds at 12 px, so it
-     fills the whole height between its tabs and its key bar; a grid the computer holds is fitted by font size (past the
-     smallest size it scrolls sideways) with as many rows as the room holds */
-  .term-panel, .term-slot, .term-view { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
+  /* the terminal (web/phone-term.js, PX decision 4): the terminal is the whole tab, typed straight into. While it shows,
+     the phone holds its size, the grid its box holds at 12 px, so it fills the whole height under its tabs down to the
+     bottom safe area; a grid the computer holds is fitted by font size (past the smallest size it scrolls sideways) with
+     as many rows as the room holds. The box keeps a strip clear at its foot (--dock), and in it, inside the terminal's own
+     frame, the dock floats: the picker keys at its left while a picker waits, the round microphone at its right end. */
+  .term-panel, .term-slot, .term-view, .term-frame { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
   .term-panel { min-height:150px; }
-  .term-box { flex:1 1 0; min-height:0; overflow:auto; padding:10px 9px; border:1px solid var(--line); border-radius:12px; background:#060a09;
-              box-shadow:inset 0 1px 0 #ffffff08; overscroll-behavior:contain; }
+  .term-view { --dock:44px; }
+  .term-frame { position:relative; }
+  .term-box { flex:1 1 0; min-height:0; overflow:auto; padding:10px 9px calc(var(--dock) + 14px); border:1px solid var(--line); border-radius:14px; background:#060a09;
+              box-shadow:inset 0 1px 0 #ffffff08, 0 10px 24px -18px #000; overscroll-behavior:contain; }
   .term-box:focus-visible { outline-offset:-2px; }
   .term-screen { width:max-content; min-width:100%; }
-  /* its Jump to the newest line sticks to the bottom right of what shows, above the key bar and the box, even scrolled sideways */
+  /* its Jump to the newest line sticks to the bottom right of what shows, above the dock, even scrolled sideways */
   .term-box .jump-bar { left:0; width:100%; }
   /* xterm scrolls its lines itself; its viewport's own bar would draw arrows, so it is hidden, as on the computer's orb */
   .term-box .xterm-viewport { background-color:transparent !important; overflow-y:hidden !important; }
@@ -306,32 +308,45 @@
      cursor last was, so it is kept inside the terminal: after the grid gets fewer rows it would make the box scroll. */
   .term-box .xterm-helper-textarea { font-size:16px; }
   .term-box .xterm-helpers { left:0; right:0; bottom:0; overflow:hidden; }
-  .term-box:focus-within { border-color:var(--edge); }
+  /* an IME's words while they are being made, at the cursor, underlined until they are committed */
+  .term-box .composition-view { padding:0 1px; background:#13221a; color:var(--text); box-shadow:inset 0 -1px 0 var(--mint); }
+  .term-frame:focus-within .term-box { border-color:var(--edge); }
   .term-note { margin:9px 2px 0; color:var(--muted); font-size:13.5px; }
   .term-note[hidden] { display:none; }
-  /* under the terminal: the key bar and the box (web/phone-keys.js). The bar slides sideways when its keys do
-     not all fit, fading at its edge; a key never takes the focus, so the phone's keyboard stays up. The box is the
-     page's own message box (composer). */
-  .term-pad { flex:none; display:flex; flex-direction:column; gap:10px; padding-top:10px; }
-  .term-keys { display:flex; gap:6px; margin:0 -2px; padding:0 2px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
-               -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 22px), transparent); }
-  .term-keys::-webkit-scrollbar { display:none; }
-  .term-key { flex:none; display:inline-grid; place-items:center; min-width:44px; height:44px; padding:0 12px; border:1px solid var(--line); border-radius:11px;
+  /* the dock, in the strip the box keeps clear: it lets a tap on its empty part through to the terminal, which then
+     takes the keyboard; nothing in it ever takes the focus, so a phone's keyboard stays up */
+  .term-dock { position:absolute; left:8px; right:8px; bottom:8px; height:var(--dock); display:flex; align-items:center; gap:8px; pointer-events:none; }
+  .term-dock > * { pointer-events:auto; }
+  /* the picker keys rise into place as a picker opens (from their starting style, a transition, nothing that loops) */
+  .term-pick { display:flex; gap:6px; min-width:0; transition:opacity .24s cubic-bezier(.2,.9,.25,1), transform .24s cubic-bezier(.2,.9,.25,1); }
+  @starting-style { .term-pick { opacity:0; transform:translateY(6px); } }
+  .term-key { flex:none; display:inline-grid; place-items:center; min-width:46px; height:var(--dock); padding:0 12px; border:1px solid var(--line); border-radius:12px;
               background:var(--panel); color:var(--soft); font:500 13.5px/1 "Segoe UI", system-ui, sans-serif; white-space:nowrap;
               box-shadow:inset 0 1px 0 #ffffff0a, 0 2px 5px -3px #000000e6; touch-action:manipulation; -webkit-user-select:none; user-select:none;
               transition:background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s cubic-bezier(.2,.9,.25,1); }
   .term-key .icon { width:17px; height:17px; }
   .term-key:active { background:#1b2923; border-color:var(--edge); color:var(--text); transform:translateY(1px); }
-  .term-key-ctrlc { color:var(--bad); }
   .term-key-enter { color:var(--mint); }
-  .term-line .send { flex:none; }
+  /* the microphone at the dock's right end (web/phone-voice.js draws it beside the hidden box): round, raised a little
+     off the terminal's dark; while it records, its pill takes the dock's width and the picker keys give way */
+  .term-voice { flex:none; display:flex; align-items:center; gap:8px; margin-left:auto; min-width:0; }
+  .term-voice-box { font-size:16px; }   /* never focused, but a field: 16px, as every field here, so an iPhone never zooms */
+  .term-voice .voice-mic, .term-voice .voice-stop { width:var(--dock); height:var(--dock); }
+  .term-voice .voice-mic { background:#101a17; box-shadow:inset 0 1px 0 #ffffff12, 0 6px 14px -6px #000000f0; }
+  .term-voice .voice-pill { height:var(--dock); border-radius:22px; }
+  .term-voice:has(.voice-pill:not([hidden])) { flex:1; margin-left:0; }
+  .term-dock:has(.voice-pill:not([hidden])) .term-pick { display:none; }
+  /* what went wrong with a recording, just above the microphone */
+  .term-dock > .voice-note { position:absolute; right:0; bottom:calc(100% + 8px); max-width:min(100%, 330px); margin:0; padding:8px 12px; border:1px solid var(--line);
+                             border-radius:12px; background:var(--panel); box-shadow:0 8px 20px -10px #000; }
   /* a sheet on Terminal is the visible part of the screen exactly, the keyboard's room left out (--vvh and --vvtop from
-     the visual viewport), and its message box gives way to the terminal's own */
+     the visual viewport), so Claude Code's input line stays above the keyboard, and its message box gives way to the
+     terminal, which is typed straight into */
   .sheet:has(.term-panel) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); overflow:hidden; }
   .sheet:has(.term-panel) .tell-bar { display:none; }
   html[data-keyboard="open"] .sheet:has(.term-panel) { padding-bottom:8px; }
-  /* the home's main orb on Terminal: a screen's height of its own, so scrolled to it the whole terminal and its keys
-     show, and the page's box gives way to the terminal's own. While a field in it is typed in with the keyboard open it
+  /* the home's main orb on Terminal: a screen's height of its own, so scrolled to it the whole terminal shows, and the
+     page's box gives way to the terminal, which is typed straight into. While it is typed in with the keyboard open it
      holds the visible part of the screen, as a sheet does. */
   .app:has([data-part="chat"] .term-panel) > [data-part="composer"] { display:none; }
   .main-card:has(.term-panel) { flex:0 0 auto; height:var(--vvh, 100dvh); padding-bottom:max(12px, env(safe-area-inset-bottom)); }
@@ -349,7 +364,7 @@
   .plain .fd-now { margin:10px 0 4px; }
   .drop-slot { flex:none; display:block; width:22px; height:22px; margin-left:-3px; }
   .drop-slot .fd-drop { display:block; margin:0; }
-  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel, .term-key { transition:none; } .term-key:active { transform:none; } }
+  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel, .term-key { transition:none; } .term-key:active { transform:none; } .term-pick { transition:none; } }
 </style>
 </head>
 <body>

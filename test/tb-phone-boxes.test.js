@@ -1,9 +1,10 @@
 'use strict';
 // TB decisions 1 to 3 on the phone and any paired device. Every message box (the home's main orb box, an orb sheet's
-// box, the terminal's "Type into the terminal" box, the New orb first message) is a textarea that starts one line high
-// and grows (web/grow.js), with data-voice on it and data-send on its send button, so the microphone (web/phone-voice.js)
-// can sit beside send without changing this markup. Return makes a new line on a touch device; the terminal box keeps a
-// new line inside its one paste and takes out every other control character and paste mark. A multi-line message
+// box, the New orb first message) is a textarea that starts one line high and grows (web/grow.js), with data-voice on
+// it and data-send on its send button, so the microphone (web/phone-voice.js) can sit beside send without changing this
+// markup. Return makes a new line on a touch device. The terminal has no box since PX decision 4 (it is typed straight
+// into); its microphone's words keep a new line inside their one paste, with no Enter, and every other control
+// character and paste mark is taken out. A multi-line message
 // shows whole in Plain, its line breaks kept. Every Plain feed carries the Jump to the newest line button, and the page
 // and its offline shell load the two new scripts. Pure renders and made-up pages under Node.
 const test = require('node:test');
@@ -66,29 +67,17 @@ test('a message on its way keeps its line breaks, escaped, and the phone shows t
   assert.match(sheet.plainHtml({ key: 'main', items: sheet.chatItems([{ id: 1, who: 'you', text: 'One\nTwo' }]), whole: true }), /One\nTwo/);
 });
 
-test('the terminal box is a growing textarea with data-voice, and its send button carries data-send', () => {
-  const made = [];
-  const el = tag => { const e = { tag, attrs: {}, kids: [], dataset: {}, style: {}, setAttribute(k, v) { e.attrs[k] = v; }, append(...k) { e.kids.push(...k); }, addEventListener() {} }; made.push(e); return e; };
-  const pad = keys.createPad({ doc: { createElement: el }, onKey() {}, onLine: () => Promise.resolve(true) });
-  const area = made.find(e => e.tag === 'textarea');
-  assert.ok(area, 'a textarea');
-  assert.equal(pad.input, area);
-  assert.deepEqual([area.attrs.rows, area.attrs['data-grow'], area.attrs['data-voice'], area.attrs.enterkeyhint], ['1', '', '', 'enter']);
-  assert.deepEqual([area.attrs.autocorrect, area.attrs.autocapitalize, area.attrs.spellcheck], ['off', 'off', 'false'], 'still typed like a terminal');
-  const send = made.find(e => e.tag === 'button' && e.type === 'submit');
-  assert.equal(send.attrs['data-send'], '');
-  assert.equal(made.some(e => e.tag === 'input'), false);
-});
-
-test('the terminal box keeps a new line inside its one paste, and takes out every other control character and paste mark', () => {
+test('the terminal keeps no box of its own (PX decision 4): the key pad is gone, and the microphone\'s words keep a new line inside their one paste, with no Enter', () => {
+  assert.equal(keys.createPad, undefined, 'no key bar and no "Type into the terminal" box');
+  assert.equal(keys.lineOf, undefined);
   const paste = w => `${keys.PASTE_START}${w}${keys.PASTE_END}`;
-  assert.deepEqual(keys.lineOf('git status\nand the log'), [{ data: paste('git status\nand the log') }, { wait: keys.ENTER_AFTER_MS }, { data: '\r' }]);
-  assert.deepEqual(keys.lineOf('one\r\ntwo\rthree'), [{ data: paste('one\ntwo\nthree') }, { wait: keys.ENTER_AFTER_MS }, { data: '\r' }], 'a CR is a new line, never Enter');
-  assert.equal(keys.lineOf(`a${ESC}[201~\nrm -rf build`)[0].data, paste('a\nrm -rf build'), 'an embedded end of paste is taken out');
-  assert.equal(keys.lineOf(`a${ESC}${ESC}[201~[201~b`)[0].data, paste('a[201~b'), 'and what is left of a nested one is only words');
-  assert.equal(keys.lineOf(`x${String.fromCharCode(0x9b)}201~y\tz`)[0].data, paste('x201~yz'), 'a one-byte CSI and a tab go too');
-  assert.deepEqual(keys.lineOf('\n\n'), [{ data: '\r' }], 'only new lines: Enter alone');
-  assert.equal(keys.lineOf('\nfirst\n\nsecond\n\n')[0].data, paste('first\n\nsecond'), 'no blank lines at its ends, the ones inside kept');
+  assert.equal(keys.pasteOf('git status\nand the log'), paste('git status\nand the log'));
+  assert.equal(keys.pasteOf('one\r\ntwo\rthree'), paste('one\ntwo\nthree'), 'a CR is a new line, never Enter');
+  assert.equal(keys.pasteOf(`a${ESC}[201~\nrm -rf build`), paste('a\nrm -rf build'), 'an embedded end of paste is taken out');
+  assert.equal(keys.pasteOf(`a${ESC}${ESC}[201~[201~b`), paste('a[201~b'), 'and what is left of a nested one is only words');
+  assert.equal(keys.pasteOf(`x${String.fromCharCode(0x9b)}201~y\tz`), paste('x201~yz'), 'a one-byte CSI and a tab go too');
+  assert.equal(keys.pasteOf('\n\n'), '', 'only new lines: nothing');
+  assert.equal(keys.pasteOf('\nfirst\n\nsecond\n\n'), paste('first\n\nsecond'), 'no blank lines at its ends, the ones inside kept');
 });
 
 test('the New orb first message is a growing textarea with data-voice in a row of its own; its words still go as one line', () => {

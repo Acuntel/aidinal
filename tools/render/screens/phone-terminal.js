@@ -1,21 +1,28 @@
 'use strict';
-// The phone's Terminal tab as a real terminal (PT decisions 1 to 3), rendered hidden (tools/render/harness.js) at a
-// phone's 390 by 844:
+// The phone's Terminal tab as a real terminal (PT decisions 1 to 3, PX decision 4: typed straight into), rendered
+// hidden (tools/render/harness.js) at a phone's 390 by 844:
 //   phone-term-home.png      the home's main orb on Terminal, scrolled to it: the phone took the terminal's size, so
-//                            the whole grid shows at 12 px, Claude Code's prompt and status line included, with the
-//                            key bar and the one-line box under it, and no page box below
-//   phone-term-sheet.png     your own orb's sheet on Terminal: the whole grid between its tabs and its keys
-//   phone-term-keyboard.png  the home's terminal typed in with the keyboard open (the visual viewport 336 px shorter):
-//                            the card holds the visible part of the screen and the grid has fewer rows, still whole
+//                            the whole grid shows at 12 px, Claude Code's prompt and status line included; no key bar,
+//                            no box, no page box below; the round microphone at the terminal's bottom right, in the
+//                            room it keeps clear under Claude Code's last line
+//   phone-term-sheet.png     your own orb's sheet on Terminal: the whole grid under its tabs, down to the safe area
+//   phone-term-keyboard.png  the home's terminal typed in (xterm's own text box focused) with the keyboard open (the
+//                            visual viewport 336 px shorter): the card holds the visible part of the screen and the grid
+//                            has fewer rows, Claude Code's input line and the microphone in sight above the keyboard
 //   phone-term-sheet-keyboard.png  the same on the sheet
-//   phone-term-theirs.png    a teammate's orb: Plain only, no tabs, no terminal, no keys
+//   phone-term-picker.png    /model's picker open in your own orb (the stream says it waits for a picker): only up,
+//                            down, Enter and Esc show, at the dock's left, the microphone still at its right
+//   phone-term-picker-done.png  the picker answered: the keys hide again
+//   phone-term-theirs.png    a teammate's orb: Plain only, no tabs, no terminal, no keys, no microphone
 //   phone-term-slash-home.png   /model sent from the home's box on Plain: the home switched to the main orb's Terminal by
-//                            itself, which came into sight, took the phone's size and shows whole with its keys
+//                            itself, which came into sight, took the phone's size and shows whole
 //   phone-term-slash-sheet.png  the same from your own orb's sheet: the sheet shows that orb's Terminal, whole
 // The terminal stream is played in the page by a stand-in (injected before the page's scripts): a replay at the
 // computer's grid, then, when the page posts the size it wants to the harness, the resize and Claude Code's redraw at
-// that size, as the listener and Claude Code do. The visual viewport is a stand-in too, so the keyboard can open. Every
-// name, path and number here is made up; no real terminal runs and nothing leaves this computer.
+// that size, as the listener and Claude Code do; window.__render.picker(orb, on) opens /model's picker in it, with the
+// stream's wait event, or closes it. The visual viewport is a stand-in too, so the keyboard can open. The microphone is
+// drawn by the page's own web/phone-voice.js and never pressed: no microphone is asked for. Every name, path and number
+// here is made up; no real terminal runs and nothing leaves this computer.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -29,8 +36,9 @@ const PHONE_PX = 12;           // the size the phone holds the terminal at (web/
 const MINUTE = 60 * 1000;
 const COMPUTER = Object.freeze({ main: { cols: 72, rows: 30 }, o1: { cols: 110, rows: 34 } });
 
-// Claude Code's screen at a grid, exactly rows lines, its prompt box and status line at the foot. Runs in the page.
-function drawScreen(orb, cols, rows) {
+// Claude Code's screen at a grid, exactly rows lines, its prompt box and status line at the foot, or with picker, /model's
+// picker in place of the prompt. Runs in the page.
+function drawScreen(orb, cols, rows, picker) {
   const E = '\x1b[', paint = (c, s) => `${E}${c}m${s}${E}0m`, ORANGE = '38;5;173', GRAY = '90', GREEN = '32', DIM = '2';
   const plainLen = s => s.replace(/\x1b\[[0-9;]*m/g, '').length;
   const wrap = (text, width, lead = '') => {
@@ -54,7 +62,10 @@ function drawScreen(orb, cols, rows) {
     ...wrap(answer, cols - 2, '  ').map((l, i) => (i ? l : `${paint('37', '\u25cf')} ${l}`)), '',
     ...wrap(`${paint(ORANGE, '\u2736')} Reading the report draft\u2026 ${paint(DIM, '(31s \u00b7 esc to interrupt)')}`, cols + 20, '  '),
   ];
-  const foot = [...box([` ${paint(GRAY, '>')} `], GRAY), paint(GRAY, '  ? for shortcuts')];
+  const choices = ['Default (recommended)', 'Opus', 'Sonnet', 'Haiku'];
+  const pick = [paint(ORANGE, ' Select model'), paint(GRAY, ' Switch between Claude models for this session.'), '',
+    ...choices.map((c, i) => (i === 1 ? `${paint(ORANGE, ' \u276f')} ${paint(ORANGE, `${i + 1}. ${c}`)}` : `   ${i + 1}. ${c}`)), '', paint(GRAY, ' Enter to confirm \u00b7 Esc to exit')];
+  const foot = picker ? pick : [...box([` ${paint(GRAY, '>')} `], GRAY), paint(GRAY, '  ? for shortcuts')];
   const room = rows - foot.length;
   const body = top.length > room ? top.slice(top.length - room) : [...top, ...Array(room - top.length).fill('')];
   return [...body, ...foot].join('\r\n');
@@ -62,8 +73,9 @@ function drawScreen(orb, cols, rows) {
 
 // Injected before the page's scripts: the terminal stream and the visual viewport as stand-ins the screen drives.
 function standIns(computer, draw) {
-  const grids = {}, live = new Map();
+  const grids = {}, live = new Map(), picking = new Set();
   window.__render = Object.assign(window.__render || {}, { sizes: [], keys: [] });
+  const drawn = (orb, g) => draw(orb, g.cols, g.rows, picking.has(orb));
   class TermSource extends EventTarget {
     constructor(url) {
       super();
@@ -71,7 +83,11 @@ function standIns(computer, draw) {
       this.orb = decodeURIComponent((/\/api\/phone\/orb\/([^/]+)\/term$/.exec(url) || [])[1] || '');
       live.set(this.orb, this);
       const g = grids[this.orb] || computer[this.orb] || { cols: 80, rows: 24 };
-      setTimeout(() => { this.readyState = 1; this.emit('replay', { data: draw(this.orb, g.cols, g.rows), running: true, startedAt: 1, ended: 0, cols: g.cols, rows: g.rows }); }, 30);
+      setTimeout(() => {
+        this.readyState = 1;
+        this.emit('replay', { data: drawn(this.orb, g), running: true, startedAt: 1, ended: 0, cols: g.cols, rows: g.rows });
+        if (picking.has(this.orb)) this.emit('wait', { wait: 'picker' });
+      }, 30);
     }
     emit(name, data) { this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) })); }
     close() { this.readyState = 2; if (live.get(this.orb) === this) live.delete(this.orb); }
@@ -89,8 +105,18 @@ function standIns(computer, draw) {
     if (!body.cols) return res;
     grids[orb] = { cols: body.cols, rows: body.rows };
     const s = live.get(orb);
-    if (s) setTimeout(() => { s.emit('resize', { cols: body.cols, rows: body.rows }); s.emit('data', { d: '\x1b[H\x1b[2J' + draw(orb, body.cols, body.rows) }); }, 20);
+    if (s) setTimeout(() => { s.emit('resize', { cols: body.cols, rows: body.rows }); s.emit('data', { d: '\x1b[H\x1b[2J' + drawn(orb, grids[orb]) }); }, 20);
     return res;
+  };
+  // /model's picker opens in an orb (or closes): Claude Code redraws, and the stream says what it waits for, as
+  // lib/phone-orbs.js does.
+  window.__render.picker = (orb, on) => {
+    if (on) picking.add(orb); else picking.delete(orb);
+    const s = live.get(orb), g = grids[orb] || computer[orb] || { cols: 80, rows: 24 };
+    if (!s) return false;
+    s.emit('data', { d: '\x1b[H\x1b[2J' + drawn(orb, g) });
+    s.emit('wait', { wait: on ? 'picker' : '' });
+    return true;
   };
   // The visual viewport: the window's own until the keyboard opens (window.__keyboard(px)).
   const vv = new EventTarget();
@@ -140,31 +166,49 @@ function routes(kit) {
 }
 
 // Runs in the page: the terminal that shows in part, its grid, the font it is drawn at, whether all of it is in its box
-// and on screen, its keys, and what else is on screen below it.
+// and on screen, Claude Code's input line, the microphone and the picker keys in the dock at its foot, and what else is
+// on screen below it.
 const measure = part => `(() => {
   const root = document.querySelector(${JSON.stringify(part)}), at = el => el.getBoundingClientRect();
-  const box = root && root.querySelector('.term-box'), rows = box ? [...box.querySelectorAll('.xterm-rows > div')] : [], pad = root && root.querySelector('.term-pad');
-  if (!box || !rows.length || !pad) return null;
-  const b = at(box), last = at(rows[rows.length - 1]), keys = [...pad.querySelectorAll('.term-key')];
-  const shown = el => { const r = at(el); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+  const box = root && root.querySelector('.term-box'), rows = box ? [...box.querySelectorAll('.xterm-rows > div')] : [], dock = root && root.querySelector('.term-dock');
+  if (!box || !rows.length || !dock) return null;
+  const shown = el => { if (!el) return false; const r = at(el); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'; };
+  const b = at(box), last = at(rows[rows.length - 1]), mic = dock.querySelector('.term-voice .voice-mic'), pick = dock.querySelector('.term-pick');
+  const keys = pick ? [...pick.querySelectorAll('.term-key')].filter(shown) : [];
+  const input = rows.map(r => r).reverse().find(r => /^\s*[\u2502]?\s*>\s*$/.test(r.textContent) || /^\s*\u2502 > /.test(r.textContent) || /^\s*\u276f /.test(r.textContent));
+  const m = mic ? at(mic) : null, area = box.querySelector('textarea.xterm-helper-textarea');
   const composer = document.querySelector('[data-part="composer"]'), tell = document.querySelector('.sheet .tell-bar');
   return { rows: rows.length, font: parseFloat(getComputedStyle(box.querySelector('.xterm-rows')).fontSize), lastRow: rows[rows.length - 1].textContent.trim(),
     lastInBox: Math.round(last.bottom) <= Math.round(b.bottom) - 1, scrollsDown: box.scrollHeight > box.clientHeight + 2, scrollsSide: box.scrollWidth > box.clientWidth + 2,
-    boxTop: Math.round(b.top), boxBottom: Math.round(b.bottom), padBottom: Math.round(at(pad).bottom), view: window.visualViewport.height,
-    keysShown: keys.filter(k => at(k).right <= innerWidth + 1).length, keys: keys.length, keyHeight: keys.length ? Math.round(at(keys[0]).height) : 0,
-    composer: composer ? shown(composer) : false, tell: tell ? shown(tell) : false, sizes: window.__render.sizes.slice(-1)[0] || null,
-    room: Math.round(at(pad).top - b.bottom) };
+    boxTop: Math.round(b.top), boxBottom: Math.round(b.bottom), boxRight: Math.round(b.right), view: window.visualViewport.height,
+    mic: mic && shown(mic) ? { left: Math.round(m.left), top: Math.round(m.top), right: Math.round(m.right), bottom: Math.round(m.bottom), width: Math.round(m.width), round: getComputedStyle(mic).borderRadius } : null,
+    micClear: Boolean(m) && m.top >= last.bottom - 1, keys: keys.map(k => k.dataset.key), keyHeight: keys.length ? Math.round(at(keys[0]).height) : 0,
+    keysClear: keys.every(k => at(k).top >= last.bottom - 1 && at(k).right <= (m ? m.left : innerWidth)),
+    input: input ? { text: input.textContent.trim().slice(0, 40), bottom: Math.round(at(input).bottom) } : null,
+    oldPad: Boolean(root.querySelector('.term-pad, .term-line, .term-keys')), typable: Boolean(area) && area.getAttribute('enterkeyhint') === 'send' && area.getAttribute('autocapitalize') === 'off',
+    composer: composer ? shown(composer) : false, tell: tell ? shown(tell) : false, sizes: window.__render.sizes.slice(-1)[0] || null };
 })()`;
 
 function judge(kit, file, m, more = {}) {
-  if (!m) { kit.fail(`${file}: the terminal, its rows or its keys are missing.`); return; }
+  if (!m) { kit.fail(`${file}: the terminal, its rows or its dock are missing.`); return; }
   const why = [];
   if (!m.sizes || !m.sizes.cols || m.sizes.rows !== m.rows) why.push(`the grid drawn (${m.rows} rows) is not the size the phone asked for (${JSON.stringify(m.sizes)})`);
   if (Math.abs(m.font - PHONE_PX) > 0.01) why.push(`it is drawn at ${m.font} px, not ${PHONE_PX}`);
   if (!m.lastInBox || m.scrollsDown || m.scrollsSide) why.push('part of the grid is outside its box');
-  if (!/for shortcuts/.test(m.lastRow)) why.push(`its last row is ${JSON.stringify(m.lastRow)}, not Claude Code's status line`);
-  if (m.padBottom > m.view + 1) why.push(`its keys end at ${m.padBottom} px, below the visible ${m.view} px`);
-  if (m.keyHeight < 44) why.push(`its keys are ${m.keyHeight} px tall, under 44`);
+  const foot = more.picker ? /Esc to exit/ : /for shortcuts/;
+  if (!foot.test(m.lastRow)) why.push(`its last row is ${JSON.stringify(m.lastRow)}, not Claude Code's ${more.picker ? 'picker hint' : 'status line'}`);
+  if (m.oldPad) why.push('the key bar or the box is still there');
+  if (!m.typable) why.push('xterm\'s own text box is not set to be typed in as a terminal (no capitals, Return marked send)');
+  if (!m.mic) why.push('the microphone is missing');
+  if (m.mic && (m.mic.width < 44 || m.mic.round !== '50%')) why.push(`the microphone is not a round button of 44 px at least (${JSON.stringify(m.mic)})`);
+  if (m.mic && (m.boxRight - m.mic.right > 14 || m.boxBottom - m.mic.bottom > 14)) why.push(`the microphone is not at the terminal's bottom right (${JSON.stringify(m.mic)})`);
+  if (!m.micClear || !m.keysClear) why.push('the dock covers part of Claude Code\'s screen');
+  if (m.mic && m.mic.bottom > m.view + 1) why.push(`the microphone ends at ${m.mic.bottom} px, below the visible ${m.view} px`);
+  if (m.boxBottom > m.view + 1) why.push(`the terminal ends at ${m.boxBottom} px, below the visible ${m.view} px`);
+  const want = more.picker ? ['up', 'down', 'enter', 'esc'] : [];
+  if (JSON.stringify(m.keys) !== JSON.stringify(want)) why.push(`the keys showing are ${JSON.stringify(m.keys)}, not ${JSON.stringify(want)}`);
+  if (want.length && m.keyHeight < 44) why.push(`its keys are ${m.keyHeight} px tall, under 44`);
+  if (!more.picker && (!m.input || m.input.bottom > m.view)) why.push(`Claude Code's input line is not in sight (${JSON.stringify(m.input)})`);
   if (m.composer || m.tell) why.push('a page message box still shows under the terminal');
   if (more.rows && m.rows >= more.rows) why.push(`it has ${m.rows} rows with the keyboard open, not fewer than ${more.rows}`);
   if (more.inView && m.boxTop < 0) why.push(`its top is ${-m.boxTop} px above the screen: it did not come into sight`);
@@ -181,8 +225,10 @@ async function shot(kit, page, file, part, more) {
   return { file, ...m };
 }
 
-const until = (page, part, cols) => page.until(`(() => { const r = document.querySelector(${JSON.stringify(part)} + ' .xterm-rows'), s = window.__render.sizes.slice(-1)[0];
-  return Boolean(r && s && s.cols && r.children.length === s.rows && r.textContent.includes('for shortcuts')); })()`, 20000);
+const until = (page, part, foot = 'for shortcuts') => page.until(`(() => { const r = document.querySelector(${JSON.stringify(part)} + ' .xterm-rows'), s = window.__render.sizes.slice(-1)[0];
+  return Boolean(r && s && s.cols && r.children.length === s.rows && r.textContent.includes(${JSON.stringify(foot)}) && document.querySelector(${JSON.stringify(part)} + ' .term-voice .voice-mic')); })()`, 20000);
+// Typing into the terminal as a person does: xterm's own text box takes the focus (a tap on the terminal gives it).
+const typeIn = part => `(() => { const a = document.querySelector(${JSON.stringify(part)} + ' textarea.xterm-helper-textarea'); a.focus({ preventScroll: true }); return document.activeElement === a; })()`;
 
 async function home(kit, inject) {
   const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject });
@@ -191,7 +237,8 @@ async function home(kit, inject) {
   await until(page, '[data-part="chat"]');
   await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
   const whole = await shot(kit, page, 'phone-term-home.png', '[data-part="chat"]');
-  await page.js(`document.querySelector('[data-part="chat"] .term-line textarea').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
+  if (!await page.js(typeIn('[data-part="chat"]'))) kit.fail('phone-term-keyboard.png: xterm\'s own text box did not take the focus.');
+  await page.js(`window.__keyboard(${KEYBOARD_PX}); true`);
   await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('[data-part="chat"] .xterm-rows'); return Boolean(s && s.rows < ${whole.rows || 999} && r && r.children.length === s.rows); })()`, 20000);
   const typing = await shot(kit, page, 'phone-term-keyboard.png', '[data-part="chat"]', { rows: whole.rows });
   page.close();
@@ -206,20 +253,35 @@ async function sheets(kit, inject) {
   await page.js(`document.querySelector('.sheet [data-act="tab"][data-tab="term"]').click(); true`);
   await until(page, '.sheet');
   const whole = await shot(kit, page, 'phone-term-sheet.png', '.sheet');
-  await page.js(`document.querySelector('.sheet .term-line textarea').focus(); window.__keyboard(${KEYBOARD_PX}); true`);
+  if (!await page.js(typeIn('.sheet'))) kit.fail('phone-term-sheet-keyboard.png: xterm\'s own text box did not take the focus.');
+  await page.js(`window.__keyboard(${KEYBOARD_PX}); true`);
   await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('.sheet .xterm-rows'); return Boolean(s && s.rows < ${whole.rows || 999} && r && r.children.length === s.rows); })()`, 20000);
   const typing = await shot(kit, page, 'phone-term-sheet-keyboard.png', '.sheet', { rows: whole.rows });
-  await page.js(`window.__keyboard(0); document.activeElement.blur(); document.querySelector('.sheet [data-act="close"]').click(); true`);
+  await page.js(`window.__keyboard(0); document.activeElement.blur(); true`);
+  await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('.sheet .xterm-rows'); return Boolean(s && s.rows === ${whole.rows || 0} && r && r.children.length === s.rows); })()`, 20000);
+  const picker = await picked(kit, page);
+  await page.js(`document.querySelector('.sheet [data-act="close"]').click(); true`);
   await page.until('!document.querySelector(".sheet")');
   await page.js(`document.querySelector('[data-act="orb"][data-orb="1"]').click(); true`);
   await page.until("!!document.querySelector('.sheet .sheet-meta')");
   await page.wait(SETTLE_MS);
   await page.shot('phone-term-theirs.png');
-  const theirs = await page.js("({ parts: document.querySelectorAll('.sheet [role=\"tablist\"], .sheet .term-slot, .sheet .term-box, .sheet .term-pad, .sheet [data-act=\"tell\"]').length, "
+  const theirs = await page.js("({ parts: document.querySelectorAll('.sheet [role=\"tablist\"], .sheet .term-slot, .sheet .term-box, .sheet .term-dock, .sheet .voice-mic, .sheet .term-pick, .sheet [data-act=\"tell\"]').length, "
     + "owner: (document.querySelector('.sheet .sheet-meta .owner') || {}).textContent || '' })");
   if (theirs.parts !== 0 || theirs.owner !== 'Brady') kit.fail(`phone-term-theirs.png: a teammate's orb shows Plain only, with no tabs, terminal, keys or box: ${JSON.stringify(theirs)}.`);
   page.close();
-  return [whole, typing, { file: 'phone-term-theirs.png', ...theirs }];
+  return [whole, typing, ...picker, { file: 'phone-term-theirs.png', ...theirs }];
+}
+
+// /model's picker opens in your own orb: only the keys a picker needs show; answered, they hide again.
+async function picked(kit, page) {
+  await page.js("window.__render.picker('o1', true)");
+  await page.until("(() => { const p = document.querySelector('.sheet .term-pick'); return Boolean(p && !p.hidden && document.querySelector('.sheet .xterm-rows').textContent.includes('Esc to exit')); })()", 20000);
+  const open = await shot(kit, page, 'phone-term-picker.png', '.sheet', { picker: true });
+  await page.js("window.__render.picker('o1', false)");
+  await page.until("(() => { const p = document.querySelector('.sheet .term-pick'); return Boolean(p && p.hidden && document.querySelector('.sheet .xterm-rows').textContent.includes('for shortcuts')); })()", 20000);
+  const done = await shot(kit, page, 'phone-term-picker-done.png', '.sheet');
+  return [open, done];
 }
 
 // A slash command sent from Plain (PT decision 5): the page switches to that orb's Terminal by itself, with no tap on

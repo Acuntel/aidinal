@@ -4,14 +4,14 @@
 //   tb-phone-home-box.png   the home's main orb box with four lines: one line taller each, the mic and send at its bottom right
 //   tb-phone-feed-jump.png  the home's Plain scrolled up after new lines came: the round button with its dot, above the box
 //   tb-phone-sheet-box.png  an orb's sheet with three lines in its box
-//   tb-phone-term-box.png   the same orb's Terminal: its box grown to three lines under the key bar
-//   tb-phone-term-jump.png  that terminal scrolled up: the button in its corner, above the key bar and the box
+//   tb-phone-term-jump.png  the same orb's Terminal (typed straight into, no box since PX decision 4) scrolled up: the
+//                           button in its corner, above the microphone
 //   tb-hub-box.png          the computer's main orb on Plain with five lines in its box
 //   tb-hub-feed-jump.png    its Plain scrolled up after new lines came: the button with its dot at the feed's bottom right
 //   tb-hub-term-jump.png    its Terminal scrolled up: the button in the terminal's corner
 // Every page gets made-up state through the harness's own routes or a stand-in window.aidinal; nothing reaches a real
 // orb, nothing is sent, and nothing shows on screen. Each picture is checked: a box's height for its lines, the send
-// button at the box's bottom right, the button inside its view, clear of the box and the key bar, and its dot.
+// button at the box's bottom right, the button inside its view, clear of the box and the terminal's microphone, and its dot.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -28,7 +28,6 @@ const NOW = Date.now();
 const LINES = Object.freeze({
   phone: 'Check the tax table for the Lincoln Park job.\nThen move overhead and profit above tax.\nKeep the room notes as they are.\nSend me the new total when it is done.',
   sheet: 'Use the second price column.\nRound tax half up to the cent.\nThen run the tests again.',
-  term: '/compact keep the tax notes\nand the room sizes\nand the open questions',
   hub: 'Ask the estimates orb where it stands.\nIf it is past step 4, have it check the tax table.\nThen tell Brady the room scan can wait.\nI want the owner report first.\nSend me one line when it is all done.',
 });
 
@@ -162,22 +161,17 @@ async function phoneSheet(kit) {
   await page.shot('tb-phone-sheet-box.png');
   await page.js("document.activeElement.blur(); document.querySelector('.sheet [data-act=\"tab\"][data-tab=\"term\"]').click(); true");
   await page.until("(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Read(lib/estimate/room-')); })()", 20000);
-  await page.js(typeInto('.sheet .term-line textarea', LINES.term));
-  await page.wait(SETTLE_MS);
-  const termBox = await page.js(boxScript('.sheet .term-line textarea'));
-  checkBox(kit, 'tb-phone-term-box.png', termBox, 3);
-  await page.shot('tb-phone-term-box.png');
-  // Scrolled back in the terminal: the button in its corner, above the key bar and the box.
+  // Scrolled back in the terminal: the button in its corner, above the microphone.
   // Scrolled back sixty rows, as a finger on the terminal would (the page's xterm, kept by the stand-in below).
   await page.js('window.__terms.at(-1).scrollLines(-60); true');
   await page.until("document.querySelector('.sheet .term-box .jump').classList.contains('is-on')");
   await page.wait(SETTLE_MS);
-  const jump = await page.js(jumpScript('.sheet .term-box', '.sheet .term-pad'));
+  const jump = await page.js(jumpScript('.sheet .term-box', '.sheet .term-voice'));
   checkJump(kit, 'tb-phone-term-jump.png', jump, false);
   await page.shot('tb-phone-term-jump.png');
   noErrors(kit, 'phone sheet', page);
   page.close();
-  return { sheetBox, termBox, jump };
+  return { sheetBox, jump };
 }
 
 // ---------- the computer's main orb ----------

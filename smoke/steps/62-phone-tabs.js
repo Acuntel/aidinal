@@ -6,9 +6,11 @@
 // unless an earlier step already had it answer. With the real Claude Code, or with --no-prompt, nothing is typed: the
 // sub orb meets its first screen and the main orb's Claude Code is never started.
 // The routes first: each orb's feed answers, its terminal stream begins with a replay of what that terminal drew, and
-// a teammate's terminal is refused. Then the page, as a person uses it: your orb's sheet on Plain (its feed) and on
-// Terminal (its real terminal, which takes keys), then the main orb's sheet on both, each drawn to a picture. Nothing
-// is typed from the phone, and the phone is removed at the end.
+// a teammate's terminal is refused, and what an orb waits for that only a key answers comes as a wait event when there
+// is one. Then the page, as a person uses it: your orb's sheet on Plain (its feed) and on Terminal (its real terminal,
+// typed straight into through xterm's own text box, PX decision 4: no key bar, no box, the microphone's hidden box in
+// the dock at its foot and the picker keys hidden while nothing waits), then the main orb's sheet on both, each drawn
+// to a picture. Nothing is typed from the phone, no microphone is pressed, and the phone is removed at the end.
 const http = require('http');
 const path = require('path');
 const windows = require('../../lib/windows');
@@ -21,6 +23,7 @@ const MAIN_WORDS = 'Say hello to the phone check.';
 const READY_MS = 45000, TURN_MS = 90000, PAGE_MS = 30000, HTTP_MS = 10000;
 const PHONE = Object.freeze({ width: 390, height: 760 });
 const SHOT_SETTLE_MS = 250;
+const WAIT_LOOK_MS = 600;                        // how long after its replay a stream is read for a wait event
 const SAYS_FEED = "(document.querySelector('#sheet-panel.plain') || {}).textContent || ''";
 // The rows the phone's terminal shows now, one a line (its newest: an earlier step's turns may have scrolled the top off).
 const SAYS_TERM = "[...document.querySelectorAll('.term-slot .xterm-rows > div')].map(d => d.textContent).join('\\n')";
@@ -32,7 +35,8 @@ const PAINTED = 'new Promise(r => { requestAnimationFrame(() => requestAnimation
 
 const noPrompt = h => h.real || process.env.AIDINAL_SMOKE_NO_PROMPT === '1';
 
-// The first replay a terminal stream sends, or its refusal's status; the stream is closed once the replay is read.
+// The first replay a terminal stream sends (and a wait event, if one comes soon after it), or its refusal's status; the
+// stream is closed once they are read.
 function firstReplay(port, at, cookie) {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -41,12 +45,19 @@ function firstReplay(port, at, cookie) {
       if (res.statusCode !== 200) { res.resume(); finish({ status: res.statusCode }); return; }
       let buf = '';
       res.setEncoding('utf8');
+      let replay = null;
+      const read = () => {
+        const w = /event: wait\ndata: (.*)\n\n/.exec(buf);
+        finish({ status: 200, replay, wait: w ? JSON.parse(w[1]).wait : null });
+        req.destroy();
+      };
       res.on('data', d => {
         buf += d;
         const m = /event: replay\ndata: (.*)\n\n/.exec(buf);
-        if (m) { finish({ status: 200, replay: JSON.parse(m[1]) }); req.destroy(); }
+        if (m && !replay) { replay = JSON.parse(m[1]); setTimeout(read, WAIT_LOOK_MS); }
+        if (replay && /event: wait\ndata: .*\n\n/.test(buf)) read();
       });
-      res.on('end', () => finish({ status: 200, replay: null }));
+      res.on('end', () => finish({ status: 200, replay, wait: null }));
     });
     req.setTimeout(HTTP_MS, () => req.destroy(new Error(`no replay in ${HTTP_MS} ms`)));
     req.on('error', e => { if (!done) { done = true; reject(e); } });
@@ -96,7 +107,9 @@ async function routes(h, ask, port, cookie, rec) {
   const theirs = await firstReplay(port, `/api/phone/orb/${rec.orbId}/term?owner=someone-else`, cookie);
   const none = await firstReplay(port, '/api/phone/orb/main/term', 'aidinal_phone=nobody');
   h.assert(theirs.status === 403 && none.status === 401, `A teammate's terminal answered ${theirs.status} and no paired phone ${none.status}.`);
-  h.note(`The routes: the orb's feed has ${own.json.items.length} items and the main orb's ${main.json.items.length} (with ${main.json.earlier.length} earlier); each terminal stream began with its replay (${orbTerm.replay.data.length} and ${mainTerm.replay.data.length} characters); a teammate's terminal got 403 and no paired phone 401.`);
+  const said = [orbTerm.wait, mainTerm.wait].filter(w => w !== null);
+  h.assert(said.every(w => ['', 'keys', 'picker', 'auth'].includes(w)), `A terminal stream said it waits for ${JSON.stringify(said)}.`);
+  h.note(`The routes: the orb's feed has ${own.json.items.length} items and the main orb's ${main.json.items.length} (with ${main.json.earlier.length} earlier); each terminal stream began with its replay (${orbTerm.replay.data.length} and ${mainTerm.replay.data.length} characters)${said.length ? `, then said it waits for ${said.map(w => w || 'nothing').join(' and ')}` : ', waiting for no key'}; a teammate's terminal got 403 and no paired phone 401.`);
 }
 
 // The phone's page in a hidden window of its own session, with the paired cookie.
@@ -133,11 +146,16 @@ async function sheetTabs(h, win, { who, words, terminal, file }) {
   await pressTab(h, win, 'term');
   const drawn = await h.until(async () => { const t = await h.js(win, `${SAYS_TERM} + '\\n' + ${TERM_NOTE}`); return terminal.test(t) ? t : ''; },
     { timeout: PAGE_MS, what: `${who}'s Terminal tab to draw its terminal` });
-  // PT decision 3: your own orb's and the main orb's terminal takes keys like a terminal, with no autocorrect or capitals.
-  const typable = await h.js(win, "(() => { const t = document.querySelector('.term-slot textarea'); return Boolean(t) && !t.hasAttribute('readonly') && t.getAttribute('autocapitalize') === 'off' && !!document.querySelector('.term-slot .term-pad .term-line textarea'); })()");
-  h.assert(typable, `${who}'s terminal on the phone does not take keys like a terminal.`);
+  // PX decision 4: your own orb's and the main orb's terminal is typed straight into, through xterm's own text box with
+  // no autocorrect or capitals and Return marked send; no key bar and no box; the microphone's hidden box in the dock at
+  // its foot; the picker keys hidden while nothing waits.
+  const seen = await h.js(win, `(() => { const s = document.querySelector('.sheet .term-slot'), t = s && s.querySelector('textarea.xterm-helper-textarea'), pick = s && s.querySelector('.term-dock .term-pick');
+    return { typable: Boolean(t) && !t.hasAttribute('readonly') && t.getAttribute('autocapitalize') === 'off' && t.getAttribute('enterkeyhint') === 'send',
+      oldPad: Boolean(s && s.querySelector('.term-pad, .term-line, .term-keys')), voice: Boolean(s && s.querySelector('.term-dock .term-voice textarea[data-voice]')),
+      mic: Boolean(s && s.querySelector('.term-dock .term-voice .voice-mic')), pickHidden: Boolean(pick) && pick.hidden }; })()`);
+  h.assert(seen.typable && !seen.oldPad && seen.voice && seen.pickHidden, `${who}'s terminal on the phone is not typed straight into as PX decision 4 says: ${JSON.stringify(seen)}.`);
   const rows = await h.js(win, "[...document.querySelectorAll('.term-slot .xterm-rows > div')].filter(d => d.textContent.trim()).length");
-  h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it and takes keys, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);
+  h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it and is typed straight into${seen.mic ? ', the microphone at its foot' : ''}, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);
 }
 
 async function onThePage(h, ask, port, cookie, rec) {

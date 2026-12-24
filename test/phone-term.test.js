@@ -3,8 +3,9 @@
 // terminal is first opened (the computer's copy, at /x/xterm.js and /x/xterm.css, then its links addon), drawing the
 // orb's real output from the replay then live pieces. While Claude Code runs the phone takes the terminal's size, the
 // grid its box holds at 12 px, so the whole terminal shows; a grid the computer holds is fitted to the phone's width by
-// font size, with sideways scroll only when even the smallest size is too wide. It takes keys like a terminal (xterm,
-// the key bar and the one-line box), never a terminal's own answers; web links open in a page of their own; a start
+// font size, with sideways scroll only when even the smallest size is too wide. It is typed straight into (xterm's own
+// text box, PX decision 4), with the picker keys only while the orb waits for one and the microphone's words as a paste
+// with no Enter, never a terminal's own answers; web links open in a page of their own; a start
 // empties it, an exit, a closed orb and a stream that cannot open say so in a sentence, and the page tries again by
 // itself. Run under Node on a made-up window, document, EventSource, fetch and Terminal; nothing is drawn or typed.
 const test = require('node:test');
@@ -12,15 +13,18 @@ const assert = require('node:assert/strict');
 const term = require('../web/phone-term.js');
 
 const settle = () => new Promise(r => setImmediate(r));
+// The view: its frame (the box that scrolls, then the dock with the picker keys and the microphone), then its note.
+const boxOf = v => v.el.children[0].children[0];
+const dockOf = v => v.el.children[0].children[1];
 
 // An element just big enough for the view: children, attributes, classes and its width.
 function element(tag) {
-  const el = { tagName: tag.toUpperCase(), children: [], attrs: {}, classes: new Set(), dataset: {}, hidden: false, textContent: '', clientWidth: 0, parentNode: null, tabIndex: 0 };
+  const el = { tagName: tag.toUpperCase(), children: [], attrs: {}, classes: new Set(), dataset: {}, hidden: false, textContent: '', clientWidth: 0, parentNode: null, tabIndex: 0, value: '', style: {} };
   el.append = (...kids) => kids.forEach(k => { if (k.parentNode) k.parentNode.children = k.parentNode.children.filter(c => c !== k); k.parentNode = el; el.children.push(k); });
   el.remove = () => { if (el.parentNode) el.parentNode.children = el.parentNode.children.filter(c => c !== el); el.parentNode = null; };
   el.setAttribute = (k, v) => { el.attrs[k] = String(v); };
-  el.classList = { toggle: (c, on) => { if (on) el.classes.add(c); else el.classes.delete(c); }, contains: c => el.classes.has(c) };
-  el.querySelector = sel => (sel === 'textarea' ? el.textarea || null : null);
+  el.classList = { toggle: (c, on) => { if (on) el.classes.add(c); else el.classes.delete(c); }, contains: c => el.classes.has(c), add: c => el.classes.add(c) };
+  el.querySelector = sel => (sel === 'textarea' ? el.textarea || null : sel === '.composition-view' ? el.composition || null : null);
   el.listeners = {};
   el.addEventListener = (n, fn) => { el.listeners[n] = [...(el.listeners[n] || []), fn]; };
   el.fire = (n, e = {}) => (el.listeners[n] || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {}, ...e }));
@@ -44,8 +48,10 @@ function fakeBrowser({ xterm = true, viewport = false, observer = false, posts =
   class FakeTerminal {
     constructor(opts) { this.opts = opts; this.options = { fontSize: opts.fontSize }; this.calls = []; this.modes = { applicationCursorKeysMode: false }; this.addons = []; terms.push(this); }
     onData(fn) { this.type = fn; }
+    focus() { this.focused = (this.focused || 0) + 1; }
+    hasSelection() { return this.selected === true; }
     loadAddon(a) { this.addons.push(a); }
-    open(el) { this.el = el; el.textarea = element('textarea'); this.calls.push(['open']); }
+    open(el) { this.el = el; el.textarea = element('textarea'); el.composition = element('div'); this.calls.push(['open']); }
     write(d) { this.calls.push(['write', d]); }
     reset() { this.calls.push(['reset']); }
     resize(c, r) { this.calls.push(['resize', c, r]); }
@@ -116,13 +122,13 @@ test('the view loads xterm once with its links addon, takes keys like a terminal
   assert.equal(t.opts.cursorInactiveStyle, 'none');
   assert.equal(t.opts.linkHandler.allowNonHttpProtocols, false);
   const box = t.el.textarea.attrs;
-  assert.deepEqual([box.autocorrect, box.autocapitalize, box.spellcheck, box.autocomplete, box.readonly, box.inputmode], ['off', 'off', 'false', 'off', undefined, undefined],
-    'its text box takes the phone\'s keyboard as a terminal does');
+  assert.deepEqual([box.autocorrect, box.autocapitalize, box.spellcheck, box.autocomplete, box.enterkeyhint, box.readonly, box.inputmode], ['off', 'off', 'false', 'off', 'send', undefined, undefined],
+    'its text box takes the phone\'s keyboard as a terminal does, its Return marked send');
   assert.equal(b.sources[0].url, '/api/phone/orb/pc1_estimates/term');
   const slot = element('div');
   v.mount(slot);
   assert.equal(v.el.parentNode, slot);
-  v.el.children[0].clientWidth = 358;
+  boxOf(v).clientWidth = 358;
   b.sources[0].fire('replay', { data: 'Hello\r\n', running: true, startedAt: 1, ended: 0, cols: 80, rows: 24 });
   assert.deepEqual(t.calls.slice(1), [['reset'], ['resize', 80, 24], ['write', 'Hello\r\n']]);
   assert.equal(t.options.fontSize, 9);
@@ -242,7 +248,7 @@ test('the terminal fills the height between the tabs and the message box, and fi
   const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'main', main: true });
   await b.load();
   await settle();
-  const t = b.terms[0], box = v.el.children[0];
+  const t = b.terms[0], box = boxOf(v);
   v.mount(element('div'));
   box.clientWidth = 358;
   box.clientHeight = 600;
@@ -274,7 +280,7 @@ async function running({ width = 358, height = 616, cols = 120, rows = 40, ...mo
   b.win.getComputedStyle = () => ({ paddingLeft: '8px', paddingRight: '8px', paddingTop: '8px', paddingBottom: '8px' });
   const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'main', main: true });
   await b.load();
-  const t = b.terms[0], box = v.el.children[0];
+  const t = b.terms[0], box = boxOf(v);
   v.mount(element('div'));
   box.clientWidth = width;
   box.clientHeight = height;
@@ -333,32 +339,136 @@ test('while the computer holds its own size the phone draws that grid fitted, ke
   typed[0].answer(200);
 });
 
-test('keys: xterm\'s, the key bar\'s as the terminal asked for them, and the box\'s line; a terminal\'s own answers are never sent', async () => {
-  const { t, v, posts } = await running();
+test('keys: xterm\'s go straight to Claude Code and follow the newest line; a terminal\'s own answers are never sent', async () => {
+  const { t, box, posts } = await running();
   const keyPosts = () => posts.filter(p => p.url === '/api/phone/orb/main/keys');
   t.type('\x1b[I');
   t.type('\x1b[?62;22c');
   await settle();
   assert.equal(keyPosts().length, 0, 'the computer\'s terminal answers Claude Code already');
-  const pad = v.el.children[2];
-  assert.equal(pad.className, 'term-pad');
-  const [bar, form] = pad.children;
-  t.modes.applicationCursorKeysMode = true;
-  bar.children.find(k => k.dataset.key === 'up').fire('click');
+  box.scrollHeight = 900;
+  box.scrollTop = 0;
+  box.fire('scroll');
+  t.type('/compact');
   await settle();
-  assert.equal(keyPosts()[0].body.d, '\x1bOA');
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['/compact']);
+  assert.equal(box.scrollTop, 900, 'typing follows the newest line again, so the input line is in sight');
+  keyPosts()[0].answer(200);
+  t.type('\r');
+  await settle();
+  assert.equal(keyPosts()[1].body.d, '\r', 'Return is Enter');
+  keyPosts()[1].answer(200);
+});
+
+test('typing goes through xterm\'s own text box exactly once: the view hears it before xterm and sends what the box gained', async () => {
+  const { t, posts } = await running();
+  const area = t.el.textarea, screen = t.el;
+  const fire = (type, init) => {
+    const e = { type, target: area, ...init, preventDefault() { e.prevented = true; }, stopPropagation() { e.stopped = true; } };
+    (screen.listeners[type] || []).forEach(fn => fn(e));
+    return e;
+  };
+  const down = fire('keydown', { key: 'y', keyCode: 89 });
+  assert.equal(down.stopped, true, 'xterm never sees the letter');
+  area.value = 'y';
+  area.selectionStart = area.selectionEnd = 1;
+  fire('input', { inputType: 'insertText', data: 'y' });
+  await settle();
+  assert.deepEqual(posts.filter(p => p.url.endsWith('/keys')).map(p => p.body.d), ['y']);
+  const empty = fire('keydown', { key: 'Backspace', keyCode: 8 });
+  assert.equal(empty.prevented, undefined, 'with a letter in the box, the box takes it out');
+});
+
+test('an IME\'s words show at the cursor while they are being made, in xterm\'s own composition view, and go once committed', async () => {
+  const { t, posts } = await running();
+  const area = t.el.textarea, view = t.el.composition, screen = t.el;
+  area.style = { left: '84px', top: '336px' };
+  const fire = (type, init) => (screen.listeners[type] || []).forEach(fn => fn({ type, target: area, preventDefault() {}, stopPropagation() {}, ...init }));
+  fire('compositionstart', { data: '' });
+  area.value = '\u65e5\u672c';
+  fire('input', { inputType: 'insertCompositionText', data: area.value, isComposing: true });
+  fire('compositionupdate', { data: '\u65e5\u672c' });
+  assert.deepEqual([view.textContent, view.classes.has('active'), view.style.left, view.style.top, view.style.fontSize], ['\u65e5\u672c', true, '84px', '336px', '9px'],
+    'shown where the cursor is, at the terminal\'s size');
+  await settle();
+  assert.equal(posts.filter(p => p.url.endsWith('/keys')).length, 0, 'nothing goes while it is being made');
+  fire('compositionend', { data: '\u65e5\u672c' });
+  await settle();
+  assert.deepEqual([view.textContent, view.classes.has('active')], ['', false]);
+  assert.deepEqual(posts.filter(p => p.url.endsWith('/keys')).map(p => p.body.d), ['\u65e5\u672c']);
+});
+
+test('keys that did not go, or a Claude Code that started, ended or was replayed afresh, start the typing mirror afresh', async () => {
+  const { b, t, posts } = await running();
+  const area = t.el.textarea, screen = t.el;
+  const fire = (type, init) => (screen.listeners[type] || []).forEach(fn => fn({ type, target: area, preventDefault() {}, stopPropagation() {}, ...init }));
+  const typeLine = text => { area.value = text; area.selectionStart = area.selectionEnd = text.length; fire('input', { inputType: 'insertText', data: text.slice(-1) }); };
+  const keyPosts = () => posts.filter(p => p.url.endsWith('/keys'));
+  typeLine('ab');
+  await settle();
+  keyPosts()[0].answer(409, { error: 'Claude Code is not running in this orb, so nothing was typed.' });
+  await settle();
+  assert.equal(area.value, '', 'the keys did not go: the box starts afresh');
+  for (const [event, data] of [['started', { startedAt: 9 }], ['exit', { code: 0 }], ['replay', { data: '> ', running: true, cols: 120, rows: 40 }]]) {
+    typeLine('xy');
+    b.sources[0].fire(event, data);
+    assert.equal(area.value, '', `after ${event} the box starts afresh`);
+  }
+});
+
+test('a tap on the terminal opens the keyboard on it, unless it ended a selection', async () => {
+  const { t, box } = await running();
+  box.fire('click');
+  assert.equal(t.focused, 1);
+  t.selected = true;
+  box.fire('click');
+  assert.equal(t.focused, 1, 'a selection is left to be copied');
+});
+
+test('the picker keys show only while the orb waits for a key or a picker, and send exactly what a picker needs', async () => {
+  const { b, v, t, posts } = await running();
+  const pick = dockOf(v).children[0];
+  assert.equal(pick.className, 'term-pick');
+  assert.equal(pick.hidden, true, 'nothing waits: no keys');
+  assert.equal(v.waits(), '');
+  b.sources[0].fire('wait', { wait: 'picker' });
+  assert.deepEqual([pick.hidden, v.waits(), v.el.classes.has('waits')], [false, 'picker', true]);
+  assert.deepEqual(pick.children.map(k => k.dataset.key), ['up', 'down', 'enter', 'esc']);
+  t.modes.applicationCursorKeysMode = true;
+  pick.children[1].fire('click');
+  await settle();
+  const keyPosts = () => posts.filter(p => p.url.endsWith('/keys'));
+  assert.equal(keyPosts()[0].body.d, '\x1bOB', 'down, as the terminal asked for the arrows');
   keyPosts()[0].answer(200);
   await settle();
-  bar.children.find(k => k.dataset.key === 'backtab').fire('click');
+  pick.children[2].fire('click');
   await settle();
-  assert.equal(keyPosts()[1].body.d, '\x1b[Z');
-  keyPosts()[1].answer(200);
+  assert.equal(keyPosts()[1].body.d, '\r');
+  b.sources[0].fire('wait', { wait: '' });
+  assert.equal(pick.hidden, true, 'the wait ended: the keys hide again');
+  for (const [event, data] of [['wait', { wait: 'keys' }], ['exit', { code: 0 }], ['wait', { wait: 'auth' }], ['started', { startedAt: 3 }], ['wait', { wait: 'question' }]]) b.sources[0].fire(event, data);
+  assert.equal(pick.hidden, true, 'an exit or a start ends a wait; a question asked in words is no key wait');
+  b.sources[0].fire('wait', { wait: 'keys' });
+  b.sources[0].fire('replay', { data: '> ', running: true, cols: 120, rows: 40 });
+  assert.equal(pick.hidden, true, 'a fresh replay starts with nothing waiting, until the stream says so again');
+});
+
+test('the microphone sits at the end of the terminal\'s room, marked for web/phone-voice.js; its words go in as one paste with no Enter', async () => {
+  const { v, posts } = await running();
+  const voice = dockOf(v).children[1];
+  assert.equal(voice.className, 'term-voice');
+  const area = voice.children[0];
+  assert.deepEqual([area.tagName, area.attrs['data-voice'], area.attrs.tabindex, area.attrs['aria-hidden'], area.id], ['TEXTAREA', 'term', '-1', 'true', 'term-voice-main']);
+  assert.equal(area.className, 'term-voice-box vh', 'never seen, never focused: only the mic beside it shows');
+  area.value = 'Use the second price column';
+  area.fire('input');
   await settle();
-  form.children[1].value = '/model';
-  form.fire('submit');
+  assert.deepEqual(posts.filter(p => p.url.endsWith('/keys')).map(p => p.body.d), ['\x1b[200~Use the second price column\x1b[201~'], 'no Enter: put right, then sent with Return');
+  assert.equal(area.value, '', 'emptied for the next recording');
+  area.value = '   ';
+  area.fire('input');
   await settle();
-  assert.equal(keyPosts()[2].body.d, '\x1b[200~/model\x1b[201~', 'a slash command goes as one paste, then Enter');
-  keyPosts()[2].answer(200);
+  assert.equal(posts.filter(p => p.url.endsWith('/keys')).length, 1, 'no words: nothing');
 });
 
 test('a refused key post says why under the terminal, and the next one that goes clears it', async () => {
@@ -432,7 +542,8 @@ test('brought on screen by a tap, the home\'s main orb scrolls into view once; t
   v.mount(slot);
   v.mount(slot);
   assert.deepEqual(scrolled, [{ block: 'end', behavior: 'smooth' }]);
-  const input = v.el.children[2].children[1].children[1];
+  await b.load();
+  const input = b.terms[0].el.textarea;
   b.doc.activeElement = input;
   v.mount(next);
   assert.equal(v.el.parentNode, next);
@@ -497,7 +608,7 @@ test('a slash command sent from Plain brings that orb\'s view into sight and fit
   slot.closest = sel => (sel === '.main-card' ? { scrollIntoView: o => scrolled.push(o) } : null);
   const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'main', main: true });
   await b.load();
-  const t = b.terms[0], box = v.el.children[0];
+  const t = b.terms[0], box = boxOf(v);
   say('main');
   assert.deepEqual(scrolled, [], 'not on the page yet: nothing to bring into sight');
   v.mount(slot);
@@ -519,25 +630,28 @@ test('a slash command sent from Plain brings that orb\'s view into sight and fit
   assert.deepEqual(heard[term.SLASH_EVENT], [], 'stopped, it listens no more');
 });
 
-// PT-INT fix 6: words left in the one-line box survive a reload for a new shell, put back by the page.
-test('the one-line box can be read and is given back the words kept across a reload; the view says while keys are on their way', async () => {
+// PT-INT fix 6, after PX decision 4: there is no box to keep, as what is typed is in Claude Code's own line; words an
+// older page's box held come back into that line once, as a paste with no Enter, when Claude Code runs.
+test('words: nothing is held by the view; words kept from an older page go into Claude Code\'s line once it runs; busy while keys are on their way', async () => {
   const posts = [];
   const b = fakeBrowser({ posts });
   const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'pc1_x', line: 'git log --oneline' });
-  const input = v.el.children[2].children[1].children[1];
-  assert.equal(input.value, 'git log --oneline');
-  assert.equal(v.words(), 'git log --oneline');
-  input.value = '/model';
-  assert.equal(v.words(), '/model');
+  assert.equal(v.words(), '');
   assert.equal(v.busy(), false);
-  const empty = term.createTermView({ win: b.win, doc: b.doc, orb: 'pc1_y' });
-  assert.equal(empty.words(), '', 'nothing kept: an empty box');
   await b.load();
-  b.terms[0].type('q');
+  b.sources[0].fire('replay', { data: '', running: false, cols: 0, rows: 0 });
+  await settle();
+  assert.equal(posts.length, 0, 'not while Claude Code is not running');
+  b.sources[0].fire('replay', { data: '> ', running: true, cols: 80, rows: 24 });
+  await settle();
+  assert.deepEqual(posts.map(p => p.body.d), ['\x1b[200~git log --oneline\x1b[201~']);
   assert.equal(v.busy(), true, 'a key on its way');
   posts[0].answer(200, { ok: true });
   await settle();
   assert.equal(v.busy(), false);
+  b.sources[0].fire('replay', { data: '> ', running: true, cols: 80, rows: 24 });
+  await settle();
+  assert.equal(posts.length, 1, 'once');
 });
 
 // Security review fix 2: the computer's hold for a phone is a lease of a minute, so the phone renews it.

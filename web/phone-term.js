@@ -1,4 +1,4 @@
-// The phone's Terminal tab: an orb's real terminal (MT.md MO7, PT decisions 1 to 3), for your own orbs and the main orb
+// The phone's Terminal tab: an orb's real terminal (MT.md MO7, PT decisions 1 to 3, PX decision 4), for your own orbs and the main orb
 // (a teammate's shows Plain only and never gets here). xterm is the computer's own copy, served at /x/xterm.js and
 // /x/xterm.css with its links addon at /x/xterm-links.js, loaded only when a terminal first opens, since it is large.
 // The view takes the orb's terminal stream (/api/phone/orb/<id or main>/term): the replay of its last output, then each
@@ -13,14 +13,21 @@
 // whose height and top it also gives the page as --vvh and --vvtop) or its box changes size, and follows the newest line
 // unless the person scrolled up; then Jump to the newest line (web/jump.js, TB decision 3) shows at the bottom right of
 // its box, with a dot once new output comes, and a tap goes back to the newest line and follows it again.
-// You type into it like a terminal: xterm takes keys (the phone's keyboard, or a real one in a desktop browser), and the
-// pad under it (web/phone-keys.js) has the key bar and a box; each goes to POST .../keys in order, with the grid
-// this phone asked for, so typing takes the size again. A terminal's own answers to Claude Code are never sent. A link
-// in its output opens in a page of its own when tapped (web addresses only). A stream that cannot open says so in a
-// sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js SLASH_EVENT
-// on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings it. Words left
-// in its box can be read (words) and put back (line), so a reload for a new shell keeps them. In a page this
-// is window.AidinalPhoneTerm.
+// You type straight into it, as into a terminal (PX decision 4): a tap opens the phone's keyboard on xterm's own text
+// box (no capitals, autocorrect or spelling marks, its Return marked send) and each key goes into Claude Code's own
+// input line, slash commands and Return included; web/phone-keys.js createTyping keeps the box a mirror of the line, so
+// the predictive bar and an IME commit their words once (shown at the cursor while they are being made) and a
+// Backspace in an empty box still deletes. A round microphone floats at the terminal's bottom right, in room the
+// terminal keeps clear at its foot (web/phone-voice.js draws and records it on the hidden box marked data-voice): its
+// words go in as one bracketed paste with no Enter, to be put right and sent with Return. While the orb waits for a key
+// or a picker (the stream's wait event) exactly the keys a picker needs, up, down, Enter and Esc, show at the left of
+// that same room; nothing else ever shows a key bar. Everything typed goes to POST .../keys in order, with the grid
+// this phone asked for, so typing takes the size again and follows the newest line. A terminal's own answers to Claude
+// Code are never sent. A link in its output opens in a page of its own when tapped (web addresses only). A stream that
+// cannot open says so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain
+// (web/phone.js SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on
+// Terminal brings it. Words kept from an older page's terminal box (line) go back into Claude Code's input line, as a
+// paste with no Enter, once it runs. In a page this is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -56,11 +63,14 @@
   const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: 'rgba(0,0,0,0)', cursorAccent: 'rgba(0,0,0,0)', selectionBackground: '#3b5346' });
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const SLASH_EVENT = 'aidinal-phone-slash';   // web/phone.js SLASH_EVENT
+  const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);   // what the stream says an orb waits for that only a key answers
+  // xterm's text box takes the phone's keyboard as a terminal does: no autocorrect, capitals or spelling marks; Return sends.
+  const AS_TERMINAL = Object.freeze({ autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'send' });
   const WORDS = Object.freeze({
     opening: 'Opening the terminal.', notRunning: 'Claude Code is not running in this orb.', mainNotRunning: 'The main orb\'s Claude Code has not started yet.',
     ended: 'Claude Code ended in this orb.', mainEnded: 'The main orb\'s Claude Code ended.', gone: 'This orb closed.',
     cannot: 'The terminal cannot be shown right now, so the page tries again by itself.', noXterm: 'The terminal could not load on this phone.',
-    label: 'The orb\'s terminal', mainLabel: 'The main orb\'s terminal',
+    label: 'The orb\'s terminal', mainLabel: 'The main orb\'s terminal', voice: 'Words for the terminal',
   });
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -147,24 +157,53 @@
     return r > RATIO.low && r < RATIO.high ? r : RATIO.guess;
   }
 
-  function parts(doc, main) {
-    const el = doc.createElement('div'), box = doc.createElement('div'), screen = doc.createElement('div'), note = doc.createElement('p');
-    el.className = 'term-view'; box.className = 'term-box'; screen.className = 'term-screen'; note.className = 'term-note';
+  // The microphone's box: hidden, never focused, marked data-voice, so web/phone-voice.js puts its mic, Stop and
+  // recording pill beside it and its words into it; the view sends them on as a paste.
+  function voiceBox(doc, orb) {
+    const wrap = doc.createElement('div'), box = doc.createElement('textarea');
+    wrap.className = 'term-voice';
+    box.className = 'term-voice-box vh';
+    box.id = `term-voice-${str(orb).replace(/[^A-Za-z0-9_-]/g, '')}`;
+    Object.entries({ 'data-voice': 'term', tabindex: '-1', 'aria-hidden': 'true', rows: '1', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off',
+      spellcheck: 'false', 'aria-label': WORDS.voice }).forEach(([k, v]) => box.setAttribute(k, v));
+    wrap.append(box);
+    return { wrap, box };
+  }
+
+  // The view: the terminal's frame holding its box (which scrolls) and, in the room the box keeps clear at its foot, the
+  // dock: the picker keys at its left, the microphone at its right. Its note goes under the frame.
+  function parts(doc, o, pick) {
+    const el = doc.createElement('div'), frame = doc.createElement('div'), box = doc.createElement('div'), screen = doc.createElement('div');
+    const dock = doc.createElement('div'), note = doc.createElement('p'), voice = voiceBox(doc, o.orb);
+    el.className = 'term-view'; frame.className = 'term-frame'; box.className = 'term-box'; screen.className = 'term-screen'; dock.className = 'term-dock'; note.className = 'term-note';
     box.setAttribute('role', 'region');
-    box.setAttribute('aria-label', main ? WORDS.mainLabel : WORDS.label);
+    box.setAttribute('aria-label', o.main === true ? WORDS.mainLabel : WORDS.label);
     box.tabIndex = 0;
     note.setAttribute('role', 'status');
     note.textContent = WORDS.opening;
     box.append(screen);
-    el.append(box, note);
-    return { el, box, screen, note };
+    dock.append(pick.el, voice.wrap);
+    frame.append(box, dock);
+    el.append(frame, note);
+    return { el, frame, box, screen, dock, note, voice: voice.box };
   }
 
-  // xterm's own text box takes the phone's keyboard as a terminal does: no autocorrect, capitals or spelling marks.
-  function asTerminal(screen) {
-    const box = has(screen, 'querySelector') ? screen.querySelector('textarea') : null;
-    if (!box) return;
-    Object.entries({ autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' }).forEach(([k, v]) => box.setAttribute(k, v));
+  function asTerminal(area) {
+    if (has(area, 'setAttribute')) Object.entries(AS_TERMINAL).forEach(([k, v]) => area.setAttribute(k, v));
+  }
+
+  // An IME's words while they are being made, at the cursor where xterm keeps its text box, in xterm's own composition
+  // view; '' hides it.
+  function composeAt(screenEl, term, text) {
+    const view = has(screenEl, 'querySelector') ? screenEl.querySelector('.composition-view') : null;
+    const area = has(screenEl, 'querySelector') ? screenEl.querySelector('textarea') : null;
+    if (!view || !isObj(view.style)) return;
+    view.textContent = text;
+    view.classList.toggle('active', Boolean(text));
+    if (!text || !area || !isObj(area.style)) return;
+    const row = drawnRow(screenEl, term);
+    Object.assign(view.style, { left: area.style.left, top: area.style.top, fontFamily: FONT, fontSize: `${term.options.fontSize}px`,
+      ...(row ? { height: `${row}px`, lineHeight: `${row}px` } : {}) });
   }
 
   /**
@@ -233,28 +272,40 @@
   /**
    * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
    * @param {{win: Window, doc: Document, orb: string, main?: boolean, line?: string}} o orb is the orb's id, or 'main';
-   *   line: words to put back in its box
+   *   line: words an older page's terminal box held, put into Claude Code's input line once it runs
    * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, words: () => string,
-   *   busy: () => boolean, stop: () => void}} words: what its box holds; busy: keys are still on their way
+   *   busy: () => boolean, waits: () => string, stop: () => void}} words: always '', as what is typed is in Claude Code's own
+   *   line already; busy: keys are still on their way; waits: what the orb waits for that only a key answers, or ''
    */
   function createTermView(o) {
     if (!isObj(o) || !isObj(o.win) || !isObj(o.doc) || typeof o.doc.createElement !== 'function') throw new Error('The terminal view needs the page it is drawn in.');
     const { win, doc } = o;
     const main = o.main === true;
-    const p = parts(doc, main);
-    // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its way
+    // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its
+    // way; wait: what the orb waits for that only a key answers; line: words to put back once Claude Code runs
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
-      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0 };
+      claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
+      typing: null, wait: '', line: str(o.line) };
+    const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
+    const pick = keys.createPicker({ doc, onKey: id => { if (v.typing) v.typing.reset(); type(keys.seqOf(id, appCursor())); } });
+    const p = parts(doc, o, pick);
     const say = text => { p.note.textContent = text; p.note.hidden = !text; };
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
     const sender = canPost ? keys.createSender({ win, url: () => routeOf(o.orb, 'keys'), grid: () => (v.wants && v.claim ? { ...v.claim } : null),
-      onError: text => { v.keyError = true; say(text); }, onSent: () => { if (v.keyError) { v.keyError = false; say(''); } } }) : null;
-    const type = data => { if (sender && str(data) && !keys.isReport(data)) sender.send(data); };
-    const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
-    const pad = keys.createPad({ doc, onKey: id => type(keys.seqOf(id, appCursor())), onLine: words => (sender ? sender.line(words) : Promise.resolve(false)) });
-    p.el.append(pad.el);
-    if (str(o.line)) pad.input.value = o.line;
+      onError: text => { v.keyError = true; say(text); if (v.typing) v.typing.reset(); }, onSent: () => { if (v.keyError) { v.keyError = false; say(''); } } }) : null;
+    // Keys typed go to Claude Code, and the view follows the newest line again, so its input line is in sight.
+    function type(data) {
+      if (!sender || !str(data) || keys.isReport(data)) return;
+      sender.send(data);
+      v.follow = true;
+      keepUp();
+    }
+    // The microphone's words: one paste with no Enter, the box emptied for the next recording.
+    const paste = words => { const d = keys.pasteOf(words); if (d) { if (v.typing) v.typing.reset(); type(d); } };
+    const onVoice = () => { const words = str(p.voice.value); p.voice.value = ''; paste(words); };
+    // Only a key answers what the orb waits for: the picker keys show; anything else hides them.
+    const setWait = w => { v.wait = KEY_WAITS.includes(w) ? w : ''; pick.show(Boolean(v.wait)); p.el.classList.toggle('waits', Boolean(v.wait)); };
 
     function size(rows) {
       if (v.shown.cols === v.grid.cols && v.shown.rows === rows) return;
@@ -335,16 +386,20 @@
       replay: x => {
         v.fails = 0; v.term.reset(); v.shown = { cols: 0, rows: 0 };
         runs(x.running === true);
+        setWait('');
+        if (v.typing) v.typing.reset();
         setGrid(x.cols, x.rows);
         if (str(x.data)) v.term.write(x.data);
         keepUp();
         say(x.running === true ? '' : main ? WORDS.mainNotRunning : WORDS.notRunning);
+        if (x.running === true && v.line) { paste(v.line); v.line = ''; }
       },
       data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
-      started: () => { v.term.reset(); say(''); runs(true); fit(); },
-      exit: () => { runs(false); say(main ? WORDS.mainEnded : WORDS.ended); },
+      started: () => { v.term.reset(); say(''); runs(true); setWait(''); if (v.typing) v.typing.reset(); fit(); },
+      exit: () => { runs(false); setWait(''); if (v.typing) v.typing.reset(); say(main ? WORDS.mainEnded : WORDS.ended); },
       resize: x => { if (cell(x.cols) && cell(x.rows)) setGrid(x.cols, x.rows); },
-      gone: () => { runs(false); say(WORDS.gone); if (v.events) v.events.close(); },
+      gone: () => { runs(false); setWait(''); say(WORDS.gone); if (v.events) v.events.close(); },
+      wait: x => setWait(str(x.wait)),
     };
 
     // A stream the browser gave up on (refused, or Covort away) is opened again later, a little later each time.
@@ -375,7 +430,9 @@
       v.term.open(p.screen);
       // its Jump to the newest line, at the foot of the box that scrolls it; a tap follows the newest line again
       v.jump = jump ? jump.mountTermJump({ term: v.term, host: p.box, box: p.box, doc, win, where: 'in', still: () => stillOf(win), onJump: () => { v.follow = true; } }) : null;
-      asTerminal(p.screen);
+      const area = has(p.screen, 'querySelector') ? p.screen.querySelector('textarea') : null;
+      asTerminal(area);
+      if (area && has(p.screen, 'addEventListener')) v.typing = keys.createTyping({ host: p.screen, area, send: type, onCompose: text => composeAt(p.screen, v.term, text) });
       if (has(v.term, 'onData')) v.term.onData(type);
       const links = isObj(win.WebLinksAddon) && typeof win.WebLinksAddon.WebLinksAddon === 'function' ? win.WebLinksAddon.WebLinksAddon : null;
       if (links && has(v.term, 'loadAddon')) v.term.loadAddon(new links((e, uri) => openLink(win, uri)));
@@ -384,6 +441,9 @@
     }
 
     if (has(p.box, 'addEventListener')) p.box.addEventListener('scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
+    // A tap on the terminal opens the phone's keyboard on it, unless the tap ended a selection.
+    if (has(p.box, 'addEventListener')) p.box.addEventListener('click', () => { if (v.term && !v.stopped && !(has(v.term, 'hasSelection') && v.term.hasSelection())) v.term.focus(); });
+    if (has(p.voice, 'addEventListener')) p.voice.addEventListener('input', onVoice);
     // Heard before the view is on the page (its part waited under a field being typed in), it comes into sight once it is.
     const onSlash = e => {
       if (v.stopped || !isObj(e) || !isObj(e.detail) || e.detail.orb !== o.orb) return;
@@ -407,8 +467,9 @@
         fit();
       },
       fit,
-      words: () => str(pad.input && pad.input.value),
+      words: () => '',
       busy: () => Boolean(sender && sender.busy()),
+      waits: () => v.wait,
       stop() {
         if (v.stopped) return;
         v.stopped = true;
@@ -417,6 +478,7 @@
         if (v.renewTimer) win.clearTimeout(v.renewTimer);
         if (v.events) v.events.close();
         if (sender) sender.stop();
+        if (v.typing) v.typing.stop();
         if (v.jump) v.jump.stop();
         if (v.claim && canPost) keys.leave(win, routeOf(o.orb, 'size'));
         if (v.term) v.term.dispose();
