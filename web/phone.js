@@ -26,6 +26,8 @@
     growPage: need('AidinalGrow', './grow.js'), jumpPage: need('AidinalJump', './jump.js'),
     // looked for each time, so the plug-in may load before or after this file
     remote: () => (root && root.AidinalPhoneRemote && typeof root.AidinalPhoneRemote === 'object' ? root.AidinalPhoneRemote : null),
+    // the remote's model chip (web/phone-model-chip.js), for the home's chips (PX decision 3)
+    modelChip: () => (root && root.AidinalPhoneModelChip && typeof root.AidinalPhoneModelChip === 'object' ? root.AidinalPhoneModelChip : null),
   };
   if (!deps.copy || !deps.view || !deps.sheetPage || !deps.mainPage || !deps.needsPage || !deps.dropsPage) {
     throw new Error('The phone page needs /x/copy.js, /x/phone-view.js and /web/phone-sheet.js, phone-main.js, phone-needs.js and phone-drops.js, so load them first.');
@@ -36,7 +38,7 @@
   if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, remote } = deps;
+  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, remote, modelChip } = deps;
   const SHEET = sheetPage.WORDS;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
@@ -71,6 +73,14 @@
     try { return rm[name](...args); } catch { return undefined; }
   }
   const plug = (name, ...args) => { const out = call(name, ...args); return typeof out === 'string' ? out : ''; };
+  // The home's model chips come with the remote, whose navigation hands their presses on: its plug-in and the chip module.
+  const chips = () => (remote() ? modelChip() : null);
+  const drawn = fn => { try { const out = fn(); return typeof out === 'string' ? out : ''; } catch { return ''; } };
+  const orbsOf = (s, u) => {
+    const c = chips(), model = c ? o => drawn(() => c.rowHtml(o, u)) : undefined;
+    return dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u), model }) + (c ? drawn(() => c.rowMenuHtml(s, u)) : '');
+  };
+  const chatOf = (s, u) => { const c = chips(); return mainPage.mainHtml(s, u, c ? { chip: drawn(() => c.mainHtml(s, u)) } : {}); };
 
   // ---------- the parts of the page ----------
 
@@ -140,8 +150,7 @@
     const live = mode === 'online';
     return {
       head: headHtml(s) + (s ? plug('headHtml', s, u) : ''), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
-      orbs: s ? dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u) }) : '',
-      needs: s ? needsPage.needsHtml(s, u, live) : '', chat: s ? mainPage.mainHtml(s, u) : '',
+      orbs: s ? orbsOf(s, u) : '', needs: s ? needsPage.needsHtml(s, u, live) : '', chat: s ? chatOf(s, u) : '',
       composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetOf(s, u, live) : '',
     };
   }
@@ -149,6 +158,7 @@
   // The open sheet: one of the remote's own as the plug-in draws it, else the page's, with the plug-in's tools under an
   // orb's name.
   function sheetOf(s, u, live) {
+    if (isObj(u.sheet) && u.sheet.kind === needsPage.PAGE) return sheetPage.frameHtml({ title: needsPage.pageTitle(s), cls: 'is-needs', body: needsPage.pageHtml(s, u, live) });
     const own = sheetPage.viewOf(s, u.sheet).kind === 'remote' ? plug('sheetHtml', s, u, live) : '';
     return own || sheetPage.sheetHtml(s, u, live, dropColor, remote() ? v => plug('orbToolsHtml', s, u, v) : undefined);
   }
@@ -233,6 +243,7 @@
     wire(p);
     if (feedPage) feedPage.style(doc);
     if (jumpPage) jumpPage.style(doc);
+    if (chips()) chips().style(doc);
     p.updater = updatePage ? updatePage.createUpdater({ win, held: () => heldWords(p), keep: () => keptOf(p) }) : null;
     const registered = registerWorker(win);
     if (p.updater && registered) p.updater.watch(registered);
@@ -291,7 +302,8 @@
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
     const keeps = p.el.sheet && typeof p.el.sheet.querySelectorAll === 'function' ? [...p.el.sheet.querySelectorAll('[data-keep]')] : [];
-    return typing || holds(p.el.needs.querySelector('form.reply input')) || holds(boxOf(p, BOXES.sheet)) || keeps.some(holds);
+    const replies = [p.el.needs, p.el.sheet].map(part => (part ? part.querySelector('form.reply input') : null));
+    return typing || replies.some(holds) || holds(boxOf(p, BOXES.sheet)) || keeps.some(holds);
   }
 
   // Runs one of the page's posts, counted from before its first paint until its answer is read and drawn; then a new
@@ -450,7 +462,14 @@
     const keep = d.state === 'pair' ? null : state || p.ui.state;
     setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...wake(p, state), ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
     follow(p, d);
-    if (state) { p.feeds.refresh(); emit(p, 'state', { state }); }
+    if (state) { p.feeds.refresh(); emit(p, 'state', { state }); homeModel(p); }
+    if (state && isObj(p.ui.sheet) && p.ui.sheet.kind === needsPage.PAGE && !needsPage.orderOf(state).length) closeSheet(p);   // nothing left on it
+  }
+
+  // The main orb's chip on the home names the model its route gives, asked for as the state comes (at most every 15 s).
+  function homeModel(p) {
+    const c = chips();
+    if (c && typeof c.homeLoad === 'function') Promise.resolve().then(() => c.homeLoad(p.page)).catch(() => { /* the chip says Model until it answers */ });
   }
 
   // An ask seen here for the first time keeps its Approve asleep for a moment, then wakes it.
@@ -642,6 +661,7 @@
   }
 
   function onKey(p, e) {
+    if (e.key === 'Escape' && chips() && chips().dismiss(p.page)) return;   // the home's model menu first
     if (e.key === 'Escape' && p.ui.sheet) { closeSheet(p); return; }
     const tab = e.target && e.target.matches && e.target.matches('[role="tab"]');
     if (!tab || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
@@ -673,6 +693,7 @@
     if (what === 'close') { closeSheet(p); return; }
     if (what === 'tab') { setTab(p, t.dataset.tab); return; }
     if (what === 'main-tab') { setTab(p, t.dataset.tab, 'home'); return; }
+    if (what === 'needs-more') { openSheet(p, { kind: needsPage.PAGE, id: needsPage.PAGE, title: WORDS.page }, '[data-act="needs-more"]'); return; }
     if (what === 'main') { openSheet(p, { kind: 'main', id: sheetPage.MAIN, title: SHEET.mainTitle, tab: p.tab }, '[data-act="main"]'); return; }
     if (what === 'mock-file') { needsPage.openFile(p.page, id); return; }   // a picture or a PDF: its keyed address in a new tab
     if (what === 'mock') {
@@ -687,8 +708,10 @@
     }
   }
 
+  // On the Needs you page while it shows, else on the home.
   function focusReply(p, id) {
-    const input = p.el.needs.querySelector(`form.reply[data-id="${safeId(id)}"] input`);
+    const part = isObj(p.ui.sheet) && p.ui.sheet.kind === needsPage.PAGE ? p.el.sheet : p.el.needs;
+    const input = part.querySelector(`form.reply[data-id="${safeId(id)}"] input`);
     if (!input) return;
     input.focus();
     const end = input.value.length;

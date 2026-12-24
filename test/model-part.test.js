@@ -92,7 +92,7 @@ test('two Claude models on an account that has the new one: /model goes in as a 
   const rec = [...t.ctx.orbs.values()][0];
   const r = await door(t, 'orb.switchModel', rec, { model: 'opus' });
   assert.deepEqual(r, { ok: true, did: 'typed', say: 'Switching to Opus in the same chat.' });
-  assert.deepEqual(t.calls.typed, [{ key: rec.key, words: PASTE('/model claude-opus-5-5'), enter: true }]);
+  assert.deepEqual(t.calls.typed, [{ key: rec.key, words: PASTE('/model claude-opus-5-6'), enter: true }]);
   assert.equal(rec.id, 'fable', 'its records wait for the switch to be confirmed');
   assert.deepEqual(lastEvent(t, rec), { id: 'fable', short: 'Fable', number: 1, pending: 'opus', pendingShort: 'Opus' });
   assert.equal(t.calls.restart.length, 0, 'nothing restarts');
@@ -109,7 +109,7 @@ test('the status line\'s meter confirms it: the orb\'s model, number and board n
   t.clock.now = T0 + 500;
   t.api.tick();
   assert.equal(rec.id, 'fable', 'a meter that still names the old model confirms nothing');
-  meter(rec, 'claude-opus-5-5', T0 + 800);
+  meter(rec, 'claude-opus-5-6', T0 + 800);
   t.clock.now = T0 + 1000;
   t.api.tick();
   assert.deepEqual([rec.id, rec.number, rec.boardName, rec.color, rec.slot], ['opus', 2, 'Opus 2', '#ed4a78', 2]);
@@ -154,7 +154,7 @@ test('a meter the status line wrote before a confirmed switch never takes the or
   meter(rec, 'claude-fable-5-2', T0 - 30000);   // written at this start, before the switch
   await door(t, 'orb.switchModel', rec, { model: 'opus' });
   t.clock.now = T0 + 300;
-  t.ctx.bus.emit('term-data', rec, 'Set model to claude-opus-5-5\r\n');
+  t.ctx.bus.emit('term-data', rec, 'Set model to claude-opus-5-6\r\n');
   assert.equal(rec.id, 'opus');
   const said = events(t, rec).length;
   t.clock.now = T0 + 1300;
@@ -213,7 +213,7 @@ test('words typed into its prompt while a switch waits for the turn hold it at t
   assert.equal(t.calls.typed.length, 0, 'words that just went may have started a turn the status does not show yet');
   t.clock.now = T0 + 1000 + ms.SENT_WAIT_MS;
   t.api.tick();
-  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-5')], 'cleared, with no turn after them, it goes');
+  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-6')], 'cleared, with no turn after them, it goes');
 });
 
 test('words sent from a held prompt start a turn: the switch waits for that turn to end, and a message being typed holds it too', async () => {
@@ -260,7 +260,7 @@ test('a running turn holds the switch, and it is typed once the turn ends; a key
   assert.equal(t.calls.typed.length, 0, 'a key it waits for holds it');
   statusFile(rec, 'done');
   t.ctx.bus.emit('status', rec, 'done');
-  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-5')], 'the turn\'s end types it at once');
+  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-6')], 'the turn\'s end types it at once');
   assert.equal(lastEvent(t, rec).say, 'Switching to Opus in the same chat.');
 });
 
@@ -280,7 +280,7 @@ test('words waiting unsent in its prompt hold it until the page says they went; 
   assert.equal((await door(t, 'orb.switchModel', rec, { model: 'opus', unsent: false })).did, 'held', 'words that went may have started a turn');
   t.clock.now = T0 + ms.SENT_WAIT_MS;
   t.api.tick();
-  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-5')], 'no turn came after them, so they were cleared');
+  assert.deepEqual(t.calls.typed.map(c => c.words), [PASTE('/model claude-opus-5-6')], 'no turn came after them, so they were cleared');
   assert.deepEqual(await door(t, 'orb.switchModel', rec, { model: 'opus' }), { ok: true, did: 'typed', say: 'Switching to Opus in the same chat.' }, 'a pick of the model on its way types nothing more');
   assert.equal(t.calls.typed.length, 1);
 });
@@ -393,7 +393,7 @@ test('the status part\'s status.json follows the model: the model, the number an
   const read = () => JSON.parse(fs.readFileSync(path.join(rec.dir, 'status.json'), 'utf8'));
   assert.deepEqual([read().model, read().name], [{ id: 'fable', name: 'Fable' }, 'Fable 1']);
   await door(t, 'orb.switchModel', rec, { model: 'opus' });
-  t.ctx.bus.emit('term-data', rec, 'Set model to claude-opus-5-5\r\n');
+  t.ctx.bus.emit('term-data', rec, 'Set model to claude-opus-5-6\r\n');
   beat();
   assert.deepEqual([read().model, read().number, read().name, read().color], [{ id: 'opus', name: 'Opus' }, 1, 'Opus 1', '#ed4a78']);
 });

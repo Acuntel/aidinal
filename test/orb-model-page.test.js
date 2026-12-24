@@ -11,7 +11,7 @@ const { isFullSentence } = require('../lib/copy.js');
 
 const ITEMS = [
   { id: 'fable', name: 'Fable', short: 'Fable', full: 'Claude Fable 5.2', kind: 'claude', color: '#e2620e', on: true, say: '' },
-  { id: 'opus', name: 'Opus', short: 'Opus', full: 'Claude Opus 5.5', kind: 'claude', color: '#7c3aed', on: true, say: '' },
+  { id: 'opus', name: 'Opus', short: 'Opus', full: 'Claude Opus 5.6', kind: 'claude', color: '#7c3aed', on: true, say: '' },
   { id: 'coder', name: 'Qwen Coder', short: 'Qwen Coder', full: 'Qwen 3 Coder Next', kind: 'local', color: '#15803d', on: false, say: 'Qwen Coder is not on this computer yet. It is a 51 GB download.' },
   { id: 'evil', name: '<b>x</b>', short: '<b>x</b>', full: '"><img>', kind: 'local', color: 'red;background:url(x)', on: true, say: '' },
 ];

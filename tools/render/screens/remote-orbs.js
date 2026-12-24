@@ -37,7 +37,7 @@ const SETTLE_MS = 600;
 const FIELD_MIN_PX = 16;      // a smaller box makes an iPhone zoom the page in when it is tapped
 const MODELS = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
 const SCRIPTS = ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/web/plain.js', '/web/plain-feed.js', '/web/phone-sheet.js', '/web/phone-main.js',
-  '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-nav-look.js', '/rm6-stand.js'];
+  '/web/phone-new.js', '/web/phone-model-chip.js', '/web/phone-orb-tools.js', '/web/phone-nav-look.js', '/rm6-stand.js'];
 const WHOLE = '.rmn-why, .rmn-good, .rmn-cost, .rmn-say, .rmn-note, .rmn-from, .rmn-costline, .rmn-ask p, .rmt-said, .rmt-held, .rmt-isay, .rmt-confirm p, .rmt-foot, '
   + '.rmt-use li, .rmt-btn, .btn, .rmt-sent li';
 const NO_COPY = /\u2014|!/;   // the copy rules: no em dash, no exclamation mark

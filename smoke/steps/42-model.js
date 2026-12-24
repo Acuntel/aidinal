@@ -2,7 +2,7 @@
 // The model part in the running app (parts/77-model.js, MS 2026-12-16): an open orb's model switched as its chip asks,
 // through the orb.switchModel door, called as the orb's own page calls it. The check's own Claude Code folder gets a
 // made-up sign-in for the step, so the Claude models count as connected. With the fake Claude Code, a Sonnet orb is
-// switched to Opus while it runs: /model goes in as a paste then Enter, the fake says "Set model to claude-opus-5-5",
+// switched to Opus while it runs: /model goes in as a paste then Enter, the fake says "Set model to claude-opus-5-6",
 // the switch is confirmed and the orb's records follow (its model, its number and its numbered name) with nothing
 // restarted: the same start, key, id and colour. Its next turn's status line names Opus, and its status.json follows.
 // With the real Claude Code, or with --no-prompt, nothing is started or typed: a quiet orb takes the model for its next
@@ -13,7 +13,7 @@ const S = require('./20-status.js');
 
 const FROM = 'sonnet';
 const TO = 'opus';
-const TO_MODEL = 'claude-opus-5-5';
+const TO_MODEL = 'claude-opus-5-6';
 const TURN_MS = 120000;
 
 const meterOf = rec => { try { return JSON.parse(fs.readFileSync(path.join(rec.dir, 'meter.json'), 'utf8')); } catch { return null; } };

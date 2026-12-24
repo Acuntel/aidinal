@@ -2,7 +2,8 @@
 // name under its drop with how many of its agents and shells run, its whole sentence for a screen reader, and a
 // teammate's name in their own colour on their drop's glass; then drawing each drop in its own glass colour with its
 // state's ring and light, the working ones on every frame the screen shows while the page is seen and online and
-// motion is welcome. orbsHtml and dropColor are pure. createDrops runs in a page. In a page this is
+// motion is welcome. With the remote, each own orb's model sits under its name (the page hands orbsHtml the model chip
+// module's drawing, PX decision 3). orbsHtml and dropColor are pure. createDrops runs in a page. In a page this is
 // window.AidinalPhoneDrops; Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
@@ -59,26 +60,29 @@
   // 2026-12-11); yours carry none. The drop's label already says whose it is, so the name is not read twice.
   const ownerHtml = o => (o.own ? '' : `<span class="owner" style="--who:${colorOf(o.color)}" aria-hidden="true">${esc(plain(o.ownerName) || WORDS.teammate)}</span>`);
 
-  function orbHtml(o, i) {
-    const count = countOf(o.sats);
+  // modelOf: the HTML of an own orb's model under its name, or none
+  function orbHtml(o, i, modelOf) {
+    const count = countOf(o.sats), model = o.own === true && modelOf ? str(modelOf(o, i)) : '';
     return `<li class="orb is-${esc(o.state)}${o.own ? '' : ' theirs'}">`
       + `<button type="button" class="drop" data-act="orb" data-orb="${i}" aria-label="${esc(orbLabel(o))}"><canvas data-drop="${i}" aria-hidden="true"></canvas></button>`
-      + `<span class="name">${esc(shortName(o.name))}</span>${ownerHtml(o)}`
+      + `<span class="name">${esc(shortName(o.name))}</span>${model}${ownerHtml(o)}`
       + (count ? `<span class="count" aria-hidden="true">${esc(count)}</span>` : '') + '</li>';
   }
 
   /**
    * The orbs part: a drop for each orb, or one sentence when none is open. Pure.
    * @param {object} s the state from /api/phone/state
-   * @param {{lead?: string, tail?: string, empty?: string}} [more] HTML from the page's plug-in: a first and a last tile
-   *   inside the row, and what follows the sentence when no orb is open
+   * @param {{lead?: string, tail?: string, empty?: string, model?: (orb: object, i: number) => string}} [more] HTML from the
+   *   page's plug-in: a first and a last tile inside the row, and what follows the sentence when no orb is open; model:
+   *   an own orb's model under its name
    * @returns {string}
    */
   function orbsHtml(s, more = {}) {
     const x = isObj(more) ? more : {};
     const orbs = list(isObj(s) ? s.orbs : null).filter(isObj);
     if (!orbs.length) return `<p class="empty">${WORDS.noOrbs}</p>${str(x.empty)}`;
-    return `<ul class="orbs">${str(x.lead)}${orbs.map(orbHtml).join('')}${str(x.tail)}</ul>`;
+    const modelOf = typeof x.model === 'function' ? x.model : null;
+    return `<ul class="orbs">${str(x.lead)}${orbs.map((o, i) => orbHtml(o, i, modelOf)).join('')}${str(x.tail)}</ul>`;
   }
 
   /**

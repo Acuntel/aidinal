@@ -313,7 +313,7 @@ test('a Needs line on the page: its name, sentence, detail, options and labelled
 
 // ---------- model picking ----------
 
-const CLAUDE = { id: 'opus', name: 'Opus', full: 'Claude Opus 5.5', kind: 'claude', model: 'claude-opus-5-5', goodAt: 'Hard reasoning.', cost: 'Uses the Claude plan.' };
+const CLAUDE = { id: 'opus', name: 'Opus', full: 'Claude Opus 5.6', kind: 'claude', model: 'claude-opus-5-6', goodAt: 'Hard reasoning.', cost: 'Uses the Claude plan.' };
 const LOCAL = { id: 'coder', name: 'Qwen Coder', full: 'Qwen 3 Coder Next', kind: 'local', model: 'qwen3-coder-next:latest', size: 51, goodAt: 'Small exact jobs.', cost: 'Free on this computer.' };
 const SMALL = { id: 'gemma4', name: 'Gemma Small', kind: 'local', model: 'gemma4:e4b-it-qat', size: 6, goodAt: 'Tiny tasks.', cost: 'Free on this computer.' };
 const SIGNED = [{ id: 'pat-main', provider: 'claude', signedIn: true, ready: true }];

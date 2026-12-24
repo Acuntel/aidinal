@@ -101,7 +101,7 @@ test('every sentence is a plain full sentence that names the model', () => {
 });
 
 test('the words typed are /model and the model as Claude Code\'s --model takes it, and nothing else', () => {
-  assert.equal(ms.slashOf(byId('opus')), '/model claude-opus-5-5');
+  assert.equal(ms.slashOf(byId('opus')), '/model claude-opus-5-6');
   assert.equal(ms.slashOf(byId('gemma4')), '/model gemma4:e4b-it-qat');
   assert.equal(ms.slashOf({ model: 'x; rm -rf' }), '');
   assert.equal(ms.slashOf({ model: '-p' }), '');
@@ -109,23 +109,23 @@ test('the words typed are /model and the model as Claude Code\'s --model takes i
 });
 
 test('the status line\'s meter names a model Covort knows, once it is written after the switch', () => {
-  const meter = (modelId, at) => ({ v: 1, at, model: 'Opus 5.5', modelId });
-  assert.equal(ms.fromMeter(meter('claude-opus-5-5', 200), MODELS, 100).id, 'opus');
-  assert.equal(ms.fromMeter(meter('claude-opus-5-5[1m]', 200), MODELS, 100).id, 'opus', 'a context-window suffix still names it');
-  assert.equal(ms.fromMeter(meter('claude-opus-5-5-20261101', 200), MODELS, 100).id, 'opus', 'and so does a dated release');
-  assert.equal(ms.fromMeter(meter('claude-opus-5-5-mini', 200), MODELS, 100), null, 'another model whose id starts the same does not');
-  assert.equal(ms.fromMeter(meter('claude-opus-5-5', 50), MODELS, 100), null, 'a meter from before the switch counts for nothing');
+  const meter = (modelId, at) => ({ v: 1, at, model: 'Opus 5.6', modelId });
+  assert.equal(ms.fromMeter(meter('claude-opus-5-6', 200), MODELS, 100).id, 'opus');
+  assert.equal(ms.fromMeter(meter('claude-opus-5-6[1m]', 200), MODELS, 100).id, 'opus', 'a context-window suffix still names it');
+  assert.equal(ms.fromMeter(meter('claude-opus-5-6-20261101', 200), MODELS, 100).id, 'opus', 'and so does a dated release');
+  assert.equal(ms.fromMeter(meter('claude-opus-5-6-mini', 200), MODELS, 100), null, 'another model whose id starts the same does not');
+  assert.equal(ms.fromMeter(meter('claude-opus-5-6', 50), MODELS, 100), null, 'a meter from before the switch counts for nothing');
   assert.equal(ms.fromMeter(meter('claude-haiku-9', 200), MODELS, 100), null);
   assert.equal(ms.fromMeter(null, MODELS, 0), null);
-  assert.equal(ms.fromMeter({ at: 'soon', modelId: 'claude-opus-5-5' }, MODELS, 0), null);
+  assert.equal(ms.fromMeter({ at: 'soon', modelId: 'claude-opus-5-6' }, MODELS, 0), null);
 });
 
 test('Claude Code\'s own "Set model to" names the model it moved to, through colours and cursor moves', () => {
   assert.equal(ms.saidModel('\x1b[2m  ⎿  Set model to \x1b[1mclaude-sonnet-5-5\x1b[0m\r\n> ', MODELS).id, 'sonnet');
-  assert.equal(ms.saidModel('Set model to Opus 5.5 (claude-opus-5-5)', MODELS).id, 'opus');
+  assert.equal(ms.saidModel('Set model to Opus 5.6 (claude-opus-5-6)', MODELS).id, 'opus');
   assert.equal(ms.saidModel('Set model to Claude Fable 5.2', MODELS).id, 'fable', 'by its full name when no id is given');
-  assert.equal(ms.saidModel('  ⎿  Set model to Opus 5.5', MODELS).id, 'opus', 'or by its name and version alone');
-  assert.equal(ms.saidModel('Set model to Opus 5.5 (claude-opus-5-5-20261101)', MODELS).id, 'opus');
+  assert.equal(ms.saidModel('  ⎿  Set model to Opus 5.6', MODELS).id, 'opus', 'or by its name and version alone');
+  assert.equal(ms.saidModel('Set model to Opus 5.6 (claude-opus-5-6-20261101)', MODELS).id, 'opus');
   assert.equal(ms.saidModel('Set model to opus\r\nSet model to claude-sonnet-5-5\r\n', MODELS).id, 'sonnet', 'the last one counts');
   assert.equal(ms.saidModel('Set model to something else', MODELS), null);
   assert.equal(ms.saidModel('nothing here', MODELS), null);

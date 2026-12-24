@@ -10,8 +10,11 @@
 // Safari's and does not carry the app's pairing cookie, so openFile asks for the file with the app's own cookie, takes
 // the keyed address it is sent on to (lib/phone-mock.js, which needs no cookie), and opens that in the tab it opened at
 // the tap.
-// needsHtml is pure: the same state and page give the same HTML, every word escaped and the words a model wrote put
-// through the copy rules. In a page this is window.AidinalPhoneNeeds; Node loads it with require, for tests.
+// The home shows ONE line, the most relevant (orderOf: what waits for the person before notices, artifacts and finished
+// lines, newest first within each), with See 2 more under it when more wait; See more opens the full page (pageHtml, in
+// the phone's sheet frame), which lists every line with the same buttons (PX decision 2).
+// needsHtml and pageHtml are pure: the same state and page give the same HTML, every word escaped and the words a model
+// wrote put through the copy rules. In a page this is window.AidinalPhoneNeeds; Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -38,10 +41,16 @@
     deny: 'Deny', approve: 'Approve', to: 'To', exact: 'Exactly what will run', exactScreen: 'Exactly what it will do on the screen',
     leaves: 'Nothing leaves this computer until you approve.',
     unreachable: 'Covort cannot be reached right now.', error: 'Something went wrong in Covort. Try again.',
+    page: 'Needs you', seeMore: n => `See ${n} more`,
   });
   const CHECK = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   // Opens in a page of its own: the arrow out of a box, as the computer's Needs you draws it.
   const OUT = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3H3v10h10V9.5M9.5 3H13v3.5M13 3L7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // See more opens a page: the chevron pointing on.
+  const ON = '<svg class="see-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.6 2.8 7.8 6l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // What waits for the person (an ask too) comes before notices, artifacts and finished lines.
+  const WAITS = Object.freeze(['question', 'keys', 'failed', 'approval', 'model', 'account', 'suggestion', 'overlap']);
+  const PAGE = 'needs';
   // An artifact link as the state gives it (lib/artifact-links.js): https on claude.ai or claude.site, letters only.
   const ARTIFACT = /^https:\/\/(claude\.ai|claude\.site)\/[A-Za-z0-9/_-]{1,200}$/;
   const FILE_WORDS = Object.freeze({ picture: 'openPicture', pdf: 'openPdf' });
@@ -173,8 +182,31 @@
       + `<div class="acts">${askButton(a, 'deny', WORDS.deny, false, busy)}${a.can === true ? askButton(a, 'approve', str(a.approve) || WORDS.approve, true, busy || waking) : ''}</div></li>`;
   }
 
+  const atOf = e => (typeof e.item.at === 'number' && Number.isFinite(e.item.at) ? e.item.at : 0);
+  const tierOf = e => (e.ask || WAITS.includes(str(e.item.kind)) ? 0 : 1);
+
   /**
-   * The needs part: its heading with the count, the asks, then the lines; or one sentence when nothing waits. Pure.
+   * Every ask and line, the most relevant first: what waits for the person (an ask, a question, keys, a stopped orb, a
+   * model or account choice, a suggestion, an overlap) before notices, artifacts and finished lines; within each the
+   * newest first, and with the same time the one written last. Pure; the state is not changed.
+   * @param {object|null} s the state from /api/phone/state
+   * @returns {Array<{ask: boolean, item: object}>}
+   */
+  function orderOf(s) {
+    if (!isObj(s)) return [];
+    const asks = list(s.asks).filter(a => isObj(a) && str(a.id)).map(a => ({ ask: true, item: a }));
+    const lines = list(s.needs).filter(l => isObj(l) && str(l.id)).map(l => ({ ask: false, item: l }));
+    return [...asks, ...lines].map((e, i) => ({ ...e, i })).sort((a, b) => tierOf(a) - tierOf(b) || atOf(b) - atOf(a) || b.i - a.i)
+      .map(({ ask, item }) => ({ ask, item }));
+  }
+
+  const itemHtml = (e, u, live, orbs) => (e.ask ? askHtml(e.item, u, live) : lineHtml(e.item, u, live, orbs));
+  const pageOpen = u => isObj(u.sheet) && u.sheet.kind === PAGE;
+  const badgeOf = n => (n ? ` <span class="badge num">${n}</span>` : '');
+
+  /**
+   * The needs part on the home: its heading with the count, the most relevant line, and See more when more wait; or one
+   * sentence when nothing waits. While the full page shows, an open reply is drawn there only. Pure.
    * @param {object|null} s the state from /api/phone/state
    * @param {object} u what the page holds
    * @param {boolean} live online: buttons work
@@ -183,14 +215,33 @@
   function needsHtml(s, u, live) {
     if (!isObj(s)) return '';
     const ui = isObj(u) ? u : {};
-    const lines = list(s.needs).filter(l => isObj(l) && str(l.id));
-    const asks = list(s.asks).filter(a => isObj(a) && str(a.id));
-    const total = lines.length + asks.length;
-    const count = total ? ` <span class="badge num">${total}</span>` : '';
-    const items = [...asks.map(a => askHtml(a, ui, live)), ...lines.map(l => lineHtml(l, ui, live, list(s.orbs)))];
-    const body = total ? `<ul class="lines">${items.join('')}</ul>` : `<p class="empty">${WORDS.none}</p>`;
-    return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${count}</h2>${body}</section>`;
+    const all = orderOf(s);
+    const more = all.length > 1 ? `<button type="button" class="see-more" data-act="needs-more" aria-haspopup="dialog">${WORDS.seeMore(all.length - 1)}${ON}</button>` : '';
+    const body = all.length ? `<ul class="lines">${itemHtml(all[0], pageOpen(ui) ? { ...ui, open: null } : ui, live, list(s.orbs))}</ul>${more}` : `<p class="empty">${WORDS.none}</p>`;
+    return `<section class="needs" aria-labelledby="needs-h"><h2 id="needs-h" class="label">${WORDS.needs}${badgeOf(all.length)}</h2>${body}</section>`;
   }
+
+  /**
+   * The full Needs you page's body: every ask and line, the most relevant first, each with its buttons; or one sentence
+   * when nothing waits (the page then closes by itself). Pure.
+   * @param {object|null} s the state from /api/phone/state
+   * @param {object} u what the page holds
+   * @param {boolean} live online: buttons work
+   * @returns {string}
+   */
+  function pageHtml(s, u, live) {
+    if (!isObj(s)) return '';
+    const ui = isObj(u) ? u : {};
+    const all = orderOf(s);
+    return all.length ? `<ul class="lines needs-all">${all.map(e => itemHtml(e, ui, live, list(s.orbs))).join('')}</ul>` : `<p class="empty">${WORDS.none}</p>`;
+  }
+
+  /**
+   * The page's title: Needs you with its count. Pure.
+   * @param {object|null} s the state
+   * @returns {string}
+   */
+  const pageTitle = s => `${WORDS.page}${badgeOf(orderOf(s).length)}`;
 
   // ---------- in a page: answering, through the page (web/phone.js pageOf: ui, setUi, post, load) ----------
 
@@ -273,5 +324,5 @@
     tab.location.replace(keyed);
   }
 
-  return Object.freeze({ needsHtml, lineHtml, askHtml, press, answerAsk, openFile, WORDS, CHECK });
+  return Object.freeze({ needsHtml, pageHtml, pageTitle, orderOf, lineHtml, askHtml, press, answerAsk, openFile, WORDS, CHECK, PAGE });
 }));

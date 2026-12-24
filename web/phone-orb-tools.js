@@ -1,23 +1,28 @@
-// An orb's controls on the remote (RM6), a row under the name in an orb's sheet. Your own orb: the model chip and its
-// menu (the computer's own switch, MS), the account pill and its menu with usage per model, Stop while it works, Start
-// again once its Claude Code ended, and More with Close, which asks first. The main orb: its chip, Stop while it works,
-// and the space and view it shows. A teammate's orb: Suggest and Start my own, and nothing that acts on it. html(view,
+// An orb's controls on the remote (RM6) under the name in an orb's sheet. Your own orb: the model chip first, on a line of
+// its own (web/phone-model-chip.js, the computer's own switch, MS; PX decision 3), then a row with the account pill and
+// its menu with usage per model, Stop while it works, Start again once its Claude Code ended, and More with Close, which
+// asks first. The main orb: its chip, then Stop while it works and the space and view it shows. A teammate's orb:
+// Suggest and Start my own, and nothing that acts on it. The home's model presses (rm-model-*) reach the chip module
+// through this module's act, the one the remote's navigation hands its presses to. html(view,
 // ui) is pure; act(page, el) answers the row's presses (data-act rm-tool-*) through the remote's routes and says what
 // each did, or why not, under the row. A held or pending model switch is asked again every 3 s while its sheet shows.
 // The row's state lives in ui.rm.tools, kept for one orb (key) at a time and changed only through page.setUi.
-// style(doc) brings its own styles. In a page this is window.AidinalPhoneOrbTools (it uses window.AidinalPhoneNew's
-// request kit and opens New orb through it, so /web/phone-new.js loads first); Node loads it with require, for tests.
+// style(doc) brings its own styles and the chip's. In a page this is window.AidinalPhoneOrbTools (it uses
+// window.AidinalPhoneNew's request kit and opens New orb through it, and window.AidinalPhoneModelChip, so
+// /web/phone-new.js and /web/phone-model-chip.js load first); Node loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
-  const newPage = root && root.AidinalPhoneNew ? root.AidinalPhoneNew : hasModule && typeof require === 'function' ? require('./phone-new.js') : null;
-  if (!newPage || !newPage.KIT) throw new Error('An orb\'s controls need /web/phone-new.js, so load it first.');
-  const api = build(newPage);
+  const take = (name, file) => (root && root[name] ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
+  const newPage = take('AidinalPhoneNew', './phone-new.js'), chip = take('AidinalPhoneModelChip', './phone-model-chip.js');
+  if (!newPage || !newPage.KIT || !chip) throw new Error('An orb\'s controls need /web/phone-new.js and /web/phone-model-chip.js, so load them first.');
+  const api = build(newPage, chip);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneOrbTools = api;
-}(typeof globalThis === 'object' ? globalThis : this, function build(defaultNew) {
+}(typeof globalThis === 'object' ? globalThis : this, function build(defaultNew, defaultChip) {
   'use strict';
   const { isObj, str, list, esc, enc, rmOf, ask, send, signedOut, CLOCK } = defaultNew.KIT;
+  const { goingOf, modelItems } = defaultChip;
 
   const MAIN = 'main', MODEL_MS = 3000, SUGGEST_MAX = 600, SENT_KEPT = 5;   // a held switch is asked again every 3 s; lib/suggest.js caps a suggestion at 600
   const SAFE = /^[A-Za-z0-9._-]{1,80}$/, SPACE = /^[a-z0-9-]{1,40}$/, COLOR = /^#[0-9a-f]{6}$/i, NO_COLOR = '#9fb4ac', VIEWS = Object.freeze(['everyone', 'mine']);
@@ -27,14 +32,13 @@
     again: svg(`<path d="M12.6 8.4A4.7 4.7 0 1 1 11 4.6M11.4 2.2v2.7H8.7" ${ROUND} stroke-width="1.6" stroke-linejoin="round"/>`),
     more: svg('<circle cx="3.4" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="12.6" cy="8" r="1.4" fill="currentColor"/>') });
   const WORDS = Object.freeze({
-    model: 'Model', switchModel: 'Switch the model', claude: 'Claude', local: 'On this computer', account: 'Account', switchAccount: 'Switch account', yours: 'Yours', pooled: 'Pooled',
+    account: 'Account', switchAccount: 'Switch account', yours: 'Yours', pooled: 'Pooled',
     onIt: 'This orb is on it.', space: 'Space', show: 'Show', everyone: 'Everyone', mine: 'Only mine', stop: 'Stop', stopped: 'Stopped.', again: 'Start again', more: 'More', close: 'Close the orb',
     closeOrb: 'Close this orb', cancel: 'Cancel', dismiss: 'Close the menu', suggest: 'Suggest', startMine: 'Start my own', what: 'What should change', send: 'Send',
     sentHere: 'Sent from here', asking: 'Asking the computer.', unreachable: 'Covort cannot be reached right now.', error: 'Something went wrong in Covort. Try again.',
     personal: 'The main orb is in the personal space now, with only your own orbs.', empty: 'Type what should change in a few plain words.',
     hidden: 'Type what should change in a few plain words, with no hidden characters.', tooLong: 'A suggestion holds at most 600 characters.',
     command: 'A suggestion cannot start with an exclamation mark or a slash, as an orb would run it as a command.',
-    chip: name => `The model, ${name}. Press to switch it in the same chat.`, going: name => `Switching to ${name}.`,
     pill: (name, left) => `The account, ${name}${left ? `, ${left.replace(' left', '')} of its week left` : ''}. Press to switch it.`,
     shows: (space, view) => `The main orb shows ${space}${view ? `, with ${view === 'mine' ? 'only your own' : 'everyone\'s'} orbs` : ''}.`,
     confirm: name => `Close ${name}? Its Claude Code ends, and anything still running in it stops.`,
@@ -61,9 +65,6 @@
   }
 
   // ---------- the row ----------
-  const modelItems = m => list(isObj(m) && m.items).filter(i => isObj(i) && SAFE.test(str(i.id)));
-  const goingOf = m => (isObj(m) ? modelItems(m).find(i => i.id === str(m.pending) && i.id !== m.current) || null : null);
-  const shortOf = i => str(i.short) || str(i.name) || i.id;
   const accountItems = a => list(isObj(a) && a.items).filter(i => isObj(i) && SAFE.test(str(i.id)) && str(i.label));
   const who = color => `<i class="rmt-who" style="--c:${color}" aria-hidden="true"></i>`;
   const spacesFor = (t, ui) => (list(t.spaces).length ? list(t.spaces) : list(isObj(ui.state) && ui.state.spaces)).filter(s => isObj(s) && SPACE.test(str(s.id)));
@@ -72,12 +73,11 @@
   const chev = '<i class="rmt-chev" aria-hidden="true"></i>';
   const pill = (act, t, menu, label, inner) => `<button type="button" class="rmt-pill" data-act="${act}" ${expanded(t, menu)} aria-label="${esc(label)}">${inner}${chev}</button>`;
   const endedOf = (c, t) => Boolean(c.orb && (c.orb.ended === true || c.orb.term === false)) || t.ended === true;
+  // The model chip on a line of its own, the first thing under the name (PX decision 3): before its route answers, the
+  // name and colour the state knows.
   function chipHtml(c, t) {
-    const m = isObj(t.model) ? t.model : null, cur = m ? modelItems(m).find(i => i.id === m.current) : null, going = goingOf(m);
-    const name = going ? shortOf(going) : cur ? shortOf(cur) : (c.orb && isObj(c.orb.model) && str(c.orb.model.name)) || WORDS.model;
-    const label = going ? `${str(m.held) && str(m.heldSay) ? m.heldSay : WORDS.going(name)} Press to pick again.` : WORDS.chip(name);
-    return `<button type="button" class="rmt-chip${going ? (str(m.held) ? ' held' : ' pending') : ''}" data-act="rm-tool-model" ${expanded(t, 'model')} aria-label="${esc(label)}">`
-      + `<span class="rmt-cname">${esc(name)}</span>${chev}</button>`;
+    const model = c.orb && isObj(c.orb.model) ? c.orb.model : {};
+    return `<div class="rmt-mrow">${defaultChip.chipHtml({ m: isObj(t.model) ? t.model : null, name: str(model.short) || str(model.name), color: model.color, act: 'rm-tool-model', expanded: t.menu === 'model' })}</div>`;
   }
   function leftOf(item, usage) {
     const week = isObj(usage) && isObj(usage.week) && isObj(usage.account) && usage.account.id === item.id ? usage.week : null, used = week ? Number(week.used) : NaN;
@@ -105,27 +105,16 @@
   function rowHtml(c, t, ui) {
     if (c.kind === 'theirs') return `<div class="rmt-row">${button('rm-tool-suggest', WORDS.suggest, '', '', ` aria-expanded="${t.suggest === true}"`)}${button('rm-tool-mine', WORDS.startMine, ' rmt-mine', ICON.plus)}</div>`;
     const working = c.kind === MAIN ? c.busy === true : c.orb.state === 'working', stop = working ? button('rm-tool-stop', WORDS.stop, ' rmt-stop rmt-push', ICON.stop) : '';
-    if (c.kind === MAIN) return `<div class="rmt-row">${chipHtml(c, t)}${spacePill(t, ui)}${stop}</div>`;
+    if (c.kind === MAIN) return `${chipHtml(c, t)}<div class="rmt-row">${spacePill(t, ui)}${stop}</div>`;
     const again = !working && endedOf(c, t) ? button('rm-tool-again', '', ' rmt-push rmt-again', `${ICON.again}<span class="rmt-word">${WORDS.again}</span>`, ` aria-label="${WORDS.again}"`) : '';
     const more = `<button type="button" class="rmt-btn rmt-more${stop || again ? '' : ' rmt-push'}" data-act="rm-tool-more" ${expanded(t, 'more')} aria-label="${WORDS.more}">${ICON.more}</button>`;
-    return `<div class="rmt-row">${chipHtml(c, t)}${accountPill(t, ui)}${stop}${again}${more}</div>`;
+    return `${chipHtml(c, t)}<div class="rmt-row">${accountPill(t, ui)}${stop}${again}${more}</div>`;
   }
 
   // ---------- the menus ----------
   // One choice in a menu: its tick, a dot (a model's colour or a person's), its name, what follows it, and a line under it.
   const itemHtml = o => `<button type="button" class="rmt-item${o.cls || ''}" role="menuitemradio" aria-checked="${o.on === true}" data-act="${o.act}" ${o.data}${o.off ? ' disabled' : ''}>`
     + `<i class="rmt-tick" aria-hidden="true"></i>${o.dot || ''}<span class="rmt-iname">${esc(o.name)}</span>${o.end || ''}${o.say ? `<span class="rmt-isay">${esc(o.say)}</span>` : ''}</button>`;
-  function modelItem(i, m) {
-    const on = i.id === m.current, going = i.id === str(m.pending) && !on, off = i.on === false && !on;
-    return itemHtml({ cls: going ? ' going' : '', on, off, act: 'rm-tool-pick', data: `data-model="${esc(i.id)}"`, name: str(i.name) || i.id,
-      dot: `<i class="rmt-dot" style="--c:${colorOf(i.color)}" aria-hidden="true"></i>`, end: str(i.full) ? `<span class="rmt-ifull">${esc(i.full)}</span>` : '',
-      say: off ? str(i.say) : going ? (str(m.held) ? str(m.heldSay) : WORDS.going(shortOf(i))) : '' });
-  }
-  function modelMenu(t) {
-    const m = t.model, items = modelItems(m), kinds = items.some(i => str(i.kind));
-    const group = (title, g) => (g.length ? `${kinds ? `<h4>${title}</h4>` : ''}${g.map(i => modelItem(i, m)).join('')}` : '');
-    return group(WORDS.claude, items.filter(i => i.kind === 'claude')) + group(WORDS.local, items.filter(i => i.kind !== 'claude'));
-  }
   function resetsOf(usage) {
     const at = isObj(usage) && isObj(usage.week) ? Number(usage.week.resets) : 0, d = new Date(at), two = n => String(n).padStart(2, '0');
     return Number.isFinite(at) && at > 0 ? `Resets ${DAYS[d.getDay()]} ${two(d.getHours())}:${two(d.getMinutes())}.` : '';
@@ -155,15 +144,16 @@
     return `<h4>${WORDS.space}</h4>${spacesFor(t, ui).map(s => itemHtml({ cls: ' rmt-plain', on: s.id === sp.id, act: 'rm-tool-setspace', data: `data-space="${esc(s.id)}"`, name: str(s.name) || s.id })).join('')}${show}`;
   }
   const MENUS = Object.freeze({
-    model: { label: WORDS.switchModel, ready: t => isObj(t.model), draw: t => modelMenu(t) },
+    model: { label: defaultChip.WORDS.switchModel, ready: t => isObj(t.model), draw: t => defaultChip.menuHtml(t.model, 'rm-tool-pick') },
     account: { label: WORDS.switchAccount, ready: t => isObj(t.account), draw: (t, ui) => accountMenu(t, ui) },
     space: { label: WORDS.space, ready: t => isObj(t.space), draw: (t, ui) => spaceMenu(t, ui) },
     more: { label: WORDS.more, ready: () => true, draw: () => `<button type="button" class="rmt-item rmt-plain" role="menuitem" data-act="rm-tool-close">${WORDS.closeOrb}</button>` },
   });
-  // An open menu over the sheet, with a dimmed layer behind it that closes it when pressed.
+  // An open menu over the sheet, with a dimmed layer behind it that closes it when pressed: the model's under the chip,
+  // the others under the row below it.
   function popHtml(t, ui) {
-    const menu = Object.hasOwn(MENUS, str(t.menu)) ? MENUS[t.menu] : null;
-    return menu ? `<button type="button" class="rmt-scrim" data-act="rm-tool-dismiss" aria-label="${WORDS.dismiss}" tabindex="-1"></button><div class="rmt-pop${t.menu === 'more' ? ' rmt-small' : ''}" `
+    const menu = Object.hasOwn(MENUS, str(t.menu)) ? MENUS[t.menu] : null, cls = t.menu === 'model' ? '' : ` rmt-low${t.menu === 'more' ? ' rmt-small' : ''}`;
+    return menu ? `<button type="button" class="rmt-scrim" data-act="rm-tool-dismiss" aria-label="${WORDS.dismiss}" tabindex="-1"></button><div class="rmt-pop${cls}" `
       + `role="menu" aria-label="${menu.label}">${menu.ready(t) ? menu.draw(t, ui) : `<p class="rmt-wait" role="status">${WORDS.asking}</p>`}</div>` : '';
   }
 
@@ -215,6 +205,7 @@
   function create(o = {}) {
     const clock = isObj(o.clock) && typeof o.clock.set === 'function' ? o.clock : CLOCK;
     const newPage = isObj(o.newPage) && typeof o.newPage.startFrom === 'function' ? o.newPage : defaultNew;
+    const chip = isObj(o.chip) && ['owns', 'run', 'act'].every(k => typeof o.chip[k] === 'function') ? o.chip : defaultChip;   // the home's model presses
     let modelTimer = 0;
     // A route's answer kept in the row's state; a refusal closes the menu that waited for it and says why.
     async function fetchInto(page, c, menu, url, patchOf) {
@@ -313,6 +304,7 @@
     /** Answers one of the row's presses for the open sheet's orb, resolving once done; a press not for this kind of orb does
      * nothing. @param {object} page the page (RM.md section 5) @param {object} el its data-act @returns {Promise<boolean>} whether it was this row's */
     async function run(page, el) {
+      if (chip.owns(el)) return chip.run(page, el);
       if (!owns(el) || el.disabled === true || !isObj(page)) return false;
       const how = HANDLERS[el.dataset.act], c = currentOf(null, page.ui);
       if (how && c && how[0].includes(c.kind)) await how[1](page, c, el.dataset, el);
@@ -320,6 +312,7 @@
     }
     /** Takes a press when it is this row's (rm-tool-*); the work goes on after. @param {object} page @param {object} el @returns {boolean} */
     function act(page, el) {
+      if (chip.owns(el)) return chip.act(page, el);
       if (!owns(el)) return false;
       run(page, el).catch(() => { const c = currentOf(null, page.ui); if (c) setTools(page, c.key, { busy: false, error: WORDS.error }); });   // never silent
       return true;
@@ -339,45 +332,29 @@
   const STYLE_ID = 'rmt-style';
   const EASE = 'cubic-bezier(.16,1,.3,1)', FONT = '"Segoe UI",system-ui,sans-serif', SOFT = 'var(--soft,#b4c9bc)', MUTE = 'var(--muted,#8fa59a)', TEXT = 'var(--text,#eef2ed)';
   const STYLE = [
-    '.rmt{position:relative;z-index:6;margin:-2px 0 14px}.rmt-row{position:relative;z-index:3;display:flex;align-items:center;gap:7px;min-width:0;container:rmt/inline-size}',
-    `.rmt-chip,.rmt-pill,.rmt-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;height:44px;padding:0 14px;border:1px solid var(--edge,#3b5346);border-radius:22px;background:rgba(255,255,255,.035);`,
+    // the chip, the menus' look and their items are the chip module's (web/phone-model-chip.js), shared with the home
+    '.rmt{position:relative;z-index:6;margin:-2px 0 14px}.rmt-mrow{position:relative;z-index:3;display:flex;min-width:0;margin:0 0 8px}',
+    '.rmt-row{position:relative;z-index:3;display:flex;align-items:center;gap:7px;min-width:0;container:rmt/inline-size}',
+    `.rmt-pill,.rmt-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;height:44px;padding:0 14px;border:1px solid var(--edge,#3b5346);border-radius:22px;background:rgba(255,255,255,.035);`,
     `  color:${TEXT};font:500 14px/1 ${FONT};white-space:nowrap;transition:border-color .2s ${EASE},background-color .2s ${EASE}}`,
-    '.rmt-chip:active,.rmt-pill:active,.rmt-btn:active,.rmt-chip[aria-expanded="true"],.rmt-pill[aria-expanded="true"],.rmt-btn[aria-expanded="true"]{border-color:#6f8f80;background:rgba(255,255,255,.075)}',
-    '.rmt-cname{font:normal 15.5px/1 Georgia,serif;letter-spacing:-.01em;font-variant-numeric:lining-nums}.rmt-chip.held .rmt-cname,.rmt-chip.pending .rmt-cname{color:#9fc7ae}',
-    '.rmt-chip.held{background:rgba(194,239,208,.05)}.rmt-chip.pending{border-style:dashed;border-color:#4f7a62}',
-    '.rmt-chip.pending .rmt-cname{animation:rmt-breathe 1.6s cubic-bezier(.45,0,.55,1) infinite alternate}@keyframes rmt-breathe{to{opacity:.4}}',
+    '.rmt-pill:active,.rmt-btn:active,.rmt-pill[aria-expanded="true"],.rmt-btn[aria-expanded="true"]{border-color:#6f8f80;background:rgba(255,255,255,.075)}',
     '.rmt-pill{flex:0 1 auto;min-width:0;max-width:210px;justify-content:flex-start;overflow:hidden}.rmt-aname{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
     `.rmt-left{flex:none;font:12px/1 Consolas,monospace;color:${SOFT}}.rmt-who{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #00000073}`,
-    `.rmt-chev{flex:none;width:6px;height:6px;margin:-3px 1px 0 0;border:solid #9fb4ac;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .22s ${EASE}}[aria-expanded="true"]>.rmt-chev{transform:translateY(3px) rotate(225deg)}`,
     '.rmt-push{margin-left:auto}.rmt-icon{flex:none;width:15px;height:15px}.rmt-more{width:44px;padding:0}.rmt-more .rmt-icon{width:17px;height:17px}',
     '.rmt-stop{border-color:var(--mint,#c2efd0)}.rmt-stop .rmt-icon{color:var(--mint,#c2efd0)}.rmt-stop:active{background:rgba(194,239,208,.12)}',
     // by the row's own width (a phone, or a pane docked on an iPad upright): what is left of the week goes to the pill's
     // menu and label, then Start again keeps only its icon and name, as More does, so nothing is drawn over its neighbour
     '@container rmt (max-width:460px){.rmt-pill .rmt-left{display:none}}@container rmt (max-width:400px){.rmt-again{width:44px;padding:0}.rmt-again .rmt-word{display:none}}',
     '.rmt-mine,.rmt-send{background:var(--mint,#c2efd0);border-color:var(--mint,#c2efd0);color:var(--ink,#13221a);font-weight:600}.rmt-send{padding:0 22px}',
-    '.rmt-scrim{position:fixed;inset:0;z-index:1;padding:0;border:0;background:rgba(4,7,6,.46);cursor:default;animation:rmt-fade .2s ease}@keyframes rmt-fade{from{opacity:0}}',
-    '.rmt-pop{position:absolute;z-index:2;left:0;right:0;top:52px;max-height:min(62vh,500px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border:1px solid #2f4239;border-radius:18px;',
-    '  background:rgba(11,16,15,.93);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);',
-    `  box-shadow:0 26px 50px -14px rgba(0,0,0,.72),0 4px 12px rgba(0,0,0,.45),inset 0 1px 0 #ffffff0a;transform-origin:30px 0;animation:rmt-in .22s ${EASE}}`,
-    '.rmt-small{left:auto;right:0;min-width:210px}@keyframes rmt-in{from{opacity:0;transform:translateY(-6px) scale(.98)}}',
-    `.rmt-pop h4{margin:10px 12px 4px;font:600 11.5px/1.3 ${FONT};letter-spacing:.02em;color:${MUTE}}.rmt-pop h4:first-child{margin-top:6px}`,
-    '.rmt-item{display:grid;grid-template-columns:12px 10px auto minmax(0,1fr);grid-template-rows:auto auto;align-items:center;column-gap:10px;row-gap:3px;width:100%;min-height:50px;',
-    `  padding:9px 12px;border:0;border-radius:12px;background:none;color:${TEXT};text-align:left;font:inherit}`,
-    '.rmt-item:active:not(:disabled),.rmt-item:focus-visible{background:rgba(255,255,255,.055)}.rmt-item[aria-checked="true"]{background:rgba(194,239,208,.07)}',
+    // a menu drops from what opened it: the model's under the chip, the others under the row below it
+    '.rmt-pop{position:absolute;z-index:2;left:0;right:0;top:52px;transform-origin:30px 0}.rmt-low{top:104px}.rmt-small{left:auto;right:0;min-width:210px}',
     '.rmt-plain{grid-template-columns:12px minmax(0,1fr);font-size:15px}.rmt-small .rmt-plain{grid-template-columns:1fr}',
-    '.rmt-tick{grid-column:1;justify-self:center;width:5px;height:10px;margin-top:-3px;border:solid transparent;border-width:0 1.7px 1.7px 0;transform:rotate(42deg)}.rmt-item[aria-checked="true"] .rmt-tick{border-color:var(--mint,#c2efd0)}',
-    '.rmt-dot{width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffffff8c 0 14%,transparent 40%),var(--c);box-shadow:inset 0 -1px 2px #00000066,0 0 0 1px #00000073}',
-    '.rmt-iname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:normal 15.5px/1.25 Georgia,serif;letter-spacing:-.01em;font-variant-numeric:lining-nums}',
-    '.rmt-ifull,.rmt-tag{justify-self:end;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#8a9e95}',
+    '.rmt-tag{justify-self:end;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#8a9e95}',
     '.rmt-acct{grid-template-columns:12px 10px auto minmax(0,1fr) auto}.rmt-acct .rmt-left{grid-column:5;margin-left:8px}',
-    `.rmt-isay{grid-column:3 / -1;grid-row:2;font-size:12.5px;line-height:1.4;color:${MUTE};white-space:normal}.rmt-item.going .rmt-isay{color:var(--mint,#c2efd0)}`,
-    `.rmt-item:disabled{cursor:default}.rmt-item:disabled>:not(.rmt-isay){opacity:.42}.rmt-wait{margin:12px;color:${MUTE};font-size:14px}`,
     `.rmt-use{margin:6px 6px 4px;padding:10px 6px 2px;border-top:1px solid var(--line,#24322c);list-style:none;font-size:12.5px;line-height:1.5;color:${SOFT}}.rmt-use li+li{margin-top:3px}`,
     '.rmt-seg{display:grid;grid-template-columns:1fr 1fr;margin:2px 6px 6px;padding:3px;border:1px solid var(--line,#24322c);border-radius:13px;background:var(--panel,#0d1413)}',
     `.rmt-seg button{min-height:40px;border:0;border-radius:10px;background:none;color:${MUTE};font:600 14px/1 ${FONT}}`,
     `.rmt-seg [aria-checked="true"]{background:#1b2923;color:${TEXT};box-shadow:0 2px 6px -1px #00000099,inset 0 0 0 1px #34493f}`,
-    '.rmt-held{display:flex;align-items:center;gap:9px;margin:11px 2px 0;font-size:13.5px;line-height:1.4;color:#9fc7ae}',
-    '.rmt-wait-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--mint,#c2efd0);box-shadow:0 0 8px 1px #c2efd080}',
     `.rmt-said{margin:10px 2px 0;font-size:13.5px;line-height:1.45;color:${SOFT}}.rmt-said.bad{color:var(--bad,#ffa9a0)}`,
     `.rmt-confirm{margin:12px 0 0;padding:14px;border:1px solid var(--edge,#3b5346);border-radius:16px;background:#0f1a16;animation:rmt-in .22s ${EASE}}`,
     '.rmt-confirm p{margin:0 0 12px;font-size:15px;line-height:1.45}.rmt-acts{display:flex;flex-wrap:wrap;gap:9px}.rmt-confirm .rmt-acts{justify-content:flex-end}',
@@ -386,10 +363,11 @@
     `.rmt-suggest input{width:100%;height:48px;padding:0 15px;border:1px solid var(--edge,#3b5346);border-radius:14px;background:var(--panel,#0d1413);color:${TEXT};font-size:16px}`,
     `.rmt-foot{margin:0 2px;font-size:13px;line-height:1.45;color:${MUTE}}.rmt-sent{margin:14px 0 0}.rmt-sent h4{margin:0 0 6px 2px;font:600 11.5px/1.3 ${FONT};color:${MUTE}}`,
     `.rmt-sent ul{margin:0;padding:0 0 0 2px;list-style:none;font-size:13.5px;line-height:1.45;color:${SOFT}}.rmt-sent li+li{margin-top:4px}`,
-    '@media (prefers-reduced-motion: reduce){.rmt-pop,.rmt-scrim,.rmt-confirm,.rmt-chip.pending .rmt-cname{animation:none}.rmt-chev{transition:none}}',
+    '@media (prefers-reduced-motion: reduce){.rmt-confirm{animation:none}.rmt-pill,.rmt-btn{transition:none}}',
   ].join('\n');
-  /** Adds the row's styles to a document once. @param {Document} doc */
+  /** Adds the row's styles, and the chip's, to a document once. @param {Document} doc */
   function style(doc) {
+    defaultChip.style(doc);
     if (!doc || typeof doc.createElement !== 'function' || !doc.head || (typeof doc.getElementById === 'function' && doc.getElementById(STYLE_ID))) return;
     const el = doc.createElement('style');
     el.id = STYLE_ID; el.textContent = STYLE;

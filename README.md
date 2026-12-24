@@ -304,6 +304,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/phone-settings-look.js` | The look of Settings on the remote: its title, Close and groups staying put over the status bar while the rows scroll, each kind of row, and the groups as a list down the left when wide. |
 | `web/phone-context.js` | Context on the remote: what every orb is told and a file read in parts as plain text with keys hidden, the Commands list, and the remote's small kit. |
 | `web/phone-new.js` | New orb on the remote: every model with its word and cost, a download asked first, Joins, the account, the first message and Start, and the remote's request kit. |
+| `web/phone-model-chip.js` | The model chip and its menu, shared by an orb's sheet and the phone's home: the main orb's chip under its name and each own orb's model under its name in the orbs row, a press away from the same menu, saying Switching to until a switch is done. |
 | `web/phone-orb-tools.js` | The row under an orb's name on the remote: the model chip, the account pill, Stop, Start again and Close, the main orb's chip, Stop and space, and a teammate's Suggest and Start my own. |
 | `web/phone-helpers.js` | The remote's helpers sheet: each helper's kind, running or done, minutes and step, Stop with its words and what can be stopped instead, the whole orb's confirm and Resume, a helper's output read only in its colours, and the way in from an orb's sheet. |
 | `web/phone.webmanifest` | What the phone needs to add the page to its home screen. |
@@ -452,6 +453,9 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-send.test.js` | A message from the phone shows at once, is replaced by its real line, keeps its words when it fails; a slash command runs and Terminal shows. |
 | `test/phone-update.test.js` | The phone reloading once for a new shell, never over held words and never in a loop, and what comes back after. |
 | `test/phone-needs.test.js` | Needs you on the phone, drawn and pressed, the remote's new buttons, and See his orb and Open orb opening a sheet. |
+| `test/px-model-chip.test.js` | The model chip and its menu: Model and the model's name, Switching to while a switch is on its way, the home's menus, picks through the model route, and nothing for a teammate's orb. |
+| `test/px-home-models.test.js` | The phone's home with the remote: the main orb's chip under its name and each own orb's model in the orbs row opening the same menu without the sheet. |
+| `test/px-needs.test.js` | Needs you on the phone shows its most relevant line and See more, which opens the full Needs you page, closing by itself once nothing is left. |
 | `test/phone-drops.test.js` | The phone's orbs row and its water drops, exactly as the page drew them before they moved out. |
 | `test/phone-plugin.test.js` | The phone page's plug-in point: byte for byte the same page without one, and its parts, taps and events with one. |
 | `test/phone-server-modules.test.js` | The phone listener's route modules: each gets every shared check, is closed with the listener, and hears no broadcast after. |
@@ -600,6 +604,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/phone-send.js` | A phone message on its way with its drop, not sent with Try again, taken, and a slash command's Terminal. |
 | `tools/render/screens/phone-voice.js` | The phone's microphone in its boxes, from their own markup: the mic beside send, recording with the level and timer, Writing it down., the words put in with the box grown, the microphone refused, and the New orb first message, from a made-up sound. |
 | `tools/render/screens/pt-artifacts.js` | Pages orbs made reaching the phone and the computer: Needs you with Open and Done, a picture mock, and an orb's answer with its links. |
+| `tools/render/screens/px-home.js` | The phone's home with Needs you showing its most relevant line and See more, the full Needs you page, the main orb's model chip and its menu, each own orb's model in the orbs row, and an orb's sheet with its chip first. |
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
 | `tools/render/screens/remote-wide.js` | The remote's navigation: the Settings button and New tile on a phone, no orbs, Settings on a phone, and the two panes at 1024 and 1440 with the main orb, an orb and Settings docked. |
 | `tools/render/screens/remote-settings.js` | Settings and Context on the remote at 390, 1024 and 1440 px from made-up route answers. |

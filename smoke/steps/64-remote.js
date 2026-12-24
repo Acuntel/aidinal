@@ -15,7 +15,7 @@ const windows = require('../../lib/windows');
 const S = require('./20-status.js');
 const { asker, pair } = require('./60-phone');
 
-const MODEL = 'sonnet', TO = 'opus', TO_MODEL = 'claude-opus-5-5';
+const MODEL = 'sonnet', TO = 'opus', TO_MODEL = 'claude-opus-5-6';
 const FIRST = 'Read the notes for the remote check. [bash]';
 const LONG_TURN = `The remote check needs a turn it can stop. ${'[bash] '.repeat(12).trim()}`;
 const JIGGLE = 0.65;

@@ -152,7 +152,7 @@ test('a key wait\'s Open orb opens that orb on Terminal, and See his orb a teamm
       { id: 'v1', kind: 'overlap', orb: 'o1', orbName: 'Estimates', text: 'A write by Estimates was held so two orbs do not change the same file.', detail: '',
         buttons: ['see-orb', 'go-ahead'], data: { other: 'b1', own: false, owner: 'brady' } }],
   });
-  const needs = page.render(onlineUi(state)).needs;
+  const needs = page.render(onlineUi(state, { sheet: { kind: 'needs', id: 'needs', title: 'Needs you' } })).sheet;   // both lines, on the Needs you page (PX decision 2)
   assert.match(needs, /<button type="button" class="btn" data-act="orb" data-orb="0" data-tab="term">Open orb<\/button>/);
   assert.match(needs, /<button type="button" class="btn" data-act="orb" data-orb="1" data-tab="plain">See his orb<\/button>/);
   const b = await onlinePage(t, { state });

@@ -75,6 +75,24 @@
            border:1px solid color-mix(in srgb, var(--who) 55%, transparent); background:color-mix(in srgb, var(--who) 18%, #0a0f0e); color:var(--who);
            font:600 11px/1.35 "Segoe UI", system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .empty { margin:14px 0; color:var(--muted); font-size:14px; }
+  /* with the remote, each own orb's model sits under its name (PX decision 3): its dot and short name in a quiet pill
+     with a chevron, a menu of models on a press; its touch area reaches 44px tall without making the row taller */
+  .orb-model { position:relative; display:inline-flex; align-items:center; gap:4px; max-width:100%; min-height:22px; margin:4px 0 1px; padding:0 7px 0 6px;
+               border:1px solid var(--line); border-radius:11px; background:rgba(255,255,255,.03); color:var(--soft);
+               font:500 11px/1 "Segoe UI", system-ui, sans-serif; white-space:nowrap; transition:border-color .2s ease, color .2s ease; }
+  .orb-model::before { content:""; position:absolute; inset:-11px -3px; }
+  .orb-model .rmt-dot { width:7px; height:7px; }
+  .orb-mname { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .orb-model .rmt-chev { width:5px; height:5px; margin-top:-3px; border-width:0 1.3px 1.3px 0; }
+  .orb-model:active, .orb-model[aria-expanded="true"] { border-color:var(--edge); color:var(--text); }
+  .orb-model.going { border-style:dashed; border-color:#4f7a62; color:#9fc7ae; }
+  /* in two panes the orbs are a list (web/phone-nav-look.js): the model sits under the name there too */
+  .app[data-layout="wide"] .orb:has(> .orb-model) { grid-template-rows:auto auto; row-gap:3px; }
+  .app[data-layout="wide"] .orb:has(> .orb-model) > .drop { grid-row:1 / span 2; }
+  .app[data-layout="wide"] .orb:has(> .orb-model) > .name { grid-column:2; grid-row:1; align-self:end; }
+  .app[data-layout="wide"] .orb > .orb-model { grid-column:2; grid-row:2; justify-self:start; align-self:start; max-width:100%; margin:0; }
+  .app[data-layout="wide"] .orb:has(> .orb-model) > .count { grid-column:3; grid-row:1 / span 2; }
+  @media (prefers-reduced-motion: reduce) { .orb-model { transition:none; } }
 
   /* Needs you */
   .needs { padding-top:14px; }
@@ -115,6 +133,17 @@
   .reply { display:flex; flex-direction:column; gap:9px; }
   .reply input { height:48px; padding:0 14px; border-radius:12px; border:1px solid var(--edge); background:var(--panel); color:var(--text); font-size:16px; }
   input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
+  /* the home shows the most relevant line, then See more (PX decision 2): a quiet row in the page's green that opens the
+     full Needs you page, the phone's sheet frame listing every line */
+  .see-more { display:flex; align-items:center; gap:6px; width:100%; min-height:44px; margin:0; padding:0 4px; border:0; background:none; color:var(--mint);
+                font:600 14px/1 "Segoe UI", system-ui, sans-serif; text-align:left; }
+  .see-more:active { color:var(--mint-hi); }
+  .see-chev { flex:none; width:12px; height:12px; transition:transform .2s cubic-bezier(.16,1,.3,1); }
+  .see-more:active .see-chev { transform:translateX(2px); }
+  .sheet.is-needs .needs-all { padding:2px 0 8px; }
+  .sheet.is-needs .needs-all > .line:last-child { border-bottom:0; }
+  .sheet-bar h2 .badge { margin-left:8px; vertical-align:3px; }
+  @media (prefers-reduced-motion: reduce) { .see-chev { transition:none; } .see-more:active .see-chev { transform:none; } }
 
   /* the main orb on the home (web/phone-main.js): its orange ring (the main orb is the one orange orb) and name, which open
      it full screen, then its Plain and Terminal right there. It takes the rest of the page down to its box, and its
@@ -132,6 +161,9 @@
   .main-open:active .main-go { border-color:var(--edge); color:var(--text); }
   .main-go .go { width:11px; height:11px; }
   .main-off { display:flex; align-items:center; gap:11px; min-height:36px; margin:0 0 4px; }
+  /* with the remote, the main orb's model chip sits right under its name (PX decision 3), lined up with the name */
+  .main-model { display:flex; flex-direction:column; align-items:flex-start; margin:-2px 0 14px 25px; }
+  .main-model .rmt-held { margin:9px 2px 0; }
   .main-card .tabs { margin-bottom:12px; }
   .main-note { margin:10px 4px 0; color:var(--muted); font-size:13px; }
   .say-wait { margin:0 4px; }
@@ -350,6 +382,7 @@
 <script src="/web/phone-settings-look.js"></script>
 <script src="/web/phone-settings.js"></script>
 <script src="/web/phone-new.js"></script>
+<script src="/web/phone-model-chip.js"></script>
 <script src="/web/phone-orb-tools.js"></script>
 <script src="/web/phone-helpers.js"></script>
 <script src="/web/phone-nav-look.js"></script>

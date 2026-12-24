@@ -1,6 +1,7 @@
 'use strict';
 // The phone page, rendered hidden (see tools/render/harness.js) in a window the size of a phone, 390 by 844:
-//   phone-online.png   online: your orbs with their counts, the space switch, Needs you and the main orb, as the
+//   phone-online.png   online: your orbs with their counts and models, the space switch, Needs you with its most
+//                      relevant line and See 2 more (PX decision 2), and the main orb with its model chip, as the
 //                      PhoneMain board lays them out, without Hold to answer or Hold to talk; the main orb's tabs sit
 //                      just above the box with no sliver of its panel between them (every shot checks that)
 //   phone-home-plain.png  the same scrolled to its foot (PF3): the main orb's own Plain and Terminal tabs right on the
@@ -9,13 +10,13 @@
 //                      on, and no status word
 //   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the card down to its key bar
 //                      and one-line box, which take the place of the page's box (PT decision 3)
-//   phone-approve.png  asks waiting for Approve at the top of Needs you, as the Guard board has it: who wants what,
+//   phone-approve.png  asks waiting for Approve at the top of the Needs you page, as the Guard board has it: who wants what,
 //                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
 //                      guard's send, and computer use's Send in Outlook with its dot in its orb's own colour
 //   phone-approve-2.png  the same, scrolled to computer use's ask: exactly what it will do on the screen, whole
 //   phone-offline.png  a cold open while the computer cannot be reached: Offline, and when Covort was last seen
 //   phone-lost.png     the page that was online when the computer went away: what it last saw, dimmed, under Offline
-//   phone-answer.png   a question opened in place, with its box to answer in
+//   phone-answer.png   a question opened in place on the Needs you page, with its box to answer in
 //   phone-orb.png      an orb tapped: its Plain tab, the feed its route gives (PF1: a long history, its plan at 4 of 7, a
 //                      workflow running, an agent done, the step it is on), scrolled to its newest line, with a box to
 //                      message it, which takes the focus and gives it back on Escape
@@ -69,9 +70,17 @@ const SAMPLE_SEND = "Send-MailMessage -To owner@example.com -Subject 'Your weekl
 const APPROVE_WORDS = Object.freeze(['Needs you', 'Owner report: email draft', 'Sonnet wants to send an email.', 'This looks like sending a message to a person.',
   'To', 'owner@example.com', 'Exactly what will run', '1 line', 'Nothing leaves this computer until you approve.', 'Deny', 'Approve and send',
   'Estimates: room quantities wants to press "Send" in Outlook.', 'pat@example.com', 'Button: Send']);
-const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'Price book: import', 'Which price column is the list price?', 'Answer',
-  'Calendar: sync button', 'The mock is ready to open.', 'Open mock', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No',
+// The home's Needs you shows its most relevant line, Brady's suggestion, then See 2 more (PX decision 2).
+const ONLINE_WORDS = Object.freeze(['Updates', 'Restomo', 'Needs you', 'From Brady', 'Put overhead and profit above tax.', 'Yes', 'No', 'Reword', 'See 2 more',
   'Message the main orb', '2 running', 'Main orb', 'Open', 'Plain', 'Terminal']);
+const PAGE_WORDS = Object.freeze(['Price book: import', 'Which price column is the list price?', 'Calendar: sync button', 'The mock is ready to open.', 'Open mock']);
+const NEEDS_PAGE = '.sheet.is-needs';
+// The Needs you page opened from See more, every line on it.
+async function needsPageOpen(page) {
+  await page.js(`document.querySelector('[data-act="needs-more"]').click(); true`);
+  await page.until(`document.querySelectorAll('${NEEDS_PAGE} .line').length > 1`);
+}
+const escape = page => page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
 // What the phone never says as a state (PF3): an orb at work is its drop of water.
 const STATUS = /\bis working\b|\bIt is done\b|\bWorking\.|\bFinished\b|\bis done\b/;
 const NOW_MAIN = 'Reading the report draft';
@@ -177,7 +186,7 @@ function routes(kit, how) {
   for (const orb of ['o1', 'o2', 'main']) ['size', 'keys'].forEach(what => kit.route(`POST /api/phone/orb/${orb}/${what}`, () => ({ ok: true })));
   // What an orb's controls ask for (the remote's routes): its model chip's menu and its account pill's.
   const menu = current => ({ current, items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' },
-    { id: 'opus', name: 'Claude Opus 5.5', short: 'Opus', color: '#7c3aed', kind: 'claude', on: true, say: '' }] });
+    { id: 'opus', name: 'Claude Opus 5.6', short: 'Opus', color: '#7c3aed', kind: 'claude', on: true, say: '' }] });
   for (const orb of ['o1', 'o2', 'o3', 'main']) kit.route(`GET /api/phone/orb/${orb}/model`, () => menu(orb === 'main' ? 'opus' : 'fable'));
   for (const orb of ['o1', 'o2', 'o3']) {
     kit.route(`GET /api/phone/orb/${orb}/account`, () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],
@@ -288,12 +297,15 @@ async function online(kit, how) {
   const cuts = edgeCuts(r.shot.file, r.seen.dropRow, kit.scale, r.seen.pageWidth);
   if (cuts.length) kit.fail(`phone-online.png: the outer drops' glow stops in a straight line at x ${cuts.join(', ')} instead of fading out.`);
   const home = await homeTabs(kit, page, 'phone-home');
-  // A question opened in place: its box, with Send and Cancel.
-  await page.js(`document.querySelector('[data-act="open"][data-id="l1"]').click(); true`);
-  await page.until(`document.activeElement && document.activeElement.matches('form.reply input')`);
+  // A question opened in place on the Needs you page: its box, with Send and Cancel.
+  await needsPageOpen(page);
+  await page.js(`document.querySelector('${NEEDS_PAGE} [data-act="open"][data-id="l1"]').click(); true`);
+  await page.until(`document.activeElement && document.activeElement.matches('${NEEDS_PAGE} form.reply input')`);
   const answer = await shoot(kit, page, 'phone-answer.png');
-  judge(kit, answer, ['Send', 'Cancel', 'Which price column is the list price?']);
-  await page.js(`document.querySelector('[data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
+  judge(kit, answer, ['Needs you', 'Close', 'Send', 'Cancel', 'Which price column is the list price?', ...PAGE_WORDS.slice(2), 'From Brady']);
+  await page.js(`document.querySelector('${NEEDS_PAGE} [data-act="cancel"]').click(); document.activeElement && document.activeElement.blur(); true`);
+  await escape(page);
+  await page.until(`!document.querySelector('.sheet')`);
   const orb = await sheet(kit, page, '[data-act="orb"][data-orb="0"]', 'phone-orb.png', ['Estimates: room quantities', 'Wire quantities to the room size', '4 of 7',
     'Agent done:', '12 of 30', FEED.NOW_WORDS, 'Close', 'Plain', 'Terminal'], true, FEED.NOW_WORDS);
   const tabs = [
@@ -303,7 +315,7 @@ async function online(kit, how) {
     await tabbed(kit, page, '[data-act="main"]', 'term', 'phone-main-term.png', ['Main orb', 'Told Estimates.']),
     await tabbed(kit, page, '[data-act="orb"][data-orb="1"]', 'term', 'phone-wide-term.png', ['Calendar: sync button', 'Welcome to Claude Code'], true),
   ];
-  const mock = await sheet(kit, page, '[data-act="mock"][data-id="l2"]', 'phone-mock.png', ['Calendar: sync button', 'Close']);
+  const mock = await mocked(kit, page);
   const approve = await asked(kit, page, how);
   // The computer goes away: the event stream breaks or the next look fails, and what the page last saw stays, dimmed.
   how.mode = 'offline';
@@ -494,20 +506,37 @@ async function asked(kit, page, how) {
   await page.js(`window.dispatchEvent(new Event('online')); true`);
   await page.until(`(() => { const b = document.querySelector('.ask [data-answer="approve"]'); return Boolean(b && b.disabled); })()`);
   await page.until(`(() => { const b = document.querySelector('.ask [data-answer="approve"]'); return Boolean(b && !b.disabled); })()`);
+  // Both asks lead the Needs you page, the newest first (PX decision 2); the home shows the newest with See more.
+  await needsPageOpen(page);
+  await page.until(`document.querySelectorAll('${NEEDS_PAGE} .ask').length === 2`);
   const shot = await shoot(kit, page, 'phone-approve.png');
   judge(kit, shot, APPROVE_WORDS);
-  const dots = await page.js("[...document.querySelectorAll('.ask .line-head')].map(h => h.style.getPropertyValue('--c').trim().toLowerCase())");
+  const dots = await page.js(`[...document.querySelectorAll('${NEEDS_PAGE} .ask .line-head')].map(h => h.style.getPropertyValue('--c').trim().toLowerCase())`);
   if (!dots.includes(PALETTE[0].toLowerCase())) kit.fail(`phone-approve.png: computer use's ask is not drawn in its orb's own colour: ${JSON.stringify(dots)}.`);
   // Computer use's ask scrolled into view: who asks, what it will press, the whole message, and Approve and send.
-  const found = await page.js("(() => { const a = [...document.querySelectorAll('.ask')].find(x => x.textContent.includes('Exactly what it will do on the screen')); if (a) a.scrollIntoView({ block: 'start' }); return Boolean(a); })()");
+  const found = await page.js(`(() => { const a = [...document.querySelectorAll('${NEEDS_PAGE} .ask')].find(x => x.textContent.includes('Exactly what it will do on the screen')); if (a) a.scrollIntoView({ block: 'start' }); return Boolean(a); })()`);
   if (!found) kit.fail('phone-approve-2.png: computer use\'s ask does not say it shows what it will do on the screen.');
   const screenAsk = await shoot(kit, page, 'phone-approve-2.png');
   judge(kit, screenAsk, ['Estimates: room quantities', 'Exactly what it will do on the screen', 'Approve and send']);
+  await escape(page);
+  await page.until(`!document.querySelector('.sheet')`);
   await page.js('window.scrollTo(0, 0); true');
   how.asks = false;
   await page.js(`window.dispatchEvent(new Event('online')); true`);
   await page.until(`!document.querySelector('.ask')`);
   return [shot, screenAsk];
+}
+
+// Open mock on the Needs you page: the finished line's page in its sandbox, in the same kind of sheet; Escape closes it.
+async function mocked(kit, page) {
+  await needsPageOpen(page);
+  await page.js(`document.querySelector('${NEEDS_PAGE} [data-act="mock"][data-id="l2"]').click(); true`);
+  await page.until(`document.activeElement !== null && document.activeElement.matches('.sheet.is-mock [data-act="close"]')`);
+  const r = await shoot(kit, page, 'phone-mock.png');
+  judge(kit, r, ['Calendar: sync button', 'Close']);
+  await escape(page);
+  await page.until(`!document.querySelector('.sheet')`);
+  return r;
 }
 
 // A sheet opened from the page: its picture, the focus on its Close button, and the focus back where it came from. With
