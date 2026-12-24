@@ -67,16 +67,17 @@
       + '<path d="M11.3 2.9v3.5h3.5M7.4 10.4h5.2M7.4 13.3h3.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   });
   const STYLE = `
-.attach-chips { margin:0 0 8px; }
+.attach-chips { align-self:stretch; min-width:0; max-width:100%; margin:0 0 8px; }
+form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column with an 8 px gap */
 .attach-row { display:flex; gap:8px; margin:0 -8px; padding:2px 8px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
 .attach-row::-webkit-scrollbar { display:none; }
-.attach-chip { --attach-progress:0; position:relative; flex:none; display:flex; align-items:center; gap:10px; max-width:236px; height:52px; padding:0 0 0 6px;
+.attach-chip { --attach-progress:0; position:relative; flex:none; display:flex; align-items:center; gap:10px; height:52px; padding:0 0 0 6px;
   border:1px solid var(--line, #24322c); border-radius:16px; background:var(--panel, #0d1413); box-shadow:inset 0 1px 0 #ffffff08, 0 6px 16px -10px #000000c0; overflow:hidden; }
 .attach-thumb, .attach-tile { flex:none; display:block; width:40px; height:40px; border-radius:11px; background:#13221a; transition:opacity .2s ease; }
 .attach-thumb { object-fit:cover; }
 .attach-tile { display:grid; place-items:center; color:var(--soft, #b4c9bc); }
 .attach-tile svg { width:20px; height:20px; }
-.attach-name { flex:1 1 auto; min-width:0; max-width:132px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text, #eef2ed); font-size:14px; line-height:1.3; }
+.attach-name { flex:0 1 auto; min-width:56px; max-width:128px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text, #eef2ed); font-size:14px; line-height:1.3; }
 .attach-retry { flex:none; min-height:44px; margin:0 -4px 0 0; padding:0 4px; border:0; background:none; color:var(--mint, #c2efd0); font-size:13.5px; font-weight:600; }
 .attach-remove { flex:none; display:grid; place-items:center; width:44px; height:44px; margin-left:-6px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted, #8fa59a); }
 .attach-remove svg { width:16px; height:16px; }
@@ -420,6 +421,7 @@
     const why = str(r.json.error) || WORDS.lost;
     if (isTerm(p.key)) { line(st, p.key, why); remove(st, p.lid); return; }
     change(st, p.lid, { state: 'failed', error: why });
+    st.reveal = p.lid;
     status(st, p.key, say.failed(shownName(p)));
     note(st, p.key, why, true);
   }
@@ -499,6 +501,14 @@
     return box;
   }
 
+  // Slides a box's row so a chip that just failed is in view, with its Try again, without moving the page.
+  function reveal(row, chip) {
+    if (!chip || !has(row, 'getBoundingClientRect') || !has(chip, 'getBoundingClientRect')) return;
+    const r = row.getBoundingClientRect(), c = chip.getBoundingClientRect(), edge = 8;
+    if (c.right > r.right) row.scrollLeft += c.right - r.right + edge;
+    else if (c.left < r.left) row.scrollLeft -= r.left - c.left + edge;
+  }
+
   function sameOrder(row, chips) { return row.children.length === chips.length && chips.every((c, i) => row.children[i] === c); }
 
   // One box's chips and line, as the form's first child, touching only what changed.
@@ -519,6 +529,7 @@
     if (notice.hidden !== !n) notice.hidden = !n;
     const first = form.children[0];
     if (first !== b) { if (first) first.before(b); else form.append(b); }
+    if (st.reveal && picks.some(p => p.lid === st.reveal)) { reveal(row, st.chips.get(st.reveal)); st.reveal = 0; }
   }
 
   /** Draws every box's chips on the page now: called after each change and after each repaint. */
@@ -630,7 +641,7 @@
     const win = o && o.win, doc = (o && o.doc) || (win && win.document);
     if (!win || !doc || !doc.body) throw new Error('Photos and files need a page to draw in.');
     const st = { win, doc, ...depsOf(win, doc, o), picks: new Map(), chips: new Map(), boxes: new Map(), notes: new Map(), status: new Map(), lines: new Map(),
-      batches: new Map(), xhrs: new Map(), waiters: [], seq: 0, active: 0, target: '', stopped: false, observer: null, input: null };
+      batches: new Map(), xhrs: new Map(), waiters: [], seq: 0, active: 0, reveal: 0, target: '', stopped: false, observer: null, input: null };
     st.input = hiddenInput(st);
     const plus = e => (e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-attach]') : null);
     const onClick = e => { const btn = plus(e); if (btn && !btn.disabled) open(st, btn); };

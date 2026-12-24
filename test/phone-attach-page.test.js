@@ -530,3 +530,25 @@ test('boot waits for the body, puts the look in once, and the page API then answ
   assert.deepEqual([attach.count('say'), attach.busy()], [0, true], 'the upload going still holds a reload');
   booted.destroy();
 });
+
+test('a chip that fails slides into view in its row, so its Try again can be seen', async t => {
+  const p = page(t);
+  p.a.pick('say', [pdf('One.pdf'), pdf('Two.pdf')]);
+  await settleAll();
+  const row = p.chips(p.say).querySelector('.attach-row');
+  const [, two] = row.children;
+  row.scrollLeft = 0;
+  row.getBoundingClientRect = () => ({ left: 8, right: 382 });
+  two.getBoundingClientRect = () => ({ left: 300 - row.scrollLeft, right: 520 - row.scrollLeft });
+  p.x.all[0].respond(200, { id: 'AAAAAAAAAAAAAAAAAAAAAA', kind: 'pdf', name: 'One', size: 3000 });
+  await settleAll();
+  p.x.all[1].fail();
+  await settleAll();
+  assert.equal(row.scrollLeft, 146, 'its right edge, and 8 px, in view');
+  two.getBoundingClientRect = () => ({ left: -40, right: 180 });
+  two.querySelector('.attach-retry').click();
+  await settleAll();
+  p.x.all[2].fail();
+  await settleAll();
+  assert.equal(row.scrollLeft, 90, 'and back when it is off the left: 48 px and 8 more');
+});
