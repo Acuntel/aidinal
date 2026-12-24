@@ -77,15 +77,15 @@ function orbTarget(state, rec) {
     midTurn: midTurn(st, rec.typing === true), unsent: unsentIn(state.ctx, rec), rec };
 }
 
-// The main orb as a terminal: its turn open, or a message of its own going in (its terminal's pending keys), holds it as
-// a turn; words the person typed in its Terminal, on the computer or a phone, that wait unsent in its prompt hold it as
+// The main orb as a terminal: its turn open, or a message of its own going in (its terminal's pending keys while it is
+// ready; one queued before it is ready waits through a restart, which keeps it), holds it as a turn; words the person typed in its Terminal, on the computer or a phone, that wait unsent in its prompt hold it as
 // an orb's do (lib/main-model.js unsent). Its Plain box keeps its own draft in the page, which a restart never touches.
 function mainTarget(ctx) {
   const hub = ctx.hub;
   if (!can(hub, 'restartTerm') || !can(hub, 'termState')) return null;
   const ts = safe(() => hub.termState(), null) || {}, f = (can(hub, 'facts') ? safe(() => hub.facts(), null) : null) || {};
   const unsent = can(hub, 'unsent') && safe(() => hub.unsent(), false) === true;
-  return { key: MAIN, name: SAY.mainName, main: true, color: MAIN_COLOR, running: ts.running === true, midTurn: midTurn(mainStatus(f), Number(ts.pending) > 0), unsent };
+  return { key: MAIN, name: SAY.mainName, main: true, color: MAIN_COLOR, running: ts.running === true, midTurn: midTurn(mainStatus(f), ts.ready === true && Number(ts.pending) > 0), unsent };
 }
 
 function targetsOf(state) {

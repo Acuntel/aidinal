@@ -133,10 +133,18 @@ test('the phone offers Start again on that line and draws it as the line\'s firs
   assert.match(html, /<button type="button" class="btn primary" data-act="send" data-id="l1" data-button="start-again">Start again<\/button><button type="button" class="btn" data-act="send" data-id="l1" data-button="no">No<\/button>/);
 });
 
-test('a paired phone may press Start again on its own computer\'s line, and the press reaches the Needs you list', async t => {
-  const ctx = phoneCtx(t);
-  const added = ctx.needs.add({ kind: 'model', orb: 'sampc1_estimates', orbName: 'Estimates', text: 'Estimates could not resume its chat. Start it again?',
-    detail: 'Its chat was not found, so Start again begins a new chat from where it stood.', buttons: ['start-again', 'no'], data: { restartAll: true } });
+test('a paired phone may press Start again on its own computer\'s line, and that orb starts again on its own chat', async t => {
+  const restarted = [];
+  const ctx = phoneCtx(t, { cfg: JSON.parse(JSON.stringify(MODELS)), memory: { admitOrb: () => ({ ok: true }) }, typeWhenReady: () => 'queued',
+    restartTerm: rec => { restarted.push({ key: rec.key, session: rec.session }); rec.term = { write() {} }; return true; } });
+  const dir = path.join(ctx.dataDir, 'orbs', 'sampc1_mb2k1x9z_00e1');
+  const rec = { key: 'fable#9', id: 'fable', orbId: 'sampc1_mb2k1x9z_00e1', dir, number: 1, boardName: 'Estimates', name: '', session: SESSION, held: null, term: null };
+  statusFile(rec, 'idle');
+  ctx.orbs.set(rec.key, rec);
+  part.start(ctx, { tickMs: 0 });
+  const added = ctx.needs.add({ kind: 'model', orb: rec.orbId, orbName: 'Estimates', text: 'Estimates could not start again. Start it again?',
+    detail: 'Its Claude Code ended before its chat came back. Start again starts it with the same chat.', buttons: ['start-again', 'no'],
+    dedupe: `restart-all|${rec.orbId}`, data: { restartAll: true, main: false, orb: rec.orbId, key: rec.key, how: 'resume' } });
   assert.ok(added.ok, added.why);
   const { port } = await startServer(t, ctx);
   const { cookie } = await pairPhone(ctx, port);
@@ -144,6 +152,7 @@ test('a paired phone may press Start again on its own computer\'s line, and the 
   assert.deepEqual(s.needs.find(l => l.id === added.line.id).buttons, ['start-again', 'no']);
   const r = await ask(port, { method: 'POST', path: `/api/phone/needs/${added.line.id}`, body: { button: 'start-again' }, cookie });
   assert.deepEqual([r.status, r.json], [200, { ok: true }]);
+  assert.deepEqual(restarted, [{ key: rec.key, session: SESSION }], 'that orb started again on its own chat');
   assert.equal(ctx.needs.list().some(l => l.id === added.line.id), false, 'the line was acted on');
 });
 
@@ -181,6 +190,9 @@ test('words waiting unsent in the main orb\'s prompt hold its restart, and a mes
   t.main.pending = 0;
   t.api.tick();
   assert.equal(t.calls.mainRestart, 1, 'then it restarts');
+  const stuck = setup({ mainState: { ready: false, pending: 1 } });
+  stuck.api.run();
+  assert.equal(stuck.calls.mainRestart, 1, 'a message queued while its Claude Code is not ready is kept by the restart, so it holds nothing');
 });
 
 test('the main orb\'s model says when words wait unsent in its prompt, from the keys its Terminal took', t => {
