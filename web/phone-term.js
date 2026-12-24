@@ -398,7 +398,8 @@
     // wait is up (never opening the keyboard); Paste offered on a second tap on the caret's row; else the keyboard opens.
     function onTap(e) {
       if (!v.term || v.stopped) return;
-      const ended = v.downSelected || (has(v.term, 'hasSelection') && v.term.hasSelection());
+      // a selection open when the touch began (the tap ends it) or open now (a mouse drag just made one)
+      const ended = v.downSelected || pageSelected(win) || (has(v.term, 'hasSelection') && v.term.hasSelection());
       v.downSelected = false;
       if (ended || onControl(e)) return;
       if (v.wait && answer(e)) return;

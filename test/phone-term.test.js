@@ -951,6 +951,11 @@ test('a tap that ends a selection or lands on a link or a button never opens the
   b.selection.removeAllRanges();
   box.fire('click', { target: q('.term-text'), clientY: 50 });
   assert.equal(t.focused, undefined, 'the page\'s selection at the touch\'s start, not only xterm\'s');
+  box.fire('mousedown');
+  b.selection.addRange({ node: q('.tt-row') });
+  box.fire('click', { target: q('.term-text'), clientY: 50 });
+  b.selection.removeAllRanges();
+  assert.equal(t.focused, undefined, 'a mouse drag that just made a selection on a computer keeps it');
   const link = b.doc.createElement('a');
   q('.term-text').append(link);
   box.fire('click', { target: link, clientY: 50 });

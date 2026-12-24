@@ -208,7 +208,9 @@
    * @returns {{el: HTMLElement, update: () => void, selecting: () => boolean, holds: () => boolean,
    *   copyAll: () => Promise<'copied'|'select'>, caret: {show: (on: boolean) => void, key: () => void},
    *   lineAt: (clientY: number) => number, caretLine: () => number, scrollToLine: (n: number) => void,
-   *   scrollToBottom: () => void, stop: () => void}}
+   *   scrollToBottom: () => void, reset: () => void, stop: () => void}} holds: grid claims wait (a selection open or a
+   *   touch held still); lineAt: the buffer line under a point, -1; caretLine: the caret's buffer line, -1; reset: the
+   *   terminal was emptied, so the layer is built again
    */
   function createTermText(o) {
     if (!isObj(o) || !isObj(o.term) || !isObj(o.doc) || !has(o.doc, 'createElement') || !has(o.screen, 'append')) throw new Error('The terminal\'s text needs the terminal and the page it is drawn in.');
