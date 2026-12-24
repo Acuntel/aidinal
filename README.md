@@ -447,6 +447,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/phone-sheet.test.js` | The phone's sheets with their Plain and Terminal tabs, and the feed kept fresh. |
 | `test/phone-tabs.test.js` | The phone page with the main orb's row, its tabs and its words. |
 | `test/phone-term.test.js` | The phone's Terminal tab: the grid it takes at 12 px, the keys it sends, its links, a grid the computer holds fitted by font size, and what it says when it cannot show. |
+| `test/phone-term-wait.test.js` | The terminal stream's wait event: what an orb waits for that only a key answers (keys, a picker, the main orb's sign-in), said after the replay and when it changes. |
 | `test/phone-term-page.test.js` | The phone page with its terminal: a slash command from Plain opens that orb's Terminal on the home and a sheet, and words in a terminal's box survive a reload. |
 | `test/phone-main.test.js` | The main orb on the phone's home: its tabs, its Plain mid-turn with the drop and no status words, and the drop itself. |
 | `test/phone-send.test.js` | A message from the phone shows at once, is replaced by its real line, keeps its words when it fails; a slash command runs and Terminal shows. |
