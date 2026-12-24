@@ -376,6 +376,42 @@ test('a reload for a new shell waits while a file is staged or going, and while 
   assert.equal(reloads, 1, 'sent: the new shell comes in');
 });
 
+test('a message that waits for its files goes to its own orb with its own words, though another orb\'s sheet is open by then', async () => {
+  const att = attachStandIn({ key: 'tell:o1', count: 1, sending: 1, ids: [ID_A] });
+  const b = await onlineWith(att);
+  b.tap({ act: 'orb', orb: '0' });
+  const boxA = b.parts.sheet.querySelector('#tell-text');
+  boxA.value = 'Fix the price column.';
+  b.p.app.fire('submit', { target: { dataset: { act: 'tell', orb: 'o1' }, querySelector: () => boxA }, preventDefault() {} });
+  await flushAll(b);
+  assert.equal(says(b).length, 0, 'it waits for its file');
+  b.tap({ act: 'close' });
+  b.tap({ act: 'orb', orb: '2' });
+  await flushAll(b);
+  assert.match(b.parts.sheet.innerHTML, /<form class="composer" data-act="tell" data-orb="o3">/, 'orb B\'s sheet is open');
+  b.parts.sheet.querySelector('#tell-text').value = 'Look at the calendar.';
+  att.st.release();
+  await flushAll(b);
+  assert.equal(says(b).length, 1);
+  const body = bodyOf(says(b)[0]);
+  assert.deepEqual(body, { text: 'Fix the price column.', to: 'o1', id: body.id, files: [ID_A] }, 'orb A\'s words and file, to orb A');
+  assert.equal(b.parts.sheet.querySelector('#tell-text').value, 'Look at the calendar.', 'orb B\'s box is left as it was');
+  // B's box empty: A's words still go with A's file, never the file alone
+  const att2 = attachStandIn({ key: 'tell:o1', count: 1, sending: 1, ids: [ID_A] });
+  const b2 = await onlineWith(att2);
+  b2.tap({ act: 'orb', orb: '0' });
+  const boxA2 = b2.parts.sheet.querySelector('#tell-text');
+  boxA2.value = 'Fix the price column.';
+  b2.p.app.fire('submit', { target: { dataset: { act: 'tell', orb: 'o1' }, querySelector: () => boxA2 }, preventDefault() {} });
+  await flushAll(b2);
+  b2.tap({ act: 'close' });
+  b2.tap({ act: 'orb', orb: '2' });
+  att2.st.release();
+  await flushAll(b2);
+  assert.equal(bodyOf(says(b2)[0]).text, 'Fix the price column.');
+  assert.equal(bodyOf(says(b2)[0]).to, 'o1');
+});
+
 test('a tap on the field\'s own padding puts the caret in its words; a tap on a button in it does not', async () => {
   const b = await onlineWith(attachStandIn({ count: 0 }));
   const focused = [];

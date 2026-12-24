@@ -9,18 +9,21 @@ const STREAM_CLOSED = 2;
 
 // A part of the page whose only children are the ones its HTML names: its message boxes (the main orb's, a sheet's, an
 // open reply's) and the drops' canvases.
-// The main orb's and a sheet's boxes are textareas that grow (TB decision 1); a reply's is still an input.
+// The main orb's and a sheet's boxes are textareas that grow (TB decision 1); a reply's is still an input. A box's
+// closest('[data-orb]') is its form when the form names its orb, as a browser's would be.
 const BOXES = Object.freeze({ '#say-text': /<textarea id="say-text"[^>]*>/, '#tell-text': /<textarea id="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
+const formOrb = (html, at) => { const forms = [...html.slice(0, at).matchAll(/<form\b[^>]*>/g)]; const last = forms.length ? forms[forms.length - 1][0] : ''; return (/\sdata-orb="([^"]*)"/.exec(last) || [])[1]; };
 function element() {
   const handlers = {};
   let html = '', boxes = {}, canvases = [];
-  const boxOf = tag => ({ value: (/\svalue="([^"]*)"/.exec(tag) || ['', ''])[1], disabled: /\sdisabled(?=[\s>])/.test(tag), blur() {}, focus() {}, matches: sel => /input/.test(sel) });
+  const boxOf = (tag, orb) => ({ value: (/\svalue="([^"]*)"/.exec(tag) || ['', ''])[1], disabled: /\sdisabled(?=[\s>])/.test(tag), blur() {}, focus() {}, matches: sel => /input/.test(sel),
+    closest: sel => (sel === '[data-orb]' && orb !== undefined ? { getAttribute: k => (k === 'data-orb' ? orb : null) } : null) });
   return {
     dataset: {},
     get innerHTML() { return html; },
     set innerHTML(next) {
       html = String(next);
-      boxes = Object.fromEntries(Object.entries(BOXES).map(([sel, re]) => { const tag = re.exec(html); return [sel, tag ? boxOf(tag[0]) : null]; }));
+      boxes = Object.fromEntries(Object.entries(BOXES).map(([sel, re]) => { const tag = re.exec(html); return [sel, tag ? boxOf(tag[0], formOrb(html, tag.index)) : null]; }));
       canvases = [...html.matchAll(/<canvas data-drop="(\d+)"/g)].map(m => ({ dataset: { drop: m[1] }, getContext: () => ({}) }));
     },
     querySelector: sel => boxes[sel] || null,

@@ -531,6 +531,10 @@
     const many = (a, k, key) => { try { return Number(a[k](key)) || 0; } catch { return 0; } };
     const inTurn = run => { const turn = chain.then(run); chain = turn.catch(() => {}); return turn; };
     const empty = el => { if (!el) return; if (o.grow && typeof o.grow.set === 'function') o.grow.set(el, '', win); else el.value = ''; };
+    // The box on the page now, only when it is this message's own: the home's box is the main orb's, a sheet's box is
+    // its form's orb's (data-orb). Another orb's box, open since, is never read and never emptied.
+    const orbOf = el => { const form = el && typeof el.closest === 'function' ? el.closest('[data-orb]') : null; return form && typeof form.getAttribute === 'function' ? str(form.getAttribute('data-orb')) : ''; };
+    const ownBox = (box, key) => { const now = o.boxOf(box); return now && (box === 'say' || orbOf(now) === key) ? now : null; };
 
     // Files still going up: the box holds its send and says so, then waits; true when every file is ready.
     async function filesReady(a, key, at) {
@@ -552,15 +556,17 @@
       if (refused) { o.setUi(toldPatch(at, { error: refused })); return; }
       const waited = files > 0 && many(a, 'sending', akey) > 0;
       if (files > 0 && !(await filesReady(a, akey, at))) return;
-      // After a wait, the words in the box on the page now (drawn again since, its words put back), checked again
-      const text = str(((waited && o.boxOf(box)) || input).value).trim();
+      // After a wait, the words in its own box on the page now (drawn again since, its words put back), checked again;
+      // with that box gone (its sheet closed, another orb's open), the words it was sent with
+      const own = ownBox(box, key);
+      const text = str(((waited && own) || input).value).trim();
       const ids = files > 0 ? list(a.ready(akey)) : [];
       const late = waited ? refusalOf(text, ids.length) : '';
       if (late || (!text && !ids.length)) { o.setUi(toldPatch(at, late ? { error: late } : {})); return; }
       seq += 1;
       const ui = o.ui();
       const line = pendingLine({ id: `p${seq}`, key, text, box, seen: youIdsOf(ui.state, ui, key), cid: messageId(win), files: ids });
-      [input, o.boxOf(box)].forEach(empty);
+      [input, own].forEach(empty);
       if (ids.length) a.clear(akey);
       o.setUi({ pending: addPending(o.ui().pending, line), ...toldPatch(line, {}) });
       return inTurn(() => deliver(line));
