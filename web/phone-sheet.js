@@ -190,14 +190,21 @@
     const head = a.replace(CUT, '').trimEnd();
     return CUT.test(a) && head.length >= MATCH_MIN && b.startsWith(head);
   }
-  // A message with files reaches its feed with the file lines after its words (lib/phone-uploads.js compose), so its
-  // feed line starts with its words, or with no words starts with LEAD.
+  // A message with files reaches its feed with the file lines after its words and a blank line (lib/phone-uploads.js
+  // compose), so its feed line is its words followed at once by LEAD, or with no words starts with LEAD; a feed's line
+  // cut short matches by its start, its words and LEAD together. A line that only starts with its words is another
+  // message ("fix it" is not "fix it now please").
   function sameStart(shown, sent) {
-    const a = wordsKey(shown), b = wordsKey(sent);
-    if (b === '') return a.startsWith(wordsKey(leadOf()));
-    return a.startsWith(b) || sameWords(shown, sent);
+    const a = wordsKey(shown), b = wordsKey(sent), lead = wordsKey(leadOf());
+    if (b === '') return a.startsWith(lead);
+    return a === b || a.startsWith(`${b} ${lead}`) || sameWords(shown, `${b} ${lead}`);
   }
-  const matches = (shown, l) => (filesOf(l).length ? sameStart(shown, l.text) : sameWords(shown, l.text));
+  // A failed line that holds files is never taken by a feed line: Try again sends it with the same id (the computer
+  // types it once), so a newer message with the same words, or with no words, never clears it or takes its place.
+  const matches = (shown, l) => {
+    if (!filesOf(l).length) return sameWords(shown, l.text);
+    return l.state !== 'failed' && sameStart(shown, l.text);
+  };
 
   /**
    * The items an orb's Plain shows now: the main orb's feed from its route (the state's chat until it answers), or
