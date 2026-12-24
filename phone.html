@@ -231,7 +231,7 @@
   .plain .fd-you { display:block; -webkit-line-clamp:unset; overflow:visible; white-space:pre-wrap; }
   /* Jump to the newest line (web/plain-feed.js jumpHtml): a little larger on the phone, its tap target 44 px */
   .jump-bar.is-after .jump, .term-box .jump { width:38px; height:38px; right:8px; bottom:12px; } .jump-bar.is-after .jump { bottom:calc(12px + var(--jump-lift, 0px)); }
-  .term-box .jump { right:10px; bottom:calc(var(--dock) + 14px); }
+  .term-box .jump { right:0; bottom:2px; }   /* the box's foot keeps the dock's room, so this stands just above the microphone, on its line */
   .jump-bar.is-after .jump svg, .term-box .jump svg { width:18px; height:18px; } .jump-bar.is-after .jump::before, .term-box .jump::before { inset:-3px; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
@@ -298,6 +298,7 @@
   /* the microphone at the dock's right end (web/phone-voice.js draws it beside the hidden box): round, raised a little
      off the terminal's dark; while it records, its pill takes the dock's width and the picker keys give way */
   .term-voice { flex:none; display:flex; align-items:center; gap:8px; margin-left:auto; min-width:0; }
+  .term-voice-box { font-size:16px; }   /* never focused, but a field: 16px, as every field here, so an iPhone never zooms */
   .term-voice .voice-mic, .term-voice .voice-stop { width:var(--dock); height:var(--dock); }
   .term-voice .voice-mic { background:#101a17; box-shadow:inset 0 1px 0 #ffffff12, 0 6px 14px -6px #000000f0; }
   .term-voice .voice-pill { height:var(--dock); border-radius:22px; }
