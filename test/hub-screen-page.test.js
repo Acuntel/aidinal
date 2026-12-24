@@ -44,7 +44,7 @@ test('a line is escaped, its buttons go where they should, and computer use\'s w
   assert.match(whole, /<ul class="opts" aria-label="Its choices, which you pick in the orb"><li>A<\/li><\/ul>/);
   assert.equal(NEEDS.listHtml([], { go: GO }), '<li class="calm">Nothing needs you right now.</li>');
   assert.equal(NEEDS.listHtml(null, { go: GO }), '<li class="calm">Nothing needs you right now.</li>');
-  assert.match(PAGE, /const GO = new Set\(\['answer', 'yes', 'switch-account', 'approve', 'join'\]\);/, 'the page names the buttons that go');
+  assert.match(PAGE, /const GO = new Set\(\['answer', 'yes', 'switch-account', 'approve', 'join', 'start-again'\]\);/, 'the page names the buttons that go');
   const join = NEEDS.lineHtml(line({ kind: 'notice', text: 'GitHub user pat-dev invited you to Restomo in example-org.', say: '',
     buttons: [{ id: 'join', label: 'Join' }, { id: 'dismiss', label: 'Dismiss' }] }), { asleep: false, go: GO });
   assert.match(join, /class="btn go" data-b="join" data-words="">Join</, 'Join draws mint, as the one to press');
