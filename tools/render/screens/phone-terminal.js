@@ -22,6 +22,8 @@
 //                            all, the + and the microphone gone, and the hint line under the terminal; a tap on a choice
 //                            is then made and the keys it posts are logged in phone-terminal.json
 //   phone-term-picker-done.png  the picker answered: the hint goes, the + and the microphone come back
+//   phone-term-keys-unread.png  the safety net: a key wait whose picker cannot be read from the screen (a sign-in) shows
+//                            up, down, Enter and Esc at the terminal's foot, for that wait alone
 //   phone-term-theirs.png    a teammate's orb: Plain only, no tabs, no terminal, no keys, no +, no microphone
 //   phone-term-slash-home.png   /model sent from the home's box on Plain: the home switched to the main orb's Terminal by
 //                            itself, which came into sight, took the phone's size and shows whole
@@ -142,6 +144,8 @@ function standIns(computer, draw, history) {
     s.emit('wait', { wait: on ? 'picker' : '' });
     return true;
   };
+  // A key wait with no picker on screen (a sign-in, or a shape the phone cannot read): only the stream's wait event.
+  window.__render.wait = (orb, w) => { const s = live.get(orb); if (!s) return false; s.emit('wait', { wait: w }); return true; };
   // The visual viewport: the window's own until the keyboard opens (window.__keyboard(px)).
   const vv = new EventTarget();
   let kb = 0;
@@ -204,7 +208,7 @@ const measure = part => `(() => {
   if (!box || !rows.length || !dock) return null;
   const shown = el => { if (!el) return false; const r = at(el); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'; };
   const b = at(box), last = at(rows[rows.length - 1]), mic = dock.querySelector('.term-voice .voice-mic'), plus = dock.querySelector('.term-attach'), copy = dock.querySelector('.term-copy');
-  const keys = [...root.querySelectorAll('.term-key')].filter(shown);
+  const keys = [...root.querySelectorAll('.term-key')].filter(shown), keysClear = keys.every(k => at(k).top >= last.bottom - 1);
   const input = rows.map(r => r).reverse().find(r => /^\\s*[\\u2502]?\\s*>\\s*$/.test(r.textContent) || /^\\s*\\u2502 > /.test(r.textContent) || /^\\s*\\u276f /.test(r.textContent));
   const m = mic ? at(mic) : null, p = plus && shown(plus) ? at(plus) : null, area = box.querySelector('textarea.xterm-helper-textarea');
   const composer = document.querySelector('[data-part="composer"]'), tell = document.querySelector('.sheet .tell-bar'), note = root.querySelector('.term-note');
@@ -222,6 +226,7 @@ const measure = part => `(() => {
     plus: p ? { left: Math.round(p.left), right: Math.round(p.right), top: Math.round(p.top), bottom: Math.round(p.bottom), width: Math.round(p.width), height: Math.round(p.height), ring,
       label: plus.getAttribute('aria-label') } : null,
     copy: shown(copy), micClear: !m || m.top >= last.bottom - 1, plusClear: !p || p.top >= last.bottom - 1, keys: keys.map(k => k.dataset.key),
+    keyHeight: keys.length ? Math.round(at(keys[0]).height) : 0, keysClear,
     input: input ? { text: input.textContent.trim().slice(0, 40), bottom: Math.round(at(input).bottom) } : null,
     note: note && !note.hidden ? note.textContent : '', layer: Boolean(layer), frozen: Boolean(layer && layer.classList.contains('is-frozen')),
     layerGround: layer ? getComputedStyle(layer).backgroundColor : '', drift: drift.length ? Math.max(...drift) : null, compared: drift.length,
@@ -238,11 +243,13 @@ function judge(kit, file, m, more = {}) {
   if (!m.sizes || !m.sizes.cols || m.sizes.rows !== m.rows) why.push(`the grid drawn (${m.rows} rows) is not the size the phone asked for (${JSON.stringify(m.sizes)})`);
   if (Math.abs(m.font - PHONE_PX) > 0.01) why.push(`it is drawn at ${m.font} px, not ${PHONE_PX}`);
   if (!m.lastInBox || m.scrollsDown || m.scrollsSide) why.push('part of the grid is outside its box');
-  const foot = more.picker ? /Esc to exit/ : /for shortcuts/;
+  const foot = more.picker && !more.unread ? /Esc to exit/ : /for shortcuts/;
   if (!more.scrolled && !foot.test(m.lastRow)) why.push(`its last row is ${JSON.stringify(m.lastRow)}, not Claude Code's ${more.picker ? 'picker hint' : 'status line'}`);
   if (m.oldPad) why.push('the key bar or the box is still there');
   if (!m.typable) why.push('xterm\'s own text box is not set to be typed in as a terminal (no capitals, Return marked send)');
-  if (m.keys.length) why.push(`keys show (${JSON.stringify(m.keys)}): the terminal is only the terminal`);
+  const keysWanted = more.unread ? ['up', 'down', 'enter', 'esc'] : [];
+  if (JSON.stringify(m.keys) !== JSON.stringify(keysWanted)) why.push(`the keys showing are ${JSON.stringify(m.keys)}, not ${JSON.stringify(keysWanted)}`);
+  if (more.unread && (m.keyHeight < 44 || !m.keysClear)) why.push(`the picker keys are not 44 px tall at the terminal's foot, clear of its screen (${m.keyHeight} px)`);
   if (!m.layer) why.push('the text layer is missing');
   if (!more.selection && (m.drift === null || m.drift > 1)) why.push(`the text layer's words are not on xterm's glyphs (drift ${m.drift} px over ${m.compared} characters)`);
   if (more.picker || more.selection) judgeGone(m, why, more); else judgeDock(m, why);
@@ -440,7 +447,18 @@ async function picked(kit, page) {
   await page.js("window.__render.picker('o1', false)");
   await page.until("(() => { const v = document.querySelector('.sheet .term-view'); return Boolean(v && !v.classList.contains('waits') && document.querySelector('.sheet .xterm-rows').textContent.includes('for shortcuts')); })()", 20000);
   const done = await shot(kit, page, 'phone-term-picker-done.png', '.sheet', { note: '' });
-  return [{ ...open, tapped: 'Sonnet', posted }, done];
+  return [{ ...open, tapped: 'Sonnet', posted }, done, await unread(kit, page)];
+}
+
+// The safety net: a key wait whose picker cannot be read from the screen (here a sign-in) shows up, down, Enter and Esc
+// at the terminal's foot, a moment after it begins, and only for that wait.
+async function unread(kit, page) {
+  await page.js("window.__render.wait('o1', 'auth')");
+  await page.until("(() => { const p = document.querySelector('.sheet .term-frame > .term-pick'); return Boolean(p && !p.hidden); })()", 5000);
+  const m = await shot(kit, page, 'phone-term-keys-unread.png', '.sheet', { picker: true, unread: true, note: '' });
+  await page.js("window.__render.wait('o1', '')");
+  await page.until("(() => { const p = document.querySelector('.sheet .term-frame > .term-pick'); return Boolean(p && p.hidden); })()", 5000);
+  return m;
 }
 
 // A slash command sent from Plain (PT decision 5): the page switches to that orb's Terminal by itself, with no tap on
