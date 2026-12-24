@@ -8,6 +8,11 @@
 //   phone-send-sent.png     tapped, the same words went again and the computer took them: the mark is gone
 //   phone-send-slash.png    /compact sent from your own orb's sheet: it ran on the computer, its line left Plain, and
 //                           the sheet shows that orb's Terminal
+//   phone-send-files-wait.png  two files attached, one still going up (PY contract C4): send holds, the words wait in
+//                           the box, and the line under it says Sending the files first.
+//   phone-send-files.png    the files are in: the message went with their ids, its line says 2 files are attached.
+// The files come from a stand-in for window.AidinalPhoneAttach (web/phone-attach.js is PYF's), injected before the
+// page's own scripts; no file is picked or sent.
 // The state is lib/phone-server.js phoneState from made-up orbs and chat, served by the harness's own server, so nothing
 // listens on the phone port and nothing reaches a real orb. The say route answers as the screen says: held open (the
 // page gives up after its 4 s limit), or taken.
@@ -25,6 +30,9 @@ const FAIL_WAIT_MS = 9000;         // the page's own 4 s limit on a post, and ro
 const TAP_MIN_PX = 44;
 const SENT = 'Check the tax table, then send me the total for the Lincoln Park job.';
 const STATUS = /\bis working\b|\bworking\b|\bsending\b|\bdone\b|\bFinished\b/i;
+const SAID = /Not sent\. Tap to try again\.|Sending the files first\./g;   // the brief's own sentences, which name what happens
+const WITH_FILES = 'Look at the two room photos.';
+const FILE_IDS = Object.freeze(['AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB']);
 const MAIN_FEED = Object.freeze({
   v: 1, orb: 'main',
   earlier: [{ who: 'you', text: 'Start a Sonnet orb for the owner report.' }, { who: 'main', text: 'Started Sonnet. It is writing the owner report now.' }],
@@ -58,7 +66,20 @@ function routes(kit, how) {
   kit.route('GET /api/phone/orb/o1/account', () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],
     usage: { account: { id: 'sam-main' }, week: { used: 0.41 } } }));
   // Held open: the page's look gives up after its limit, as with a computer that went away mid-message.
-  kit.route('POST /api/phone/say', () => (how.say === 'hold' ? { sse: true } : { ok: true, id: 7, queued: false }));
+  kit.route('POST /api/phone/say', (url, req) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => { try { how.bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { how.bodies.push(null); } });
+    return how.say === 'hold' ? { sse: true } : { ok: true, id: 7, queued: false };
+  });
+}
+
+// Runs in the page before its own scripts: two files for the home's box, one still going up until the screen lets it in.
+function attachStandIn(ids) {
+  const st = window.__files = { count: 2, sending: 1, settles: 0, cleared: 0, release: null };
+  const mine = (k, v) => (k === 'say' ? v : 0);
+  window.AidinalPhoneAttach = { LEAD: 'I attached', count: k => mine(k, st.count), sending: k => mine(k, st.sending), failed: () => 0, ready: k => (k === 'say' ? ids.slice(0, st.count) : []),
+    settle: () => { st.settles += 1; return new Promise(r => { st.release = () => { st.sending = 0; r(); }; }); }, clear: () => { st.count = 0; st.cleared += 1; }, busy: () => st.count > 0 };
 }
 
 // Runs in the page: the line on its way in a part, its look, the drop under it, and the box it came from.
@@ -83,7 +104,7 @@ async function shot(kit, page, file, part, box) {
   const taken = await page.shot(file);
   const errors = page.logs.filter(l => l.level === 'error' && !/phone-sw\.js|phone-icon-180\.png|ServiceWorker/i.test(l.message)).map(l => l.message);
   if (errors.length) kit.fail(`${file}: the page logged errors: ${errors.join(' ')}`);
-  if (STATUS.test(seen.text.replace(/Not sent\. Tap to try again\./, ''))) kit.fail(`${file}: the phone says a state in words: ${JSON.stringify((STATUS.exec(seen.text) || [''])[0])}.`);
+  if (STATUS.test(seen.text.replace(SAID, ''))) kit.fail(`${file}: the phone says a state in words: ${JSON.stringify((STATUS.exec(seen.text) || [''])[0])}.`);
   return { file, width: taken.width, height: taken.height, seen: { ...seen, text: undefined } };
 }
 
@@ -130,10 +151,36 @@ async function slash(kit, how) {
   return { file: 'phone-send-slash.png', width: taken.width, height: taken.height, seen: { ...seen, text: undefined } };
 }
 
+// A message with files (PY contract C4): it waits for the file still going up, then goes with both ids.
+async function files(kit, how) {
+  how.say = 'take';
+  // the slash case above left the tab used last on Terminal, in this run's own storage
+  const plain = "localStorage.setItem('aidinal-phone-tab', 'plain');";
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [plain, `(${attachStandIn.toString()})(${JSON.stringify(FILE_IDS)});`] });
+  await page.until(`document.getElementById('app').dataset.mode === 'online' && ((document.querySelector('[data-part="chat"] .plain') || {}).textContent || '').includes('step 4 of 7')`);
+  const before = how.bodies.length;
+  await page.js(typeAndSend('#say-text', WITH_FILES));
+  await page.until(`!!document.querySelector('[data-part="composer"] [data-send][data-hold]')`);
+  const wait = await shot(kit, page, 'phone-send-files-wait.png', '[data-part="chat"]', '#say-text');
+  const held = await page.js(`(() => { const c = document.querySelector('[data-part="composer"]'), s = c && c.querySelector('[data-send]');
+    return s ? { said: (c.querySelector('.say-error') || {}).textContent || '', opacity: getComputedStyle(s).opacity, taps: getComputedStyle(s).pointerEvents } : { html: c ? c.innerHTML.slice(0, 400) : '' }; })()`);
+  if (wait.seen.box !== WITH_FILES || held.said !== 'Sending the files first.' || Number(held.opacity) > 0.5 || held.taps !== 'none' || how.bodies.length !== before) kit.fail(`phone-send-files-wait.png: the box does not hold for its files: ${JSON.stringify({ held, box: wait.seen.box, sent: how.bodies.length - before })}.`);
+  wait.held = held;
+  await page.js('window.__files.release(); true');
+  await page.until(`!!document.querySelector('[data-part="chat"] .fd-pending .fd-attached')`);
+  const went = await shot(kit, page, 'phone-send-files.png', '[data-part="chat"]', '#say-text');
+  const body = how.bodies[how.bodies.length - 1] || {};
+  const attached = await page.js(`(document.querySelector('[data-part="chat"] .fd-pending .fd-attached') || {}).textContent || ''`);
+  if (attached !== '2 files are attached.' || went.seen.box !== '' || body.text !== WITH_FILES || JSON.stringify(body.files) !== JSON.stringify(FILE_IDS)) kit.fail(`phone-send-files.png: the message with files is ${JSON.stringify({ attached, box: went.seen.box, body })}.`);
+  went.body = body;
+  page.close();
+  return [wait, went];
+}
+
 module.exports = async function phoneSendScreen(kit) {
-  const how = { say: 'take' };
+  const how = { say: 'take', bodies: [] };
   routes(kit, how);
-  const shots = [...await home(kit, how), await slash(kit, how)];
+  const shots = [...await home(kit, how), await slash(kit, how), ...await files(kit, how)];
   kit.write('phone-send.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale }, shots });
   return { shots };
 };

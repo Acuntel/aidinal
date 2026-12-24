@@ -126,17 +126,17 @@ test('recording takes the words\' place inside the field: the pill has no border
 test('with the keyboard up the home bar sits on it by transform only, a Plain sheet with its box focused holds the visible part, and both bars keep 8 px', () => {
   assert.match(CSS, /html\[data-keyboard="open"\] \.app > \.bottom \{ transform:translate3d\(0, calc\(-1 \* var\(--kb, 0px\)\), 0\); padding-bottom:8px; \}/);
   assert.doesNotMatch(CSS, /\.bottom \{[^}]*\b(?:top|bottom):var\(--kb/, 'never moved by layout');
-  assert.match(CSS, /html\[data-keyboard="open"\] \.sheet:has\(> \.tell-bar textarea:focus\) \{ top:var\(--vvtop, 0px\); bottom:auto; height:var\(--vvh, 100dvh\); \}/);
+  assert.match(CSS, /html\[data-keyboard="open"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) \{ top:var\(--vvtop, 0px\); bottom:auto; height:var\(--vvh, 100dvh\); \}/);
   assert.match(CSS, /html\[data-keyboard="open"\] \.tell-bar \{ padding-bottom:8px; \}/);
-  assert.match(CSS, /html\[data-glide="start"\] \.sheet:has\(> \.tell-bar textarea:focus\) > \.tell-bar \{ transform:translate3d\(0, var\(--kb, 0px\), 0\); \}/, 'a frame where it was');
-  assert.match(CSS, /html\[data-glide="on"\] \.sheet:has\(> \.tell-bar textarea:focus\) > \.tell-bar \{ transition:transform \.25s cubic-bezier\(\.2,\.9,\.25,1\); \}/, 'then it glides');
+  assert.match(CSS, /html\[data-glide="start"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) > \.tell-bar \{ transform:translate3d\(0, var\(--kb, 0px\), 0\); \}/, 'a frame where it was');
+  assert.match(CSS, /html\[data-glide="on"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) > \.tell-bar \{ transition:transform \.25s cubic-bezier\(\.2,\.9,\.25,1\); \}/, 'then it glides');
   assert.doesNotMatch(CSS, /@keyframes|animation\s*:/, 'nothing loops');
 });
 
 test('the wide layout keeps the bar inside the right pane, spanning it, and the pane\'s reserve follows --bar-h', () => {
   assert.match(navLook.CSS, /> \[data-part="chat"\] \{ display:flex; flex-direction:column; padding:6px 24px calc\(var\(--bar-h, 72px\) \+ 12px\); overflow:hidden; \}/);
   assert.match(navLook.CSS, /> \[data-part="composer"\] \{ position:fixed; z-index:21; left:calc\(var\(--rm-pane\) \+ 1px\); right:calc\(var\(--rm-edge\) \+ 17px\);\s+bottom:17px; margin:0; padding:8px; border-radius:0 0 21px 21px; background:rgb\(11 17 16 \/ \.88\);/);
-  assert.match(navLook.CSS, /html\[data-keyboard="open"\] \.app\[data-layout="wide"\] \.sheet:has\(> \.tell-bar textarea:focus\) \{ top:calc\(var\(--vvtop, 0px\) \+ 16px\); bottom:auto; height:calc\(var\(--vvh, 100dvh\) - 32px\); \}/);
+  assert.match(navLook.CSS, /html\[data-keyboard="open"\] \.app\[data-layout="wide"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) \{ top:calc\(var\(--vvtop, 0px\) \+ 16px\); bottom:auto; height:calc\(var\(--vvh, 100dvh\) - 32px\); \}/);
   assert.match(navLook.CSS, /\.app\[data-layout="wide"\] \.sheet:has\(> \.tell-bar\):not\(:has\(> \.term-panel\)\) \{ padding-bottom:0; \}/);
 });
 
@@ -170,7 +170,7 @@ test('a line with files shows a muted second line, 1 file is attached or n files
   assert.match(sheet.plainHtml({ key: 'o1', items: [], pending: [two] }), /<p class="fd-you"><span class="fd-attached">2 files are attached\.<\/span><\/p><button type="button" class="fd-retry"/);
   const plain = sheet.pendingLine({ id: 'p3', key: 'main', text: 'Hi.', box: 'say' });
   assert.doesNotMatch(sheet.plainHtml({ key: 'main', items: [], pending: [plain] }), /fd-attached/);
-  assert.match(CSS, /\.plain \.fd-attached \{ display:block; margin-top:2px; color:var\(--muted\); font-size:13\.5px; \}/);
+  assert.match(CSS, /\.plain \.fd-attached \{ display:block; margin-top:2px; color:var\(--muted\); font-size:13\.5px; font-weight:400; \}/);
 });
 
 test('a line with files matches its feed line when the feed\'s words start with its words, or with no words start with LEAD', () => {

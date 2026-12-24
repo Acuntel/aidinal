@@ -309,15 +309,15 @@
               background:color-mix(in srgb, var(--sheet-cover) 88%, transparent); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-top:1px solid #ffffff0a; }
   .sheet:has(> .tell-bar):not(:has(> .term-panel)) { padding-bottom:0; }
   .tell-bar .line-note, .say-wait { margin:6px 12px; }
-  html[data-keyboard="open"] .sheet:has(> .tell-bar textarea:focus) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); }
+  html[data-keyboard="open"] .sheet:has(> .tell-bar .composer:focus-within) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); }
   html[data-keyboard="open"] .tell-bar { padding-bottom:8px; }
   /* the bar's glide on a focus (web/phone-viewport.js): for one frame it stays where it was over the keyboard's room
      (start), then it is let go to glide up into place (on); a transition, nothing that loops */
-  html[data-glide="start"] .sheet:has(> .tell-bar textarea:focus) > .tell-bar { transform:translate3d(0, var(--kb, 0px), 0); }
-  html[data-glide="on"] .sheet:has(> .tell-bar textarea:focus) > .tell-bar { transition:transform .25s cubic-bezier(.2,.9,.25,1); }
-  @media (prefers-reduced-motion: reduce) { html[data-glide] .app > .bottom { transition:none; } html[data-glide] .sheet:has(> .tell-bar textarea:focus) > .tell-bar { transform:none; transition:none; } }
+  html[data-glide="start"] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transform:translate3d(0, var(--kb, 0px), 0); }
+  html[data-glide="on"] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transition:transform .25s cubic-bezier(.2,.9,.25,1); }
+  @media (prefers-reduced-motion: reduce) { html[data-glide] .app > .bottom { transition:none; } html[data-glide] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transform:none; transition:none; } }
   /* a message with files says how many under its words, while it is on its way */
-  .plain .fd-attached { display:block; margin-top:2px; color:var(--muted); font-size:13.5px; }
+  .plain .fd-attached { display:block; margin-top:2px; color:var(--muted); font-size:13.5px; font-weight:400; }
   .sheet-bar h2 .main-ring { margin:0 10px 0 1px; vertical-align:1px; }
   /* Plain and Terminal: one segmented control, the open tab raised on a thumb that slides between the two */
   .tabs { position:relative; display:grid; grid-template-columns:1fr 1fr; flex:none; margin:0 0 14px; padding:3px; border:1px solid var(--line); border-radius:13px; background:var(--panel); }

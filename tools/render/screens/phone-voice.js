@@ -1,7 +1,8 @@
 'use strict';
 // The phone's microphone (TB decision 4), rendered hidden (see tools/render/harness.js) at 390 by 844:
-//   phone-voice-mic.png        the home's box for the main orb with the mic beside send
-//   phone-voice-recording.png  recording: Cancel, the red dot, the live level and the timer in the box, Stop in send's place
+//   phone-voice-mic.png        the home's box for the main orb with the mic beside send, both inside its field (PY decision 8)
+//   phone-voice-recording.png  recording: Cancel, the red dot, the live level and the timer inside the field in the words'
+//                              place, the + hidden, Stop in send's place
 //   phone-voice-writing.png    Stop pressed: "Writing it down." in the box while the computer writes it down
 //   phone-voice-words.png      the words put in at the cursor, after what was typed, not sent, the box grown to show them
 //   phone-voice-denied.png     the microphone refused: the sentence under the box that says how to allow it
@@ -23,7 +24,8 @@ const WIDTH = 390;
 const HEIGHT = 844;
 const SETTLE_MS = 500;
 const RECORD_MS = 4600;
-const ONE_LINE = 48;                 // the box's height with one line in it
+const ONE_LINE = 36;                 // the words' height with one line in them, inside the 48 px field (PY decision 8)
+const BUTTON = 36;                   // the mic, Stop and the recording's pill inside a field, drawn (44 px to tap)
 const TYPED = 'Check the tax table,';
 const HEARD = 'then send me the total for the Lincoln Park job.';
 const PERMISSION = 'Covort needs the microphone. Allow it in Settings for this app, then try again.';
@@ -119,7 +121,8 @@ const look = sel => `(() => {
     barTop: bars.length ? Math.max(...bars) : 0, bars: bars.length, note: note && seen(note) ? note.querySelector('.voice-note-text').textContent : '',
     retry: Boolean(note && seen(note.querySelector('.voice-retry'))), noteRole: note ? note.getAttribute('role') : '',
     sendHeld: send ? send.classList.contains('voice-hold') : false, pillHeight: pill && seen(pill) ? Math.round(r(pill).height) : 0,
-    boxHeight: box && seen(box) ? Math.round(r(box).height) : 0, boxScrolls: Boolean(box && box.scrollHeight > box.clientHeight + 1) };
+    boxHeight: box && seen(box) ? Math.round(r(box).height) : 0, boxScrolls: Boolean(box && box.scrollHeight > box.clientHeight + 1),
+    attach: seen(q('[data-attach]')), inField: Boolean(box && box.parentElement.classList.contains('composer-field') && [mic, pill, stop].filter(Boolean).every(e => e.parentElement === box.parentElement)) };
 })()`;
 
 async function shot(kit, page, file, sel) {
@@ -138,7 +141,7 @@ async function home(kit, how) {
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('#say-text[data-voice] ~ .voice-mic')`);
   const out = [];
   const mic = await shot(kit, page, 'phone-voice-mic.png', '#say-text');
-  if (!mic.seen.mic || !mic.seen.micBeforeSend || !mic.seen.send || mic.seen.micBox.join() !== '48,48') kit.fail(`phone-voice-mic.png: the mic is not a 48 px button before send: ${JSON.stringify(mic.seen)}.`);
+  if (!mic.seen.mic || !mic.seen.micBeforeSend || !mic.seen.send || mic.seen.micBox.join() !== `${BUTTON},${BUTTON}` || !mic.seen.inField) kit.fail(`phone-voice-mic.png: the mic is not a ${BUTTON} px button before send inside the field: ${JSON.stringify(mic.seen)}.`);
   out.push(mic);
 
   if (!(await page.js(tap('.voice-mic')))) kit.fail('The mic could not be tapped.');
@@ -147,7 +150,7 @@ async function home(kit, how) {
   await page.wait(RECORD_MS);
   const rec = await shot(kit, page, 'phone-voice-recording.png', '#say-text');
   const r = rec.seen;
-  if (r.box || !r.pill || !r.stop || r.send || r.mic || r.pillHeight !== 48) kit.fail(`phone-voice-recording.png: the box does not show the recording in its place: ${JSON.stringify(r)}.`);
+  if (r.box || !r.pill || !r.stop || r.send || r.mic || r.pillHeight !== BUTTON || r.attach || !r.inField) kit.fail(`phone-voice-recording.png: the field does not show the recording in the words' place with the + hidden: ${JSON.stringify(r)}.`);
   if (!/^0:0[4-8]$/.test(r.time)) kit.fail(`phone-voice-recording.png: the timer reads ${JSON.stringify(r.time)}, not about four seconds.`);
   if (!(r.barTop > 0.3) || r.bars < 20) kit.fail(`phone-voice-recording.png: the level does not move with the voice: ${r.barTop} across ${r.bars} bars.`);
   out.push(rec);
