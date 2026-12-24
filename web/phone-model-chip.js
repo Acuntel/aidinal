@@ -164,7 +164,7 @@
         const got = await ask(page, urlOf(key));
         if (await signedOut(page, got)) return false;
         const ok = got.status === 200 && isObj(got.json);
-        setSlot(page, key, ok ? { model: got.json, at: now(), error: '' } : { error: whyOf(got) });
+        setSlot(page, key, ok ? { model: got.json, at: now(), error: '' } : { error: whyOf(got), at: now() });   // a refusal waits its 15 s too
         return ok;
       } finally { asking = { ...asking, [key]: false }; }
     }
@@ -209,14 +209,19 @@
       run(page, el).catch(() => { const key = str(homeOf(page.ui).open); if (key) setSlot(page, key, { busy: false, error: WORDS.error }); });   // never silent
       return true;
     }
-    /** Asks for the main orb's model for its chip on the home, unless one came in the last 15 s; call it when the state comes.
-     * @param {object} page @returns {Promise<void>} */
+    /** Asks for the main orb's model for its chip on the home, unless it was asked in the last 15 s; call it when the state
+     * comes. @param {object} page @returns {Promise<void>} */
     async function homeLoad(page) {
-      const sl = slotOf(page.ui, MAIN);
-      if (!targetOf(stateOf(page.ui), MAIN) || (isObj(sl.model) && now() - Number(sl.at) < FRESH_MS)) return;
+      if (!targetOf(stateOf(page.ui), MAIN) || now() - Number(slotOf(page.ui, MAIN).at) < FRESH_MS) return;
       if (await load(page, MAIN)) watch(page, MAIN);
     }
-    return Object.freeze({ act, run, owns, homeLoad, chipHtml, menuHtml, mainHtml, rowHtml, rowMenuHtml, goingOf, modelItems, shortOf, style, create, WORDS, MAIN });
+    /** Closes the home's open menu (Escape). @param {object} page @returns {boolean} whether one was open */
+    function dismiss(page) {
+      if (!isObj(page) || !str(homeOf(page.ui).open)) return false;
+      setHome(page, { open: '' });
+      return true;
+    }
+    return Object.freeze({ act, run, owns, homeLoad, dismiss, chipHtml, menuHtml, mainHtml, rowHtml, rowMenuHtml, goingOf, modelItems, shortOf, style, create, WORDS, MAIN });
   }
 
   // ---------- its styles ----------

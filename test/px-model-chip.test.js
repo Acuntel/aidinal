@@ -200,6 +200,19 @@ test('the home asks for the main orb\'s model once, then again only after 15 s, 
   const twice = pageWith({}, { 'GET /api/phone/orb/main/model': () => ok(MAIN_MENU) });
   await Promise.all([api.homeLoad(twice), api.homeLoad(twice)]);
   assert.equal(twice.calls.length, 1, 'one look at a time');
+  const refused = pageWith({}, { 'GET /api/phone/orb/main/model': { status: 503, json: { error: 'The main orb is not running.' } } });
+  await api.homeLoad(refused);
+  await api.homeLoad(refused);
+  assert.equal(refused.calls.length, 1, 'a refusal is not asked again on every state');
+  assert.match(chip.mainHtml(STATE, refused.ui), /<span class="rmt-clabel">Model<\/span><i class="rmt-chev"/, 'the chip says Model until it answers');
+});
+
+test('Escape closes the home\'s open menu, and says whether one was open', () => {
+  const page = pageWith({ open: 'o1', orbs: { o1: { model: MENU } } }, {});
+  assert.equal(chip.dismiss(page), true);
+  assert.equal(H(page).open, '');
+  assert.equal(chip.dismiss(page), false);
+  assert.equal(chip.dismiss(null), false);
 });
 
 test('act takes only its own presses and never goes quiet when one throws', async () => {

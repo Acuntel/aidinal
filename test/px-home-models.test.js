@@ -74,11 +74,13 @@ test('an open menu is drawn over the home: the row\'s in the orbs part, the main
 async function onlineHome(t, state = STATE) {
   globalThis.AidinalPhoneOrbTools = tools;
   withRemote(t, nav);
-  const b = bootPage({ win: { history: { pushState() {}, replaceState() {}, back() {}, state: null }, location: { pathname: '/phone', search: '', hash: '' }, innerWidth: 390 } });
+  const heard = {};
+  const doc = { addEventListener(type, fn) { heard[type] = [...(heard[type] || []), fn]; } };
+  const b = bootPage({ doc, win: { history: { pushState() {}, replaceState() {}, back() {}, state: null }, location: { pathname: '/phone', search: '', hash: '' }, innerWidth: 390 } });
   await b.flush();
   b.pending('/api/phone/state')[0].answer(200, state);
   await b.flush();
-  return b;
+  return { ...b, key: k => (heard.keydown || []).forEach(fn => fn({ key: k, target: {}, preventDefault() {} })) };
 }
 
 test('the home asks for the main orb\'s model when the state comes, and its chip names it', async t => {
@@ -110,6 +112,18 @@ test('pressing an orb\'s model in the row opens its menu over the home without i
   const post = b.pending('/api/phone/orb/o1/model').find(c => c.init.method === 'POST');
   assert.ok(post, 'the pick posts to the orb\'s model route');
   assert.deepEqual(JSON.parse(post.init.body), { model: 'opus' });
+});
+
+test('Escape closes the home\'s model menu before anything else', async t => {
+  const b = await onlineHome(t);
+  b.tap({ act: 'rm-model-open', orb: 'o1' });
+  await b.flush();
+  assert.equal(b.p.ui.rm.home.open, 'o1');
+  b.key('Escape');
+  assert.equal(b.p.ui.rm.home.open, '', 'the menu closed');
+  b.tap({ act: 'needs-more' });
+  b.key('Escape');
+  assert.equal(b.p.ui.sheet, null, 'with no menu open, Escape closes the sheet as before');
 });
 
 test('a teammate\'s orb is never switched from the home', async t => {

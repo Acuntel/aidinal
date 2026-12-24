@@ -661,6 +661,7 @@
   }
 
   function onKey(p, e) {
+    if (e.key === 'Escape' && chips() && chips().dismiss(p.page)) return;   // the home's model menu first
     if (e.key === 'Escape' && p.ui.sheet) { closeSheet(p); return; }
     const tab = e.target && e.target.matches && e.target.matches('[role="tab"]');
     if (!tab || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
