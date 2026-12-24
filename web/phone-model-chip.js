@@ -250,7 +250,7 @@
     '.rmt-wait-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--mint,#c2efd0);box-shadow:0 0 8px 1px #c2efd080}',
     // the menu over the home: a sheet from the bottom of the screen, above the page's box, its orb's name at its head
     '.rmc-scrim{z-index:30}',
-    '.rmt-float{position:fixed;z-index:31;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));',
+    '.rmt-pop.rmt-float{position:fixed;z-index:31;top:auto;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));',
     `  max-height:min(74vh,600px);padding:6px 6px 8px;border-radius:22px;transform-origin:50% 100%;animation:rmc-up .3s ${EASE}}@keyframes rmc-up{from{opacity:0;transform:translateY(18px)}}`,
     '.rmt-for{padding:10px 12px 6px}.rmt-forname{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:normal 19px/1.25 Georgia,serif;letter-spacing:-.015em}',
     `.rmt-forsay{margin:3px 0 0;font-size:13px;line-height:1.4;color:${MUTE}}.rmc-bad{margin:4px 12px 8px;font-size:13.5px;line-height:1.45;color:var(--bad,#ffa9a0)}`,

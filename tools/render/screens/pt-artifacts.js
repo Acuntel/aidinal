@@ -1,6 +1,7 @@
 'use strict';
 // Artifacts reaching the phone (PT decision 6), rendered hidden (see tools/render/harness.js):
-//   pta-phone-needs.png   Needs you on the phone at 390 by 844: a page an orb's answer gave ("made a page for you to
+//   pta-phone-needs.png   the Needs you page on the phone at 390 by 844 (PX decision 2: the home shows the most relevant
+//                         line and See more, which opens it): a page an orb's answer gave ("made a page for you to
 //                         review") and one only seen in the main orb's terminal ("shared a claude.ai page"), each with
 //                         Open (a link to a new tab) and Done, and a finished line whose mock is a picture
 //                         (Open picture, a new tab, not the sandboxed viewer)
@@ -89,7 +90,7 @@ function phoneRoutes(kit, now) {
 }
 
 const READ_NEEDS = `(() => {
-  const needs = document.querySelector('.needs'); needs.scrollIntoView({ block: 'start' });
+  const needs = document.querySelector('.sheet.is-needs');
   const links = [...needs.querySelectorAll('a.btn')].map(a => ({ text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel, h: Math.round(a.getBoundingClientRect().height),
     line: getComputedStyle(a).textDecorationLine, face: getComputedStyle(a).fontFamily }));
   const cut = [...needs.querySelectorAll('.line-text, .line-detail, .btn')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
@@ -110,7 +111,9 @@ function judgeNeeds(kit, file, seen) {
 
 async function phoneViews(kit) {
   const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
-  await page.until(`document.getElementById('app').dataset.mode === 'online' && document.querySelectorAll('.needs .line').length === 3`);
+  await page.until(`document.getElementById('app').dataset.mode === 'online' && document.querySelectorAll('.needs .line').length === 1 && !!document.querySelector('[data-act="needs-more"]')`);
+  await page.js(`document.querySelector('[data-act="needs-more"]').click(); true`);
+  await page.until(`document.querySelectorAll('.sheet.is-needs .line').length === 3`);
   await page.wait(SETTLE_MS);
   const needs = await page.js(READ_NEEDS);
   await page.wait(SETTLE_MS);
@@ -118,7 +121,7 @@ async function phoneViews(kit) {
   judgeNeeds(kit, 'pta-phone-needs.png', needs);
   const opened = await openPicture(page);
   if (!KEYED_SHOT.test(opened.url) || opened.opener !== null || opened.asked !== '/api/phone/mock/f1') kit.fail(`pta-phone-needs.png: Open picture opened ${JSON.stringify(opened)}.`);
-  await page.js(`window.scrollTo(0, 0); document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
+  await page.js(`document.querySelector('.sheet.is-needs [data-act="close"]').click(); window.scrollTo(0, 0); document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
   await page.until(`!!document.querySelector('.sheet .plain .fd-end')`);
   await page.wait(SETTLE_MS);
   const orb = await page.js(`(() => { const p = document.querySelector('.sheet .plain'); p.scrollTop = p.scrollHeight;
