@@ -33,16 +33,16 @@ test('a pick types /model into its Claude Code as a paste then Enter, "Set model
   const r = await hubDoor(m.S, 'hub.switchModel', { model: 'opus' });
   assert.deepEqual(r, { ok: true, did: 'typed', say: 'Switching to Opus in the same chat.' });
   m.cc.enter();
-  assert.equal(m.cc.text(), `${paste('/model claude-opus-5-5')}\r`);
+  assert.equal(m.cc.text(), `${paste('/model claude-opus-5-6')}\r`);
   assert.equal(m.hub.chat().length, 0, 'its own words never join the chat');
-  m.cc.term().data('\x1b[2m  Set model to claude-opus-5-5\x1b[0m\r\n> ');
+  m.cc.term().data('\x1b[2m  Set model to claude-opus-5-6\x1b[0m\r\n> ');
   assert.deepEqual((await hubDoor(m.S, 'hub.state')).model, { id: 'opus', short: 'Opus', pending: '', pendingShort: '' });
   assert.equal(modelEvents(m).at(-1).say, 'Now on Opus, in the same chat.');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(m.cc.dir, 'model.json'), 'utf8')), { v: 1, id: 'opus' });
   m.S.bus.emit('quit');
   const again = startMain(t, { dir: m.dir });
   const args = again.cc.term().args;
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5', 'a Covort restart starts it on Opus');
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6', 'a Covort restart starts it on Opus');
 });
 
 test('while it works the switch is held, and goes in once the turn ends', async t => {
@@ -77,7 +77,7 @@ test('an account without the model moves to one that has it and starts again in 
   assert.deepEqual(r, { ok: true, did: 'restarted', say: 'Starting again on Opus with the same chat.' });
   assert.equal(m.pty.spawned.length, before + 1);
   const args = m.cc.term().args;
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6');
   assert.deepEqual(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 2), ['--resume', STARTED], 'the conversation its start began');
   assert.equal(m.cc.term().opts.env.CLAUDE_CONFIG_DIR, path.join(m.dir, 'slots', 'pat-2'), 'on the account that has it');
   assert.equal(m.hub.account(), 'pat-2');

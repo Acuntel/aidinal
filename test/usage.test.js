@@ -29,7 +29,7 @@ const meterOf = m => ({ at: m.at, tokens: m.tokens.in + m.tokens.out, costUsd: m
 const COUNTED = SHAPES.meters.reduce((u, m) => usage.countMeter(u, { orbId: m.orb, model: m.model, account: m.account, meter: meterOf(m.meter) }), usage.empty());
 const MODELS = Object.freeze([
   { id: 'fable', name: 'Fable', kind: 'claude', model: 'claude-fable-5-2' },
-  { id: 'opus', name: 'Opus', kind: 'claude', model: 'claude-opus-5-5', limitKeys: ['seven_day_opus'] },
+  { id: 'opus', name: 'Opus', kind: 'claude', model: 'claude-opus-5-6', limitKeys: ['seven_day_opus'] },
   { id: 'sonnet', name: 'Sonnet', kind: 'claude', model: 'claude-sonnet-5-5', limitKeys: ['seven_day_sonnet'] },
   { id: 'qwen', name: 'Qwen', kind: 'local', model: 'qwen3:8b' },
 ]);

@@ -19,7 +19,7 @@ const THEIRS = Object.freeze({ kind: 'orb', id: 'b1', owner: 'brady', title: 'Ow
 
 const MODEL_MENU = deepFreeze({ current: 'fable', items: [
   { id: 'fable', name: 'Fable', short: 'Fable', full: 'Claude Fable 5.2', kind: 'claude', color: '#e2620e', on: true, say: '' },
-  { id: 'opus', name: 'Opus', short: 'Opus', full: 'Claude Opus 5.5', kind: 'claude', color: '#7c3aed', on: true, say: '' },
+  { id: 'opus', name: 'Opus', short: 'Opus', full: 'Claude Opus 5.6', kind: 'claude', color: '#7c3aed', on: true, say: '' },
   { id: 'sonnet', name: 'Sonnet', short: 'Sonnet', full: 'Claude Sonnet 5.5', kind: 'claude', color: '#2563eb', on: false, say: 'No account on this computer has Sonnet left now.' },
   { id: 'qwen27', name: 'Qwen 27B', short: 'Qwen 27B', full: 'Qwen 3.8 27B', kind: 'local', color: '#0e9e90', on: true, say: '' },
 ] });

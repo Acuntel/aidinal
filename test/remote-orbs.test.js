@@ -14,7 +14,7 @@ const suggest = require('../lib/suggest');
 const TOKEN = ['made', 'up', String(process.pid)].join('-');
 const MODELS = Object.freeze([
   { id: 'fable', name: 'Fable', full: 'Claude Fable 5.2', kind: 'claude', model: 'claude-fable-5-2', color: '#E2620E', goodAt: 'Planning a large change.', cost: 'Uses the Claude plan\'s weekly limit.' },
-  { id: 'opus', name: 'Opus', full: 'Claude Opus 5.5', kind: 'claude', model: 'claude-opus-5-5', color: '#7C3AED', goodAt: 'Hard reasoning.', cost: 'Uses the weekly Opus limit.' },
+  { id: 'opus', name: 'Opus', full: 'Claude Opus 5.6', kind: 'claude', model: 'claude-opus-5-6', color: '#7C3AED', goodAt: 'Hard reasoning.', cost: 'Uses the weekly Opus limit.' },
   { id: 'gemma', name: 'Gemma', full: 'Gemma 3', kind: 'local', model: 'gemma3:4b', size: 4, color: '#2E8B57', goodAt: 'Quick local work.', cost: 'Free on this computer.' },
   { id: 'qwen', name: 'Qwen', full: 'Qwen 3', kind: 'local', model: 'qwen3:8b', size: 5, color: '#336699', goodAt: 'Local coding.', cost: 'Free on this computer.' },
 ]);

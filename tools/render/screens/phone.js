@@ -177,7 +177,7 @@ function routes(kit, how) {
   for (const orb of ['o1', 'o2', 'main']) ['size', 'keys'].forEach(what => kit.route(`POST /api/phone/orb/${orb}/${what}`, () => ({ ok: true })));
   // What an orb's controls ask for (the remote's routes): its model chip's menu and its account pill's.
   const menu = current => ({ current, items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' },
-    { id: 'opus', name: 'Claude Opus 5.5', short: 'Opus', color: '#7c3aed', kind: 'claude', on: true, say: '' }] });
+    { id: 'opus', name: 'Claude Opus 5.6', short: 'Opus', color: '#7c3aed', kind: 'claude', on: true, say: '' }] });
   for (const orb of ['o1', 'o2', 'o3', 'main']) kit.route(`GET /api/phone/orb/${orb}/model`, () => menu(orb === 'main' ? 'opus' : 'fable'));
   for (const orb of ['o1', 'o2', 'o3']) {
     kit.route(`GET /api/phone/orb/${orb}/account`, () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],

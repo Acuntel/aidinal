@@ -60,10 +60,10 @@ test('a Claude model its account has goes in as /model through its own typing pa
   const h = setup(t);
   const r = h.mm.pick({ model: 'opus' });
   assert.deepEqual(r, { ok: true, did: 'typed', say: 'Switching to Opus in the same chat.' });
-  assert.deepEqual(h.s.typed, ['/model claude-opus-5-5']);
+  assert.deepEqual(h.s.typed, ['/model claude-opus-5-6']);
   assert.deepEqual(h.mm.view(), { id: 'fable', short: 'Fable', pending: 'opus', pendingShort: 'Opus' });
   assert.equal(h.s.restarts, 0);
-  h.meter('claude-opus-5-5', Date.now() + 1);
+  h.meter('claude-opus-5-6', Date.now() + 1);
   t.mock.timers.tick(600);
   assert.equal(h.mm.id(), 'opus');
   assert.deepEqual(h.saved(), { v: 1, id: 'opus' }, 'it starts on Opus next time');
@@ -89,7 +89,7 @@ test('a meter from before a confirmed switch never takes it back, nor writes the
   h.meter('claude-fable-5-2', T0 - 500);   // its status line ran at this start, before the switch
   h.mm.pick({ model: 'opus' });
   t.mock.timers.tick(300);
-  h.out('Set model to claude-opus-5-5\r\n');
+  h.out('Set model to claude-opus-5-6\r\n');
   assert.equal(h.mm.id(), 'opus');
   t.mock.timers.tick(600);
   h.mm.look();
@@ -120,7 +120,7 @@ test('a turn that is open but quiet, or a message still going in, holds the swit
   assert.deepEqual(h.s.typed, [], 'and once it went, the turn it starts is waited for');
   h.s.facts = { busy: false, running: false, waiting: '', turnAt: T0 + 50 };
   h.mm.look();
-  assert.deepEqual(h.s.typed, ['/model claude-opus-5-5']);
+  assert.deepEqual(h.s.typed, ['/model claude-opus-5-6']);
 });
 
 test('words typed into its Terminal tab and not sent hold the switch; sent, it waits for their turn to end', t => {
@@ -138,7 +138,7 @@ test('words typed into its Terminal tab and not sent hold the switch; sent, it w
   assert.deepEqual(h.s.typed, []);
   h.s.facts = { busy: false, running: false, waiting: '', turnAt: T0 + 100 };
   t.mock.timers.tick(600);
-  assert.deepEqual(h.s.typed, ['/model claude-opus-5-5']);
+  assert.deepEqual(h.s.typed, ['/model claude-opus-5-6']);
   h.mm.keys('');
   h.mm.keys(7);
   h.s.term = { ...h.s.term, startedAt: T0 + 9000 };
@@ -157,7 +157,7 @@ test('while it works or waits for a key the switch is held, and goes in once the
   assert.deepEqual(h.s.typed, [], 'a key it waits for still holds it');
   h.s.facts = { busy: false, waiting: '' };
   h.mm.look();
-  assert.deepEqual(h.s.typed, ['/model claude-opus-5-5']);
+  assert.deepEqual(h.s.typed, ['/model claude-opus-5-6']);
   assert.equal(h.s.sent.at(-1)[1].say, 'Switching to Opus in the same chat.');
   assert.deepEqual(h.mm.pick({ model: 'fable' }), { ok: true, did: 'same', say: 'It stays on Fable.' });
   assert.equal(h.mm.view().pending, '');
@@ -187,10 +187,10 @@ test('not running, it takes the model for its next start; a /model the person ty
   assert.deepEqual(h.mm.pick({ model: 'sonnet' }), { ok: true, did: 'set', say: 'It starts on Sonnet the next time Claude Code starts here.' });
   assert.deepEqual([h.mm.id(), h.saved().id, h.s.typed.length], ['sonnet', 'sonnet', 0]);
   h.s.term = { running: true, ready: true, startedAt: T0 };
-  h.meter('claude-opus-5-5', T0 - 5);
+  h.meter('claude-opus-5-6', T0 - 5);
   h.mm.look();
   assert.equal(h.mm.id(), 'sonnet', 'a meter from before this start says nothing');
-  h.meter('claude-opus-5-5', T0 + 5);
+  h.meter('claude-opus-5-6', T0 + 5);
   h.mm.look();
   assert.equal(h.mm.id(), 'opus');
   assert.equal(h.s.sent.at(-1)[1].say, 'Now on Opus, in the same chat.');
