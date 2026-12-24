@@ -631,6 +631,52 @@ form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column 
     };
   }
 
+  // Taps on any + (the document, capture): a tap opens the picker; its pointerdown and mousedown are cancelled, so the
+  // keyboard does not flicker. Gives the function that takes the listeners off again.
+  function listen(st) {
+    const plus = e => (e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-attach]') : null);
+    const onClick = e => { const btn = plus(e); if (btn && !btn.disabled) open(st, btn); };
+    const onDown = e => { if (plus(e)) e.preventDefault(); };
+    const pairs = [['click', onClick], ['pointerdown', onDown], ['mousedown', onDown]];
+    pairs.forEach(([type, fn]) => st.doc.addEventListener(type, fn, true));
+    return () => pairs.forEach(([type, fn]) => quietly(() => st.doc.removeEventListener(type, fn, true)));
+  }
+
+  // A Promise that settles once a box has no file going, or after ms.
+  function settleFor(st, key, ms) {
+    return new Promise(resolve => {
+      if (!listOf(st, key).some(going)) { resolve(); return; }
+      const w = { key, resolve, timer: 0 };
+      w.timer = st.setTimer(() => { st.waiters = st.waiters.filter(x => x !== w); resolve(); }, Math.max(0, Number(ms) || 0));
+      st.waiters = [...st.waiters, w];
+    });
+  }
+
+  function clearBox(st, key) {
+    const gone = new Set(listOf(st, key).map(p => p.lid));
+    put(st, key, []);
+    st.chips = new Map([...st.chips].filter(([lid]) => !gone.has(lid)));
+    st.status = new Map([...st.status].filter(([k]) => k !== key));
+    after(st);
+  }
+
+  // Draws again whenever the page changes, except for changes inside its own chips and the microphone's own nodes.
+  function watchPage(st) {
+    if (st.observer || typeof st.win.MutationObserver !== 'function') { draw(st); return; }
+    const OWN = '.attach-chips, .voice-pill, .voice-note, .voice-mic, .voice-stop';
+    const ownNode = n => n && n.nodeType === 1 && typeof n.matches === 'function' && n.matches(OWN);
+    const inOwn = r => r.target && typeof r.target.closest === 'function' && r.target.closest('.attach-chips');
+    const ownRecord = r => inOwn(r) || (r.addedNodes.length + r.removedNodes.length > 0 && [...r.addedNodes, ...r.removedNodes].every(ownNode));
+    let queued = false;
+    st.observer = new st.win.MutationObserver(records => {
+      if (queued || records.every(ownRecord)) return;
+      queued = true;
+      Promise.resolve().then(() => { queued = false; draw(st); rings(st); });
+    });
+    st.observer.observe(st.doc.documentElement, { childList: true, subtree: true });
+    draw(st);
+  }
+
   /**
    * Photos and files for a page's boxes and terminals. scan draws what is missing; watch draws again whenever the page
    * changes (a MutationObserver that ignores its own chips and the microphone's nodes).
@@ -643,56 +689,23 @@ form.composer > .attach-chips { margin-bottom:0; }   /* the C1 form is a column 
     const st = { win, doc, ...depsOf(win, doc, o), picks: new Map(), chips: new Map(), boxes: new Map(), notes: new Map(), status: new Map(), lines: new Map(),
       batches: new Map(), xhrs: new Map(), waiters: [], seq: 0, active: 0, reveal: 0, target: '', stopped: false, observer: null, input: null };
     st.input = hiddenInput(st);
-    const plus = e => (e && e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-attach]') : null);
-    const onClick = e => { const btn = plus(e); if (btn && !btn.disabled) open(st, btn); };
-    const onDown = e => { if (plus(e)) e.preventDefault(); };
-    doc.addEventListener('click', onClick, true);
-    doc.addEventListener('pointerdown', onDown, true);
-    doc.addEventListener('mousedown', onDown, true);
-    const settle = (key, ms) => new Promise(resolve => {
-      if (!listOf(st, key).some(going)) { resolve(); return; }
-      const w = { key, resolve, timer: 0 };
-      w.timer = st.setTimer(() => { st.waiters = st.waiters.filter(x => x !== w); resolve(); }, Math.max(0, Number(ms) || 0));
-      st.waiters = [...st.waiters, w];
-    });
+    const unlisten = listen(st);
     return {
       count: key => listOf(st, key).length,
       sending: key => listOf(st, key).filter(going).length,
       failed: key => listOf(st, key).filter(p => p.state === 'failed').length,
       ready: key => listOf(st, key).filter(p => p.state === 'ready').map(p => p.id),
-      settle,
-      clear: key => {
-        const gone = new Set(listOf(st, key).map(p => p.lid));
-        put(st, key, []);
-        st.chips = new Map([...st.chips].filter(([lid]) => !gone.has(lid)));
-        st.status = new Map([...st.status].filter(([k]) => k !== key));
-        after(st);
-      },
+      settle: (key, ms) => settleFor(st, key, ms),
+      clear: key => clearBox(st, key),
       busy: () => st.picks.size > 0 || Boolean(st.active),
       pick: (key, files) => addFiles(st, key, files),
       scan: () => { draw(st); rings(st); },
-      watch() {
-        if (st.observer || typeof win.MutationObserver !== 'function') { draw(st); return; }
-        const OWN = '.attach-chips, .voice-pill, .voice-note, .voice-mic, .voice-stop';
-        const ownNode = n => n && n.nodeType === 1 && typeof n.matches === 'function' && n.matches(OWN);
-        const inOwn = r => r.target && typeof r.target.closest === 'function' && r.target.closest('.attach-chips');
-        const ownRecord = r => inOwn(r) || (r.addedNodes.length + r.removedNodes.length > 0 && [...r.addedNodes, ...r.removedNodes].every(ownNode));
-        let queued = false;
-        st.observer = new win.MutationObserver(records => {
-          if (queued || records.every(ownRecord)) return;
-          queued = true;
-          Promise.resolve().then(() => { queued = false; draw(st); rings(st); });
-        });
-        st.observer.observe(doc.documentElement, { childList: true, subtree: true });
-        draw(st);
-      },
+      watch: () => watchPage(st),
       destroy() {
         st.stopped = true;
         [...st.xhrs.values()].forEach(x => quietly(() => x.abort()));
         if (st.observer) st.observer.disconnect();
-        quietly(() => doc.removeEventListener('click', onClick, true));
-        quietly(() => doc.removeEventListener('pointerdown', onDown, true));
-        quietly(() => doc.removeEventListener('mousedown', onDown, true));
+        unlisten();
         quietly(() => st.input.remove());
       },
     };
