@@ -7,8 +7,10 @@
 // with the visual viewport at 95 percent of the window or more its top counts as 0. The keyboard's height is kept for
 // each orientation: iOS says where the keyboard is only once it has finished sliding up, so a focus in a message box
 // places the page at once at the last height seen (html[data-glide] lets the bar glide there with the keyboard) and
-// holds that until the keyboard answers, or a second has passed with none (a hardware keyboard). A Plain feed at its
-// newest line stays at it when the visible part changes. --bar-h is the home bar's height, followed with a
+// holds that until the keyboard answers, or a second has passed with none (a hardware keyboard). Pinch zoom shrinks the
+// visual viewport as a keyboard does, so a zoomed page is read at its unzoomed height (height times scale), keeps no
+// keyboard height and places nothing ahead: with the keyboard down it rests, with it up the last state stays. A Plain
+// feed at its newest line stays at it when the visible part changes. --bar-h is the home bar's height, followed with a
 // ResizeObserver, for the wide layout's reserve. The terminal (web/phone-term.js) asks update() whenever its own room
 // changes. In a page this is window.AidinalPhoneViewport and boots itself; Node loads it with require, for tests.
 (function expose(root, build) {
@@ -23,6 +25,7 @@
 
   const KEYBOARD = 0.8;         // a visual viewport under this much of the window: the keyboard is open (as web/phone-term.js)
   const OFFSET_BUG = 0.95;      // a visual viewport this much of the window or more has no real top (iOS 26 leaves a stale one)
+  const ZOOM_MIN = 1.01;        // a visual viewport scaled past this is pinch zoomed: its height and top are the zoom's, not a keyboard's
   const GLIDE_MS = 250;         // the bar's glide to the keyboard's last height (phone.html's transition is this long)
   const GLIDE_END_MS = 120;     // the glide's mark stays this much longer: its two first frames, and its last is never cut
   const HOLD_MS = 1000;         // a placement at the last height waits this long for the keyboard to say where it is
@@ -37,19 +40,22 @@
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
   /**
-   * The visible part of the screen now, read from the window and its visual viewport.
+   * The visible part of the screen now, read from the window and its visual viewport. Pinch zoomed, the visual viewport
+   * is read at its unzoomed height (height times scale, at most the window's) and its top, a pan, counts as 0.
    * @param {Window} win
-   * @returns {{vvh: number, vvtop: number, kb: number, open: boolean, orientation: 'portrait'|'landscape', inner: number}}
+   * @returns {{vvh: number, vvtop: number, kb: number, open: boolean, orientation: 'portrait'|'landscape', inner: number, zoomed: boolean}}
    *   vvh and vvtop: the visual viewport's height and top (whole px); kb: the page's height under the keyboard; open:
-   *   whether the keyboard is open; inner: the window's height
+   *   whether the keyboard is open; inner: the window's height; zoomed: whether the page is pinch zoomed
    */
   function measure(win) {
     const w = isObj(win) ? win : {};
     const inner = Math.max(0, num(w.innerHeight)), vv = isObj(w.visualViewport) ? w.visualViewport : null;
-    const vvh = vv && num(vv.height) > 0 ? num(vv.height) : inner;
-    const vvtop = inner > 0 && vvh >= inner * OFFSET_BUG ? 0 : Math.max(0, vv ? num(vv.offsetTop) : 0);
+    const scale = vv && num(vv.scale) > 0 ? num(vv.scale) : 1, zoomed = scale > ZOOM_MIN;
+    const seen = vv && num(vv.height) > 0 ? num(vv.height) : inner;
+    const vvh = zoomed ? Math.min(inner, seen * scale) : seen;
+    const vvtop = zoomed || (inner > 0 && vvh >= inner * OFFSET_BUG) ? 0 : Math.max(0, vv ? num(vv.offsetTop) : 0);
     return { vvh: Math.round(vvh), vvtop: Math.round(vvtop), kb: Math.round(Math.max(0, inner - vvtop - vvh)), open: inner > 0 && vvh < inner * KEYBOARD,
-      orientation: num(w.innerWidth) > inner ? 'landscape' : 'portrait', inner: Math.round(inner) };
+      orientation: num(w.innerWidth) > inner ? 'landscape' : 'portrait', inner: Math.round(inner), zoomed };
   }
 
   // A feed at its newest line, so it can be kept there once the visible part has changed.
@@ -97,10 +103,20 @@
       if (ends.length) frame(() => ends.forEach(el => { el.scrollTop = num(el.scrollHeight); }));
     }
 
+    // Zoomed, the page keeps no keyboard height: with the keyboard up the last state stays (the keyboard as last seen
+    // unzoomed); with it down, or with nothing seen yet, the page rests at the window's height with nothing under it.
+    function zoomedLook(v) {
+      if ((v.open || st.held) && st.last) return st.last;
+      const rest = { ...v, vvh: v.inner, vvtop: 0, kb: 0, open: false };
+      write(rest);
+      return rest;
+    }
+
     function update() {
       if (st.stopped) return null;
       watchBar();
       const v = measure(win);
+      if (v.zoomed) return zoomedLook(v);
       if (v.open) {
         st.guesses = new Map([...st.guesses, [v.orientation, v.inner - v.vvh]]);
         st.held = false;
@@ -114,7 +130,7 @@
     function placeAhead(target) {
       if (!isBox(target) || (st.last && st.last.open)) return false;
       const now = measure(win), guess = st.guesses.get(now.orientation) || 0;
-      if (now.open || guess <= 0) return false;
+      if (now.open || now.zoomed || guess <= 0) return false;
       const vvh = Math.max(0, now.inner - guess);
       st.held = true;
       // start: an orb sheet's bar is drawn one frame where it was; on: let go, it glides (the home bar glides from the first)

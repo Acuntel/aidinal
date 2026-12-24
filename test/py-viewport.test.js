@@ -72,15 +72,15 @@ test('the module says what it is: KEYBOARD 0.8, update, watch, keyboardGuess, an
 
 test('measure: the visible height and top, the keyboard\'s height never below 0, and open only under 80 percent', () => {
   const at = (height, offsetTop, inner = 844, width = 390) => VP.measure({ innerHeight: inner, innerWidth: width, visualViewport: { height, offsetTop } });
-  assert.deepEqual(at(844, 0), { vvh: 844, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 844 });
-  assert.deepEqual(at(508, 0), { vvh: 508, vvtop: 0, kb: 336, open: true, orientation: 'portrait', inner: 844 });
-  assert.deepEqual(at(508, 336), { vvh: 508, vvtop: 336, kb: 0, open: true, orientation: 'portrait', inner: 844 }, 'iOS moved the view up: nothing is under it');
+  assert.deepEqual(at(844, 0), { vvh: 844, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 844, zoomed: false });
+  assert.deepEqual(at(508, 0), { vvh: 508, vvtop: 0, kb: 336, open: true, orientation: 'portrait', inner: 844, zoomed: false });
+  assert.deepEqual(at(508, 336), { vvh: 508, vvtop: 336, kb: 0, open: true, orientation: 'portrait', inner: 844, zoomed: false }, 'iOS moved the view up: nothing is under it');
   assert.equal(at(508, 400).kb, 0, 'never below 0');
   assert.equal(at(676, 0).open, false, '80 percent is not open');
   assert.equal(at(675, 0).open, true, 'under 80 percent is');
   assert.equal(at(500, 0, 390, 844).orientation, 'landscape');
-  assert.deepEqual(VP.measure({ innerHeight: 700, innerWidth: 390 }), { vvh: 700, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 700 }, 'no visual viewport: the window');
-  assert.deepEqual(VP.measure(null), { vvh: 0, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 0 });
+  assert.deepEqual(VP.measure({ innerHeight: 700, innerWidth: 390 }), { vvh: 700, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 700, zoomed: false }, 'no visual viewport: the window');
+  assert.deepEqual(VP.measure(null), { vvh: 0, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 0, zoomed: false });
 });
 
 test('the iOS 26 offset: a visual viewport 95 percent of the window or more counts its offsetTop as 0', () => {
@@ -90,6 +90,49 @@ test('the iOS 26 offset: a visual viewport 95 percent of the window or more coun
   assert.equal(at(801, 40).vvtop, 40, 'under 95 percent the offset is real');
   assert.equal(at(844, 336).kb, 0);
   assert.equal(at(700, -12).vvtop, 0, 'a negative offset is 0');
+});
+
+test('pinch zoom is not a keyboard: measure reads the visual viewport at its unzoomed height, and a pan is not a top', () => {
+  const at = (height, scale, offsetTop = 0) => VP.measure({ innerHeight: 844, innerWidth: 390, visualViewport: { height, offsetTop, scale } });
+  assert.deepEqual(at(422, 2), { vvh: 844, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 844, zoomed: true }, 'zoomed 2x, no keyboard');
+  assert.deepEqual(at(422, 2, 300), { vvh: 844, vvtop: 0, kb: 0, open: false, orientation: 'portrait', inner: 844, zoomed: true }, 'panned down: the offset is the pan');
+  assert.equal(at(649, 1.3).open, false, '1.3x, where the zoomed height is under 80 percent');
+  assert.deepEqual(at(254, 2), { vvh: 508, vvtop: 0, kb: 336, open: true, orientation: 'portrait', inner: 844, zoomed: true }, 'zoomed with the keyboard up');
+  assert.equal(at(840, 1.005).zoomed, false, 'a scale of 1.01 or less is not a zoom');
+  assert.equal(at(844, 0).zoomed, false, 'no scale: not zoomed');
+});
+
+test('while zoomed no keyboard height is kept and nothing is placed ahead; the bar rests, or keeps the keyboard it had', () => {
+  const ph = phone();
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  vp.update();
+  ph.vv.scale = 2; ph.vv.height = 422; ph.vv.fire('resize');
+  assert.deepEqual([ph.props['--vvh'], ph.props['--vvtop'], ph.props['--kb'], ph.dataset.keyboard], ['844px', '0px', '0px', ''], 'zoomed 2x with no keyboard: the page rests');
+  assert.equal(vp.keyboardGuess(), 0, 'no keyboard height guessed from a zoom');
+  ph.vv.offsetTop = 300; ph.vv.fire('scroll');
+  assert.deepEqual([ph.props['--vvtop'], ph.props['--kb'], ph.dataset.keyboard], ['0px', '0px', ''], 'a pan moves nothing');
+  ph.vv.scale = 1; ph.vv.offsetTop = 0;
+  ph.keyboard(336);
+  assert.equal(vp.keyboardGuess(), 336);
+  ph.vv.scale = 2; ph.vv.height = 200; ph.vv.fire('resize');
+  assert.deepEqual([ph.props['--vvh'], ph.props['--kb'], ph.dataset.keyboard], ['508px', '336px', 'open'], 'zoomed with the keyboard up: the last state stays');
+  assert.equal(vp.keyboardGuess(), 336, 'and the guess is not overwritten');
+  ph.vv.height = 422; ph.doc.fire('focusout', { target: box() });
+  assert.deepEqual([ph.props['--vvh'], ph.props['--kb'], ph.dataset.keyboard], ['844px', '0px', ''], 'the keyboard went while zoomed: the bar comes down');
+  ph.doc.fire('focusin', { target: box() });
+  assert.deepEqual([ph.dataset.keyboard, ph.dataset.glide], ['', undefined], 'a focus while zoomed is not placed at the guess');
+  ph.vv.scale = 1; ph.vv.height = 844; ph.vv.fire('resize');
+  ph.doc.fire('focusout', { target: box() });
+  ph.advance(300);
+  ph.doc.fire('focusin', { target: box() });
+  assert.deepEqual([ph.props['--kb'], ph.dataset.keyboard], ['336px', 'open'], 'back at 1x the guess places the bar again');
+  vp.stop();
+  const first = phone();
+  first.vv.scale = 2; first.vv.height = 200;
+  const vp2 = VP.createViewport({ win: first.win, doc: first.doc });
+  assert.equal(vp2.update().open, false, 'zoomed with the keyboard up and nothing seen before: the page rests');
+  assert.equal(first.dataset.keyboard, '');
+  vp2.stop();
 });
 
 test('watch writes the variables at once and on every change of the visual viewport, and stop ends it', () => {
