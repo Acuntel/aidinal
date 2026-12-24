@@ -8,7 +8,8 @@
 // idle and waiting terminals one after another through the memory gate (ctx.memory.admitOrb), a working one when its
 // turn ends (its chip's line says so), and one that could not resume named in Needs you, where Start again starts it.
 // One whose chat was never saved (opened but never prompted, or just /clear'ed: ctx.accounts.hasChat) starts fresh
-// instead of failing its resume, and counts as restarted. A teammate's orb is never one of them: only ctx.orbs (this computer's) and the main orb are.
+// instead of failing its resume, and counts as restarted. A teammate's orb is never one of them: only ctx.orbs (this
+// computer's) and the main orb are.
 //
 // It gives the main orb's window the doors restart.plan, restart.run and restart.state and the event restart (the view),
 // ctx.restartAll {plan, run, view, again, tick}, and a paired device its row terminals.restartAll in Settings >
