@@ -40,10 +40,10 @@ const keyOf = sheet => (sheet.kind === 'main' ? 'main' : sheet.owner === 'sam' ?
 const pageFor = (sheet, t = {}, answers = {}, state = stateWith()) => fakePage({ ui: { state, sheet, rm: { tools: { key: keyOf(sheet), ...t } } }, answers });
 const T = page => page.ui.rm.tools;
 
-test('your own orb gets the model chip, the account pill, Stop while it works and More, in one row under its name', () => {
+test('your own orb gets the model chip first, on a line of its own, then the account pill, Stop while it works and More in a row', () => {
   const html = draw(OWN);
-  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-row">/);
-  assert.match(html, /<button type="button" class="rmt-chip" data-act="rm-tool-model" aria-haspopup="menu" aria-expanded="false" aria-label="The model, Fable\. Press to switch it in the same chat\."><span class="rmt-cname">Fable<\/span><i class="rmt-chev" aria-hidden="true"><\/i><\/button>/);
+  // PX decision 3: the chip is the first thing under the name, and plainly a dropdown: Model, the model's dot, its name
+  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-mrow"><button type="button" class="rmt-chip" data-act="rm-tool-model" aria-haspopup="menu" aria-expanded="false" aria-label="The model, Fable\. Press to switch it in the same chat\."><span class="rmt-clabel">Model<\/span><i class="rmt-dot" style="--c:#e2620e" aria-hidden="true"><\/i><span class="rmt-cname">Fable<\/span><i class="rmt-chev" aria-hidden="true"><\/i><\/button><\/div><div class="rmt-row">/);
   assert.match(html, /data-act="rm-tool-account"[^>]*><span class="rmt-aname">Account<\/span>/, 'before its doors answer, the pill says Account');
   assert.match(html, /data-act="rm-tool-stop"[^>]*>.*Stop<\/button>/);
   assert.match(html, /data-act="rm-tool-more" aria-haspopup="menu" aria-expanded="false" aria-label="More"/);
@@ -62,7 +62,7 @@ test('the chip\'s menu groups the models, ticks the current one, and dims one th
 
 test('a held switch shows the model it waits for, quiet, and MS\'s own line', () => {
   const html = draw(OWN, { model: HELD });
-  assert.match(html, /<button type="button" class="rmt-chip held"[^>]*aria-label="Switches to Opus when this turn ends\. Press to pick again\."><span class="rmt-cname">Opus<\/span>/);
+  assert.match(html, /<button type="button" class="rmt-chip held"[^>]*aria-label="Switches to Opus when this turn ends\. Press to pick again\."><span class="rmt-clabel">Switching to<\/span><i class="rmt-dot" style="--c:#7c3aed" aria-hidden="true"><\/i><span class="rmt-cname">Opus<\/span>/);
   assert.match(html, /<p class="rmt-held" role="status"><i class="rmt-wait-dot" aria-hidden="true"><\/i>Switches to Opus when this turn ends\.<\/p>/);
   const menu = draw(OWN, { model: HELD, menu: 'model' });
   assert.match(menu, /class="rmt-item going" role="menuitemradio" aria-checked="false" data-act="rm-tool-pick" data-model="opus">.*<span class="rmt-isay">Switches to Opus when this turn ends\.<\/span>/);
@@ -182,7 +182,7 @@ test('Start again shows only once the orb\'s Claude Code ended, and goes through
 
 test('Close is behind More and asks first, then closes the orb and its sheet', async () => {
   const more = draw(OWN, { menu: 'more' });
-  assert.match(more, /<div class="rmt-pop rmt-small" role="menu" aria-label="More"><button type="button" class="rmt-item rmt-plain" role="menuitem" data-act="rm-tool-close">Close this orb<\/button><\/div>/);
+  assert.match(more, /<div class="rmt-pop rmt-low rmt-small" role="menu" aria-label="More"><button type="button" class="rmt-item rmt-plain" role="menuitem" data-act="rm-tool-close">Close this orb<\/button><\/div>/);
   const page = pageFor(OWN, { menu: 'more' }, { 'POST /api/phone/orb/o1/close': ok({ ok: true }) });
   await tools.run(page, button('rm-tool-close'));
   assert.equal(page.calls.length, 0, 'nothing closes before the confirm');
@@ -206,7 +206,7 @@ test('Close is behind More and asks first, then closes the orb and its sheet', a
 test('the main orb gets its chip, Stop while it works, and its space and view picker, and never Close', async () => {
   const busy = stateWith({ hub: { busy: true, chat: [] } });
   const html = draw(MAIN, { model: { ...MODEL_MENU, current: 'opus' }, space: { id: 'restomo', view: 'everyone' } }, busy);
-  assert.match(html, /class="rmt-chip"[^>]*><span class="rmt-cname">Opus<\/span>/);
+  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-mrow"><button type="button" class="rmt-chip"[^>]*><span class="rmt-clabel">Model<\/span><i class="rmt-dot"[^>]*><\/i><span class="rmt-cname">Opus<\/span>.*<\/div><div class="rmt-row"><button type="button" class="rmt-pill" data-act="rm-tool-space"/);
   assert.match(html, /data-act="rm-tool-space" aria-haspopup="menu" aria-expanded="false" aria-label="The main orb shows Restomo, with everyone&#39;s orbs\. Press to change it\."><span class="rmt-aname">Restomo · Everyone<\/span>/);
   assert.match(html, /data-act="rm-tool-stop"/);
   assert.doesNotMatch(html, /rm-tool-more|rm-tool-close|rm-tool-again|rm-tool-account|rm-tool-suggest/);
@@ -367,14 +367,15 @@ test('the copy is plain: no em dash, no exclamation mark, and the file stays wit
   assert.ok(source.split('\n').length <= 400);
 });
 
-test('style adds its sheet once', () => {
+test('style adds its sheet and the chip\'s once', () => {
   const added = [];
   const doc = { head: { append: el => added.push(el) }, createElement: () => ({}), getElementById: id => added.find(e => e.id === id) || null };
   tools.style(doc);
   tools.style(doc);
-  assert.equal(added.length, 1);
-  assert.equal(added[0].id, 'rmt-style');
-  const css = added[0].textContent;
+  assert.deepEqual(added.map(e => e.id), ['rmc-style', 'rmt-style'], 'the chip\'s and the menus\' look first (web/phone-model-chip.js), then the row\'s');
+  const css = added[1].textContent;
+  assert.match(css, /\.rmt-mrow\{/);
+  assert.match(css, /\.rmt-low\{top:104px\}/, 'a menu of the row under the chip drops from that row');
   assert.match(css, /\.rmt-pop/);
   // The row is measured by its own width, never the window's, so a pane docked on an iPad upright is tight too: what is
   // left of the week folds away, then Start again's words; the pill clips and cuts its name with an ellipsis.

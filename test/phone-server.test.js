@@ -73,7 +73,8 @@ test('each route on the list answers, the shell files without a cookie and every
   const { port } = await startServer(t, ctx);
   const shell = ['/phone', '/phone.js', '/phone-sw.js', '/phone.webmanifest', '/phone-icon-180.png', '/icon.svg', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/x/copy.js', '/web/plain.js',
     '/web/phone-sheet.js', '/web/phone-term.js', '/web/phone-main.js', '/web/phone-update.js', '/x/xterm.js', '/x/xterm.css', '/web/phone-keys.js', '/x/xterm-links.js',
-    '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js'];
+    '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js',
+    '/web/phone-model-chip.js'];
   for (const at of shell) {
     const r = await ask(port, { path: at });
     assert.equal(r.status, 200, `${at} answered ${r.status}`);
@@ -221,7 +222,7 @@ test('the state has orbs with their counts, the spaces, the asks, Needs you and 
   ]);
   const est = s.orbs[0];
   assert.deepEqual(est.sats, sats(2, 1, 1, 3));
-  assert.deepEqual(est.model, { id: 'fable', name: 'Fable', color: '#E2620E' });
+  assert.deepEqual(est.model, { id: 'fable', name: 'Fable', short: 'Fable', color: '#E2620E' });
   assert.deepEqual(est.step, { n: 3, of: 7 });
   assert.equal(s.orbs[2].color, '#e3a6ff', "Brady's color");
   const personal = (await ask(port, { path: '/api/phone/state?space=personal', cookie })).json;
@@ -619,7 +620,7 @@ test('the page has a CSP with no inline script, sent as a header too, and loads 
   const srcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)].map(m => m[1]);
   assert.deepEqual(srcs, ['/x/copy.js', '/x/water.js', '/x/plain-model.js', '/x/phone-view.js', '/web/plain.js', '/web/plain-feed.js', '/web/jump.js', '/web/grow.js', '/web/phone-sheet.js', '/web/phone-keys.js', '/web/phone-term.js',
     '/web/phone-main.js', '/web/phone-update.js', '/web/phone-needs.js', '/web/phone-drops.js', '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js',
-    '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/phone.js', '/web/phone-voice.js']);
+    '/web/phone-model-chip.js', '/web/phone-orb-tools.js', '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/phone.js', '/web/phone-voice.js']);
   const ctx = phoneCtx(t);
   const { port } = await startServer(t, ctx);
   const r = await ask(port, { path: '/phone' });

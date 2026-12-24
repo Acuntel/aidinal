@@ -26,6 +26,8 @@
     growPage: need('AidinalGrow', './grow.js'), jumpPage: need('AidinalJump', './jump.js'),
     // looked for each time, so the plug-in may load before or after this file
     remote: () => (root && root.AidinalPhoneRemote && typeof root.AidinalPhoneRemote === 'object' ? root.AidinalPhoneRemote : null),
+    // the remote's model chip (web/phone-model-chip.js), for the home's chips (PX decision 3)
+    modelChip: () => (root && root.AidinalPhoneModelChip && typeof root.AidinalPhoneModelChip === 'object' ? root.AidinalPhoneModelChip : null),
   };
   if (!deps.copy || !deps.view || !deps.sheetPage || !deps.mainPage || !deps.needsPage || !deps.dropsPage) {
     throw new Error('The phone page needs /x/copy.js, /x/phone-view.js and /web/phone-sheet.js, phone-main.js, phone-needs.js and phone-drops.js, so load them first.');
@@ -36,7 +38,7 @@
   if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, remote } = deps;
+  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, remote, modelChip } = deps;
   const SHEET = sheetPage.WORDS;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
@@ -71,6 +73,14 @@
     try { return rm[name](...args); } catch { return undefined; }
   }
   const plug = (name, ...args) => { const out = call(name, ...args); return typeof out === 'string' ? out : ''; };
+  // The home's model chips come with the remote, whose navigation hands their presses on: its plug-in and the chip module.
+  const chips = () => (remote() ? modelChip() : null);
+  const drawn = fn => { try { const out = fn(); return typeof out === 'string' ? out : ''; } catch { return ''; } };
+  const orbsOf = (s, u) => {
+    const c = chips(), model = c ? o => drawn(() => c.rowHtml(o, u)) : undefined;
+    return dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u), model }) + (c ? drawn(() => c.rowMenuHtml(s, u)) : '');
+  };
+  const chatOf = (s, u) => { const c = chips(); return mainPage.mainHtml(s, u, c ? { chip: drawn(() => c.mainHtml(s, u)) } : {}); };
 
   // ---------- the parts of the page ----------
 
@@ -140,8 +150,7 @@
     const live = mode === 'online';
     return {
       head: headHtml(s) + (s ? plug('headHtml', s, u) : ''), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
-      orbs: s ? dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u) }) : '',
-      needs: s ? needsPage.needsHtml(s, u, live) : '', chat: s ? mainPage.mainHtml(s, u) : '',
+      orbs: s ? orbsOf(s, u) : '', needs: s ? needsPage.needsHtml(s, u, live) : '', chat: s ? chatOf(s, u) : '',
       composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetOf(s, u, live) : '',
     };
   }
@@ -234,6 +243,7 @@
     wire(p);
     if (feedPage) feedPage.style(doc);
     if (jumpPage) jumpPage.style(doc);
+    if (chips()) chips().style(doc);
     p.updater = updatePage ? updatePage.createUpdater({ win, held: () => heldWords(p), keep: () => keptOf(p) }) : null;
     const registered = registerWorker(win);
     if (p.updater && registered) p.updater.watch(registered);
@@ -452,8 +462,14 @@
     const keep = d.state === 'pair' ? null : state || p.ui.state;
     setUi(p, { mode: d.state, state: keep, lastSeen: d.lastSeen, ...wake(p, state), ...(d.state === 'pair' ? { sheet: null, open: null } : {}) });
     follow(p, d);
-    if (state) { p.feeds.refresh(); emit(p, 'state', { state }); }
+    if (state) { p.feeds.refresh(); emit(p, 'state', { state }); homeModel(p); }
     if (state && isObj(p.ui.sheet) && p.ui.sheet.kind === needsPage.PAGE && !needsPage.orderOf(state).length) closeSheet(p);   // nothing left on it
+  }
+
+  // The main orb's chip on the home names the model its route gives, asked for as the state comes (at most every 15 s).
+  function homeModel(p) {
+    const c = chips();
+    if (c && typeof c.homeLoad === 'function') Promise.resolve().then(() => c.homeLoad(p.page)).catch(() => { /* the chip says Model until it answers */ });
   }
 
   // An ask seen here for the first time keeps its Approve asleep for a moment, then wakes it.

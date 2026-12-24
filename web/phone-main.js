@@ -7,7 +7,8 @@
 // (web/plain-feed.js createLoader, Jiggle 0.4, still under reduced motion), kept across repaints and put in the slot
 // of the Plain that shows, in its orb's colour. While memory is low on the computer the card opens with that line and how
 // much waits (CTX decision 12), read-only: a paired device never lets held work run. createPeek keeps a sliver of the home's panel from showing between its
-// tabs and the page's box. In a page this is window.AidinalPhoneMain; Node loads it with require.
+// tabs and the page's box. With the remote, the main orb's model chip sits right under its name (the page hands mainHtml
+// the model chip module's drawing, PX decision 3). In a page this is window.AidinalPhoneMain; Node loads it with require.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -60,9 +61,10 @@
    * @param {object|null} s the state from /api/phone/state
    * @param {{tab?: 'plain'|'term', mainFeed?: object|null, feed?: object|null}} u what the page holds: the tab used last
    *   and the main orb's feed from its route
+   * @param {{chip?: string}} [more] chip: the model chip's HTML, under the name
    * @returns {string}
    */
-  function mainHtml(s, u) {
+  function mainHtml(s, u, more = {}) {
     if (!isObj(s)) return '';
     const ui = isObj(u) ? u : {};
     if (!sheetPage.mainRuns(s)) {
@@ -73,7 +75,8 @@
     const tab = ui.tab === 'term' ? 'term' : 'plain';
     const panel = tab === 'term' ? sheetPage.termHtml(MAIN, 'home', 'main-panel') : sheetPage.mainPlainHtml(s, ui, { scope: 'home', cls: 'main-panel' });
     const queued = Number(s.queued) > 0 ? `<p class="main-note" role="status">${WORDS.queued}</p>` : '';
-    return `<section class="chat main-card" aria-label="${WORDS.label}">${memoryHtml(s)}${openHtml()}${sheetPage.tabsHtml(tab, 'home', 'main-tab')}${panel}${queued}</section>`;
+    const chip = isObj(more) ? str(more.chip) : '';
+    return `<section class="chat main-card" aria-label="${WORDS.label}">${memoryHtml(s)}${openHtml()}${chip}${sheetPage.tabsHtml(tab, 'home', 'main-tab')}${panel}${queued}</section>`;
   }
 
   // ---------- in a page: the drop ----------
