@@ -141,7 +141,7 @@
   function confirmHtml(row, st) {
     const c = obj(st.confirm), id = `rs-c-${slug(row.key)}`;
     if (c.key !== row.key) return '';
-    return `<div class="rs-confirm" role="group" aria-labelledby="${id}"><p id="${id}">${esc(c.say)}</p><div class="rs-acts">`
+    return `<div class="rs-confirm" role="group" aria-labelledby="${id}"><p id="${id}">${numsHtml(c.say)}</p><div class="rs-acts">`
       + `<button type="button" class="btn" data-act="rm-set-no">${WORDS.cancel}</button><button type="button" class="btn rs-danger" data-act="rm-set-yes" `
       + `data-key="${esc(row.key)}">${esc(actionWord(row, c.value))}</button></div></div>`;
   }
@@ -153,7 +153,7 @@
     const why = row.remote !== 'yes' && str(row.why) && !fact ? `<span class="rs-why" id="rs-w-${slug(row.key)}">${COMPUTER_ICON}${esc(shortPaths(row.why))}</span>` : '';
     const sub = underLabel(row) ? `<span class="rs-value rs-sub">${numsHtml(valueText(row))}</span>` : '';
     return `<div class="rs-what"><span class="rs-label" id="${labelId(row)}">${dot}${esc(row.label)}${row.self === true ? `<span class="rs-tag">${WORDS.thisDevice}</span>` : ''}</span>`
-      + `${sub}${str(row.say) ? `<span class="rs-say">${numsHtml(row.say)}</span>` : ''}${str(row.note) ? `<span class="rs-note">${esc(shortPaths(row.note))}</span>` : ''}`
+      + `${sub}${str(row.say) ? `<span class="rs-say">${numsHtml(row.say)}</span>` : ''}${str(row.note) ? `<span class="rs-note">${numsHtml(row.note)}</span>` : ''}`
       + `${why}${row.key === DNS_KEY ? `<span class="rs-say">${WORDS.opensHere}</span>` : ''}${blockedOf(row) ? `<span class="rs-loosen">${WORDS.loosen}</span>` : ''}</div>`;
   }
 

@@ -211,6 +211,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `lib/plain-model.js` | An orb's Plain face, built from its status and its meter. |
 | `lib/redact.js` | Keeps secrets, paths and code out of anything that leaves the computer. |
 | `lib/resize.js` | An open orb's glass resized from its corners, made bigger, smaller or square, and its size remembered. |
+| `lib/restart-all.js` | Restart all terminals, its plan and its steps: one after another through the memory gate, a working terminal when its turn ends, the main orb's chat read from its own terminal, a lost chat named once, and Start again. |
 | `lib/routes.js` | The loopback server's route table. |
 | `lib/rules-file.js` | The rules files, style.md and hub.md, filled in from their placeholders. |
 | `lib/sat-control.js` | A helper's Stop and the whole orb's, the rules the viewer window and the remote share: a queued TaskStop message or Esc, nothing typed while the orb waits on a menu or holds unsent words, the whole orb asked first and ended by its process tree, Resume, each helper as the remote lists it, and ctx.sats. |
@@ -273,6 +274,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `parts/73-personal.js` | Personal context reaching every orb: the two rules values, a personal orb's own rules file at its start, and the rules written again when the pack changes. |
 | `parts/75-models.js` | Which models can run here now, the picker's routes, and the main orb's model picking. |
 | `parts/77-model.js` | An open orb's model switched from its chip: the doors orb.models and orb.switchModel, the switch held, typed, confirmed or restarted, and the orb's records following it. |
+| `parts/78-restart.js` | Restart all terminals: the main orb's doors restart.plan, restart.run and restart.state, every own orb and the main orb restarted with --resume, models.json read again first, Needs you's Start again, and a paired device's Settings row. |
 | `parts/80-live.js` | Live on screen: the orb becomes a panel in a corner while its agent drives the screen. |
 | `parts/82-computer.js` | Computer use: every orb's Claude Code gets the computer server, its calls run as that orb, and Stop halts them. |
 | `parts/85-home.js` | The Covort home's doors: its state, bringing the main orb or a sub orb forward, Settings at a section, and Home. |
@@ -285,6 +287,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `web/context-page.js` | Settings, Context, drawn from data: each group of files, and a file opened in place with Open in editor and Show in folder. |
 | `web/grow.js` | A message box that grows with its words from one line to 40 percent of the visible height, then scrolls inside; Enter sends with a keyboard, Return makes a new line on a phone. |
 | `web/hub-needs.js` | The main orb's Needs you tab: its lines and buttons, an answer typed in place, Approve's wake, the count on the tab and the Live bar's words. |
+| `web/hub-restart.js` | Restart all terminals on the main orb's window: the button beside Hide, and the sheet that asks first with the count, then shows each terminal restarting, restarted, waiting for its turn or for memory, or in Needs you. |
 | `web/hub-term.js` | The main orb's Terminal tab, its real Claude Code drawn over the hub doors, its keys, and the rules for which tab shows. |
 | `web/orb-account.js` | The open orb's account pill and its menu of accounts, wired to the orb's page. |
 | `web/orb-model.js` | The model chip after an orb's name, and the main orb's, with its menu of models in their own colours. |
@@ -374,6 +377,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/hook-run.test.js` | What hook.js writes for each step, and the prewrite gate. |
 | `test/hook-settings.test.js` | The generated hook settings. |
 | `test/hub-page.test.js` | The main orb's page: its three tabs, a box per tab, words that go in at once, Plain's whole answers and Earlier, and its look. |
+| `test/hub-restart-page.test.js` | The main orb's Restart all button and its sheet on a stand-in DOM: the confirm's count, the run as it goes, Cancel, Esc and a press elsewhere, and hub.html wiring it without a line more. |
 | `test/hub-screen-page.test.js` | The main orb's Needs you list and its Live bar: Approve's wake, the count on the tab, and See it and Stop. |
 | `test/hub-term-page.test.js` | The main orb's Terminal tab and its tab rules, drawn by a stand-in xterm over stand-in doors. |
 | `test/join-guide.test.js` | Covort's own guide and a workspace repo's JOIN.md for people word for word, the one line to send pinned to a full commit, the Join line's words and which Covort repos it offers. |
@@ -488,6 +492,10 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `test/product-name.test.js` | A person reads Covort everywhere, and every outside name keeps aidinal. |
 | `test/readme-map.test.js` | This map names every tracked file and nothing else. |
 | `test/resize.test.js` | An open orb's glass resized from its corners and from its menu. |
+| `test/restart-all.test.js` | Restart all's steps over made-up terminals: the confirm's count, one after another, a working one at its turn's end, the memory gate, a lost chat, the main orb, and Start again. |
+| `test/restart-hub.test.js` | The main orb's side of Restart all: ctx.hub restarts its Claude Code on the chat it is in, says when its chat is back, and the part counts it. |
+| `test/restart-part.test.js` | Restart all on a fake ctx: the main orb's doors, resume ids, a working orb, a lost chat in Needs you, teammates untouched, the main orb, the memory gate, a paired device asked first, and models.json read again. |
+| `test/restart-phone.test.js` | Restart all on a paired device's Settings: its button, its confirm with the count in Consolas, and Restarting with the run's note. |
 | `test/routes-auth.test.js` | The checks every request passes, and the route table. |
 | `test/rules-file.test.js` | The rules files filled in. |
 | `test/personal-pack.test.js` | Your own context files and the "Only you" section: names, checks, the forty-file limit, and the 8,000-character cap. |
@@ -609,6 +617,7 @@ A click on a control named Send, Pay, Place order and the like, Enter or Space o
 | `tools/render/screens/phone.js` | The phone page at phone size: online, three orbs of one model in their own colours beside a teammate's, a send waiting for Approve, offline, after the computer went away, a question opened, an orb with its message box, a mock and pairing. |
 | `tools/render/screens/remote-wide.js` | The remote's navigation: the Settings button and New tile on a phone, no orbs, Settings on a phone, and the two panes at 1024 and 1440 with the main orb, an orb and Settings docked. |
 | `tools/render/screens/remote-settings.js` | Settings and Context on the remote at 390, 1024 and 1440 px from made-up route answers. |
+| `tools/render/screens/restart-all.js` | Restart all terminals: the main orb's button, its confirm, the run and its end, the smallest main orb, an open orb whose turn is not over, and the phone's Settings row, its confirm and its run. |
 | `tools/render/screens/remote-orbs.js` | New orb and an orb's controls on the remote at phone size, pressed through a stand-in page as the plug-in places them. |
 | `tools/render/screens/remote-helpers.js` | The helpers sheet at 390 by 844: the way in, the list, a shell's output, a Stop that offers the whole orb, its confirm, and Resume. |
 | `tools/render/screens/tb-grow.js` | Boxes that grow and Jump to the newest line: the phone's main orb box with four lines, a sheet's and the terminal's boxes grown, the button on a scrolled feed and terminal on the phone and the computer, and the main orb's Plain box grown. |

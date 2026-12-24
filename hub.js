@@ -702,6 +702,8 @@ module.exports = function startHub(S) {
     show, window: () => hub.win, page: () => fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), look, brief: () => brief(), act, account: () => chat.meta().account,
     state, say, chat: limit => chat.list(limit), tell: (name, words) => tell(name, words), doing: space => doingFor(space),
     start: () => { hub.asked = true; return start(); }, feed: () => session.feed(), termTap: () => session.tap(),
+    // Restart all terminals (parts/78-restart.js): its Claude Code again on its own chat, its terminal and its turn as they are.
+    restartTerm: () => session.restart(), termState: () => session.termState(), facts: () => session.facts(),
     addBrief(fn) { if (typeof fn !== 'function') throw new Error('A brief section must come from a function.'); hub.briefs = [...hub.briefs, fn]; },
     addCommand(name, fn) {
       if (typeof name !== 'string' || !COMMAND.test(name) || typeof fn !== 'function') throw new Error('A command needs a short lowercase name and a function.');
