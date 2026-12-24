@@ -27,7 +27,7 @@ function rig(list, over = {}) {
   return { engine, calls, clock, terms, set: (key, fields) => terms.set(key, { ...terms.get(key), ...fields }) };
 }
 
-const ORBS = [{ key: 'fable#1', name: 'Fable 1' }, { key: 'opus#2', name: 'Opus 1' }, { key: 'qwen#3', name: 'Qwen 27B 1' }, { key: 'main', name: 'The main orb', main: true }];
+const ORBS = [{ key: 'fable#1', name: 'Fable 1', color: '#ED4A78' }, { key: 'opus#2', name: 'Opus 1' }, { key: 'qwen#3', name: 'Qwen 27B 1' }, { key: 'main', name: 'The main orb', main: true }];
 
 test('the plan counts the terminals running now and the working ones, in a confirm of plain sentences', () => {
   const r = rig([...ORBS.slice(0, 3), { key: 'off#9', name: 'Sonnet 1', running: false }, { ...ORBS[3], midTurn: true }]);
@@ -36,6 +36,7 @@ test('the plan counts the terminals running now and the working ones, in a confi
   assert.equal(p.working, 1);
   assert.equal(p.say, 'Restart all 4 terminals? Each one resumes where it was. 1 is working and restarts when its turn ends.');
   assert.deepEqual(p.items.map(i => i.key), ['fable#1', 'opus#2', 'qwen#3', 'main']);
+  assert.deepEqual(p.items.map(i => i.color), ['#ed4a78', '', '', ''], 'its own glass colour, when it is one');
   assert.equal(rig([ORBS[0]]).engine.plan().say, 'Restart 1 terminal? It resumes where it was.');
   assert.equal(rig([{ ...ORBS[0], midTurn: true }, { ...ORBS[1], midTurn: true }]).engine.plan().say,
     'Restart all 2 terminals? Each one resumes where it was. 2 are working and restart when their turn ends.');
@@ -60,6 +61,7 @@ test('idle orbs go at once, one after another: the next waits for the last one\'
   assert.equal(v.finished, true);
   assert.equal(v.say, 'Restarted 3 of 3.');
   assert.deepEqual(v.items.map(i => i.say), ['Restarted.', 'Restarted.', 'Restarted.']);
+  assert.equal(v.items[0].color, '#ed4a78');
   assert.ok(r.calls.views.length >= 4, 'each change is told');
 });
 

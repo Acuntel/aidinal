@@ -16,6 +16,7 @@
 const path = require('path');
 const atomic = require('../lib/atomic');
 const mailbox = require('../lib/mailbox');
+const identity = require('../lib/orb-identity');
 const ms = require('../lib/model-switch');
 const switcher = require('../lib/account-switch');
 const settingsModel = require('../lib/settings-model');
@@ -60,24 +61,27 @@ const statusOf = rec => (path.isAbsolute(str(rec.dir)) ? atomic.readJson(path.jo
 const midTurn = status => ms.holdOf({ status, ready: true }) === 'turn';
 // The main orb's watch facts as an orb's status reads (lib/main-model.js statusOf).
 const mainStatus = f => ({ state: f.busy ? 'working' : 'idle', local: { turn: f.running ? 'running' : 'none', exited: f.exited === true } });
+const MAIN_COLOR = '#ff8a1f';                                        // the main orb's own orange (hub.html)
+// An orb's own glass colour (lib/orb-identity.js), else its model's.
+const colorOf = (state, rec) => identity.cleanColor(rec.color) || str(((isObj(state.ctx.cfg) && Array.isArray(state.ctx.cfg.models) ? state.ctx.cfg.models : []).find(m => isObj(m) && m.id === rec.id) || {}).color);
 const nameOf = (rec, st) => upperFirst(mailbox.plainText(str(isObj(st) ? st.name : ''), NAME_MAX) || mailbox.plainText(str(rec.boardName), NAME_MAX) || 'An orb');
 
-function orbTarget(rec) {
+function orbTarget(state, rec) {
   const st = statusOf(rec);
-  return { key: rec.key, name: nameOf(rec, st), main: false, running: Boolean(rec.term) && !isObj(rec.held), midTurn: midTurn(st), rec };
+  return { key: rec.key, name: nameOf(rec, st), main: false, color: colorOf(state, rec), running: Boolean(rec.term) && !isObj(rec.held), midTurn: midTurn(st), rec };
 }
 
 function mainTarget(ctx) {
   const hub = ctx.hub;
   if (!can(hub, 'restartTerm') || !can(hub, 'termState')) return null;
   const ts = safe(() => hub.termState(), null) || {}, f = (can(hub, 'facts') ? safe(() => hub.facts(), null) : null) || {};
-  return { key: MAIN, name: SAY.mainName, main: true, running: ts.running === true, midTurn: midTurn(mainStatus(f)) };
+  return { key: MAIN, name: SAY.mainName, main: true, color: MAIN_COLOR, running: ts.running === true, midTurn: midTurn(mainStatus(f)) };
 }
 
 function targetsOf(state) {
   const recs = state.ctx.orbs instanceof Map ? [...state.ctx.orbs.values()].filter(r => isObj(r) && str(r.key)) : [];
   const main = mainTarget(state.ctx);
-  return [...recs.map(orbTarget), ...(main ? [main] : [])];
+  return [...recs.map(rec => orbTarget(state, rec)), ...(main ? [main] : [])];
 }
 const recByKey = (state, key) => (state.ctx.orbs instanceof Map ? [...state.ctx.orbs.values()].find(r => isObj(r) && r.key === key) || null : null);
 

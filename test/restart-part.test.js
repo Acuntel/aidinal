@@ -93,6 +93,7 @@ test('the main orb\'s window asks first with the count, then idle orbs restart w
   const plan = await hubDoor(t, 'restart.plan');
   assert.equal(plan.total, 2);
   assert.equal(plan.say, 'Restart all 2 terminals? Each one resumes where it was.');
+  assert.deepEqual(plan.items.map(i => i.color), ['#e2620e', '#0e9e90'], 'each in its model\'s colour, as these have none of their own');
   const r = await hubDoor(t, 'restart.run');
   assert.equal(r.ok, true);
   assert.deepEqual(t.calls.restart, [{ key: a.key, session: SESSION, id: 'fable' }], 'its own chat, by its resume id; one at a time');
@@ -184,6 +185,7 @@ test('teammates\' orbs are never touched: only this computer\'s orbs and its mai
   const plan = t.api.plan();
   assert.equal(plan.total, 2);
   assert.deepEqual(plan.items.map(i => i.key), [rec.key, 'main']);
+  assert.equal(plan.items[1].color, '#ff8a1f', 'the main orb in its orange');
   t.api.run();
   t.ctx.bus.emit('orb-ready', rec);
   assert.ok(t.calls.restart.every(c => c.key === rec.key));

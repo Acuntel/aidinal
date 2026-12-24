@@ -223,7 +223,7 @@
 <script src="/x/orb-keys.js"></script>
 <script src="/web/plain-feed.js"></script><script src="/web/jump.js"></script><script src="/web/grow.js"></script>
 <script src="/web/hub-needs.js"></script>
-<script src="/web/hub-term.js"></script><script src="/web/orb-model.js"></script>
+<script src="/web/hub-term.js"></script><script src="/web/orb-model.js"></script><script src="/web/hub-restart.js"></script>
 <script>
 const T = '__TOKEN__', shell = window.aidinal, $ = s => document.querySelector(s), blob = $('#blob');
 const call = (name, payload) => (shell && shell.call ? shell.call(name, payload).catch(() => null) : Promise.resolve(null));
@@ -496,12 +496,12 @@ $('#stop').addEventListener('click', async e => { const b = e.currentTarget; if 
 $('#see').addEventListener('click', () => setTab({ set: 'needs' }, true));
 $('#home').addEventListener('click', () => call('home.show'));
 const MODEL = window.AidinalOrbModel.createModelChip({ doc: document, call, after: $('.title'), host: blob, doors: { models: 'hub.models', pick: 'hub.switchModel' }, tell: (text, cls) => tell(text, cls === 'bad'), changed: () => refreshSoon(), named: true, squeezes: $('.where') });
-
+window.AidinalHubRestart.mount({ doc: document, call, on: (n, fn) => (shell && shell.on ? shell.on(n, fn) : () => {}), head: $('#head'), hide: $('#hide'), inner: $('.inner') });   // Restart all terminals (PXR)
 /* ---------- the window: drag its edge, its glow, the head or the face round the panes to move it; hold still anywhere
    on it to talk, except on a control. Pressing a pane and moving scrolls or selects, as before. Outside it clicks go
    to what is behind ---------- */
 let press0 = null, moveDx = 0, moveDy = 0, movePending = false;
-const NOT_BUBBLE = '.views, .reply, .grip';
+const NOT_BUBBLE = '.views, .reply, .grip, .rsa-pop';
 const SCROLLS = '#needs, #plain, #screen';
 const SLOP = 10;
 const GRIP = Object.freeze({ half: 10, out: 2 });
