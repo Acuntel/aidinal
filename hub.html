@@ -295,7 +295,7 @@ window.addEventListener('resize', layout); window.addEventListener('resize', () 
 
 /* ---------- what the main orb holds, from the hub.state door: the head, the tabs and the Live bar here; Needs you
    (web/hub-needs.js), Plain (web/plain-feed.js) and Terminal (web/hub-term.js) each in its own pane ---------- */
-const GO = new Set(['answer', 'yes', 'switch-account', 'approve', 'join']);
+const GO = new Set(['answer', 'yes', 'switch-account', 'approve', 'join', 'start-again']);
 const talkHint = () => (H && H.talkKey ? `Hold anywhere or hold ${H.talkKey} to talk` : 'Hold anywhere to talk, or type here');
 function tell(text, bad = false) {
   const el = $('#say'); el.textContent = text || ''; el.classList.toggle('bad', !!bad);

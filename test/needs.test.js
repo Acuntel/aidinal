@@ -289,7 +289,7 @@ test('validateLine refuses unknown kinds and buttons, oversize text and text tha
   assert.equal(N.validateLine({ ...ok, text: 'Is this the list price?' }).ok, true);
   assert.deepEqual(N.validateLine({ ...ok, options: ['x'.repeat(80)] }).line.options, ['x'.repeat(60)]);
   assert.ok(N.KINDS.includes('overlap') && N.KINDS.includes('approval') && N.KINDS.includes('artifact') && N.KINDS.length === 11);
-  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.includes('approve') && N.BUTTONS.includes('deny') && N.BUTTONS.includes('open-link') && N.BUTTONS.includes('join') && N.BUTTONS.length === 16);
+  assert.ok(N.BUTTONS.includes('go-ahead') && N.BUTTONS.includes('approve') && N.BUTTONS.includes('deny') && N.BUTTONS.includes('open-link') && N.BUTTONS.includes('join') && N.BUTTONS.includes('start-again') && N.BUTTONS.length === 17);
 });
 
 test('a notice may carry Join, which takes the line away when pressed like any button that acts', () => {

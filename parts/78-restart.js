@@ -6,7 +6,7 @@
 // Code update and a model change in models.json, read again before each run, take effect everywhere. Each orb keeps its
 // name, colour, model, account, folder and tabs: only its Claude Code starts again. The steps are lib/restart-all.js's:
 // idle and waiting terminals one after another through the memory gate (ctx.memory.admitOrb), a working one when its
-// turn ends (its chip's line says so), and one that could not resume named in Needs you, where Yes starts it again.
+// turn ends (its chip's line says so), and one that could not resume named in Needs you, where Start again starts it.
 // A teammate's orb is never one of them: only ctx.orbs (this computer's) and the main orb are.
 //
 // It gives the main orb's window the doors restart.plan, restart.run and restart.state and the event restart (the view),
@@ -29,6 +29,7 @@ const TICK_MS = 1000;
 const SHOWN_AFTER_MS = 10 * 60 * 1000;                                // a finished run's words stay on its row this long
 const NAME_MAX = 60, NOTE_MAX = 400, DETAIL_MAX = 600;
 const DEDUPE = 'restart-all|';
+const START = 'start-again';                                          // Start again, its line's own button (lib/needs.js)
 const SECTION = Object.freeze({ id: 'terminals', title: 'Terminals', group: 'preferences' });
 const MODEL_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MODEL_TEXT = /^[A-Za-z0-9][\w.:[\]/-]{0,119}$/;                // as lib/launch.js takes --model
@@ -39,9 +40,9 @@ const SAY = Object.freeze({
   pressTrue: 'Restart all terminals is a button, so send true.',
   lostText: n => `${n} could not resume its chat. Start it again?`,
   againText: n => `${n} could not start again. Start it again?`,
-  lostDetail: 'Its chat was not found, so Yes starts a new chat that begins from where it stood.',
-  endedDetail: 'Its Claude Code ended before its chat came back. Yes starts it again with the same chat.',
-  refusedDetail: 'Claude Code could not start again here. Yes tries again with the same chat.',
+  lostDetail: 'Its chat was not found, so Start again begins a new chat from where it stood.',
+  endedDetail: 'Its Claude Code ended before its chat came back. Start again starts it with the same chat.',
+  refusedDetail: 'Claude Code could not start again here. Start again tries once more with the same chat.',
   mainLost: 'The main orb could not resume its chat, so it started a new one.',
   modelsBad: 'Covort could not read models.json, so the terminals restart on the models it started with.',
 });
@@ -76,11 +77,15 @@ function orbTarget(state, rec) {
     midTurn: midTurn(st, rec.typing === true), unsent: unsentIn(state.ctx, rec), rec };
 }
 
+// The main orb as a terminal: its turn open, or a message of its own going in (its terminal's pending keys), holds it as
+// a turn; words the person typed in its Terminal, on the computer or a phone, that wait unsent in its prompt hold it as
+// an orb's do (lib/main-model.js unsent). Its Plain box keeps its own draft in the page, which a restart never touches.
 function mainTarget(ctx) {
   const hub = ctx.hub;
   if (!can(hub, 'restartTerm') || !can(hub, 'termState')) return null;
   const ts = safe(() => hub.termState(), null) || {}, f = (can(hub, 'facts') ? safe(() => hub.facts(), null) : null) || {};
-  return { key: MAIN, name: SAY.mainName, main: true, color: MAIN_COLOR, running: ts.running === true, midTurn: midTurn(mainStatus(f)) };
+  const unsent = can(hub, 'unsent') && safe(() => hub.unsent(), false) === true;
+  return { key: MAIN, name: SAY.mainName, main: true, color: MAIN_COLOR, running: ts.running === true, midTurn: midTurn(mainStatus(f), Number(ts.pending) > 0), unsent };
 }
 
 function targetsOf(state) {
@@ -153,13 +158,13 @@ function tellWaiting(state, t) {
     say: ra.STEP_SAY.turn, tone: 'on' }), null);
 }
 
-// One that could not resume is named in Needs you. Yes starts it again; the main orb that started a new chat on its own
-// is only told.
+// One that could not resume is named in Needs you. Start again (its own button, lib/needs.js) starts it again; the main
+// orb that started a new chat on its own is only told.
 function lineFor(state, t, f) {
   if (t.main && f.why === 'lost') return { kind: 'notice', text: SAY.mainLost, buttons: ['dismiss'], dedupe: `${DEDUPE}${MAIN}`, data: { restartAll: true, main: true } };
   const rec = t.main ? null : recByKey(state, t.key), orb = rec ? str(rec.orbId) : '';
   const lost = f.why === 'lost', detail = lost ? SAY.lostDetail : f.why === 'ended' ? SAY.endedDetail : plainLine(f.error) || SAY.refusedDetail;
-  return { kind: 'model', orb, orbName: t.name, text: (lost ? SAY.lostText : SAY.againText)(t.name), detail, buttons: ['yes', 'no'],
+  return { kind: 'model', orb, orbName: t.name, text: (lost ? SAY.lostText : SAY.againText)(t.name), detail, buttons: ['start-again', 'no'],
     dedupe: `${DEDUPE}${t.main ? MAIN : orb || t.key}`, data: { restartAll: true, main: t.main === true, orb, key: t.key, how: lost && !t.main ? 'fresh' : 'resume' } };
 }
 
@@ -237,20 +242,20 @@ function wrapSettings(state) {
     set: (key, value, opts) => (key === KEY ? pressRow(state, value) : base.set(key, value, opts)) });
 }
 
-// ---------- Needs you: Yes on its own line starts that terminal again, No puts it away ----------
+// ---------- Needs you: Start again on its own line starts that terminal again, No puts it away ----------
 
 const isMine = line => isObj(line) && isObj(line.data) && line.data.restartAll === true && str(line.dedupe).startsWith(DEDUPE);
 
 function act(state, base, id, button, words) {
-  const line = button === 'yes' || button === 'no' ? (safe(() => base.list(), []) || []).find(l => isObj(l) && l.id === id) : null;
+  const line = button === START || button === 'no' ? (safe(() => base.list(), []) || []).find(l => isObj(l) && l.id === id) : null;
   if (!isMine(line)) return base.act(id, button, words);
-  if (button === 'yes') {
+  if (button === START) {
     const key = line.data.main === true ? MAIN : (state.ctx.orbs instanceof Map ? [...state.ctx.orbs.values()].find(r => isObj(r) && r.orbId === line.data.orb) || {} : {}).key;
     const a = state.engine.again(str(key), str(line.data.how));
     if (!a.ok) return { ok: false, why: a.error };
   }
-  const r = base.act(id, 'dismiss');                                  // never Yes on a model line, which the models part would take
-  return isObj(r) && r.ok === true ? { ...r, button, did: button === 'yes' ? 'restarting' : '' } : r;
+  const r = base.act(id, 'dismiss');                                  // never a model line's own button, which the models part would take
+  return isObj(r) && r.ok === true ? { ...r, button, did: button === START ? 'restarting' : '' } : r;
 }
 
 function wrapNeeds(state) {

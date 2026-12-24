@@ -146,9 +146,9 @@ test('an orb whose resume fails is named in Needs you, and Start again begins a 
   assert.equal(lines.length, 1);
   assert.equal(lines[0].text, 'Fable 1 could not resume its chat. Start it again?');
   assert.equal(lines[0].orb, rec.orbId);
-  assert.deepEqual(lines[0].buttons, ['yes', 'no']);
+  assert.deepEqual(lines[0].buttons, ['start-again', 'no']);
   assert.equal(t.api.view().say, 'Restarted 0 of 1. Fable 1 is in Needs you.');
-  const pressed = t.ctx.needs.act(lines[0].id, 'yes');
+  const pressed = t.ctx.needs.act(lines[0].id, 'start-again');
   assert.equal(pressed.ok, true);
   assert.deepEqual(t.calls.modelsHeard, [], 'the press never reaches the models part as a model line');
   assert.equal(t.calls.restart.at(-1).session, '', 'a new chat, as the old one was not found');
@@ -166,7 +166,7 @@ test('a refused restart is named with why, and Start again resumes it; No only p
   assert.equal(line.text, 'Fable 1 could not start again. Start it again?');
   assert.equal(line.detail, 'The start check found a problem, so no orb starts.');
   ok = true;
-  t.ctx.needs.act(line.id, 'yes');
+  t.ctx.needs.act(line.id, 'start-again');
   assert.deepEqual(t.calls.restart.map(c => c.session), [SESSION, SESSION], 'Start again resumes its chat');
   rec.term = null;
   t.ctx.bus.emit('term-exit', rec, 1);
