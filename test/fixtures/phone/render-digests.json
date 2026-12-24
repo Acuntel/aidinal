@@ -7,7 +7,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, home on Terminal": {
     "head": "5bac21f05a8382d050de86a3",
@@ -17,7 +18,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "b24d619475db41c93ab23bf4",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, main orb busy with its feed": {
     "head": "5bac21f05a8382d050de86a3",
@@ -27,7 +29,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "c63acd0d10331ba57e4de62a",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, a reply open with a draft": {
     "head": "5bac21f05a8382d050de86a3",
@@ -37,7 +40,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, a reword open": {
     "head": "5bac21f05a8382d050de86a3",
@@ -47,7 +51,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, a line busy and one refused": {
     "head": "5bac21f05a8382d050de86a3",
@@ -57,7 +62,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, asks": {
     "head": "5bac21f05a8382d050de86a3",
@@ -67,7 +73,8 @@
     "needs": "077b627cf9f728a3b80a6961",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, no orbs": {
     "head": "5bac21f05a8382d050de86a3",
@@ -77,7 +84,8 @@
     "needs": "e2736956e871d83161f4ad48",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, no main orb": {
     "head": "5bac21f05a8382d050de86a3",
@@ -87,7 +95,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "c143cb10c209f277a4cef813",
     "composer": "0fd23d3b84270758578a0a89",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, main orb waits for a key": {
     "head": "5bac21f05a8382d050de86a3",
@@ -97,7 +106,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "f2d274468b8d5afe7933fcec",
     "composer": "66034dc50d25ca7a92260146",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, say refused and said": {
     "head": "5bac21f05a8382d050de86a3",
@@ -107,7 +117,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "499c31c465749812ee14ba6e",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "online, say said": {
     "head": "5bac21f05a8382d050de86a3",
@@ -117,7 +128,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "ef3c186fc7a7b18818cb79d2",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: own orb on Plain": {
     "head": "5bac21f05a8382d050de86a3",
@@ -127,7 +139,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "2177ccf9ce4526859322cf9b"
+    "sheet": "2177ccf9ce4526859322cf9b",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: own orb on Terminal, told": {
     "head": "5bac21f05a8382d050de86a3",
@@ -137,7 +150,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "e30bc1f70327c087fe2085e2"
+    "sheet": "e30bc1f70327c087fe2085e2",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: own orb waits for a choice": {
     "head": "5bac21f05a8382d050de86a3",
@@ -147,7 +161,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "639f500386d7645ce42d0351"
+    "sheet": "639f500386d7645ce42d0351",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: main orb": {
     "head": "5bac21f05a8382d050de86a3",
@@ -157,7 +172,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "5467f59502660e3cf143f38e",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "0c1f9affd7c9fadd12a9d4ac"
+    "sheet": "0c1f9affd7c9fadd12a9d4ac",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: main orb on Terminal": {
     "head": "5bac21f05a8382d050de86a3",
@@ -167,7 +183,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "684222bbb7e604dd62bbe20e"
+    "sheet": "684222bbb7e604dd62bbe20e",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: a teammate's orb": {
     "head": "5bac21f05a8382d050de86a3",
@@ -177,7 +194,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "08c5e7e3a5112721e6b00c16"
+    "sheet": "08c5e7e3a5112721e6b00c16",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: a mock": {
     "head": "5bac21f05a8382d050de86a3",
@@ -187,7 +205,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "53b1680f9101d62593965ac9"
+    "sheet": "53b1680f9101d62593965ac9",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "sheet: an orb that closed": {
     "head": "5bac21f05a8382d050de86a3",
@@ -197,7 +216,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "fc011c2cd8df3743a7acdfc9",
-    "sheet": "0230d548248b6f4426280f8e"
+    "sheet": "0230d548248b6f4426280f8e",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "offline with a state": {
     "head": "5bac21f05a8382d050de86a3",
@@ -207,7 +227,8 @@
     "needs": "9589af4bdb60d13b0cdbb0d5",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "0fd23d3b84270758578a0a89",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "offline, cold": {
     "head": "d6639a136a63634cf818d8f6",
@@ -217,7 +238,8 @@
     "needs": "e3b0c44298fc1c149afbf4c8",
     "chat": "e3b0c44298fc1c149afbf4c8",
     "composer": "e3b0c44298fc1c149afbf4c8",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "pair, refused": {
     "head": "d6639a136a63634cf818d8f6",
@@ -227,7 +249,8 @@
     "needs": "e3b0c44298fc1c149afbf4c8",
     "chat": "e3b0c44298fc1c149afbf4c8",
     "composer": "e3b0c44298fc1c149afbf4c8",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "loading": {
     "head": "d6639a136a63634cf818d8f6",
@@ -237,7 +260,8 @@
     "needs": "e3b0c44298fc1c149afbf4c8",
     "chat": "e3b0c44298fc1c149afbf4c8",
     "composer": "e3b0c44298fc1c149afbf4c8",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "wait": {
     "head": "d6639a136a63634cf818d8f6",
@@ -247,7 +271,8 @@
     "needs": "e3b0c44298fc1c149afbf4c8",
     "chat": "e3b0c44298fc1c149afbf4c8",
     "composer": "e3b0c44298fc1c149afbf4c8",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "error with a state": {
     "head": "5bac21f05a8382d050de86a3",
@@ -257,7 +282,8 @@
     "needs": "e2736956e871d83161f4ad48",
     "chat": "876be4701c0cf38695ac7c26",
     "composer": "0fd23d3b84270758578a0a89",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   },
   "nothing given": {
     "head": "d6639a136a63634cf818d8f6",
@@ -267,6 +293,7 @@
     "needs": "e3b0c44298fc1c149afbf4c8",
     "chat": "e3b0c44298fc1c149afbf4c8",
     "composer": "e3b0c44298fc1c149afbf4c8",
-    "sheet": "e3b0c44298fc1c149afbf4c8"
+    "sheet": "e3b0c44298fc1c149afbf4c8",
+    "menu": "e3b0c44298fc1c149afbf4c8"
   }
 }

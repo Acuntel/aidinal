@@ -42,7 +42,7 @@
   const SHEET = sheetPage.WORDS;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
-  const PARTS = Object.freeze(['head', 'net', 'pair', 'orbs', 'needs', 'chat', 'composer', 'sheet']);
+  const PARTS = Object.freeze(['head', 'net', 'pair', 'orbs', 'needs', 'chat', 'composer', 'sheet', 'menu']);
   const LAYOUTS = Object.freeze(['narrow', 'wide']);
   const ESC = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
   const WORDS = Object.freeze({
@@ -78,9 +78,12 @@
   const drawn = fn => { try { const out = fn(); return typeof out === 'string' ? out : ''; } catch { return ''; } };
   const orbsOf = (s, u) => {
     const c = chips(), model = c ? o => drawn(() => c.rowHtml(o, u)) : undefined;
-    return dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u), model }) + (c ? drawn(() => c.rowMenuHtml(s, u)) : '');
+    return dropsPage.orbsHtml(s, { lead: plug('orbsLeadHtml', s, u), tail: plug('orbsTailHtml', s, u), empty: plug('emptyHtml', s, u), model });
   };
   const chatOf = (s, u) => { const c = chips(); return mainPage.mainHtml(s, u, c ? { chip: drawn(() => c.mainHtml(s, u)) } : {}); };
+  // The model menu open over the home, in its own part: written again only when the menu itself changes, never with
+  // the main orb's feed or the orbs row.
+  const menuOf = (s, u) => { const c = chips(); return c ? drawn(() => c.homeMenuHtml(s, u)) : ''; };
 
   // ---------- the parts of the page ----------
 
@@ -141,7 +144,8 @@
    *   sheet; sheet: {kind: 'orb'|'main'|'mock'|'settings'|'new'|'helpers', id, owner?, title, tab?: 'plain'|'term'};
    *   feed: the open feed from its route (web/phone-sheet.js); mainFeed: the main orb's, kept for the home; tab: the tab
    *   used last, the home's; rm: the plug-in's own
-   * @returns {{head: string, net: string, pair: string, orbs: string, needs: string, chat: string, composer: string, sheet: string}}
+   * @returns {{head: string, net: string, pair: string, orbs: string, needs: string, chat: string, composer: string,
+   *   sheet: string, menu: string}} menu: the model menu open over the home, which comes with the remote
    */
   function render(ui) {
     const u = isObj(ui) ? ui : {};
@@ -151,7 +155,7 @@
     return {
       head: headHtml(s) + (s ? plug('headHtml', s, u) : ''), net: netHtml(mode, u, s), pair: mode === 'pair' ? pairHtml(u.pair) : '',
       orbs: s ? orbsOf(s, u) : '', needs: s ? needsPage.needsHtml(s, u, live) : '', chat: s ? chatOf(s, u) : '',
-      composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetOf(s, u, live) : '',
+      composer: s ? composerHtml(s, u, live) : '', sheet: s ? sheetOf(s, u, live) : '', menu: s ? menuOf(s, u) : '',
     };
   }
 

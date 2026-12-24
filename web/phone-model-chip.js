@@ -5,9 +5,9 @@
 // the model route (/api/phone/orb/<id or main>/model), the computer's own switch (MS: /model typed while the orb is
 // idle, held while a turn runs or a key waits, a restart with --resume across providers), and a switch on its way is
 // asked again every 3 s. The home asks for the main orb's model when the state comes, at most every 15 s. Teammates'
-// orbs get nothing. chipHtml, menuHtml, mainHtml, rowHtml and rowMenuHtml are pure; act(page, el) answers the home's
-// presses (data-act rm-model-*), which reach it through the orb tools module. The home's state lives in ui.rm.home,
-// changed only through page.setUi. style(doc) brings the chip's and the menus' styles. In a page this is
+// orbs get nothing. chipHtml, menuHtml, mainHtml, rowHtml, rowMenuHtml and homeMenuHtml (the menu over the home, which
+// the page draws in a part of its own) are pure; act(page, el) answers the home's presses (data-act rm-model-*), which
+// reach it through the orb tools module. The home's state lives in ui.rm.home, changed only through page.setUi. style(doc) brings the chip's and the menus' styles. In a page this is
 // window.AidinalPhoneModelChip (it uses window.AidinalPhoneNew's request kit, so /web/phone-new.js loads first); Node
 // loads it with require, for tests.
 (function expose(root, build) {
@@ -108,8 +108,8 @@
   }
 
   /**
-   * The main orb's chip on the home, under its name, with the held switch's line and its menu when open; '' while the
-   * main orb is not running. Pure.
+   * The main orb's chip on the home, under its name, with the held switch's line; '' while the main orb is not running.
+   * Its menu, when open, is homeMenuHtml's. Pure.
    * @param {object|null} s the state @param {{rm?: object}} ui what the page holds @returns {string}
    */
   function mainHtml(s, ui) {
@@ -117,7 +117,7 @@
     if (!t) return '';
     const m = isObj(slotOf(ui, MAIN).model) ? slotOf(ui, MAIN).model : null, open = homeOf(ui).open === MAIN, held = heldOf(m);
     return `<div class="main-model">${chipHtml({ m, act: 'rm-model-open', data: ' data-orb="main"', expanded: open })}`
-      + `${held ? `<p class="rmt-held" role="status"><i class="rmt-wait-dot" aria-hidden="true"></i>${esc(held)}</p>` : ''}${open ? floatHtml(t, ui) : ''}</div>`;
+      + `${held ? `<p class="rmt-held" role="status"><i class="rmt-wait-dot" aria-hidden="true"></i>${esc(held)}</p>` : ''}</div>`;
   }
 
   /**
@@ -141,6 +141,17 @@
    */
   function rowMenuHtml(s, ui) {
     const key = str(homeOf(ui).open), t = key && key !== MAIN ? targetOf(s, key) : null;
+    return t ? floatHtml(t, ui) : '';
+  }
+
+  /**
+   * The menu open over the home, the main orb's or a row orb's, or ''. The page draws it in a part of its own, made only
+   * from what is open and that orb's model, so the main orb's Plain feed or the orbs row changing never draws it again
+   * (its slide and the dimming would replay, and a long list would lose its place). Pure.
+   * @param {object|null} s the state @param {{rm?: object}} ui @returns {string}
+   */
+  function homeMenuHtml(s, ui) {
+    const key = str(homeOf(ui).open), t = key ? targetOf(s, key) : null;
     return t ? floatHtml(t, ui) : '';
   }
 
@@ -221,7 +232,7 @@
       setHome(page, { open: '' });
       return true;
     }
-    return Object.freeze({ act, run, owns, homeLoad, dismiss, chipHtml, menuHtml, mainHtml, rowHtml, rowMenuHtml, goingOf, modelItems, shortOf, style, create, WORDS, MAIN });
+    return Object.freeze({ act, run, owns, homeLoad, dismiss, chipHtml, menuHtml, mainHtml, rowHtml, rowMenuHtml, homeMenuHtml, goingOf, modelItems, shortOf, style, create, WORDS, MAIN });
   }
 
   // ---------- its styles ----------

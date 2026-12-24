@@ -71,14 +71,15 @@ test('the main orb\'s chip sits on the home while it runs, with the name its rou
   assert.match(held, /<p class="rmt-held" role="status"><i class="rmt-wait-dot" aria-hidden="true"><\/i>Switches to Opus when this turn ends\.<\/p>/);
 });
 
-test('the main orb\'s menu opens over the home with its name, and local models dimmed with the computer\'s reason', () => {
-  const html = chip.mainHtml(STATE, uiWith({ open: 'main', orbs: { main: { model: MAIN_MENU } } }));
-  assert.match(html, /aria-expanded="true"/);
+test('the main orb\'s menu opens over the home with its name, and local models dimmed with the computer\'s reason; its chip says it is open', () => {
+  const ui = uiWith({ open: 'main', orbs: { main: { model: MAIN_MENU } } }), html = chip.homeMenuHtml(STATE, ui);
+  assert.match(chip.mainHtml(STATE, ui), /aria-expanded="true"/);
+  assert.doesNotMatch(chip.mainHtml(STATE, ui), /rmt-float/, 'the menu is drawn in its own part, never with the chip');
   assert.match(html, /<button type="button" class="rmt-scrim rmc-scrim" data-act="rm-model-dismiss" aria-label="Close the menu" tabindex="-1"><\/button><div class="rmt-pop rmt-float" role="menu" aria-label="Switch the model of Main orb">/);
   assert.match(html, /<div class="rmt-for"><p class="rmt-forname">Main orb<\/p><p class="rmt-forsay">A switch keeps the same chat\.<\/p><\/div>/);
   assert.match(html, /data-act="rm-model-pick" data-model="qwen27" disabled>.*The main orb runs on Claude models only\./);
-  assert.match(chip.mainHtml(STATE, uiWith({ open: 'main' })), /<p class="rmt-wait" role="status">Asking the computer\.<\/p>/, 'before the route answers');
-  assert.match(chip.mainHtml(STATE, uiWith({ open: 'main', orbs: { main: { error: 'Covort cannot be reached right now.' } } })), /<p class="rmc-bad" role="alert">Covort cannot be reached right now\.<\/p>(?!<p class="rmt-wait")/);
+  assert.match(chip.homeMenuHtml(STATE, uiWith({ open: 'main' })), /<p class="rmt-wait" role="status">Asking the computer\.<\/p>/, 'before the route answers');
+  assert.match(chip.homeMenuHtml(STATE, uiWith({ open: 'main', orbs: { main: { error: 'Covort cannot be reached right now.' } } })), /<p class="rmc-bad" role="alert">Covort cannot be reached right now\.<\/p>(?!<p class="rmt-wait")/);
 });
 
 test('each own orb shows its model\'s short name under its title, its dot, a press away from the menu; a teammate\'s none', () => {

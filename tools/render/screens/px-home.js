@@ -125,13 +125,13 @@ async function home(kit, how) {
   shots.push(await shoot(kit, page, 'pxa-needs-page.png', ['Needs you', 'Close', 'From Brady', 'Calendar: sync button', 'The mock is ready to open.', 'Open mock', 'Price book: import',
     'Which price column is the list price?', 'Answer']));
   await press(page, '.sheet.is-needs [data-act="close"]', "!document.querySelector('.sheet')");
-  await press(page, '.main-model [data-act="rm-model-open"]', "!!document.querySelector('.main-model .rmt-float .rmt-item')");
+  await press(page, '.main-model [data-act="rm-model-open"]', "!!document.querySelector('[data-part=\"menu\"] .rmt-float .rmt-item')");
   shots.push(await shoot(kit, page, 'pxa-main-menu.png', ['Main orb', 'A switch keeps the same chat.', 'Claude', 'Claude Opus 5.6', 'On this computer', LOCAL_NO]));
   await press(page, '.rmt-float [data-model="fable"]', "/Switching to/.test((document.querySelector('.main-model .rmt-chip') || {}).textContent || '')");
   await page.js("window.scrollTo(0, document.querySelector('.main-model').getBoundingClientRect().top + scrollY - 260); true");
   shots.push(await shoot(kit, page, 'pxa-main-switching.png', ['Switching to', 'Fable', 'Switches to Fable when this turn ends.']));
   await page.js('window.scrollTo(0, 0); true');
-  await press(page, '.orb-model[data-orb="o1"]', "!!document.querySelector('[data-part=\"orbs\"] .rmt-float .rmt-item')");
+  await press(page, '.orb-model[data-orb="o1"]', "!!document.querySelector('[data-part=\"menu\"] .rmt-float .rmt-item')");
   shots.push(await shoot(kit, page, 'pxa-row-menu.png', ['Estimates: room quantities', 'A switch keeps the same chat.', 'Claude Fable 5.2', 'On this computer']));
   if (await page.js("Boolean(document.querySelector('.sheet'))")) kit.fail('pxa-row-menu.png: the orb\'s sheet opened.');
   await press(page, '.rmc-scrim', "!document.querySelector('.rmt-float')");

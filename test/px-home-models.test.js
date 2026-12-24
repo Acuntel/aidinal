@@ -59,14 +59,41 @@ test('with the remote, the home has the main orb\'s chip and each own orb\'s mod
   assert.doesNotMatch(out.orbs + out.chat, /rmt-pop/, 'no menu is open');
 });
 
-test('an open menu is drawn over the home: the row\'s in the orbs part, the main orb\'s in its card', t => {
+test('an open menu is drawn over the home in a part of its own, the row\'s and the main orb\'s alike', t => {
   withRemote(t);
   const row = page.render(deepFreeze(onlineUi(STATE, { rm: { home: { open: 'o1', orbs: { o1: { model: { ...MENU, current: 'fable' } } } } } })));
-  assert.match(row.orbs, /<\/ul><button type="button" class="rmt-scrim rmc-scrim"[^>]*><\/button><div class="rmt-pop rmt-float" role="menu" aria-label="Switch the model of Estimates">/);
-  assert.doesNotMatch(row.chat, /rmt-float/);
+  assert.match(row.menu, /^<button type="button" class="rmt-scrim rmc-scrim"[^>]*><\/button><div class="rmt-pop rmt-float" role="menu" aria-label="Switch the model of Estimates">/);
+  assert.doesNotMatch(row.orbs + row.chat, /rmt-float|rmc-scrim/);
+  assert.match(row.orbs, /data-orb="o1"[^>]*aria-expanded="true"/, 'its model in the row says the menu is open');
   const main = page.render(deepFreeze(onlineUi(STATE, { rm: { home: { open: 'main', orbs: { main: { model: MENU } } } } })));
-  assert.match(main.chat, /<div class="rmt-pop rmt-float" role="menu" aria-label="Switch the model of Main orb">/);
-  assert.doesNotMatch(main.orbs, /rmt-float/);
+  assert.match(main.menu, /<div class="rmt-pop rmt-float" role="menu" aria-label="Switch the model of Main orb">/);
+  assert.doesNotMatch(main.orbs + main.chat, /rmt-float|rmc-scrim/);
+  assert.match(main.chat, /data-orb="main" aria-haspopup="menu" aria-expanded="true"/);
+  assert.equal(page.render(deepFreeze(onlineUi(STATE, { rm: { home: { open: 'b1' } } }))).menu, '', 'never for a teammate\'s orb');
+  assert.equal(page.render(deepFreeze(onlineUi(STATE))).menu, '', 'nothing open, nothing drawn');
+});
+
+test('an open menu is never drawn again while the main orb\'s feed or the orbs row changes, so it does not slide in again', async t => {
+  const b = await onlineHome(t);
+  b.pending('/api/phone/orb/main/model')[0].answer(200, MENU);
+  await b.flush();
+  b.tap({ act: 'rm-model-open', orb: 'main' });
+  await b.flush();
+  b.pending('/api/phone/orb/main/model')[0].answer(200, MENU);
+  await b.flush();
+  assert.match(b.parts.menu.innerHTML, /aria-label="Switch the model of Main orb"/);
+  let writes = 0;
+  const html = b.parts.menu.innerHTML;
+  Object.defineProperty(b.parts.menu, 'innerHTML', { get: () => html, set: () => { writes += 1; }, configurable: true });
+  const chatBefore = b.parts.chat.innerHTML, orbsBefore = b.parts.orbs.innerHTML;
+  b.p.page.load();
+  await b.flush();
+  b.pending('/api/phone/state')[0].answer(200, madeUpState({ hub: { busy: true, chat: [] }, own: [{ id: 'o1', name: 'Estimates: rooms', model: { id: 'fable', name: 'Fable' }, workspace: 'restomo', state: 'working', at: 2 }] }));
+  await b.flush();
+  assert.notEqual(b.parts.chat.innerHTML, chatBefore, 'the main orb\'s card was drawn again');
+  assert.notEqual(b.parts.orbs.innerHTML, orbsBefore, 'and the orbs row');
+  assert.equal(writes, 0, 'the open menu was left as it was');
+  assert.equal(b.p.ui.rm.home.open, 'main');
 });
 
 // ---------- in a made-up browser, with the real navigation, orb tools and model chip ----------
@@ -106,7 +133,7 @@ test('pressing an orb\'s model in the row opens its menu over the home without i
   b.pending('/api/phone/orb/o1/model')[0].answer(200, { ...MENU, current: 'fable' });
   await b.flush();
   assert.equal(b.p.ui.sheet, null, 'the sheet stays closed');
-  assert.match(b.parts.orbs.innerHTML, /role="menu" aria-label="Switch the model of Estimates"/);
+  assert.match(b.parts.menu.innerHTML, /role="menu" aria-label="Switch the model of Estimates"/);
   b.tap({ act: 'rm-model-pick', model: 'opus' });
   await b.flush();
   const post = b.pending('/api/phone/orb/o1/model').find(c => c.init.method === 'POST');
