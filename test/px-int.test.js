@@ -366,3 +366,26 @@ test('a reload with #needs opens the page once the state has come', async t => {
   assert.deepEqual(b.p.ui.sheet, NEEDS_SHEET);
   assert.deepEqual(b.history.entries.map(e => e.hash), ['', '#needs']);
 });
+
+test('Back from an orb or a mock opened on the Needs you page shows the page again, not the home', async t => {
+  const b = await navPage(t);
+  b.tap({ act: 'needs-more' });
+  b.tap({ act: 'orb', orb: '0', tab: 'plain' });
+  assert.equal(b.p.ui.sheet.kind, 'orb');
+  assert.deepEqual(b.history.entries.map(e => e.hash).slice(0, 2), ['', '#needs'], 'the page\'s entry stays under the orb\'s');
+  assert.equal(b.history.entries.length, 3);
+  b.history.back();
+  b.fire('popstate');
+  assert.deepEqual(b.p.ui.sheet, NEEDS_SHEET, 'Back went to the Needs you list');
+  b.tap({ act: 'mock', id: 'l2' });
+  assert.equal(b.p.ui.sheet.kind, 'mock');
+  b.history.back();
+  b.fire('popstate');
+  assert.deepEqual(b.p.ui.sheet, NEEDS_SHEET, 'and from a mock opened there');
+  b.history.back();
+  b.fire('popstate');
+  assert.equal(b.p.ui.sheet, null, 'one more Back closes the page');
+  b.tap({ act: 'orb', orb: '0', tab: 'plain' });
+  b.tap({ act: 'main' });
+  assert.equal(b.history.entries.filter(e => e.hash).length, 1, 'a sheet that takes another\'s place still replaces its entry');
+});

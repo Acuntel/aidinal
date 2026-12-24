@@ -3,7 +3,9 @@
 // has an address (#settings/<group>, #new, #orb/<id>, #orb/<owner>/<id>, #mock/<id>, #helpers/<id>, #needs for the full
 // Needs you page web/phone.js opens from See more): opening one
 // pushes a history entry, so Back or an iPhone's edge swipe closes it, Close goes back that entry itself, a reload opens
-// it again, and a Settings group replaces it. An orb's helpers push on top of the orb, so Back goes to the orb. A sheet's views are asked for with an ETag, again on the settings event and
+// it again, and a Settings group replaces it. An orb's helpers push on top of the orb, so Back goes to the orb, and an
+// orb or a mock opened on the Needs you page push on top of it, so Back goes to the list. A sheet's views are asked for
+// with an ETag, again on the settings event and
 // every 15 s while Settings is open and seen. From 760 px the page is two panes: the head, the orbs as a list, Needs
 // you and the main orb's card on the left; on the right the open sheet docked, or the main orb's Plain and Terminal.
 // What a sheet holds is drawn by the Settings, Context, New orb, orb tools and helpers modules (window.AidinalPhoneSettings
@@ -201,8 +203,10 @@
   }
   const historyOf = page => (isObj(page.win) && isObj(page.win.history) && typeof page.win.history.pushState === 'function' ? page.win.history : null);
   const baseOf = win => `${str(win.location && win.location.pathname)}${str(win.location && win.location.search)}`;
-  // A sheet opened from within another, whose Back goes to the one it came from: an orb's helpers.
-  const drilled = (sheet, was) => isObj(sheet) && sheet.kind === 'helpers' && isObj(was) && was.kind === 'orb';
+  // A sheet opened from within another, whose Back goes to the one it came from: an orb's helpers, and an orb or a mock
+  // opened from a line on the Needs you page, so a person working through its lines comes back to the list.
+  const drilled = (sheet, was) => isObj(sheet) && isObj(was)
+    && ((sheet.kind === 'helpers' && was.kind === 'orb') || (was.kind === NEEDS && ['orb', 'mock'].includes(sheet.kind)));
 
   // A sheet that opens pushes its address; one that takes another's place replaces it, and one drilled into pushes on top.
   function pushFor(page, sheet, was) {
