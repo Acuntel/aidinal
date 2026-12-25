@@ -35,8 +35,9 @@
 // terminal is one claim, the resting room plus RESERVE.start (on the sheet and on the home); none when Covort's box
 // grows or a note shows (counting the posts that ask for a new grid, not the 20 s renewals of the one held), one when
 // the reserve changes; Covort's box resting on the same line in every shot on the sheet with the keyboard closed (its
-// foot always, its top whenever it is empty: crops, waits, the hint, notes, dialogs). Every name, path and number is
-// made up; nothing leaves this computer.
+// foot always, its top whenever it is empty: crops, waits, the hint, notes, dialogs). The open claim counts a part row
+// (TD 11): ceil(resting / row - 0.02) + RESERVE.start, which openRange gives tools/render/screens/td-term.js and
+// tc-int.js too. Every name, path and number is made up; nothing leaves this computer.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -51,6 +52,7 @@ const DRAWN_MS = 8000;            // how long a screen asked for may take to sho
 const MINUTE = 60 * 1000;
 const RESERVE_START = 5;
 const ROW_SLACK = 0.05;           // px: a row measured from xterm's whole-px screen at one row count against another
+const PART_MIN = 0.02;            // a part row under this share of a row is not claimed (web/phone-term-size.js PART_MIN)
 const COMPUTER = Object.freeze({ main: { cols: 72, rows: 30 }, o1: { cols: 64, rows: 24 } });
 const PAGE = '/phone-tc';
 
@@ -318,6 +320,17 @@ async function croppedShots(kit, page) {
   return out;
 }
 
+// Runs in the page: the resting room of part's terminal (web/phone-term-size.js restingOf) and one row as xterm draws it.
+const restingScript = part => `(() => { const v = document.querySelector(${JSON.stringify(part)} + ' .term-view'), q = s => v.querySelector(s);
+  const resting = window.AidinalPhoneTermSize.restingOf(window, { view: v, frame: q('.term-frame'), box: q('.term-box'), compose: q('.term-compose'), status: q('.term-status') });
+  return { resting, rowPx: q('.xterm-screen').getBoundingClientRect().height / v.querySelectorAll('.xterm-rows > div').length }; })()`;
+// The rows a touch screen claims at open from that room, a part row counted, and the range a row measured from xterm's
+// whole-px screen at another row count may give (ROW_SLACK either way).
+const openRange = ({ resting, rowPx }) => {
+  const rows = px => Math.ceil(resting / px - PART_MIN) + RESERVE_START;
+  return { resting, rowPx, rows: rows(rowPx), least: rows(rowPx + ROW_SLACK), most: rows(rowPx - ROW_SLACK) };
+};
+
 // The size log: none when a note shows (and Covort's box stays where it was), nor when Covort's box grows.
 async function sizeLog(kit, page) {
   // posts asking for a new grid: the phone asks for the grid it holds again every 20 s, which is no new claim
@@ -402,7 +415,8 @@ async function footShots(kit, page) {
   const t = await shot(kit, page, 'tc-foot-taller.png', { screen: taller });
   judgeCrop(kit, t);
   const ground = t.visibleBottom - t.ruleTop;
-  if (!(t.top === t.rows - 6 && t.boxTop === 0 && ground >= t.pitch - 0.5)) kit.fail(`tc-foot-taller.png: a foot of 6 over a reserve of 5 leaves blank ground under the line: ${JSON.stringify({ top: t.top, rows: t.rows, boxTop: t.boxTop, ground, pitch: t.pitch })}.`);
+  // a part row counts (TD 11), so the ground under the line is the room's part row plus what the taller foot takes
+  if (!(t.top === t.rows - 6 && t.boxTop === 0 && ground > 0.5)) kit.fail(`tc-foot-taller.png: a foot of 6 over a reserve of 5 leaves blank ground under the line: ${JSON.stringify({ top: t.top, rows: t.rows, boxTop: t.boxTop, ground, pitch: t.pitch })}.`);
   out.push(t);
   const before = t.sizes, normal = { kind: 'normal', extra: ['  A notification from Claude Code'] };
   await page.js('window.__tcSteady = true; true');
@@ -455,13 +469,10 @@ async function tcTerm(kit) {
   const page = await openSheet(kit);
   await page.wait(1500);
   const claims = await page.js("window.__render.sizes.filter(s => s.orb === 'o1').map(s => ({ cols: s.cols, rows: s.rows }))");
-  const room = await page.js(`(() => { const v = document.querySelector('.sheet .term-view'), q = s => v.querySelector(s);
-    const resting = window.AidinalPhoneTermSize.restingOf(window, { view: v, frame: q('.term-frame'), box: q('.term-box'), compose: q('.term-compose'), status: q('.term-status') });
-    const px = q('.xterm-screen').getBoundingClientRect().height / v.querySelectorAll('.xterm-rows > div').length;
-    return { resting, rowPx: px, rows: Math.floor(resting / px) + ${RESERVE_START}, least: Math.floor(resting / (px + ${ROW_SLACK})) + ${RESERVE_START}, most: Math.floor(resting / (px - ${ROW_SLACK})) + ${RESERVE_START} }; })()`);
+  const room = openRange(await page.js(restingScript('.sheet')));
   // xterm draws its screen in whole px, so the row the claim was made by (measured at another row count) may differ
   // from this one by a few hundredths of a px
-  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) kit.fail(`opening the terminal was not one claim of the resting room's rows plus RESERVE.start: ${JSON.stringify({ claims, room })}.`);
+  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) kit.fail(`opening the terminal was not one claim of the resting room's rows (a part row counted) plus RESERVE.start: ${JSON.stringify({ claims, room })}.`);
   const cropped = await croppedShots(kit, page);
   const log = await sizeLog(kit, page);
   const whole = await wholeShots(kit, page);
@@ -487,4 +498,4 @@ async function tcTerm(kit) {
 module.exports = tcTerm;
 // What tools/render/screens/tc-int.js builds on: the page, the stream's stand-ins and the checks.
 module.exports.parts = Object.freeze({ coarse, standIns, unsteady, routes, state, measure, shot, drawn, told, set, typeIn, judgeCrop, judgeWhole, judgeAlways, pageErrors, openSheet, keyboardShot,
-  PAGE, COMPUTER, WIDTH, HEIGHT, KEYBOARD_PX, SETTLE_MS, RESERVE_START, ROW_SLACK, LONG });
+  restingScript, openRange, PAGE, COMPUTER, WIDTH, HEIGHT, KEYBOARD_PX, SETTLE_MS, RESERVE_START, ROW_SLACK, PART_MIN, LONG });
