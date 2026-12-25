@@ -93,7 +93,8 @@ test('a read box clears the miss: missed, read again, missed again counts from t
 test('after xterm\'s own reflow to 18 rows the crop kept at row 34 moves to the box\'s top rule at 16, and the cover shows there', () => {
   const r = cropRig({ rows: 39, screen: ccScreen({ cols: 46, rows: 39 }) });
   r.place();
-  assert.equal(r.c.edge(), 34);
+  assert.equal(r.cuts.at(-1), 34, 'the crop at row 34');
+  assert.equal(r.c.edge(), 3, 'the rest under the short transcript\'s last row with words');
   const b = r.term.buffer.active;
   r.term.rows = 18;
   b.lines = [...words(16), RULE(46), `\u276f${NBSP}Try "fix typecheck errors"`].map(l => bufferLine(l, [], 46));
@@ -130,7 +131,7 @@ function drawnRows(r, rig) {
 }
 
 test('right after xterm draws a new row count at a new pitch, the cover\'s top is the drawn row\'s top and the box rests by it; the pitch formula only when the row is not drawn', () => {
-  const r = cropRig({ rows: 39, screen: ccScreen({ cols: 46, rows: 39 }) });
+  const r = cropRig({ rows: 39, screen: ccScreen({ cols: 46, rows: 39, transcript: words(34) }) });
   const rig = { boxTop: 50, screenTop: 60 };   // the screen 10 px down the box (its top padding), the box not scrolled
   r.boxEl.rect = { top: rig.boxTop, left: 0, width: 320, height: 400, bottom: rig.boxTop + 400, right: 320 };
   r.screen.rect = { top: rig.screenTop, left: 0, width: 320, height: 39 * 13.1, bottom: rig.screenTop + 39 * 13.1, right: 320 };
@@ -156,7 +157,7 @@ test('right after xterm draws a new row count at a new pitch, the cover\'s top i
 
 test('scrolled into the history (xterm\'s viewport above the newest line), the drawn row is the one the viewport shows', () => {
   const r = cropRig({ rows: 34 });
-  r.term.show(ccScreen({ cols: 46, rows: 34 }), { alternate: false, history: Array.from({ length: 10 }, (_, i) => `old ${i}`) });
+  r.term.show(ccScreen({ cols: 46, rows: 34, transcript: words(29) }), { alternate: false, history: Array.from({ length: 10 }, (_, i) => `old ${i}`) });
   const rig = { boxTop: 0, screenTop: 10 };
   r.screen.rect = { top: rig.screenTop, left: 0, width: 320, height: 34 * 14, bottom: rig.screenTop + 34 * 14, right: 320 };
   const d = drawnRows(r, rig);
@@ -165,6 +166,116 @@ test('scrolled into the history (xterm\'s viewport above the newest line), the d
   r.place();
   assert.equal(r.c.edge(), 29);
   assert.equal(r.cover().style.top, `${(29 + 3) * 14}px`, 'three rows down the drawn viewport');
+});
+
+// ---------- the box's rest never follows the text layer's scroll ----------
+
+// A screen whose words reach Claude Code's box (no blank row between), in the normal buffer with 10 lines of history,
+// xterm drawing its viewport at 13.1 px a row (the layer's 13.44 not yet caught up) from the screen's top 10 px down the
+// box, the box not scrolled, and a room of 14 rows (the keyboard up), so the rest is well past 0.
+function historyRig() {
+  const r = cropRig({ rows: 34, roomRows: 14 });
+  r.term.show(ccScreen({ cols: 46, rows: 34, transcript: words(29) }), { alternate: false, history: Array.from({ length: 10 }, (_, i) => `old ${i}`) });
+  const rig = { boxTop: 50, screenTop: 60 };
+  r.boxEl.rect = { top: rig.boxTop, left: 0, width: 320, height: 400, bottom: rig.boxTop + 400, right: 320 };
+  r.screen.rect = { top: rig.screenTop, left: 0, width: 320, height: 34 * 13.1, bottom: rig.screenTop + 34 * 13.1, right: 320 };
+  r.boxEl.clientTop = 0;
+  const d = drawnRows(r, rig);
+  d.draw(34, 13.1);
+  return { r, d, b: r.term.buffer.active };
+}
+
+test('the box\'s rest is the same with the text layer scrolled 1 to 5 rows into the history as at the newest line; the cover follows the rows down', () => {
+  const { r, b } = historyRig();
+  r.place();
+  assert.equal(r.c.edge(), 29);
+  const rest = r.c.target(), clientHeight = r.boxEl.clientHeight;
+  assert.equal(rest, Math.ceil(10 + 29 * 13.1 - (clientHeight - 6)), 'from xterm\'s drawn row height');
+  assert.ok(rest > 0, 'the room holds fewer rows than the screen: the box rests scrolled');
+  for (const k of [1, 2, 3, 4, 5]) {
+    b.viewportY = b.baseY - k;   // xterm's child i is now buffer line viewportY + i: screen row 29 drawn k rows lower
+    r.state.scrollTop = b.viewportY * ROWPX;
+    r.place();
+    assert.equal(r.c.target(), rest, `the layer ${k} rows up: the box's rest unchanged`);
+    if (k < 5) assert.equal(r.cover().style.top, `${Math.round((29 + k) * 13.1 * 1000) / 1000}px`, `the cover follows the rows ${k} rows down`);
+    else assert.equal(r.cover().hidden, true, 'row 29 drawn past the screen: no cover');
+  }
+  b.viewportY = b.baseY;
+  r.state.scrollTop = b.baseY * ROWPX;
+  r.place();
+  assert.equal(r.c.target(), rest, 'back at the newest line');
+});
+
+test('with drawn rows and viewportY two rows above baseY, target() equals its value at baseY, and align() rests the box there', () => {
+  const { r, b } = historyRig();
+  r.place();
+  const atNewest = r.c.target();
+  b.viewportY = b.baseY - 2;
+  r.place();
+  assert.equal(r.c.target(), atNewest);
+  r.c.align();
+  assert.equal(r.boxEl.scrollTop, atNewest);
+});
+
+// ---------- the rest at the last row with words above the crop (lead call on TD review finding 2) ----------
+
+test('the keyboard up on a short session (SCREENS.words: the header, blank rows, Claude Code\'s box at 29): the box rests at its last row with words, the header in view', () => {
+  const r = cropRig({ screen: 'words', roomRows: 14 });
+  r.place();
+  assert.equal(r.c.on(), true);
+  assert.equal(r.c.edge(), 7, 'the row under the header\'s last row with words (6)');
+  assert.equal(r.c.target(), 0, 'its rows fit the room: from the top, the header in view');
+  assert.equal(r.cover().style.top, `${Math.round(29 * ROWPX * 1000) / 1000}px`, 'the cover still lies on Claude Code\'s box');
+  assert.equal(r.cuts.at(-1), 29, 'the layer still cut at Claude Code\'s box');
+});
+
+test('the keyboard up on SCREENS.idle: its last row with words is the hint at 27, which rests right above the visible bottom; the blank row 28 lies under it', () => {
+  const r = cropRig({ screen: 'idle', roomRows: 14 });
+  r.place();
+  assert.equal(r.c.edge(), 28);
+  const t = r.c.target(), visible = r.boxEl.clientHeight - 6;
+  assert.equal(t, Math.ceil(10 + 28 * ROWPX - visible));
+  const hintBottom = 10 + 28 * ROWPX - t;
+  assert.ok(hintBottom <= visible && hintBottom > visible - 1, `the hint's bottom on the visible bottom: ${hintBottom} against ${visible}`);
+  const cleared = cropRig({ screen: 'cleared', roomRows: 14 });
+  cleared.place();
+  assert.equal(cleared.c.edge(), 29, 'SCREENS.cleared draws its hint right above the box: the crop\'s row');
+});
+
+test('a session longer than the room with blank rows above the box rests its last row with words at the visible bottom; one reaching the box rests at the box; a new line moves the rest', () => {
+  const blankBelow = cropRig({ rows: 34, roomRows: 14, screen: ccScreen({ cols: 46, rows: 34, transcript: [...words(20), ...blank(9)] }) });
+  blankBelow.place();
+  assert.equal(blankBelow.c.edge(), 20);
+  const visible = blankBelow.boxEl.clientHeight - 6, t = blankBelow.c.target();
+  assert.equal(t, Math.ceil(10 + 20 * ROWPX - visible), 'row 19\'s bottom on the visible bottom, rows 20 to 28 under it');
+  const before = blankBelow.seen.target;
+  blankBelow.term.show(ccScreen({ cols: 46, rows: 34, transcript: [...words(21), ...blank(8)] }));
+  blankBelow.place();
+  assert.equal(blankBelow.c.edge(), 21, 'one more line: the rest one row down');
+  assert.equal(blankBelow.seen.target, before + 1, 'the view is told the rest moved with the read the same');
+  const reaching = cropRig({ rows: 34, roomRows: 14, screen: ccScreen({ cols: 46, rows: 34, transcript: words(29) }) });
+  reaching.place();
+  assert.equal(reaching.c.edge(), 29, 'no blank between: the crop\'s row, as before');
+});
+
+test('the keyboard down: the room holds every row above the box, so the rest stays at the top for a short session and a long one alike', () => {
+  for (const screen of ['words', 'idle', ccScreen({ cols: 46, rows: 34 }), ccScreen({ cols: 46, rows: 34, transcript: words(29) })]) {
+    const r = cropRig({ screen, roomRows: 29 });
+    r.place();
+    assert.equal(r.c.target(), 0, JSON.stringify(typeof screen === 'string' ? screen : screen[0]));
+  }
+});
+
+test('while a selection is open or a touch is held the rest keeps its row: a new line under the hold moves nothing until it lets go', () => {
+  const r = cropRig({ rows: 34, roomRows: 14, screen: ccScreen({ cols: 46, rows: 34, transcript: [...words(20), ...blank(9)] }) });
+  r.place();
+  r.state.holds = true;
+  r.term.show(ccScreen({ cols: 46, rows: 34, transcript: [...words(22), ...blank(7)] }));
+  r.place();
+  assert.equal(r.c.edge(), 20, 'held');
+  r.state.holds = false;
+  r.place();
+  assert.equal(r.c.edge(), 22, 'let go');
 });
 
 // ---------- the fade at the terminal's top ----------

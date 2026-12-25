@@ -166,7 +166,10 @@ test('the crop on the real grid: is-cropped, the cover from the top rule down, t
 });
 
 test('the box never scrolls down into the hidden rows: a scroll past the crop\'s rest is put back, one up is kept and stops following, near the rest follows again', async () => {
-  const r = await running();
+  // a transcript that reaches Claude Code's box, so the rest is the box's top rule (TD review: a shorter one rests at its
+  // last row with words)
+  const full = (cols, rows, last) => F.ccScreen({ cols, rows, transcript: Array.from({ length: rows - 5 }, (_, i) => (i === rows - 6 && last ? last : `  line ${i + 1} of the answer`)) });
+  const r = await running({ screen: full });
   r.lay.compose = 84.4;
   r.v.fit();
   const box = r.q('.term-box');
@@ -178,7 +181,7 @@ test('the box never scrolls down into the hidden rows: a scroll past the crop\'s
   box.scrollTop = rest - 30;
   box.fire('scroll');
   assert.equal(box.scrollTop, rest - 30, 'a finger may go up');
-  r.t.show(F.ccScreen({ cols: r.t.cols, rows: r.t.rows, transcript: ['new output'] }));
+  r.t.show(full(r.t.cols, r.t.rows, 'new output'));
   r.w.frame(4);
   assert.equal(box.scrollTop, rest - 30, 'not following: output never pulls it back');
   box.scrollTop = rest - 10;

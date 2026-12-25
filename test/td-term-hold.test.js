@@ -16,12 +16,12 @@ const F = require('./fixtures/phone/tc-term-fakes');
 F.installStandIns();
 // The crop as the view makes it, its options kept so the test can ask its holds().
 const realCrop = require('../web/phone-term-crop.js');
-const crops = [];
-globalThis.AidinalPhoneTermCrop = Object.freeze({ ...realCrop, createCrop(o) { crops.push(o); return realCrop.createCrop(o); } });
+const crops = [], made = [];
+globalThis.AidinalPhoneTermCrop = Object.freeze({ ...realCrop, createCrop(o) { crops.push(o); const c = realCrop.createCrop(o); made.push(c); return c; } });
 const size = require('../web/phone-term-size.js');
 require('../web/phone-term.js');
 
-test.afterEach(() => { F.stopViews(); F.resetStandIns(); crops.splice(0); });
+test.afterEach(() => { F.stopViews(); F.resetStandIns(); crops.splice(0); made.splice(0); });
 
 const FIXED = (1 + 8 + 1) + (10 + 6) + (2 + 48) + (6 + 16);
 const RESTING = 612.4 - FIXED;
@@ -314,6 +314,40 @@ test('the computer taking its own size back after this phone\'s claim landed fit
   r.w.frame(4);
   assert.ok(r.t.options.fontSize < 12, `fitted by font: ${r.t.options.fontSize}`);
   assert.equal(r.t.cols, 120);
+});
+
+// ---------- the rest at the last row with words (lead call on TD review finding 2) ----------
+
+const said = n => Array.from({ length: n }, (_, i) => `  line ${i + 1} of the answer`);
+const scrollBox = (r, top) => { r.box.scrollTop = top; r.box.dispatchEvent(new F.FakeEvent('scroll')); };
+
+test('with the keyboard up a short session keeps its header and last line in view (the box from the top), and a longer one with blank rows above Claude Code\'s box rests its last line at the visible bottom, which a finger never scrolls past', async () => {
+  const r = await running();
+  focus(r);
+  r.keyboard(336);
+  await settleAll(r);
+  const crop = made.at(-1), from = r.t.rows - 5;
+  assert.equal(crop.on(), true);
+  assert.equal(crop.edge(), 3, '"Worked for 2m 13s" on row 2: the rest just under it');
+  assert.equal(r.box.scrollTop, 0, 'the short transcript from the top, not the blank rows above Claude Code\'s box');
+  r.t.show(F.ccScreen({ cols: r.t.cols, rows: r.t.rows, transcript: [...said(20), ...Array(from - 20).fill('')] }));
+  r.w.frame(4);
+  const visible = r.box.clientHeight - 6, rest = Math.ceil(10 + 20 * F.ROWPX - visible);
+  assert.equal(crop.edge(), 20);
+  assert.ok(rest > 0 && rest < Math.ceil(10 + from * F.ROWPX - visible), `the rest above the box's row: ${rest}`);
+  assert.equal(r.box.scrollTop, rest, 'its last line right above Covort\'s box');
+  scrollBox(r, rest + 60);
+  assert.equal(r.box.scrollTop, rest, 'a finger never scrolls the blank rows under it into view');
+  scrollBox(r, rest - 40);
+  assert.equal(r.box.scrollTop, rest - 40, 'up into the transcript is free');
+  r.keyboard(0);
+  blur(r);
+  r.v.fit();
+  await settleAll(r);
+  assert.equal(r.box.scrollTop, rest - 40, 'scrolled up, the view does not follow back');
+  scrollBox(r, 0);
+  r.v.fit();
+  assert.equal(crop.target(), 0, 'the keyboard down: every row above the box fits the room');
 });
 
 test('a paired computer (a fine pointer) still claims when the keyboard opens', async () => {

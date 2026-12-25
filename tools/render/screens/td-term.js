@@ -26,12 +26,22 @@
 //       box's top within 0.5, at rest and with the box scrolled 319 px; in the picture, with a row cut 7 px by the box's
 //       top, each device row of the box's top 10 px over the text columns within (y / 10) of the same row with the band
 //       hidden plus 8, and that row really cut (over 60 from the ground somewhere with the band hidden)
+//   (8) short sessions (Claude Code's header and a short transcript, then blank rows down to its box; TD review, lead
+//       call): with the keyboard up the header's own session shows from the top ("Worked for" in view, the box not
+//       scrolled), and one longer than the room rests its last line right above Covort's box (8 px, within 1), the blank
+//       rows under the visible bottom; and in every painted frame, while the box is scrolled at all, no band of blank
+//       rows between the last row with words and the visible bottom (more than 1.5 px)
+//   (9) the text layer scrolled 2 rows into the history (the normal shape, its scrollback) with the keyboard up while
+//       Claude Code's spinner writes every 150 ms: the box's scroll stays at its rest in every painted frame, the layer
+//       stays where the finger left it, and back at the newest line the box is still at that rest
 // Pictures to look at: td-sheet-idle.png (the crop at rest, the last line 8 px above the box), td-sheet-kbup.png and
 // td-home-kbup.png (the keyboard up: the last line right above Covort's box, no rule, the top row faded),
 // td-sheet-kbdown.png (the keyboard down after a round: the same lines in the same place as idle), td-sheet-midway.png (a
-// redraw in pieces after the room comes back, mid-way: no rule, no words hidden), td-home-idle.png, and
-// td-fade-band.png / td-fade-none.png (the cut row with and without the band). Every name, path and number is made up;
-// nothing leaves this computer.
+// redraw in pieces after the room comes back, mid-way: no rule, no words hidden), td-home-idle.png,
+// td-fade-band.png / td-fade-none.png (the cut row with and without the band), td-sheet-brief-kbup.png (a new session's
+// header with the keyboard up, from the top), td-sheet-half-kbup.png and td-home-half-kbup.png (a short session longer
+// than the room: "Worked for" right above Covort's box) and td-sheet-layer-up.png (the layer 2 rows up while the
+// spinner writes: the box where it was). Every name, path and number is made up; nothing leaves this computer.
 const fs = require('fs');
 const path = require('path');
 const TC = require('./tc-term');
@@ -59,15 +69,18 @@ const TAILS = { worked: [paint(GRAY, '\u273b Worked for 2m 13s')], working: [`${
 const cutTo = (s, cols) => { let out = '', seen = 0; for (const part of s.split(/(\x1b\[[0-9;]*m)/)) { if (/^\x1b\[/.test(part)) { out += part; continue; } const t = [...part].slice(0, Math.max(0, cols - seen)); out += t.join(''); seen += t.length; } return out; };
 const wrapTo = (s, cols) => (s.includes('\x1b') || [...s].length <= cols ? [cutTo(s, cols)] : [[...s].slice(0, cols).join(''), ...wrapTo(`  ${[...s].slice(cols).join('')}`, cols)]);
 
-// Claude Code's fullscreen screen at a grid: the transcript reaching the box, then its foot (the top rule, the prompt row
-// with a no-break space after the mark, the bottom rule, the status row with a made-up "$0.42" and the mode line, and
-// any extra rows). o: {tail, history, extra}
+// Claude Code's fullscreen screen at a grid: the transcript (reaching the box, or blank rows under it when shorter than
+// the room), then its foot (the top rule, the prompt row with a no-break space after the mark, the bottom rule, the
+// status row with a made-up "$0.42" and the mode line, and any extra rows); normal: the normal shape instead, every line
+// written into the normal buffer so the earlier ones scroll into its history, the box right after the transcript.
+// o: {tail, history, extra, said, normal}; said: false leaves out the exchange (a new session's header alone)
 function tdScreen(o) {
   const cols = Math.max(20, o.cols | 0), rows = Math.max(8, o.rows | 0);
   const rule = paint(GRAY, '\u2500'.repeat(cols));
   const foot = [rule, `\u276f${NB}${paint(DIM, 'Try "fix typecheck errors"')}`, rule, '  Sonnet 5  12.4k tokens  $0.42', paint(GRAY, '  \u23f5\u23f5 bypass permissions on'), ...(o.extra || [])].map(l => cutTo(l, cols));
   const history = Array.from({ length: o.history | 0 }, (_, i) => `  earlier output line ${i + 1}`);
-  const said = [...HEADER, ...history, ...SAID, ...(TAILS[o.tail] || [])].flatMap(l => wrapTo(l, cols));
+  const said = [...HEADER, ...history, ...(o.said === false ? [] : SAID), ...(TAILS[o.tail] || [])].flatMap(l => wrapTo(l, cols));
+  if (o.normal) return `${E}?25l${E}?1049l${E}H${E}2J${E}3J${[...said, ...foot].join('\r\n')}${E}${rows - foot.length + 2};3H`;
   const room = rows - foot.length, top = said.slice(Math.max(0, said.length - room));
   const lines = [...top, ...Array(Math.max(0, room - top.length)).fill(''), ...foot];
   return `${E}?25l${E}?1049h${E}H${E}2J${lines.join('\r\n')}${E}${room + 2};3H`;
@@ -183,6 +196,7 @@ function sampler() {
       cropped: view.classList.contains('is-cropped'), waits: view.classList.contains('waits'),
       scroll: r2(box.scrollTop), target: crop ? crop.target() : null, clip: r2(clip), visible: r2(clip - padB), room: r2(box.clientHeight),
       composeTop: cr ? r2(cr.top) : null, grid: window.__tc ? window.__tc.grid(orb) : null, kb: document.documentElement.dataset.keyboard || '',
+      layer: r2((view.querySelector('.term-text') || { scrollTop: 0 }).scrollTop),
     };
   }
   const tick = () => requestAnimationFrame(t => {
@@ -235,6 +249,12 @@ const typeIn = (part, words) => `(window.__seq = (window.__seq || 0) + 1, reques
 const lag = o => `(Object.assign(window.__lag, ${JSON.stringify(o)}), true)`;
 const IDLE = Object.freeze({ tail: 'worked', history: 40 });
 const FOOT6 = Object.freeze({ ...IDLE, extra: ['  A notification from Claude Code'] });
+// short sessions: a new one's header and "Worked for" alone (fits any room), and one longer than the keyboard's room
+// but shorter than the resting one (blank rows between its last line and Claude Code's box); the normal shape working
+const BRIEF = Object.freeze({ tail: 'worked', history: 0, said: false });
+const HALF = Object.freeze({ tail: 'worked', history: 8 });
+const NORMAL = Object.freeze({ tail: 'working', history: 40, normal: true });
+const LAYER_ROWS = 2, STREAM_MS = 150;
 
 async function openPart(kit, part, orb) {
   const page = P.told(await kit.open({ path: PAGE, width: WIDTH, height: HEIGHT, background: '#0a0f0e' }));
@@ -279,6 +299,62 @@ async function keyboardRound(page, part, tag, o = {}) {
 }
 
 const ROUNDS = Object.freeze([['r1-', { type: true }], ['r2-', {}], ['slide-', { slide: { steps: 8, every: 40 } }], ['bar-', { px: BAR_PX }], ['short-', { short: true }]]);
+
+// (8) A keyboard round on a short session: the screen set first (keyboard down), then a round with a shot while it is up.
+async function shortRound(page, part, orb, tag, screen, shots, file) {
+  await page.js(step(`${tag}set`));
+  await page.js(set(orb, screen));
+  await page.wait(1500);
+  await keyboardRound(page, part, tag, { shots, shot: file });
+}
+
+// (9) Where the box, its rest and the text layer are, and xterm's viewport against its newest line.
+const layerNow = `(() => {
+  const v = document.querySelector('.sheet .term-view'), b = v.querySelector('.term-box'), l = v.querySelector('.term-text'), row = l.querySelector('.tt-row'), t = window.__terms.o1.buffer.active;
+  return { box: b.scrollTop, target: window.__crops.o1.target(), layer: l.scrollTop, layerMost: l.scrollHeight - l.clientHeight, pitch: row ? row.getBoundingClientRect().height : 0,
+    baseY: t.baseY, viewportY: t.viewportY, normal: t.type === 'normal', writes: window.__render.raws.filter(r => r.step === 'layer-up').length };
+})()`;
+// The spinner's row rewritten every STREAM_MS (a data event each time, as Claude Code's spinner sends), the cursor put
+// back on the prompt row; window.__stopStream ends it.
+const streamOn = `(() => {
+  const g = window.__tc.grid('o1'), tail = g.rows - 5, esc = String.fromCharCode(27);
+  let n = 12;
+  const id = setInterval(() => { n += 1; window.__tc.raw('o1', esc + '[' + tail + ';1H' + esc + '[2K\u273b Working\u2026 (' + n + 's \u00b7 esc to interrupt)' + esc + '[' + (tail + 2) + ';3H'); }, ${STREAM_MS});
+  window.__stopStream = () => clearInterval(id);
+  return true;
+})()`;
+
+// (9) The normal shape with the keyboard up and Claude Code working: the text layer scrolled LAYER_ROWS rows into the
+// history as a finger would, then back to the newest line, then quiet.
+async function layerSteps(page, shots) {
+  const sel = JSON.stringify('.sheet .term-compose-box'), out = {};
+  await page.js(`${step('layer-focus')}; document.querySelector(${sel}).focus({ preventScroll: true }); window.__keyboard(${KB}); true`);
+  await page.wait(800);
+  await page.js(step('layer-normal'));
+  await page.js(set('o1', NORMAL));
+  await page.wait(1200);
+  await page.js(streamOn);
+  await page.wait(900);
+  await page.js(step('layer-rest'));
+  await page.wait(600);
+  out.before = await page.js(layerNow);
+  await page.js(`${step('layer-up')}; (() => { const l = document.querySelector('.sheet .term-text'), p = l.querySelector('.tt-row').getBoundingClientRect().height; l.scrollTop -= ${LAYER_ROWS} * p; return true; })()`);
+  await page.wait(1500);
+  out.up = await page.js(layerNow);
+  shots.push((await page.shot('td-sheet-layer-up.png')).file);
+  await page.js(`${step('layer-foot')}; (() => { const l = document.querySelector('.sheet .term-text'); l.scrollTop = l.scrollHeight; return true; })()`);
+  await page.wait(1200);
+  out.foot = await page.js(layerNow);
+  await page.js(`${step('layer-quiet')}; window.__stopStream(); true`);
+  await page.wait(800);
+  out.quiet = await page.js(layerNow);
+  await page.js(`${step('layer-down')}; window.__keyboard(0); document.activeElement && document.activeElement.blur(); true`);
+  await page.wait(800);
+  await page.js(step('layer-idle'));
+  await page.js(set('o1', IDLE));
+  await page.wait(1500);
+  return out;
+}
 
 // The room made 120 px shorter with the keyboard down (as the page may make it), then given back.
 async function roomSteps(page, tag) {
@@ -413,6 +489,12 @@ async function sheetSteps(kit, page, shots, out) {
   shots.push((await page.shot('td-sheet-idle.png')).file);
   for (const [tag, o] of ROUNDS) await keyboardRound(page, SHEET, tag, { ...o, shots, shot: tag === 'r2-' ? 'td-sheet-kbup.png' : '' });
   shots.push((await page.shot('td-sheet-kbdown.png')).file);
+  await shortRound(page, SHEET, 'o1', 'brief-', BRIEF, shots, 'td-sheet-brief-kbup.png');
+  await shortRound(page, SHEET, 'o1', 'half-', HALF, shots, 'td-sheet-half-kbup.png');
+  out.layer = await layerSteps(page, shots);
+  await page.js(step('idle-again'));
+  await page.js(set('o1', IDLE));
+  await page.wait(1500);
   await roomSteps(page, '');
   await footSteps(page, 'down-', false);
   await footSteps(page, 'kbfoot-', true);
@@ -456,6 +538,8 @@ function analyse(frames, key, skip) {
     if (m.lastBottom !== null && m.lastBottom > m.visible + 0.5) say('edgeCut', m.lastBottom - m.visible);
     if (!m.waits && !offByDesign && m.ruleTop !== null && m.ruleTop < m.clip - 0.5 && (m.coverTop === null || m.ruleTop < m.coverTop - 0.5)) say('ruleShows');
     if (m.cropped && m.target !== null && Math.abs(m.scroll - m.target) > 0.5) say('scrollOff', Math.abs(m.scroll - m.target));
+    // (8) the box scrolled at all: its last row with words on the visible bottom, never blank rows between (TD review)
+    if (m.cropped && m.scroll > 0.5 && m.lastBottom !== null && m.visible - m.lastBottom > 1.5) say('blankBand', m.visible - m.lastBottom);
     const gap = m.cropped && m.lastBottom !== null && m.composeTop !== null ? m.composeTop - m.lastBottom : null;
     if (gap !== null) { s.gapMin = Math.min(s.gapMin, gap); s.gapMax = Math.max(s.gapMax, gap); }
     // no screen change (xterm's rows and the room the same): the last row keeps its place against Covort's box (the
@@ -488,7 +572,8 @@ function judgeClaims(kit, where, claims, wanted) {
 function judgeFrames(kit, where, a, rounds) {
   const judged = a.steps;
   for (const [k, label] of [['wordsUnder', 'words under the cover'], ['edgeCut', 'the last row cut by the box\'s bottom'], ['ruleShows', 'Claude Code\'s top rule in sight'],
-    ['coverOffCropped', 'cropped with the cover hidden'], ['scrollOff', 'the box off the crop\'s rest'], ['stillMoved', 'the last row moving against Covort\'s box with no screen change']]) {
+    ['coverOffCropped', 'cropped with the cover hidden'], ['scrollOff', 'the box off the crop\'s rest'], ['stillMoved', 'the last row moving against Covort\'s box with no screen change'],
+    ['blankBand', 'blank rows between the last row with words and the visible bottom with the box scrolled']]) {
     const bad = judged.filter(s => s[k]);
     if (bad.length) kit.fail(`(2/3) ${where}: ${label} in ${bad.reduce((n, s) => n + s[k], 0)} frames: ${JSON.stringify(bad.map(s => [s.step, s[k], s[`${k}Max`]]))}.`);
   }
@@ -497,6 +582,38 @@ function judgeFrames(kit, where, a, rounds) {
     const lo = Math.min(...own.map(s => s.gapMin)), hi = Math.max(...own.map(s => s.gapMax));
     if (!(hi - lo <= 1)) kit.fail(`(3) ${where}: the gap from the last row to Covort's box moved ${Math.round((hi - lo) * 100) / 100} px through the round ${tag}: ${JSON.stringify(own.map(s => [s.step, s.gapMin, s.gapMax]))}.`);
   }
+}
+
+// (8) The short sessions' keyboard rounds, frame by frame: with the keyboard up, the header's own session from the top
+// ("Worked for" in view, the box not scrolled) and the longer one's last line right above Covort's box (8 px, within 1);
+// with the keyboard down after, the longer one from the top too (every row fits the resting room).
+const SHORT_FRAMES = 20;
+function judgeShort(kit, where, frames, key, wanted) {
+  const out = {};
+  for (const [tag, kind] of wanted) {
+    const of = name => frames.filter(f => f.step === name && !f.dirty && f[key] && f[key].cropped).map(f => f[key]);
+    const up = of(`${tag}kb-up`), down = of(`${tag}blur`);
+    const bad = up.filter(m => !/Worked for/.test(m.lastText) || m.lastBottom > m.visible + 0.5
+      || (kind === 'top' ? m.scroll > 0.5 : !(m.scroll > 0.5 && m.composeTop - m.lastBottom >= 7.5 && m.composeTop - m.lastBottom <= 9)));
+    const downBad = kind === 'foot' ? down.filter(m => m.scroll > 0.5 || m.lastBottom > m.visible + 0.5) : [];
+    out[tag] = { up: up.length, down: down.length, bad: bad.length, downBad: downBad.length, sample: up[0] ? { scroll: up[0].scroll, last: up[0].lastText, gap: Math.round((up[0].composeTop - up[0].lastBottom) * 100) / 100 } : null };
+    if (up.length < SHORT_FRAMES || bad.length) kit.fail(`(8) ${where}: the keyboard up on ${tag} (${kind === 'top' ? 'from the top' : 'its last line right above the box'}) failed in ${bad.length} of ${up.length} frames: ${JSON.stringify(bad.slice(0, 3))}.`);
+    if (downBad.length) kit.fail(`(8) ${where}: the keyboard down after ${tag}: not from the top in ${downBad.length} frames: ${JSON.stringify(downBad.slice(0, 3))}.`);
+  }
+  return out;
+}
+
+// (9) The layer scrolled into the history while the spinner writes: the box at its rest in every painted frame.
+function judgeLayer(kit, frames, layer) {
+  const rest = layer.before.box, up = frames.filter(f => f.step === 'layer-up' && !f.dirty && f.sheet).map(f => f.sheet);
+  const moved = up.filter(m => Math.abs(m.scroll - rest) > 0.5);
+  const out = { rest, frames: up.length, moved: moved.length, most: up.length ? Math.max(...up.map(m => Math.abs(m.scroll - rest))) : null };
+  if (!layer.before.normal || !(layer.before.target > 0) || Math.abs(layer.before.target - rest) > 0.5) kit.fail(`(9) the normal shape with the keyboard up did not rest the box scrolled at its rest: ${JSON.stringify(layer.before)}.`);
+  if (layer.up.viewportY !== layer.up.baseY - LAYER_ROWS || Math.abs(layer.up.layer - (layer.before.layer - LAYER_ROWS * layer.before.pitch)) > 1) kit.fail(`(9) the text layer did not stay ${LAYER_ROWS} rows into the history: ${JSON.stringify(layer)}.`);
+  if (layer.up.writes < 5) kit.fail(`(9) the spinner wrote ${layer.up.writes} times while the layer was up; 5 or more were due.`);
+  if (up.length < SHORT_FRAMES || moved.length) kit.fail(`(9) the box left its rest ${rest} while the layer was ${LAYER_ROWS} rows up: ${moved.length} of ${up.length} frames, most ${out.most} px.`);
+  for (const k of ['up', 'foot', 'quiet']) if (Math.abs(layer[k].box - rest) > 0.5 || Math.abs(layer[k].target - rest) > 0.5) kit.fail(`(9) ${k}: the box or its rest moved from ${rest}: ${JSON.stringify(layer[k])}.`);
+  return out;
 }
 
 module.exports = async function tdTerm(kit) {
@@ -521,7 +638,9 @@ module.exports = async function tdTerm(kit) {
     out.sheetClaims = claimsByStep(out.sheetSizes);
     out.sheetReads = await page.js("window.__reads.filter(r => r.orb === 'o1' && /^partial/.test(r.step))");
     out.sheetRaws = await page.js('window.__render.raws');
-    out.sheet = analyse(frames, 'sheet', /^fade-scrolled$/);
+    out.sheet = analyse(frames, 'sheet', /^(fade-scrolled|layer-up)$/);
+    out.sheetShort = judgeShort(kit, 'the sheet', frames, 'sheet', [['brief-', 'top'], ['half-', 'foot']]);
+    out.layerJudged = judgeLayer(kit, frames, out.layer);
     out.pitch = [];
     for (const rows of [39, 50, 60]) {
       await page.js(`(() => { const t = window.__terms.o1; t.resize(t.cols, ${rows}); return true; })()`);
@@ -540,8 +659,10 @@ module.exports = async function tdTerm(kit) {
     await home.wait(1500);
     shots.push((await home.shot('td-home-idle.png')).file);
     for (const [tag, o] of ROUNDS) await keyboardRound(home, HOME, tag, { ...o, shots, shot: tag === 'r2-' ? 'td-home-kbup.png' : '' });
+    await shortRound(home, HOME, 'main', 'half-', HALF, shots, 'td-home-half-kbup.png');
     await home.js('window.__stopSampling(); true');
     const frames = await home.js('window.__frames');
+    out.homeShort = judgeShort(kit, 'the home', frames, 'home', [['half-', 'foot']]);
     out.homeSizes = await home.js("window.__render.sizes.filter(s => s.orb === 'main')");
     out.homeClaims = claimsByStep(out.homeSizes);
     out.home = analyse(frames, 'home', /^$/);
@@ -549,7 +670,7 @@ module.exports = async function tdTerm(kit) {
   } finally { home.close(); }
 
   // (1) the size posts
-  const keyboardSteps = /^(r1|r2|slide|bar|short)-/;
+  const keyboardSteps = /^(r1|r2|slide|bar|short|brief|half|layer)-/;
   judgeClaims(kit, 'the sheet', out.sheetClaims, [['opening', /^open$/, 1], ['the keyboard rounds', keyboardSteps, 0], ['the room 120 px shorter', /^room-smaller$/, 1],
     ['the room back', /^room-back$/, 1], ['a foot of 6 with the keyboard down', /^down-foot6$/, 1], ['a foot of 6 with the keyboard up', /^kbfoot-(focus|foot6)$/, 0], ['that keyboard closing', /^kbfoot-down$/, 1]]);
   judgeClaims(kit, 'the home', out.homeClaims, [['opening', /^open$/, 1], ['the keyboard rounds', keyboardSteps, 0]]);
@@ -573,6 +694,7 @@ module.exports = async function tdTerm(kit) {
   out.pitch.forEach((p, i) => { if (!(p.rows === [39, 50, 60][i] && p.maxAbsDiff < 0.01)) kit.fail(`(6) xterm's rows and the text layer's are apart at ${p.rows} rows: ${JSON.stringify(p)}.`); });
   out.shots = shots;
   kit.write('td-term.json', out);
-  return { shots, sheetClaims: out.sheetClaims, homeClaims: out.homeClaims, partial450: out.partial450, pitch: out.pitch.map(p => [p.rows, p.maxAbsDiff]), lagWordsUnder: out.lagWordsUnder };
+  return { shots, sheetClaims: out.sheetClaims, homeClaims: out.homeClaims, partial450: out.partial450, pitch: out.pitch.map(p => [p.rows, p.maxAbsDiff]), lagWordsUnder: out.lagWordsUnder,
+    sheetShort: out.sheetShort, homeShort: out.homeShort, layer: out.layerJudged };
 };
-module.exports.parts = Object.freeze({ tdScreen, standIns, sampler, hook, analyse, claimsByStep, PAGE });
+module.exports.parts = Object.freeze({ tdScreen, standIns, sampler, hook, analyse, claimsByStep, judgeShort, judgeLayer, PAGE });

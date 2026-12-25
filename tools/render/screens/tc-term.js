@@ -195,6 +195,9 @@ const measure = (part, orb) => `(() => {
   for (let i = rows.length - 2; i >= 0 && top < 0; i -= 1) if (/^\\u2500{10,}\\s*$/.test(rows[i]) && /^[\\u276f!] ?/.test(rows[i + 1])) top = i;
   const cropped = view.classList.contains('is-cropped'), visibleBottom = b.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom);
   const ruleTop = at(screen).top + top * pitch;
+  let last = -1;   // the last row with words above the box's top rule (TD review: the rest when blank rows lie between)
+  for (let i = (top >= 0 ? top : rows.length) - 1; i >= 0 && last < 0; i -= 1) if (/\\S/.test(rows[i])) last = i;
+  const lastBottom = at(screen).top + (last + 1) * pitch;
   const reached = [];
   if (cropped && top >= 0) for (let r = top; r < rows.length; r += 1) {
     const y = at(screen).top + (r + 0.5) * pitch;
@@ -207,7 +210,7 @@ const measure = (part, orb) => `(() => {
   const frame = at(view.querySelector('.term-frame')), compose = view.querySelector('.term-compose'), c = compose ? at(compose) : null;
   const inside = (el, r) => { if (!el || !r) return false; const e = at(el); return e.width > 0 && e.left >= r.left - 0.5 && e.right <= r.right + 0.5 && e.top >= r.top - 0.5 && e.bottom <= r.bottom + 0.5; };
   const status = view.querySelector('.term-status');
-  return { cropped, top, rows: rows.length, boxTop: box.scrollTop, screenTop: Math.round(at(screen).top - b.top), pitch: Math.round(pitch * 100) / 100, ruleTop: Math.round(ruleTop * 10) / 10, visibleBottom: Math.round(visibleBottom * 10) / 10,
+  return { cropped, top, rows: rows.length, boxTop: box.scrollTop, screenTop: Math.round(at(screen).top - b.top), pitch: Math.round(pitch * 100) / 100, ruleTop: Math.round(ruleTop * 10) / 10, lastBottom: Math.round(lastBottom * 10) / 10, visibleBottom: Math.round(visibleBottom * 10) / 10,
     reached, dollar: (layer.querySelector('.tt-lines') || layer).textContent.includes('$'), small, held,
     composeInFrame: inside(compose, frame), plusIn: inside(compose && compose.querySelector('.attach'), c), micIn: inside(compose && compose.querySelector('.voice-mic'), c),
     composeBottom: c ? Math.round(c.bottom) : null, shape: compose ? compose.dataset.shape : '', composeTop: c ? Math.round(c.top * 10) / 10 : null, grid: window.__tc.grid(${JSON.stringify(orb)}), view: window.visualViewport.height,
@@ -249,15 +252,18 @@ async function shot(kit, page, file, o = {}) {
   return { file, want, ...m };
 }
 
-// A cropped shot: the hidden rows out of reach and out of sight, the box's top edge on the visible bottom, no "$".
+// A cropped shot: the hidden rows out of reach and out of sight, the box's top edge on the visible bottom (or, with blank
+// rows between it and the last row with words, that row's bottom: TD review, lead call), no "$".
 function judgeCrop(kit, m) {
   const why = [];
   if (!m) { kit.fail('a terminal is missing.'); return; }
   if (!m.cropped) why.push('the view is not cropped');
   if (m.top < 0) why.push('Claude Code\'s box was not found in xterm\'s rows');
   if (m.reached.length) why.push(`hidden rows reach the text layer: ${m.reached.join(', ')}`);
-  // the box's top edge on the visible bottom; or, with fewer rows above it than the room holds, those rows top-aligned
-  if (m.top >= 0 && !(m.ruleTop <= m.visibleBottom + 0.5 && (m.visibleBottom - m.ruleTop < m.pitch + 1 || m.boxTop === 0))) why.push(`the box's top edge ${m.ruleTop} is not on the visible bottom ${m.visibleBottom}`);
+  // the rest's edge (the box's top edge, or the bottom of the last row with words above it when blank rows lie between)
+  // on the visible bottom; or, with fewer rows above it than the room holds, those rows top-aligned
+  const edge = Math.min(m.ruleTop, typeof m.lastBottom === 'number' ? m.lastBottom : m.ruleTop);
+  if (m.top >= 0 && !(edge <= m.visibleBottom + 0.5 && (m.visibleBottom - edge < m.pitch + 1 || m.boxTop === 0))) why.push(`the rest's edge ${edge} (the box's top edge ${m.ruleTop}) is not on the visible bottom ${m.visibleBottom}`);
   if (m.dollar) why.push('a "$" reached the text layer');
   judgeAlways(kit, m, why);
 }
@@ -441,7 +447,7 @@ async function keyboardShot(kit, page, part, file, orb) {
   await page.wait(1200);
   const m = await shot(kit, page, file, { part, orb });
   if (!m.focused || m.composeBottom > m.view + 1) kit.fail(`${file}: Covort's box is not right above the keyboard, focused: ${JSON.stringify(m)}.`);
-  judgeAlways(kit, m);
+  judgeCrop(kit, m);   // TD review: its last row with words right above Covort's box, never blank rows between
   await page.js('window.__keyboard(0); document.activeElement && document.activeElement.blur(); true');
   return m;
 }

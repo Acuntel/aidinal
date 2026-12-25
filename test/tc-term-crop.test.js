@@ -124,11 +124,14 @@ test('the idle real screen crops: is-cropped, the cut at the top rule, the cover
   assert.equal(r.c.target(), 0, 'a room of 29 rows over a grid of 34: no scroll needed');
   r.state.roomRows = 27;
   const t = r.c.target();
-  assert.equal(t, Math.ceil(10 + 29 * ROWPX - (r.boxEl.clientHeight - 6)), 'a shorter room scrolls the top rule down to its bottom');
+  // TD review, lead call: cropped, the rest is the row under the last one with words above the rule (the hint at 27),
+  // so the blank row 28 lies under the visible bottom with the rule, never in sight above Covort's box
+  assert.equal(t, Math.ceil(10 + 28 * ROWPX - (r.boxEl.clientHeight - 6)), 'a shorter room scrolls the last row with words down to its bottom');
   r.c.align();
   assert.equal(r.boxEl.scrollTop, t);
-  const visibleBottom = r.boxEl.scrollTop + r.boxEl.clientHeight - 6, ruleTop = 10 + 29 * ROWPX;
-  assert.ok(ruleTop <= visibleBottom && visibleBottom - ruleTop < 1, `the rule's top edge at the visible bottom, never under it: ${ruleTop} for ${visibleBottom}`);
+  const visibleBottom = r.boxEl.scrollTop + r.boxEl.clientHeight - 6, hintBottom = 10 + 28 * ROWPX, ruleTop = 10 + 29 * ROWPX;
+  assert.ok(hintBottom <= visibleBottom && visibleBottom - hintBottom < 1, `the hint's bottom edge at the visible bottom, never under it: ${hintBottom} for ${visibleBottom}`);
+  assert.ok(ruleTop > visibleBottom, 'the rule under the visible bottom');
   const read = r.seen.reads.at(-1);
   assert.deepEqual([read.box.top, read.cropped, read.gap, read.menu], [29, true, '', null]);
 });
