@@ -2,9 +2,9 @@
 // TC decisions 6 to 10). The words go into Covort's box (web/phone-term-compose.js), never into Claude Code's line while
 // drafting; the view reads Claude Code's screen and hands the field what it read (refresh: the box, its slash menu, the
 // gap a draft needs after Claude Code's own words, whether the crop is on). Words Claude Code holds in its line that
-// Covort did not put there (the + path, words typed on the computer, a queued main-orb message) show in the box as a
-// read-only grey line once there 150 ms and go 150 ms after they leave, never while the field sends, mirrors live, or in
-// the quiet second after its Enter's answer or after any live key it sent. Return or the send arrow: one bracketed paste
+// Covort did not put there (the + path, words typed on the computer, a queued main-orb message; its bash mode alone as
+// "!") show in the box as a read-only grey line once there 150 ms and go 150 ms after they leave, never while the field
+// sends, mirrors live, or in the quiet second after its Enter's answer or after any live key it sent. Return or the send arrow: one bracketed paste
 // alone (the gap, then the draft, when Claude Code's own words are in the line), then Enter alone 600 ms after its
 // answer, held while a key wait is up or nobody has said whether one is; with an empty draft, Enter alone; a refused
 // paste puts the words back. A slash command (a command name, never a path) or bash mode is mirrored live as one line
@@ -159,11 +159,12 @@
 
     // ---------- Claude Code's own words and its menu, from the view's reads ----------
 
-    // Claude Code's own words now: its line's words when the field is not live, not sending and not in its quiet second.
+    // Claude Code's own words now: its line's words when the field is not live, not sending and not in its quiet second;
+    // its bash mode with an empty line is "!", so a draft is never run as a shell command unseen.
     function ownNow() {
       const b = f.read && f.read.box;
-      if (!b || !b.words || f.live || inflight()) return '';
-      return b.mark === '!' ? `! ${b.words}` : b.words;
+      if (!b || !(b.words || b.mark === '!') || f.live || inflight()) return '';
+      return b.mark !== '!' ? b.words : b.words ? `! ${b.words}` : '!';
     }
     const gapNow = () => (f.read && f.read.gap === ' ' ? ' ' : '');
     // Shown once there 150 ms and gone once gone 150 ms, so a repaint flicker never shows; frozen during a key wait.
@@ -205,8 +206,7 @@
     // holds words of its own (the field's own sent words never count). Typed while the field's own send is going, it
     // waits for that send's Enter's answer (so it never merges with the paste), then goes in.
     function maybeLive() {
-      const ownWords = Boolean(f.read && f.read.box && f.read.box.words) && !inflight();
-      const wants = B.modeOf({ text: area.value, wait: f.wait, ownWords }) === 'live';
+      const wants = B.modeOf({ text: area.value, wait: f.wait, ownWords: Boolean(ownNow()) }) === 'live';
       f.liveLater = wants && sending();
       if (!wants || sending()) return;
       const next = B.liveText(area.value);

@@ -167,6 +167,42 @@ test('with Claude Code\'s ! mark the grey line starts "! "; written as text only
   assert.equal(r.compose.el.querySelector('.term-compose-own-words').innerHTML, '');
 });
 
+test('bash mode with an empty line, read from the real ! screen, shows as a grey "!" in the box (stacked, send shown), so a draft is never run as a shell command unseen', async () => {
+  const boxMod = require('../web/phone-term-box.js');
+  const { rowsOf } = require('./fixtures/phone/cc-2.1.358-screens');
+  const real = boxMod.inputBoxOf(rowsOf('bang'));
+  assert.deepEqual([real.mark, real.words], ['!', '']);
+  const r = fieldRig({ screen: LINE_SCREEN });
+  const read = { box: real, menu: null, gap: boxMod.gapOf({ rows: rowsOf('bang'), box: real, cursor: { x: 2, y: 30 } }), cropped: true };
+  r.field.refresh(read);
+  r.w.pass(149);
+  assert.equal(ownText(r), '');
+  r.w.pass(1);
+  assert.equal(ownText(r), '!', 'Claude Code\'s bash mode shows');
+  assert.deepEqual([r.compose.el.getAttribute('data-shape'), r.compose.send.hidden], ['stack', false]);
+  type(r.field.area, '/model');
+  assert.deepEqual(sent(r), [], 'in bash mode a / is a draft, never mirrored as a command');
+  type(r.field.area, 'remove the old rooms');
+  key(r.field.area, 'Enter');
+  await answer(r);
+  r.w.pass(600);
+  await answer(r);
+  assert.deepEqual(sent(r), [PASTE('remove the old rooms'), '\r'], 'pasted with no gap after the mark, under the grey "!" Sam saw');
+});
+
+test('the field\'s own ! (live) never shows as Claude Code\'s bash mode; once it is gone (Backspace leaves bash mode) nothing shows', () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  type(r.field.area, '!');
+  assert.deepEqual(sent(r), ['!']);
+  r.field.refresh(readOf('', { mark: '!' }));
+  r.w.pass(2000);
+  assert.equal(ownText(r), '', 'live: the mark is the field\'s own');
+  type(r.field.area, '');
+  r.field.refresh(readOf(''));
+  r.w.pass(2000);
+  assert.equal(ownText(r), '');
+});
+
 test('while they show, the words\' aria-describedby points at the hidden sentence; gone, it is taken away', () => {
   const r = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o4' } });
   r.show('a path ');
