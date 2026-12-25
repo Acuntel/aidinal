@@ -244,3 +244,34 @@ test('a press on the Open pill beside the chip opens the main orb\'s sheet, as t
   await b.flush();
   assert.equal(b.p.ui.sheet && b.p.ui.sheet.kind, 'main');
 });
+
+// ---------- the home's scroll bar ----------
+
+// The home is shorter with the chip beside Main orb, so in a desktop browser it can fit with no scroll bar until its box
+// grows. A bar that then came would narrow the box after web/grow.js fitted it (and grow.js measures with the box one
+// line high, when the page may fit again), so the words would wrap one line taller and scroll. The narrow home keeps its
+// scroll bar all the time, as a page that scrolls does; a sheet still holds the page still under it (body.has-sheet,
+// which only reaches the page while html leaves its overflow alone), and the two panes keep theirs as they were. An
+// iPhone's bars take no width either way.
+const fs = require('fs');
+const path = require('path');
+const PAGE_CSS = [...fs.readFileSync(path.join(__dirname, '..', 'phone.html'), 'utf8').matchAll(/<style>([\s\S]*?)<\/style>/g)]
+  .map(m => m[1].replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+const pageRules = () => [...PAGE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].replace(/^[\s\S]*@media[^{]*$/, '').trim(), body: m[2] }));
+const NARROW_HOME = 'html:not(:has(> body.has-sheet, > body > .app[data-layout="wide"]))';
+
+test('the narrow home with no sheet open keeps its scroll bar, so a growing box never wraps again under a new one', () => {
+  const held = pageRules().filter(r => /(?:^|;|\s)overflow(?:-y)?\s*:\s*scroll/.test(r.body));
+  assert.equal(held.length, 1, 'one rule holds the bar');
+  assert.equal(held[0].selector, NARROW_HOME, 'the root only, and never under a sheet or in two panes');
+  assert.match(held[0].body, /^\s*overflow-y\s*:\s*scroll\s*;?\s*$/, 'the side bar alone, nothing else');
+});
+
+test('a sheet still holds the page still, and no rule reserves an empty strip instead of the bar', () => {
+  const rules = pageRules();
+  assert.ok(rules.some(r => r.selector === 'body.has-sheet' && /overflow\s*:\s*hidden/.test(r.body)), 'body.has-sheet still hides the page\'s overflow');
+  assert.ok(rules.every(r => !/scrollbar-gutter/.test(r.body)), 'a gutter leaves an empty strip the home bar cannot reach');
+  const root = rules.filter(r => r.selector.split(',').some(s => /^html\b/.test(s.trim())) && /overflow/.test(r.body));
+  assert.deepEqual(root.map(r => r.selector), [NARROW_HOME], 'html sets its overflow only on the narrow home with no sheet');
+  assert.ok(rules.some(r => /scrollbar-width\s*:\s*thin/.test(r.body) && /scrollbar-color\s*:\s*var\(--edge\) transparent/.test(r.body)), 'in the page\'s own thin colors');
+});

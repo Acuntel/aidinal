@@ -24,6 +24,10 @@
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--bg); color:var(--text); }
   html { scrollbar-width:thin; scrollbar-color:var(--edge) transparent; }
+  /* The narrow home keeps its scroll bar even before it scrolls: on a computer, a bar that came as the main orb's box grew
+     would narrow the box after web/grow.js fitted it, and its words would wrap one line taller and scroll. Under a sheet
+     html leaves its overflow alone, so body.has-sheet still holds the page still; the two panes keep theirs as they were. */
+  html:not(:has(> body.has-sheet, > body > .app[data-layout="wide"])) { overflow-y:scroll; }
   ::selection { background:#2c4b3b; color:var(--text); }
   input, textarea { caret-color:var(--mint); }
   body { font:15px/1.45 "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust:100%; -webkit-font-smoothing:antialiased; -webkit-tap-highlight-color:transparent; }
