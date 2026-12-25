@@ -54,11 +54,11 @@
       html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
     // the keyboard covers the home indicator and the home bar is away on Terminal: the pane keeps 8 px at its foot, as a
     // sheet does, and the card keeps the top it has with the keyboard down, so its title, chip and Open never move; on a
-    // short pane (sideways, about 158 px) the status line under the box steps aside with the tabs, so the box stays
-    // inside the terminal's frame
+    // short pane (sideways, about 158 px) the status line under the box steps aside with the tabs, and the main orb's
+    // head gives up its margin under it (its top stays where it was), so the box stays inside the terminal's frame
     `html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { padding-bottom:8px; }
       html[data-keyboard="open"] ${OPEN} .main-card:has(.term-view:focus-within) { padding-bottom:0; }
-      html[data-room="short"] :is(${W} .sheet, ${OPEN} > [data-part="chat"]) .term-status { display:none; }`,
+      html[data-room="short"] :is(${W} .sheet, ${OPEN} > [data-part="chat"]) .term-status { display:none; } html[data-room="short"] ${OPEN} > [data-part="chat"] .main-head { margin-bottom:0; }`,
     `${SHUT} > [data-part="composer"], ${SHUT} [data-part="chat"] :is(.tabs, .main-panel, .main-note) { display:none; } ${SHUT} > [data-part="chat"] { flex:none; }`,
     // the orbs as a list down the left: drop, name, count; the one docked on the right marked
     `${W} .orbs-wrap { --side-l:0px; --side-r:0px; margin:12px 0 0; } ${W} .orbs { flex-direction:column; gap:2px; padding:6px 0 12px; overflow:visible; scroll-snap-type:none; }
