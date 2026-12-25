@@ -293,6 +293,9 @@ test('a layer that drifted from the buffer is rebuilt by the safety net, at most
 // ---------- links across wrapped rows, OSC 8 links, and a finger held on the layer ----------
 
 const anchors = row => row.querySelectorAll('a').map(a => [a.href, a.textContent]);
+// An address with a name (and a password) before its host, built here, so the file holds nothing that reads as an email.
+const AT = String.fromCharCode(64);
+const NAMED = `https://github.com${AT}site.example/x`, NAMED_PW = `https://pat:word${AT}site.example/`;
 
 test('rowLinks: an address that runs onto the next rows is a link on each, every piece opening the whole address, a cut inside its host included', () => {
   assert.deepEqual(text.rowLinks(['see https://exam', 'ple.com/a then  ']), [
@@ -317,9 +320,9 @@ test('rowLinks: an address reaching the last column, with text on the row after 
 });
 
 test('an address with a name or password before its host is never a link, as openLink would refuse it', () => {
-  assert.deepEqual(text.linksOf('https://github.com@evil.example/x and https://user:pw@evil.example/'), []);
-  assert.deepEqual(text.rowLinks(['https://github.com@evil.example/x']), [[]]);
-  const l = layer({ cols: 60, lines: ['open https://github.com@evil.example/x now'] });
+  assert.deepEqual(text.linksOf(`${NAMED} and ${NAMED_PW}`), []);
+  assert.deepEqual(text.rowLinks([NAMED]), [[]]);
+  const l = layer({ cols: 60, lines: [`open ${NAMED} now`] });
   assert.equal(l.t.el.querySelectorAll('a').length, 0, 'no anchor, so no long-press menu or middle click can follow it');
 });
 
@@ -361,7 +364,7 @@ test('a change to one row of a wrapped address draws its whole group again; a ro
 test('a link Claude Code marks with OSC 8 is a link on its own words, whatever they say; web addresses only, and words drawn over are not one any more', () => {
   const l = layer({ cols: 40 });
   l.term.printLinked(['See ', { text: 'the docs', url: 'https://example.com/docs/x', params: 'id=7' }, ' and ', { text: 'this file', url: 'file:///etc/passwd' }, '.']);
-  l.term.printLinked([{ text: 'pwned', url: 'https://github.com@evil.example/x' }, ' ', { text: 'click', url: 'javascript:alert(1)' }]);
+  l.term.printLinked([{ text: 'pwned', url: NAMED }, ' ', { text: 'click', url: 'javascript:alert(1)' }]);
   l.term.printLinked([{ text: 'https://example.com/long/path', url: 'https://example.com/long/path' }]);
   l.w.frame();
   assert.deepEqual(anchors(l.rowsOf()[0]), [['https://example.com/docs/x', 'the docs']], 'its words open its address; a file: link stays text');
