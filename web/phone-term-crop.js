@@ -10,11 +10,12 @@
 // puts the last row with words at the visible bottom, so a dialog drawn at the foot shows whole and one drawn from the top
 // shows from its first row. A screen wait starts when for 150 ms no box is read and a picker is on the screen (the trust
 // prompt, /model's picker), or a numbered picker with its Esc footer ends just above a box that is read, and ends 300 ms
-// after neither holds; Sam's past messages (a mark at column 0) never count; the view treats it as a picker wait. The hidden rows under the room (the reserve, claimed with the grid)
-// follow the foot: it grows to the foot after the foot stood above it for 1500 ms, shrinks after 8000 ms below, changes
-// at most once every 2000 ms and only while the crop is on, the phone holds the size, Covort's box is steady, nothing is
-// selected or held and the mic is not recording; each orb keeps its last one for the page's life. While a selection is
-// open or a touch is held the crop keeps its last state. In a page this is window.AidinalPhoneTermCrop.
+// after neither holds; Sam's past messages (a mark at column 0) never count; the view treats it as a picker wait. The
+// hidden rows under the room (the reserve, claimed with the grid) follow the foot: it grows to the foot after the foot
+// stood above it for 1500 ms, shrinks after 8000 ms below, changes at most once every 2000 ms and only while the crop is
+// on, the phone holds the size, Covort's box is steady, nothing is selected or held and the mic is not recording; each
+// orb keeps its last one for the page's life. While a selection is open or a touch is held the crop keeps its last
+// state. In a page this is window.AidinalPhoneTermCrop.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';

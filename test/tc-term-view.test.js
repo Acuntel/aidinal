@@ -1,10 +1,11 @@
 'use strict';
 // The terminal view on a touch screen (TC decisions 2 to 6, 9, 11 to 13, contract C9): Covort's own box and the status
-// line inside the terminal's frame, no dock; the first claim the resting room's rows plus the hidden rows; no claim when
+// line inside the terminal's frame, no dock; one claim at open, the resting room's rows plus the hidden rows; no claim when
 // Covort's box grows, a note shows, a send goes or Claude Code's own line grows (fractional heights), a claim when the
 // keyboard opens and one when a taller foot holds; the crop on the real screen, a scroll never down into the hidden rows,
 // a tap on the cover focusing the box, a key wait uncropping in the same call, a screen wait for a picker nobody reported
-// handed to the typing line; Copy all at the bottom left; the status line's facts asked for and heard; a view without
+// handed to the typing line and Sam's past messages never one (a tap on them sends nothing); Copy all at the bottom
+// left and Jump in the box; the note out of the frame's flow; the status line's facts asked for and heard; a view without
 // the text layer still typing; a paired computer exactly as before; the optional loader. Covort's box, its typing line
 // and its status line are stand-ins (test/fixtures/phone/tc-term-fakes.js), set before web/phone-term.js loads.
 const test = require('node:test');

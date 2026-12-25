@@ -4,8 +4,8 @@
 // readers take it, the resting room and the steady row count, the grid with hidden rows), and the crop's runtime on
 // Claude Code 2.1.358's real screens: is-cropped, the box's scroll that puts the top rule exactly at the visible bottom,
 // the cover over the hidden rows in the alternate and the normal buffer, the text layer's cut, off at once for a key
-// wait and 300 ms after the box is lost, the screen wait for a picker nobody reported, and one reserve change for a foot
-// that held. Run under Node on test/fixtures/phone/tc-term-fakes.js; nothing is drawn.
+// wait and 300 ms after the box is lost, the screen wait for a picker nobody reported (never for Sam's past messages),
+// and one reserve change for a foot that held. Run under Node on test/fixtures/phone/tc-term-fakes.js; nothing is drawn.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crop = require('../web/phone-term-crop.js');
