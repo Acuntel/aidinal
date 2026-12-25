@@ -434,3 +434,38 @@ test('while its row is out of view the veiled field is parked inside the box\'s 
   assert.equal(r.field.el.classList.contains('is-veiled'), true, 'still out of view, judged from its true row');
   inside();
 });
+
+// ---------- a fix from the PZ final review: a path is not a slash command ----------
+
+test('a path pasted or dictated into an empty field stays a draft: nothing typed, and Return sends it as one paste with its case and new lines', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  const words = '/Users/Sam/Notes.md\nis the file to read';
+  type(r.field.area, words, { inputType: 'insertFromPaste' });
+  await r.answerAll();
+  assert.equal(r.keyPosts().length, 0, 'nothing typed into Claude Code while drafting');
+  assert.equal(r.field.area.value, words, 'its case and its new line kept');
+  key(r.field.area, 'Enter');
+  await r.answerAll();
+  r.w.pass(600);
+  await r.answerAll();
+  assert.deepEqual(r.keyPosts().map(p => p.body.d), [`\x1b[200~${words}\x1b[201~`, '\r']);
+});
+
+test('a slash command that turns into a path leaves live mode: Claude Code\'s line is emptied, the words stay a draft, and /Model x is still live', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  const area = r.field.area;
+  type(area, '/');
+  type(area, '/U');
+  type(area, '/u/');
+  type(area, '/u/A.txt');
+  await r.answerAll();
+  const all = r.keyPosts().map(p => p.body.d).join('');
+  const replay = (s => { let line = ''; for (const ch of s) line = ch === '\x7f' ? line.slice(0, -1) : line + ch; return line; })(all);
+  assert.equal(replay, '', 'Claude Code\'s line is empty again');
+  assert.equal(area.value, '/u/A.txt', 'the rest is a draft: A.txt keeps its case');
+  area.value = '';
+  type(area, '/Model x');
+  await r.answerAll();
+  assert.equal(area.value, '/model x');
+  assert.equal(r.keyPosts().map(p => p.body.d).slice(-1)[0], '/model x');
+});

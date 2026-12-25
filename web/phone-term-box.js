@@ -1,19 +1,19 @@
 // Claude Code's input line, read from the phone terminal's screen (PZ decisions 2, 6 and 7), so Covort's own typing
 // line (web/phone-term-field.js) can lie over it. inputBoxOf looks at the screen's visible rows, each as its text (one
-// character a column, as web/phone-term-pick.js rowOf gives it) and which of its cells are dim: from the bottom, within
-// the last 12 rows, the line's bottom edge is a row that starts with a rounded corner and a rule (the old box) or a full
-// rule (a run of at least 10 rule cells over at least 60 percent of the columns, alone on its row, as 2.x draws it); its
-// top edge is the nearest rounded top or full rule above, at most 10 rows up; the first row between them holds the mark
-// (>, the pointer, or ! in bash mode) and a space, after a leading border set aside. Words start two columns after the
-// mark and end before the box's right border (or at the rule's last column); Claude Code's own words are the cells there
-// that are neither dim (its placeholder and suggestions) nor blank, its one-cell inverse caret over the placeholder's
-// first letter left out too. Rows under the bottom edge (the footer, the slash
-// menu) are left alone, and anything else is no line at all. slashRowsOf reads the slash menu's rows under the line, its
-// names limited to a slash, a letter, then letters, digits, -, _ and : (at most 40 characters), as terminal output is
-// shaped by outsiders and a tap puts the name in the line. modeOf, liveText, placeOf and veilOf decide what the typing
-// line does: draft (words stay on the phone), live (a slash command or bash mode mirrored as it is typed) or a key wait;
-// over the line or docked at the terminal's foot; shown or veiled. All of it is pure, so tests run it under Node. In a
-// page this is window.AidinalPhoneTermBox.
+// character a column, as web/phone-term-pick.js rowOf gives it) and which of its cells are dim: from the bottom,
+// within the last 12 rows, the line's bottom edge is a row that starts with a rounded corner and a rule (the old box)
+// or a full rule (a run of at least 10 rule cells over at least 60 percent of the columns, alone on its row, as 2.x
+// draws it); its top edge is the nearest rounded top or full rule above, at most 10 rows up; the first row between
+// them holds the mark (>, the pointer, or ! in bash mode) and a space, after a leading border set aside. Words start
+// two columns after the mark and end before the box's right border (or at the rule's last column); Claude Code's own
+// words are the cells there that are neither dim (its placeholder and suggestions) nor blank, its one-cell inverse
+// caret over the placeholder's first letter left out too. Rows under the bottom edge (the footer, the slash menu) are
+// left alone, and anything else is no line at all. slashRowsOf reads the slash menu's rows under the line, its names
+// limited to a slash, a letter, then letters, digits, -, _ and : (at most 40 characters), as terminal output is shaped
+// by outsiders and a tap puts the name in the line. modeOf, liveText, placeOf and veilOf decide what the typing line
+// does: draft (words stay on the phone, a path among them), live (a slash command or bash mode mirrored as it is
+// typed) or a key wait; over the line or docked at the terminal's foot; shown or veiled. All of it is pure, so tests
+// run it under Node. In a page this is window.AidinalPhoneTermBox.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -36,7 +36,10 @@
   const NAME_MOST = 40;
   const NAME = /^\/[A-Za-z][A-Za-z0-9_:-]*$/;
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);
-  const LIVE = /^[/!]/;
+  // Live: bash mode, or a slash command, whose first word is a command name (no second slash and no dot), so a path or
+  // a file name pasted or dictated stays a draft with its case and new lines.
+  const BASH = /^!/;
+  const COMMAND = /^\/[A-Za-z0-9_:-]*(\s|$)/;
   const LOST_MS = 500;                                     // a line not read this long docks the draft
   const OWN_MS = 1500;                                     // words of Claude Code's own held this long dock it
   const DOCK = Object.freeze({ at: 'dock' });
@@ -133,28 +136,29 @@
   }
 
   /**
-   * What the typing line is doing: a key wait; live while its words start with / or ! and Claude Code's line holds no
-   * words of its own; else a draft.
+   * What the typing line is doing: a key wait; live while its words are bash mode (a leading !) or a slash command (a /
+   * and a command name, never a path or a file name) and Claude Code's line holds no words of its own; else a draft.
    * @param {{text?: string, wait?: string, ownWords?: boolean}} o
    * @returns {'draft'|'live'|'wait'}
    */
   function modeOf(o) {
     const x = isObj(o) ? o : {};
     if (KEY_WAITS.includes(x.wait)) return 'wait';
-    return LIVE.test(str(x.text)) && x.ownWords !== true ? 'live' : 'draft';
+    const text = str(x.text);
+    return (BASH.test(text) || COMMAND.test(text)) && x.ownWords !== true ? 'live' : 'draft';
   }
 
   /**
    * Live words as they go to Claude Code: one line (a new line is a space), a slash command's name lowercased (iOS
-   * capitalises a sentence's first letter), and iOS's smart punctuation put back (curly quotes straight, its dash two
-   * hyphens).
+   * capitalises a sentence's first letter; a path or a file name keeps its case), and iOS's smart punctuation put back
+   * (curly quotes straight, its dash two hyphens).
    * @param {string} text
    * @returns {string}
    */
   function liveText(text) {
     const s = str(text).replace(/\r\n?|[\n\u2028\u2029]/g, ' ').replace(/[\u2018\u2019\u201a\u201b]/g, '\'').replace(/[\u201c\u201d\u201e\u201f]/g, '"')
       .replace(/\u2014/g, '--');
-    if (!s.startsWith('/')) return s;
+    if (!COMMAND.test(s)) return s;
     const cut = s.indexOf(' ');
     return cut < 0 ? s.toLowerCase() : s.slice(0, cut).toLowerCase() + s.slice(cut);
   }

@@ -7,9 +7,9 @@
 // is scrolled out of view, and docked while the microphone records. Words stay on the phone until Return: then one
 // bracketed paste goes alone and Enter alone 600 ms after its answer, held while a key wait is up or nobody has said
 // whether one is (the stream broke, or the terminal just emptied); an empty Return sends Enter; a refused paste puts the
-// words back. A slash command or bash mode is mirrored live as one line (never an Enter
-// but Return), its command name lowercased and iOS's smart punctuation put back, and a tap on the slash menu's row
-// picks it. During a key wait single keys go straight in after its first 800 ms. Hardware Esc, Tab, Shift+Tab, Ctrl+C
+// words back. A slash command (a command name, never a path) or bash mode is mirrored live as one line (never an
+// Enter but Return), its command name lowercased and iOS's smart punctuation put back, and a tap on the slash menu's
+// row picks it. During a key wait single keys go straight in after its first 800 ms. Hardware Esc, Tab, Shift+Tab, Ctrl+C
 // and the arrows pass through. A send outlives its view (finish) for up to 10 s; busy() counts every field's sends in
 // the page, so a new shell never reloads under one; refused after its view stopped, its words wait in the page for the
 // next field of that orb (one open already takes them at once), and busy() counts them meanwhile. The mic's words
@@ -41,7 +41,6 @@
   const DEL = '\x7f';
   const MARK = '\u276f';
   const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
-  const LIVE = /^[/!]/;
   const WORDS = Object.freeze({
     label: 'Your message to Claude Code. Return sends it.',
     back: 'The words did not reach the computer, so they are back in the box. Press Return to try again.',
@@ -322,9 +321,11 @@
       f.live = next;
       sendKey(keys.editKeys('', next));
     }
+    // An edit that leaves no slash command or bash mode (the / or ! deleted, or the command turned into a path) empties
+    // Claude Code's line and leaves the words as they are, a draft.
     function liveEdit() {
       const next = B.liveText(area.value);
-      if (!LIVE.test(next)) { const was = f.live; f.live = ''; sendKey(keys.editKeys(was, '')); claim(); return; }
+      if (B.modeOf({ text: next }) !== 'live') { const was = f.live; f.live = ''; sendKey(keys.editKeys(was, '')); claim(); return; }
       if (next !== area.value) setValue(next);
       const k = keys.editKeys(f.live, next);
       f.live = next;
