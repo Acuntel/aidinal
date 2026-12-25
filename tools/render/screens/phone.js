@@ -44,8 +44,8 @@
 // own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
 // The service worker is not served here (test/phone-offline.test.js runs it): the page goes on without it, as it does
 // in any browser that has none. Last seen 4 minutes ago comes from IndexedDB, written in the page beforehand. The PY
-// terminal modules (web/phone-term-text.js, web/phone-term-pick.js, web/phone-term-look.js) are injected before the
-// page's scripts, as phone.html loads them only once PY-INT adds their script tags.
+// modules (the visible part of the screen, the terminal's text layer, picker and look, and the + for files) load as
+// phone.html loads them; the composer checks measure the home's bar, whose ground reaches both edges.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -57,7 +57,6 @@ const TERM = require('../term-sample');
 const { PEEK_PX } = require('../../../web/phone-main.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
-const PY = ['web/phone-term-text.js', 'web/phone-term-pick.js', 'web/phone-term-look.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
 const HEIGHT = 844;
 const NARROW = Object.freeze({ width: 320, height: 568 });   // the narrowest phone the page is drawn for
@@ -232,7 +231,8 @@ function measureScript() {
     const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
     const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX});
     const first = document.querySelector('canvas[data-drop]'), box = first ? first.getBoundingClientRect() : null;
-    const panel = document.querySelector('[data-part="chat"] .main-panel'), foot = document.querySelector('[data-part="composer"] .composer, [data-part="composer"] .say-wait');
+    const panel = document.querySelector('[data-part="chat"] .main-panel'), bar = document.querySelector('#app > [data-part="composer"]');
+    const foot = bar && bar.querySelector('.composer, .say-wait') ? bar : null;   // the bar's own top: its ground runs edge to edge above the field
     const peek = panel && foot ? { room: Math.round(foot.getBoundingClientRect().top - panel.getBoundingClientRect().top), opacity: getComputedStyle(panel).opacity } : null;
     return { height: Math.ceil(doc.scrollHeight), pageWidth: doc.clientWidth, overflow: doc.scrollWidth > innerWidth, clipped, text, drops: drops.length, inked: drops.filter(inked).length, peek,
       small: small.map(e => (e.id || e.name || e.tagName.toLowerCase()) + ' at ' + getComputedStyle(e).fontSize), dropRow: box ? box.top + box.height / 2 : null,
@@ -293,7 +293,7 @@ function judgePeek(kit, file, peek) {
 
 async function online(kit, how) {
   how.mode = 'online';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const r = await shoot(kit, page, 'phone-online.png');
   judge(kit, r, ONLINE_WORDS);
@@ -463,7 +463,7 @@ async function updated(kit, how) {
 // The narrowest phone: the home's main orb on both tabs at 320 by 568.
 async function narrow(kit, how) {
   how.mode = 'online';
-  const page = await kit.open({ path: '/phone', width: NARROW.width, height: NARROW.height, background: '#0a0f0e', inject: PY });
+  const page = await kit.open({ path: '/phone', width: NARROW.width, height: NARROW.height, background: '#0a0f0e' });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const shots = await homeTabs(kit, page, 'phone-narrow');
   page.close();
@@ -565,7 +565,7 @@ async function sheet(kit, page, opener, file, words, feed = false, now = '') {
 
 async function offline(kit, how) {
   how.mode = 'offline';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
   await page.until(`${modeIs('offline')} && document.querySelector('[data-part="net"]').textContent.includes('Last seen 4 minutes ago.')`);
   const r = await shoot(kit, page, 'phone-offline.png');
   judge(kit, r, ['Offline', 'Last seen 4 minutes ago.', 'Try again']);
@@ -577,7 +577,7 @@ async function offline(kit, how) {
 // its owner's name in their colour (ID, 2026-12-11).
 async function same(kit, how) {
   how.mode = 'same';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const r = await shoot(kit, page, 'phone-same.png');
   judge(kit, r, ['Estimates', 'Fable 2', 'Fable 3', 'Owner report', 'Brady']);
@@ -597,7 +597,7 @@ async function same(kit, how) {
 
 async function pair(kit, how) {
   how.mode = 'pair';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
   await page.until(modeIs('pair'));
   const r = await shoot(kit, page, 'phone-pair.png');
   judge(kit, r, ['Pair this device', 'Pair']);

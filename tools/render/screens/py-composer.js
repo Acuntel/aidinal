@@ -12,8 +12,8 @@
 //   py-sheet.png           an orb sheet's bar with three lines in its box
 //   py-wide.png            1024 by 768: the main orb's bar inside the right pane, spanning it, the pane's reserve above it
 //   py-new-orb.png         New orb: the first message in the field look with the mic inside at its right
-// web/phone-viewport.js is injected (the page's script list is PY-INT's), after a stand-in visual viewport, so the
-// keyboard can be opened by hand (window.__keyboard). No microphone is opened: getUserMedia answers a made-up stream
+// A stand-in visual viewport is injected before the page's scripts, so web/phone-viewport.js (which phone.html loads)
+// follows it and the keyboard can be opened by hand (window.__keyboard). No microphone is opened: getUserMedia answers a made-up stream
 // from the page's own Web Audio, and the voice route is held open. Every fact here is made up; nothing reaches an orb,
 // nothing is sent, and nothing shows on screen.
 const fs = require('fs');
@@ -100,7 +100,7 @@ function fakeMicrophone() {
 }
 
 const script = fn => '(' + fn.toString() + ')();';
-const injections = () => [script(keyboardStub), fs.readFileSync(path.join(ROOT, 'web', 'phone-viewport.js'), 'utf8'), script(fakeMicrophone)];
+const injections = () => [script(keyboardStub), script(fakeMicrophone)];
 
 // Runs in the page: a bar, its field and what is in it, as drawn.
 const lookOf = barSel => `(() => {

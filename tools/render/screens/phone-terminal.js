@@ -37,8 +37,8 @@
 // the size it wants to the harness, the resize and Claude Code's redraw at that size, as the listener and Claude Code do;
 // window.__render.picker(orb, on) opens /model's picker in it, with the stream's wait event, or closes it. Claude Code's
 // cursor is hidden and parked as it leaves it: at the input line in your orb, below its frame (with its own inverse caret)
-// in the main orb. The PY modules (web/phone-term-text.js, web/phone-term-pick.js, web/phone-term-look.js) are injected
-// too, as phone.html loads them only once PY-INT adds their script tags. The visual viewport is a stand-in, so the
+// in the main orb. The PY modules (web/phone-term-text.js, web/phone-term-pick.js, web/phone-term-look.js) load as
+// phone.html loads them, with the viewport module and the + for files. The visual viewport is a stand-in, so the
 // keyboard can open. The microphone is drawn by the page's own web/phone-voice.js and never pressed: no microphone is
 // asked for. Every name, path and number here is made up; no real terminal runs and nothing leaves this computer.
 const fs = require('fs');
@@ -535,8 +535,6 @@ async function slashed(kit, inject) {
   return [fromHome, fromSheet];
 }
 
-// The PY modules, as phone.html will load them once PY-INT adds their script tags: injected before the page's scripts.
-const PY_MODULES = ['web/phone-term-text.js', 'web/phone-term-pick.js', 'web/phone-term-look.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8'));
 // The first line of the screen a layer resting on whole rows shows (its scroll position is in device pixels, so it is
 // rounded to the nearest row).
 const TERM_TOP = 'window.__termTop = (l, h) => Math.round(l.scrollTop / h);';
@@ -544,7 +542,7 @@ const TERM_TOP = 'window.__termTop = (l, h) => Math.round(l.scrollTop / h);';
 module.exports = async function phoneTerminal(kit) {
   routes(kit);
   const history = `orb => (${earlier.toString()})(orb, ${JSON.stringify(LINKS)})`;
-  const inject = [...PY_MODULES, TERM_TOP, `(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()}, ${history});`];
+  const inject = [TERM_TOP, `(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()}, ${history});`];
   const shots = [...await home(kit, inject), ...await sheets(kit, inject), ...await slashed(kit, inject)];
   kit.write('phone-terminal.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, shots });
   return { shots };

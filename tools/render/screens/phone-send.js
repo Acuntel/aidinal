@@ -11,8 +11,9 @@
 //   phone-send-files-wait.png  two files attached, one still going up (PY contract C4): send holds, the words wait in
 //                           the box, and the line under it says Sending the files first.
 //   phone-send-files.png    the files are in: the message went with their ids, its line says 2 files are attached.
-// The files come from a stand-in for window.AidinalPhoneAttach (web/phone-attach.js is PYF's), injected before the
-// page's own scripts; no file is picked or sent.
+// The files come from a stand-in for window.AidinalPhoneAttach, injected before the page's own scripts and put back once
+// they have run (phone.html loads the real web/phone-attach.js, which tools/render/screens/py-int.js drives end to end);
+// no file is picked or sent.
 // The state is lib/phone-server.js phoneState from made-up orbs and chat, served by the harness's own server, so nothing
 // listens on the phone port and nothing reaches a real orb. The say route answers as the screen says: held open (the
 // page gives up after its 4 s limit), or taken.
@@ -75,11 +76,14 @@ function routes(kit, how) {
 }
 
 // Runs in the page before its own scripts: two files for the home's box, one still going up until the screen lets it in.
+// The page's own web/phone-attach.js takes the name as it loads, so the stand-in takes it back once every script has run.
 function attachStandIn(ids) {
   const st = window.__files = { count: 2, sending: 1, settles: 0, cleared: 0, release: null };
   const mine = (k, v) => (k === 'say' ? v : 0);
-  window.AidinalPhoneAttach = { LEAD: 'I attached', count: k => mine(k, st.count), sending: k => mine(k, st.sending), failed: () => 0, ready: k => (k === 'say' ? ids.slice(0, st.count) : []),
+  const standIn = { LEAD: 'I attached', count: k => mine(k, st.count), sending: k => mine(k, st.sending), failed: () => 0, ready: k => (k === 'say' ? ids.slice(0, st.count) : []),
     settle: () => { st.settles += 1; return new Promise(r => { st.release = () => { st.sending = 0; r(); }; }); }, clear: () => { st.count = 0; st.cleared += 1; }, busy: () => st.count > 0 };
+  window.AidinalPhoneAttach = standIn;
+  document.addEventListener('DOMContentLoaded', () => { window.AidinalPhoneAttach = standIn; });
 }
 
 // Runs in the page: the line on its way in a part, its look, the drop under it, and the box it came from.
