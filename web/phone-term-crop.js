@@ -189,6 +189,7 @@
     function arm(t) {
       const due = [s.crop && s.kept ? s.seenAt + KEEP_MS - t : -1, s.candSince !== null && !s.screen ? s.candSince + SCREEN_MS - t : -1,
         s.goneSince !== null ? s.goneSince + SCREEN_END_MS - t : -1, s.due > 0 ? s.due : -1].filter(d => d >= 0);
+      if (s.timer && has(win, 'clearTimeout')) { win.clearTimeout(s.timer); s.timer = 0; }
       if (!due.length || !has(win, 'setTimeout')) return;
       s.timer = win.setTimeout(() => { s.timer = 0; look(); }, Math.max(1, Math.ceil(Math.min(...due))));
     }
