@@ -154,6 +154,7 @@
     const sendKey = data => { if (data) sender.send(data); };
     const follow = () => { if (text && has(text, 'scrollToBottom')) text.scrollToBottom(); };
     f.wait = B.KEY_WAITS.includes(typeof o.waits === 'function' ? o.waits() : '') ? o.waits() : '';
+    if (f.wait) compose.setWait(true, '');
 
     // ---------- Claude Code's own words and its menu, from the view's reads ----------
 
@@ -455,7 +456,7 @@
         lookMenu();
       },
       tapRow(row) {
-        if (f.detached || !f.live || !text || !Number.isInteger(row)) return false;
+        if (f.detached || !f.live || !text || !Number.isInteger(row) || row < 0) return false;
         const m = f.read && f.read.menu;
         const hit = m ? m.items.find(i => i.name && row >= i.first && row <= i.last) : null;
         if (!hit) return false;

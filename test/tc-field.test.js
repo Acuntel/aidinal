@@ -457,3 +457,18 @@ test('readOf in the rig hands the field exactly the C3 shape', () => {
   assert.deepEqual(Object.keys(read), ['box', 'menu', 'gap', 'cropped']);
   assert.equal(read.gap, ' ');
 });
+
+test('a key wait already up when the field is made freezes and dims the box from the start', () => {
+  const r = fieldRig({ screen: LINE_SCREEN, field: { waits: () => 'picker' } });
+  assert.equal(r.compose.el.classList.contains('is-waiting'), true);
+  assert.equal(r.compose.attach.disabled, true);
+  r.field.setWait('');
+  assert.equal(r.compose.el.classList.contains('is-waiting'), false);
+});
+
+test('a row taken from outside the screen (a negative row) never picks, even against an item read with no rows', () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  type(r.field.area, '/m');
+  r.show('/m', { menu: { where: 'above', items: [{ name: '/model', first: 'x', last: null, selected: true, say: 'bad rows' }] } });
+  assert.equal(r.field.tapRow(-1), false);
+});
