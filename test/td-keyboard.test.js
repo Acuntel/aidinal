@@ -157,6 +157,8 @@ test('a page 24 px short with no field focused is the page at rest: written as t
   ph.keyboard(41);
   assert.deepEqual(vars(ph), ['803px', '0px', '41px', ''], 'more than 40 px is a keyboard, focused or not');
   assert.equal(vp.keyboard().up, true);
+  ph.keyboard(0); ph.vv.height = 700; ph.vv.offsetTop = 120; ph.vv.fire('resize');
+  assert.deepEqual(vars(ph), ['700px', '120px', '24px', ''], 'short of the window by 144 px (a real top): written as measured, never rested');
   vp.stop();
 });
 

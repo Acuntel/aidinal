@@ -202,7 +202,7 @@
         st.held = false;
       } else if (st.held) return st.last;   // placed at the last height: the keyboard has not said where it is yet
       // a page a little short with no field focused is the page at rest (a height iOS may leave behind after a close)
-      const seen = !v.open && v.kb > 0 && v.kb <= KB_HOLD_PX && !editing(doc) ? { ...v, vvh: v.inner, vvtop: 0, kb: 0, open: false } : v;
+      const short = v.inner - v.vvh, seen = !v.open && short > 0 && short <= KB_HOLD_PX && !editing(doc) ? { ...v, vvh: v.inner, vvtop: 0, kb: 0, open: false } : v;
       write(seen);
       return seen;
     }
