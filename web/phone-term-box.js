@@ -6,7 +6,8 @@
 // top edge is the nearest rounded top or full rule above, at most 10 rows up; the first row between them holds the mark
 // (>, the pointer, or ! in bash mode) and a space, after a leading border set aside. Words start two columns after the
 // mark and end before the box's right border (or at the rule's last column); Claude Code's own words are the cells there
-// that are neither dim (its placeholder and suggestions) nor blank. Rows under the bottom edge (the footer, the slash
+// that are neither dim (its placeholder and suggestions) nor blank, its one-cell inverse caret over the placeholder's
+// first letter left out too. Rows under the bottom edge (the footer, the slash
 // menu) are left alone, and anything else is no line at all. slashRowsOf reads the slash menu's rows under the line, its
 // names limited to a slash, a letter, then letters, digits, -, _ and : (at most 40 characters), as terminal output is
 // shaped by outsiders and a tap puts the name in the line. modeOf, liveText, placeOf and veilOf decide what the typing
@@ -45,8 +46,9 @@
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   const leadOf = s => s.search(/\S/);
 
-  // A row as its text and dim cells, whatever it was given as.
-  const rowAt = r => (isObj(r) ? { text: str(r.text), dim: Array.isArray(r.dim) ? r.dim : [] } : { text: '', dim: [] });
+  // A row as its text, its dim cells and its inverse ones (optional), whatever it was given as.
+  const rowAt = r => (isObj(r) ? { text: str(r.text), dim: Array.isArray(r.dim) ? r.dim : [], inverse: Array.isArray(r.inverse) ? r.inverse : [] }
+    : { text: '', dim: [], inverse: [] });
 
   // A row with its leading border and the matching trailing one set aside, as spaces, so its columns stay.
   function unboxed(text) {
@@ -71,10 +73,14 @@
     return ROUND_BOTTOM.test(b) ? b.length - 2 : b.length - 1;
   }
 
-  // The words on one row from the text column to the right edge: dim cells count as blank.
+  // The words on one row from the text column to the right edge: dim cells count as blank, and so does Claude Code's
+  // one-cell inverse caret over the first letter of its dim placeholder.
   function wordsOn(row, from, to) {
     let out = '';
-    for (let x = from; x <= to && x < row.text.length; x += 1) out += row.dim[x] === true ? ' ' : row.text[x];
+    for (let x = from; x <= to && x < row.text.length; x += 1) {
+      const caret = row.inverse[x] === true && row.inverse[x + 1] !== true && row.dim[x + 1] === true;
+      out += row.dim[x] === true || caret ? ' ' : row.text[x];
+    }
     return out.trim();
   }
 
@@ -93,7 +99,8 @@
 
   /**
    * Claude Code's input line on the screen, or null when none can be read.
-   * @param {{text: string, dim: boolean[]}[]} rows the screen's visible rows, top down, one character a column
+   * @param {{text: string, dim: boolean[], inverse?: boolean[]}[]} rows the screen's visible rows, top down, one character a
+   *   column
    * @returns {{top: number, bottom: number, prompt: number, mark: string, textCol: number, rightCol: number,
    *   contentRows: number[], words: string}|null} screen row indexes; words: Claude Code's own, '' when none
    */

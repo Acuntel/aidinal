@@ -229,7 +229,10 @@ function measureScript() {
       ...[...document.querySelectorAll(${JSON.stringify(ALL_LINES)})].filter(e => e.scrollHeight > e.clientHeight + 1)].map(e => e.textContent);
     const inked = c => { try { const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; } catch { return false; } return false; };
     const drops = [...document.querySelectorAll('canvas[data-drop], canvas[data-cold]')];
-    const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX});
+    // a field marked data-zoom-held (the terminal's own typing line, PZ C6) is let off only while the page's viewport tag
+    // holds maximum-scale=1, which stops an iPhone zooming in on it
+    const held = ((document.querySelector('meta[name=viewport]') || {}).content || '').includes('maximum-scale=1');
+    const small = [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX} && !(held && e.hasAttribute('data-zoom-held')));
     const first = document.querySelector('canvas[data-drop]'), box = first ? first.getBoundingClientRect() : null;
     const panel = document.querySelector('[data-part="chat"] .main-panel'), bar = document.querySelector('#app > [data-part="composer"]');
     const foot = bar && bar.querySelector('.composer, .say-wait') ? bar : null;   // the bar's own top: its ground runs edge to edge above the field

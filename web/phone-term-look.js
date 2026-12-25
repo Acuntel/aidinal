@@ -32,8 +32,8 @@
     '.term-text::-webkit-scrollbar{display:none;width:0;height:0}',
     '.term-text .tt-lines{position:relative}',
     '.term-text .tt-row{height:var(--term-row,15px);line-height:var(--term-row,15px);scroll-snap-align:start}',
-    // the system's own highlight (blue on an iPhone): no background of ours, the words' colours kept
-    '.term-text ::selection{color:transparent}',
+    // the system's own highlight (blue on an iPhone and on a computer), over the page's own green, the words' colours kept
+    '.term-text ::selection{background-color:Highlight;color:transparent}',
     '.term-text .tt-link{color:inherit;text-decoration:none}',
     // a selection open: an opaque snapshot of the words, so nothing moves under the handles
     '.term-text.is-frozen{background:#060a09;color:#e6ece8}',
@@ -95,6 +95,7 @@
     // Docked, it sits in the dock's strip with an edge, the box's corner and a mint mark. Veiled, it keeps the focus.
     // The dock comes after it in the page at the same layer, so the dock wins any overlap.
     '.term-field{position:absolute;left:0;top:0;z-index:8;display:flex;align-items:flex-end;box-sizing:border-box;margin:0;padding:0;border:0;background:#060a09}',
+    '.term-field::before{content:"";position:absolute;right:100%;top:0;width:var(--lead,0px);height:calc(100% - var(--row,0px));background:#060a09;pointer-events:none}',
     '.term-field.is-veiled{opacity:0;pointer-events:none}',
     '.term-field-mark{display:none;flex:none;color:var(--mint);white-space:pre;-webkit-user-select:none;user-select:none;pointer-events:none}',
     '.term-field-box{display:block;flex:1 1 auto;min-width:0;margin:0;padding:0;border:0;border-radius:0;outline:none;box-shadow:none;resize:none;background:transparent;',
@@ -103,6 +104,7 @@
     '.term-field-box::-webkit-scrollbar{display:none;width:0;height:0}',
     '.term-field[data-place="dock"]{border:1px solid var(--line);border-radius:14px;padding-left:12px;padding-right:12px}',
     '.term-field[data-place="dock"] .term-field-mark{display:block}',
+    '.term-field[data-place="dock"]::before{display:none}',
     '.term-frame>.term-dock{z-index:8}',
     '@media (prefers-reduced-motion:reduce){.term-caret{animation:none}.term-attach,.term-attach::before,.term-copy,.term-pick,.term-key{transition:none}',
     '.term-attach:active::before{transform:none}.term-key:active{transform:none}}',

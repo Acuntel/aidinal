@@ -92,12 +92,13 @@
     return () => seen.disconnect();
   }
 
-  // A buffer line as its text (one character a column) and its dim cells.
+  // A buffer line as its text (one character a column), its dim cells and its inverse ones.
   function screenRow(line) {
     if (!isObj(line) || typeof line.getCell !== 'function') return { text: '', dim: [] };
     const cells = Array.from({ length: Number(line.length) || 0 }, (_, x) => line.getCell(x));
     const text = pick && has(pick, 'rowOf') ? pick.rowOf(line) : cells.map(c => (c && c.getWidth() !== 0 && str(c.getChars())) || ' ').join('');
-    return { text, dim: cells.map(c => Boolean(c && typeof c.isDim === 'function' && c.isDim())) };
+    const is = k => cells.map(c => Boolean(c && typeof c[k] === 'function' && c[k]()));
+    return { text, dim: is('isDim'), inverse: is('isInverse') };
   }
 
   // The field's elements: its wrapper, the mint mark shown docked, and the text box.
@@ -198,8 +199,11 @@
       track(read, t);
       if (!f.live && !f.wait) maybeLive();
       const mode = modeNow();
-      f.place = B.placeOf({ box: read, mode, lostMs: f.lostSince === null ? 0 : t - f.lostSince, ownMs: f.ownSince === null ? 0 : t - f.ownSince,
+      const place = B.placeOf({ box: read, mode, lostMs: f.lostSince === null ? 0 : t - f.lostSince, ownMs: f.ownSince === null ? 0 : t - f.ownSince,
         inflight: inflight(), prev: f.place, screen: term.rows });
+      // Bash mode: Claude Code takes the ! as its mark, so the field's own ! lies over it and the words stay in line.
+      const bash = read && place.at === 'over' && mode === 'live' && read.mark === '!' && f.live.startsWith('!');
+      f.place = bash ? { ...place, col: read.textCol - 2, width: place.width + 2 } : place;
       const inView = layout(f.place, g, mode);
       f.outOfView = f.place.at === 'over' && !inView;
       const veiled = B.veilOf({ mode, at: f.place.at, recording: recording(), inView }) === 'veiled';
@@ -242,12 +246,15 @@
       const width = Math.min(place.width * g.cell + SLACK_PX, visRight - left);
       Object.assign(p.el.style, { left: px(left), top: px(mode === 'live' ? rowTop : rowTop - (rows - 1) * g.row), bottom: '', width: px(width),
         height: px(rows * g.row), paddingTop: '', paddingBottom: '' });
+      // A draft grown upward covers the rows above its line from their first column, so no edge of Claude Code's box shows
+      // beside it; the prompt row keeps its mark.
+      if (has(p.el.style, 'setProperty')) { p.el.style.setProperty('--lead', px(mode !== 'live' && rows > 1 ? place.col * g.cell : 0)); p.el.style.setProperty('--row', px(g.row)); }
       return rowTop >= visTop - SLACK_PX && rowTop + g.row <= visBottom + SLACK_PX && left >= visLeft - SLACK_PX;
     }
     // Docked: from 8 px inside the frame's left to 8 px before the first dock button that shows, 44 px tall at one line.
     function dockAt(g, rows) {
       const fr = rectOf(frame);
-      const first = (dock && Array.isArray(dock.children) ? dock.children : []).map(rectOf).find(r => r.width > 0);
+      const first = Array.from((dock && dock.children) || []).map(rectOf).find(r => r.width > 0);
       const right = first ? first.left - fr.left - DOCK.gap : fr.width - DOCK.inset;
       const pad = Math.max(0, (DOCK.height - 2 * DOCK.edge - g.row) / 2);
       Object.assign(p.el.style, { left: px(DOCK.inset), top: 'auto', bottom: px(DOCK.inset), width: px(Math.max(0, right - DOCK.inset)),

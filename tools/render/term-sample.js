@@ -1,5 +1,6 @@
 'use strict';
-// Made-up terminal screens for the phone's Terminal tab in the render screens (tools/render/screens/phone.js): a sub
+// Made-up terminal screens for the phone's Terminal tab in the render screens (tools/render/screens/phone.js, and
+// claudeScreen for tools/render/screens/pz-field.js with Claude Code 2.x's ruled input line): a sub
 // orb's Claude Code at 64 columns mid-turn, the main orb's at 72 columns after it told an orb something and again
 // mid-turn on a message from the phone, and a wide orb's at 110 columns, with the colours Claude Code draws in. stream(screen) is the terminal route's answer: the replay, then the stream ends with a
 // long retry, so the page keeps what it drew; the cursor hidden and parked at the input line, as Claude Code leaves it.
@@ -101,4 +102,73 @@ function stream(screen) {
   return `retry: 600000\n\nevent: replay\ndata: ${JSON.stringify(replay)}\n\n`;
 }
 
-module.exports = { SUB, MAIN, MAIN_BUSY, WIDE, stream };
+// ---------- Claude Code 2.x's input line (PZ) ----------
+// 2.x is believed to draw its input line between two full rules, a pointer (or ! in bash mode) at its start, its own
+// inverse caret cell after the words, a dim placeholder in an empty line, and a footer (or the slash menu) under the
+// lower rule. Each sample is a whole screen at any grid, so a render can draw it again at the phone's own size.
+const PINK = '38;5;211';
+const rule = cols => paint(GRAY, '\u2500'.repeat(cols));
+const SLASH = Object.freeze([['/model', 'Set the AI model for Claude Code'], ['/mcp', 'Manage MCP servers'], ['/memory', 'Edit Claude memory files'],
+  ['/compact', 'Clear the history but keep a summary'], ['/clear', 'Clear the conversation history']]);
+const PICK = Object.freeze(['Default (recommended)', 'Opus', 'Sonnet', 'Haiku']);
+const HINT = 'Try "write a test for rooms.js"';
+
+// The output above the line: the welcome box, what was said, a tool and an answer, wrapped to the width.
+function body(cols) {
+  const fit = s => (visible(s) > cols ? s.slice(0, cols) : s);
+  return [
+    ...box(cols, [`${paint(ORANGE, '\u273b')} Welcome to Claude Code`, '', '  cwd: D:\\work\\restomo'], ORANGE), '',
+    fit(`${paint(GRAY, '>')} Wire quantities to the room size, then tax`), '',
+    tool('Bash', 'npm test -- rooms'), result('42 passing'), '',
+    fit(`${paint('37', '\u25cf')} Quantities now come from each room.`), '',
+  ];
+}
+
+// The line's own row: its mark, the words, and the inverse caret cell after them (over the placeholder's first
+// letter when it is empty); the column the caret is on, from 1.
+function lineRow(words, placeholder) {
+  const bash = words.startsWith('!'), said = bash ? words.slice(1).trimStart() : words;
+  const mark = bash ? paint(PINK, '!') : paint(GRAY, '\u276f');
+  if (!said && placeholder) return { row: `${mark} ${E}7m${HINT[0]}${E}27m${paint(DIM, HINT.slice(1))}`, col: 3 };
+  return { row: `${mark} ${said}${E}7m ${E}27m`, col: 3 + said.length };
+}
+
+// What goes under the line: the slash menu for a slash command (its names that start with what was typed), else the
+// footer.
+function under(words, cols) {
+  if (!words.startsWith('/')) return [paint(GRAY, words.startsWith('!') ? '  ! for bash mode' : '  ? for shortcuts')];
+  const typed = words.split(' ')[0].toLowerCase(), found = SLASH.filter(([n]) => n.startsWith(typed));
+  const cut = (n, say) => say.slice(0, Math.max(0, cols - 13));   // cut to the width, as Claude Code does
+  return (found.length ? found : SLASH).map(([n, say], i) => (i === 0 ? paint('38;5;153', `  ${n.padEnd(10)}${cut(n, say)}`) : `  ${n.padEnd(10)}${paint(GRAY, cut(n, say))}`));
+}
+
+/**
+ * A whole Claude Code screen at a grid, exactly rows lines, with its input line at the foot: the 2.x rules or the old
+ * rounded box, an empty line with its placeholder, words, bash mode, a slash command with the menu under it, a picker
+ * with no line, or a line in a shape Covort does not know. The cursor is hidden and parked at the line's caret.
+ * @param {{cols: number, rows: number, shape?: 'rules'|'round', words?: string, kind?: 'line'|'placeholder'|'picker'|'unknown'}} o
+ * @returns {string} the terminal output that draws it
+ */
+function claudeScreen(o) {
+  const cols = Math.max(20, o.cols | 0), rows = Math.max(8, o.rows | 0), words = String(o.words || ''), kind = o.kind || 'line';
+  let foot, at = 0, col = 1;
+  if (kind === 'picker') {
+    foot = [paint(ORANGE, ' Select model'), paint(GRAY, ' Switch between Claude models for this session.'), '',
+      ...PICK.map((c, i) => (i === 1 ? `${paint(ORANGE, ' \u276f')} ${paint(ORANGE, `${i + 1}. ${c}`)}` : `   ${i + 1}. ${c}`)), '', paint(GRAY, ' Enter to confirm \u00b7 Esc to exit')];
+  } else if (kind === 'unknown') {
+    foot = [`${paint(GRAY, '>>>')} ${words}`, '', paint(GRAY, '  ? for shortcuts')];
+  } else if (o.shape === 'round') {
+    const r = lineRow(words, kind === 'placeholder');
+    foot = [...box(cols, [r.row.replace('\u276f', '>')], GRAY), paint(GRAY, '  ? for shortcuts')];
+    at = 1; col = r.col + 2;
+  } else {
+    const r = lineRow(words, kind === 'placeholder');
+    foot = [rule(cols), r.row, rule(cols), ...under(words, cols)];
+    at = 1; col = r.col;
+  }
+  const above = body(cols), room = rows - foot.length;
+  const lines = [...(above.length > room ? above.slice(above.length - room) : [...above, ...Array(room - above.length).fill('')]), ...foot];
+  return `${E}?25l${E}H${E}2J${lines.join('\r\n')}${E}${room + at + 1};${col}H`;
+}
+
+module.exports = { SUB, MAIN, MAIN_BUSY, WIDE, stream, claudeScreen, SLASH };

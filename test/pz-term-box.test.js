@@ -49,6 +49,16 @@ test('inputBoxOf: an empty line with Claude Code\'s inverse caret cell holds no 
   assert.equal(box.inputBoxOf(mixed).words, 'fix the tax', 'its real words, without the dim suggestion after them');
 });
 
+test('inputBoxOf: Claude Code\'s inverse caret over the first letter of its dim placeholder is no word; an inverse letter among words is one', () => {
+  const hint = 'Try "write a test for rooms.js"';
+  const rows = screen([...filler(10), RULE, `\u276f ${hint}`, RULE, ''], { 11: range(3, 2 + hint.length - 1) });
+  rows[11] = { ...rows[11], inverse: rows[11].dim.map((_, x) => x === 2) };
+  assert.equal(box.inputBoxOf(rows).words, '', 'the T under the caret is the placeholder\'s');
+  const typed = screen([...filler(10), RULE, '\u276f git status', RULE, '']);
+  typed[11] = { ...typed[11], inverse: typed[11].dim.map((_, x) => x === 6) };
+  assert.equal(box.inputBoxOf(typed).words, 'git status', 'the caret moved back onto a letter of real words');
+});
+
 test('inputBoxOf: real words, and words on two rows (the second row two spaces in) are one line of words', () => {
   const one = screen([...filler(8), ...rounded(' > git status'), '  ? for shortcuts']);
   assert.equal(box.inputBoxOf(one).words, 'git status');

@@ -37,13 +37,14 @@ test('the field: one textarea in its own wrapper, a child of the terminal\'s fra
   assert.equal(el.parentNode, null);
 });
 
-test('its look: no caret colour and no selection colour of its own; the text layer\'s selection keeps its words\' colours and drops its background', () => {
+test('its look: no caret colour and no selection colour of its own; the text layer\'s selection keeps its words\' colours on the system\'s own highlight', () => {
   const rules = look.STYLE.split('}').filter(rule => /term-field/.test(rule));
   assert.ok(rules.length >= 4, 'the field is styled');
   assert.equal(rules.some(rule => /caret-color|::selection/.test(rule)), false);
   assert.equal(/caret-color/.test(look.STYLE), false);
   const selection = look.STYLE.split('}').filter(rule => /::selection/.test(rule));
-  assert.deepEqual(selection, ['.term-text ::selection{color:transparent', '.term-text.is-frozen ::selection{color:#e6ece8'], 'no background: the system\'s own highlight shows');
+  assert.deepEqual(selection, ['.term-text ::selection{background-color:Highlight;color:transparent', '.term-text.is-frozen ::selection{color:#e6ece8'],
+    'the system\'s own highlight colour (over phone.html\'s green for the whole page), never one of ours');
   assert.match(look.STYLE, /\.term-field\{position:absolute;left:0;top:0;z-index:8;[^}]*background:#060a09\}/, 'above the layer and xterm\'s helpers, on the box\'s ground');
   assert.match(look.STYLE, /\.term-frame>\.term-dock\{z-index:8\}/, 'the dock at the same layer, later in the page, so it wins an overlap');
   assert.match(look.STYLE, /\.term-field\.is-veiled\{opacity:0;pointer-events:none\}/);
@@ -144,6 +145,7 @@ test('grows upward a whole terminal row at a time, its bottom on the prompt row,
   type(area, 'one\ntwo\nthree');
   r.w.frame();
   assert.deepEqual([s.height, s.top, area.style.height], [px(3 * ROW), px(LAYOUT.layer.top + (PROMPT_ROW - 2) * ROW), px(3 * ROW)], 'three rows, grown upward');
+  assert.deepEqual([s['--lead'], s['--row']], [px(2 * CELL), px(ROW)], 'the rows above its line covered from their first column, the prompt row\'s mark kept');
   type(area, Array(9).fill('row').join('\n'));
   r.w.frame();
   assert.deepEqual([s.height, area.style.overflowY], [px(6 * ROW), 'auto'], 'six rows, then it scrolls inside');
@@ -266,6 +268,10 @@ test('live mode for bash: ! with curly quotes and iOS\'s dash put back; dictatio
   const all = r.keyPosts().map(p => p.body.d).join('');
   assert.equal(all, '!echo "hi" a--b next');
   assert.equal(r.field.area.value, '!echo "hi" a--b next');
+  r.term.set(7, '! echo "hi" a--b next');
+  r.layer.update();
+  r.w.frame();
+  assert.equal(r.field.el.style.left, px(LAYOUT.layer.left), 'Claude Code took the ! as its mark: the field\'s own ! lies over it');
 });
 
 test('a / with words of Claude Code\'s own in its line is drafted, never mirrored', async () => {
