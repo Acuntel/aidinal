@@ -8,9 +8,13 @@
 // all leaves them out), and target() is the box's scroll that puts that top edge exactly at the visible bottom. It goes
 // off at once for a key wait, and 300 ms after the box was last read (a partial repaint, the ? panel); off, target()
 // puts the last row with words at the visible bottom, so a dialog drawn at the foot shows whole and one drawn from the top
-// shows from its first row. The 300 ms count from the first look that missed the box (TD 12), and while a crop is kept
-// its row is read again from the screen (keptFrom), so a box redrawn in pieces, or moved by xterm's own reflow, never
-// has words under its cover nor a cover past the screen; the cover and the rest follow the row xterm draws. A screen
+// shows from its first row. Cropped, when blank rows lie between the last row with words and the box's top edge (a short
+// session: the header, then blank rows down to the box), target() rests that last row at the visible bottom instead, so
+// with the keyboard up the last line stays right above Covort's box and the blank rows lie under it, above the cover.
+// The 300 ms count from the first look that missed the box (TD 12), and while a crop is kept its row is read again from
+// the screen (keptFrom), so a box redrawn in pieces, or moved by xterm's own reflow, never has words under its cover nor
+// a cover past the screen; the cover follows the row xterm draws, and the rest takes xterm's drawn row height, never
+// where a row is drawn (the text layer scrolled into the history moves those, and the box's rest must not move). A screen
 // wait starts when for 150 ms no box is read and a picker is on the screen (the trust prompt, /model's picker: 2.1.358's
 // pickers replace the box, so with a box read the rows above it are transcript, which outsiders shape, and never one),
 // and ends 300 ms after none is; Sam's past messages (a mark at column 0) never count;
@@ -145,7 +149,8 @@
    *   onReserve?: (rows: number) => void, onTarget?: () => void}} o boxEl: the scrolling .term-box; reader:
    *   web/phone-term-box.js; picker: web/phone-term-pick.js; wait: the stream's wait; steady: Covort's box is steady;
    *   holds: the phone holds the size; recording: the mic records; onTarget: target() changed with the read the same (a
-   *   dialog drawn from the top after one at the foot), so a following view rests the box again
+   *   dialog drawn from the top after one at the foot, a new line over the blank rows above the box), so a following
+   *   view rests the box again
    * @returns {{refresh: () => void, read: () => object|null, on: () => boolean, target: () => number, edge: () => number,
    *   align: () => void, reserve: () => number, stop: () => void}} edge: the screen row target() rests at the visible bottom
    */
@@ -163,7 +168,7 @@
     cover.setAttribute('aria-hidden', 'true');
     cover.hidden = true;
     x.screen.append(cover);
-    const s = { crop: null, missedAt: null, kept: false, last: -1, read: null, key: '', rest: '', screen: '', candSince: null, goneSince: null, timer: 0, stopped: false,
+    const s = { crop: null, missedAt: null, kept: false, last: -1, above: -1, read: null, key: '', rest: '', screen: '', candSince: null, goneSince: null, timer: 0, stopped: false,
       reserve: kept.has(orb) ? kept.get(orb) : RESERVE.start, since: null, changedAt: null, due: 0 };
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const buf = () => term.buffer.active;
@@ -171,14 +176,24 @@
     const pickerOf = isObj(x.picker) && has(x.picker, 'pickerOf') ? x.picker.pickerOf : null;
     const keyWait = () => (KEY_WAITS.includes(wait()) ? wait() : s.screen);
 
+    // xterm's drawn rows, one child of .xterm-rows a viewport row (the viewport follows the text layer's scroll).
+    function drawnRows() {
+      const holder = has(x.screen, 'querySelector') ? x.screen.querySelector('.xterm-rows') : null;
+      return holder && holder.children ? holder.children : [];
+    }
     // The top of a screen row as xterm draws it now, from the screen's top (its row height changes with the row count
-    // before the text layer places again); null when that row is not drawn.
+    // before the text layer places again, and the layer's scroll into the history moves it down); null when not drawn.
     function drawnTop(row) {
-      const holder = has(x.screen, 'querySelector') ? x.screen.querySelector('.xterm-rows') : null, b = buf(), i = b.baseY + row - b.viewportY;
-      const kids = holder && holder.children ? holder.children : [], el = Number.isInteger(i) && i >= 0 && i < kids.length ? kids[i] : null;
+      const b = buf(), i = b.baseY + row - b.viewportY, kids = drawnRows(), el = Number.isInteger(i) && i >= 0 && i < kids.length ? kids[i] : null;
       if (!has(el, 'getBoundingClientRect') || !has(x.screen, 'getBoundingClientRect')) return null;
       const top = Number(el.getBoundingClientRect().top) - Number(x.screen.getBoundingClientRect().top);
       return isNum(top) ? top : null;
+    }
+    // xterm's row height as drawn now, while it draws that screen row at all (whatever the layer's scroll); null else.
+    function drawnPitch(row) {
+      const kids = drawnRows(), el = Number.isInteger(row) && row >= 0 && row < kids.length ? kids[0] : null;
+      const h = has(el, 'getBoundingClientRect') ? Number(el.getBoundingClientRect().height) : NaN;
+      return isNum(h) && h > 0 ? h : null;
     }
     // The cover over the rows from the box's top edge down, where xterm draws them now (the text layer's rows when not drawn).
     function placeCover() {
@@ -245,12 +260,13 @@
         s.kept = !next;
         const held = keepCrop({ next, prev: s.crop, lostMs: next ? 0 : t - s.missedAt, wait: w, picker: s.screen === 'picker' });
         s.crop = held && !next ? keep(rows, held) : held;
+        s.above = s.crop ? lastRowOf(rows.slice(0, s.crop.from)) : -1;
         apply();
       }
       settle(t);
       const read = { box, menu: box ? reader.slashMenuOf(rows, box) : null, gap: box ? reader.gapOf({ rows, box, cursor: { x: b.cursorX, y: b.cursorY } }) : '', cropped: Boolean(s.crop) };
       s.read = read;
-      const key = JSON.stringify(read), rest = `${s.crop ? s.crop.from : -1} ${s.last}`;
+      const key = JSON.stringify(read), rest = `${s.crop ? s.crop.from : -1} ${s.last} ${edge()}`;
       if (key !== s.key) { s.key = key; s.rest = rest; onRead(read); } else if (rest !== s.rest) { s.rest = rest; onTarget(); }
       arm(t);
     }
@@ -260,14 +276,17 @@
       const from = keptFrom(rows, held);
       return from === held.from ? held : { ...held, from, count: rows.length - from };
     }
-    // The screen row whose top edge the box rests at the visible bottom: the crop's top edge, or the row under the last
-    // one with words. target() is the box's scroll for it (rounded up, so the row above it is always whole in view); while
-    // cropped, from where xterm draws that row, in the box's own content.
-    const edge = () => (s.crop ? s.crop.from : s.last + 1);
+    // The screen row whose top edge the box rests at the visible bottom: cropped, the crop's top edge, or the row under
+    // the last one with words above it when blank rows lie between (a short session, so with the keyboard up its last
+    // line stays right above Covort's box and the blank rows lie under the visible bottom, above the cover; a finger
+    // never scrolls past it, as the view puts back any scroll past target()); off, the row under the last one with words.
+    // target() is the box's scroll for it (rounded up, so the row above it is always whole in view); while cropped, by
+    // xterm's drawn row height, which follows the row count at once, never by where the rows are drawn, which the text
+    // layer's scroll into the history moves: the rest is the same at any layer scroll.
+    const edge = () => (s.crop ? Math.min(s.crop.from, s.above + 1) : s.last + 1);
     function rowIn(row, px) {
-      const d = s.crop ? drawnTop(row) : null;
-      if (d === null || !has(boxEl, 'getBoundingClientRect') || !has(x.screen, 'getBoundingClientRect')) return px('paddingTop') + row * (Number(text.pitch()) || 0);
-      return d + x.screen.getBoundingClientRect().top - boxEl.getBoundingClientRect().top - (Number(boxEl.clientTop) || 0) + (Number(boxEl.scrollTop) || 0);
+      const d = s.crop ? drawnPitch(row) : null;
+      return px('paddingTop') + row * (d !== null ? d : (Number(text.pitch()) || 0));
     }
     function target() {
       const cs = typeof win.getComputedStyle === 'function' ? win.getComputedStyle(boxEl) : null, px = k => (cs ? parseFloat(cs[k]) || 0 : 0);

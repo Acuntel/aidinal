@@ -561,6 +561,8 @@
     // size, and its rows or more to fill the room. False while the view is not on the page. A new font size is measured
     // again a frame later, once xterm has drawn it. On a touch screen a re-claim on its way (asked, or answered before
     // the computer's redraw) keeps the grid held and 12 px, so the screen changes once, when Claude Code redraws (TD 10).
+    // Answered counts only until that redraw (sentSeen): once seen, the computer taking its own size back is fitted by
+    // font as before; the sent grid alone would keep 12 px over the computer's grid for good.
     function fit() {
       if (!v.term || v.stopped) return false;
       const room = size.roomOf(win, p.box);
