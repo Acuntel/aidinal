@@ -162,8 +162,11 @@ async function phoneSheet(kit) {
   await page.js("document.activeElement.blur(); document.querySelector('.sheet [data-act=\"tab\"][data-tab=\"term\"]').click(); true");
   await page.until("(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Read(lib/estimate/room-')); })()", 20000);
   // Scrolled back in the terminal: the button in its corner, above the microphone.
-  // Scrolled back sixty rows, as a finger on the terminal would (the page's xterm, kept by the stand-in below).
-  await page.js('window.__terms.at(-1).scrollLines(-60); true');
+  // Scrolled back sixty rows, as a finger on the terminal would: the words' layer over xterm's rows is the terminal's
+  // scroller (web/phone-term-text.js), which xterm follows; without the layer, the page's xterm (kept by the stand-in below).
+  await page.js(`(() => { const l = document.querySelector('.sheet .term-text'), row = l && l.querySelector('.tt-row');
+    if (!l || !row) { window.__terms.at(-1).scrollLines(-60); return true; }
+    l.scrollTop = Math.max(0, l.scrollTop - 60 * row.getBoundingClientRect().height); l.dispatchEvent(new Event('scroll')); return true; })()`);
   await page.until("document.querySelector('.sheet .term-box .jump').classList.contains('is-on')");
   await page.wait(SETTLE_MS);
   const jump = await page.js(jumpScript('.sheet .term-box', '.sheet .term-voice'));

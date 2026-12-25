@@ -429,7 +429,7 @@ async function untilAfterReload(page, code, ms = 15000) {
 // Typing stops: it reloads once, and the tab comes back. A second new worker within 30 s reloads nothing.
 async function updated(kit, how) {
   how.mode = 'online';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [...PY, FAKE_WORKER] });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [FAKE_WORKER] });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
   await page.until(`!!document.querySelector(${JSON.stringify(TERM_AREA)})`, 20000);
