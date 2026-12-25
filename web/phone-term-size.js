@@ -6,7 +6,9 @@
 // terminal's rows would have with that box at rest and no note, read from the view's height and the fixed parts' CSS
 // numbers, so the box growing, a note or a menu never move it; and steadyRows, which keeps a row count until that room
 // moved more than 2 px, so layout's fractions of a pixel never flip it. The grid a phone takes may carry hidden rows
-// under the room (the reserve), where Claude Code's own box and footer go. In a page this is window.AidinalPhoneTermSize.
+// under the room (the reserve), where Claude Code's own box and footer go, and on a touch screen counts a part row (TD
+// 11). keyboardOf says whether a keyboard is up, and heldClaim keeps the room and the columns from before it while it
+// is (TD 9), so opening and closing it never makes Claude Code draw again. In a page this is window.AidinalPhoneTermSize.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -27,6 +29,11 @@
   const KEYBOARD = 0.8;                    // a visual viewport this much of the window or less: the keyboard is open
   const RATIO = Object.freeze({ low: 0.3, high: 1, guess: 0.6, sample: 'MMMMMMMMMM' });
   const STEADY_PX = 2;                     // a resting room that moved no more than this keeps its row count
+  const KB_HOLD_PX = 40;                   // a visual viewport this much short of the window or more: a keyboard (a hardware
+                                           // keyboard's bar is about 55 px); less, with no field focused, is the page at rest
+  const ZOOMED = 1.01;                     // a visual viewport scaled more than this is pinch zoomed: no keyboard
+  const PART_MIN = 0.02;                   // a part row under this share of a row does not count (fill)
+  const EDIT = 'textarea, input, [contenteditable]:not([contenteditable="false"])';
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
@@ -64,15 +71,17 @@
 
   /**
    * The grid a phone takes: the columns and rows its room holds at 12 px, plus the hidden rows under the room (reserve,
-   * 0 by default), within what a terminal may be; null while the room is not known.
-   * @param {{width?: number, height?: number, ratio?: number, rowPx?: number, reserve?: number}} o
+   * 0 by default), within what a terminal may be; null while the room is not known. With fill a part row counts from 2
+   * percent of a row on, so the rows above the cut always fill the room (its top row may lie partly above it).
+   * @param {{width?: number, height?: number, ratio?: number, rowPx?: number, reserve?: number, fill?: boolean}} o
    * @returns {{cols: number, rows: number}|null}
    */
   function gridFor(o) {
     const x = isObj(o) ? o : {};
     if (![x.width, x.height, x.ratio, x.rowPx].every(v => isNum(v) && v > 0) || x.ratio <= RATIO.low || x.ratio >= RATIO.high) return null;
-    const reserve = Number.isInteger(x.reserve) && x.reserve > 0 ? x.reserve : 0;
-    const cols = Math.floor((x.width * SIZE.room) / (x.ratio * SIZE.phone)), rows = Math.floor(x.height / x.rowPx) + reserve;
+    const reserve = Number.isInteger(x.reserve) && x.reserve > 0 ? x.reserve : 0, held = x.height / x.rowPx;
+    const room = x.fill === true ? Math.max(Math.floor(held), Math.ceil(held - PART_MIN)) : Math.floor(held);
+    const cols = Math.floor((x.width * SIZE.room) / (x.ratio * SIZE.phone)), rows = room + reserve;
     return { cols: clamp(cols, HOLD.minCols, HOLD.maxCols), rows: clamp(rows, HOLD.minRows, HOLD.maxRows) };
   }
 
@@ -140,6 +149,53 @@
     return { rows: rowPx ? Math.floor(kept / rowPx) : 0, height: kept };
   }
 
+  // Whether a text field of the page has the focus (its keyboard may show any height, a hardware one's bar included).
+  function editing(doc) {
+    const el = isObj(doc) ? doc.activeElement : null;
+    if (!isObj(el)) return false;
+    if (has(el, 'matches')) { try { return el.matches(EDIT) === true; } catch { return false; } }
+    return /^(TEXTAREA|INPUT)$/.test(String(el.tagName)) || el.isContentEditable === true;
+  }
+
+  /**
+   * Whether a keyboard is up: the page's viewport says (web/phone-viewport.js keyboard(), placed ahead and held
+   * included); without it the visual viewport: more than 40 px short of the window, or any px while a text field has
+   * the focus; never while pinch zoomed.
+   * @param {Window} win
+   * @returns {{up: boolean, kb: number, landscape: boolean}} kb: the px the keyboard takes
+   */
+  function keyboardOf(win) {
+    const w = isObj(win) ? win : {}, vp = w.AidinalPhoneViewport;
+    let said = null;
+    if (has(vp, 'keyboard')) { try { said = vp.keyboard(); } catch { said = null; } }
+    if (isObj(said)) return { up: said.up === true, kb: isNum(said.kb) ? Math.max(0, said.kb) : 0, landscape: said.orientation === 'landscape' };
+    const vv = isObj(w.visualViewport) ? w.visualViewport : null, landscape = isNum(w.innerWidth) && isNum(w.innerHeight) && w.innerWidth > w.innerHeight;
+    if (!vv || !isNum(vv.height) || !isNum(w.innerHeight) || (isNum(vv.scale) && vv.scale > ZOOMED)) return { up: false, kb: 0, landscape };
+    const kb = Math.max(0, Math.round(w.innerHeight - vv.height));
+    return { up: kb > KB_HOLD_PX || (kb > 0 && editing(w.document)), kb, landscape };
+  }
+
+  /**
+   * The room a touch screen claims its grid from (TD 9): with the keyboard up, the room and the columns kept from
+   * before it (a turn meanwhile takes the new columns with the kept height; with none kept, the room as it is, marked
+   * as taken while up); with it down, the resting room, kept while it moved no more than 2 px from a steady of this row
+   * taken with the keyboard down in this orientation, else measured afresh. Never changes the steady passed in.
+   * @param {{kb?: {up: boolean, landscape: boolean}, steady?: object|null, room?: {width: number, height: number}, rowPx?: number}} o
+   *   steady: {height, rows, width, rowPx, up, landscape} as given back before
+   * @returns {{width: number, height: number, steady: object}}
+   */
+  function heldClaim(o) {
+    const x = isObj(o) ? o : {}, k = isObj(x.kb) ? x.kb : {}, room = isObj(x.room) ? x.room : {};
+    const width = isNum(room.width) ? room.width : 0, height = isNum(room.height) ? room.height : 0, rowPx = isNum(x.rowPx) && x.rowPx > 0 ? x.rowPx : 0;
+    const landscape = k.landscape === true, s = isObj(x.steady) && isNum(x.steady.height) && isNum(x.steady.width) ? x.steady : null;
+    const mine = Boolean(s) && s.rowPx === rowPx;
+    if (k.up === true && mine && s.landscape === landscape) return { width: s.width, height: s.height, steady: s };
+    if (k.up === true && mine) return { width, height: s.height, steady: { ...s, width, landscape, up: true } };
+    if (k.up === true) return { width, height, steady: { ...steadyRows({ height, rowPx }), width, rowPx, up: true, landscape } };
+    const prev = mine && s.up !== true && s.landscape === landscape ? s : null, r = steadyRows({ height, rowPx, prev });
+    return { width, height: r.height, steady: { ...r, width, rowPx, up: false, landscape } };
+  }
+
   /**
    * One row's height as drawn: xterm's screen over its rows; 0 until it is drawn.
    * @param {HTMLElement} screenEl the element holding xterm
@@ -192,6 +248,6 @@
     };
   }
 
-  return Object.freeze({ fontFor, rowsFor, gridFor, ratioOf, roomOf, restingOf, steadyRows, drawnRow, viewportVars, watchRoom,
-    FONT, SIZE, GRID, HOLD, ROW_GUESS, RATIO, KEYBOARD, STEADY_PX });
+  return Object.freeze({ fontFor, rowsFor, gridFor, ratioOf, roomOf, restingOf, steadyRows, keyboardOf, heldClaim, drawnRow, viewportVars, watchRoom,
+    FONT, SIZE, GRID, HOLD, ROW_GUESS, RATIO, KEYBOARD, STEADY_PX, KB_HOLD_PX, PART_MIN });
 }));

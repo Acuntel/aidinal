@@ -35,8 +35,9 @@
 // terminal is one claim, the resting room plus RESERVE.start (on the sheet and on the home); none when Covort's box
 // grows or a note shows (counting the posts that ask for a new grid, not the 20 s renewals of the one held), one when
 // the reserve changes; Covort's box resting on the same line in every shot on the sheet with the keyboard closed (its
-// foot always, its top whenever it is empty: crops, waits, the hint, notes, dialogs). Every name, path and number is
-// made up; nothing leaves this computer.
+// foot always, its top whenever it is empty: crops, waits, the hint, notes, dialogs). The open claim counts a part row
+// (TD 11): ceil(resting / row - 0.02) + RESERVE.start, which openRange gives tools/render/screens/td-term.js and
+// tc-int.js too. Every name, path and number is made up; nothing leaves this computer.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -51,6 +52,7 @@ const DRAWN_MS = 8000;            // how long a screen asked for may take to sho
 const MINUTE = 60 * 1000;
 const RESERVE_START = 5;
 const ROW_SLACK = 0.05;           // px: a row measured from xterm's whole-px screen at one row count against another
+const PART_MIN = 0.02;            // a part row under this share of a row is not claimed (web/phone-term-size.js PART_MIN)
 const COMPUTER = Object.freeze({ main: { cols: 72, rows: 30 }, o1: { cols: 64, rows: 24 } });
 const PAGE = '/phone-tc';
 
@@ -193,6 +195,9 @@ const measure = (part, orb) => `(() => {
   for (let i = rows.length - 2; i >= 0 && top < 0; i -= 1) if (/^\\u2500{10,}\\s*$/.test(rows[i]) && /^[\\u276f!] ?/.test(rows[i + 1])) top = i;
   const cropped = view.classList.contains('is-cropped'), visibleBottom = b.bottom - parseFloat(cs.borderBottomWidth) - parseFloat(cs.paddingBottom);
   const ruleTop = at(screen).top + top * pitch;
+  let last = -1;   // the last row with words above the box's top rule (TD review: the rest when blank rows lie between)
+  for (let i = (top >= 0 ? top : rows.length) - 1; i >= 0 && last < 0; i -= 1) if (/\\S/.test(rows[i])) last = i;
+  const lastBottom = at(screen).top + (last + 1) * pitch;
   const reached = [];
   if (cropped && top >= 0) for (let r = top; r < rows.length; r += 1) {
     const y = at(screen).top + (r + 0.5) * pitch;
@@ -205,7 +210,7 @@ const measure = (part, orb) => `(() => {
   const frame = at(view.querySelector('.term-frame')), compose = view.querySelector('.term-compose'), c = compose ? at(compose) : null;
   const inside = (el, r) => { if (!el || !r) return false; const e = at(el); return e.width > 0 && e.left >= r.left - 0.5 && e.right <= r.right + 0.5 && e.top >= r.top - 0.5 && e.bottom <= r.bottom + 0.5; };
   const status = view.querySelector('.term-status');
-  return { cropped, top, rows: rows.length, boxTop: box.scrollTop, screenTop: Math.round(at(screen).top - b.top), pitch: Math.round(pitch * 100) / 100, ruleTop: Math.round(ruleTop * 10) / 10, visibleBottom: Math.round(visibleBottom * 10) / 10,
+  return { cropped, top, rows: rows.length, boxTop: box.scrollTop, screenTop: Math.round(at(screen).top - b.top), pitch: Math.round(pitch * 100) / 100, ruleTop: Math.round(ruleTop * 10) / 10, lastBottom: Math.round(lastBottom * 10) / 10, visibleBottom: Math.round(visibleBottom * 10) / 10,
     reached, dollar: (layer.querySelector('.tt-lines') || layer).textContent.includes('$'), small, held,
     composeInFrame: inside(compose, frame), plusIn: inside(compose && compose.querySelector('.attach'), c), micIn: inside(compose && compose.querySelector('.voice-mic'), c),
     composeBottom: c ? Math.round(c.bottom) : null, shape: compose ? compose.dataset.shape : '', composeTop: c ? Math.round(c.top * 10) / 10 : null, grid: window.__tc.grid(${JSON.stringify(orb)}), view: window.visualViewport.height,
@@ -247,15 +252,18 @@ async function shot(kit, page, file, o = {}) {
   return { file, want, ...m };
 }
 
-// A cropped shot: the hidden rows out of reach and out of sight, the box's top edge on the visible bottom, no "$".
+// A cropped shot: the hidden rows out of reach and out of sight, the box's top edge on the visible bottom (or, with blank
+// rows between it and the last row with words, that row's bottom: TD review, lead call), no "$".
 function judgeCrop(kit, m) {
   const why = [];
   if (!m) { kit.fail('a terminal is missing.'); return; }
   if (!m.cropped) why.push('the view is not cropped');
   if (m.top < 0) why.push('Claude Code\'s box was not found in xterm\'s rows');
   if (m.reached.length) why.push(`hidden rows reach the text layer: ${m.reached.join(', ')}`);
-  // the box's top edge on the visible bottom; or, with fewer rows above it than the room holds, those rows top-aligned
-  if (m.top >= 0 && !(m.ruleTop <= m.visibleBottom + 0.5 && (m.visibleBottom - m.ruleTop < m.pitch + 1 || m.boxTop === 0))) why.push(`the box's top edge ${m.ruleTop} is not on the visible bottom ${m.visibleBottom}`);
+  // the rest's edge (the box's top edge, or the bottom of the last row with words above it when blank rows lie between)
+  // on the visible bottom; or, with fewer rows above it than the room holds, those rows top-aligned
+  const edge = Math.min(m.ruleTop, typeof m.lastBottom === 'number' ? m.lastBottom : m.ruleTop);
+  if (m.top >= 0 && !(edge <= m.visibleBottom + 0.5 && (m.visibleBottom - edge < m.pitch + 1 || m.boxTop === 0))) why.push(`the rest's edge ${edge} (the box's top edge ${m.ruleTop}) is not on the visible bottom ${m.visibleBottom}`);
   if (m.dollar) why.push('a "$" reached the text layer');
   judgeAlways(kit, m, why);
 }
@@ -317,6 +325,17 @@ async function croppedShots(kit, page) {
   await page.wait(1500);
   return out;
 }
+
+// Runs in the page: the resting room of part's terminal (web/phone-term-size.js restingOf) and one row as xterm draws it.
+const restingScript = part => `(() => { const v = document.querySelector(${JSON.stringify(part)} + ' .term-view'), q = s => v.querySelector(s);
+  const resting = window.AidinalPhoneTermSize.restingOf(window, { view: v, frame: q('.term-frame'), box: q('.term-box'), compose: q('.term-compose'), status: q('.term-status') });
+  return { resting, rowPx: q('.xterm-screen').getBoundingClientRect().height / v.querySelectorAll('.xterm-rows > div').length }; })()`;
+// The rows a touch screen claims at open from that room, a part row counted, and the range a row measured from xterm's
+// whole-px screen at another row count may give (ROW_SLACK either way).
+const openRange = ({ resting, rowPx }) => {
+  const rows = px => Math.ceil(resting / px - PART_MIN) + RESERVE_START;
+  return { resting, rowPx, rows: rows(rowPx), least: rows(rowPx + ROW_SLACK), most: rows(rowPx - ROW_SLACK) };
+};
 
 // The size log: none when a note shows (and Covort's box stays where it was), nor when Covort's box grows.
 async function sizeLog(kit, page) {
@@ -402,7 +421,8 @@ async function footShots(kit, page) {
   const t = await shot(kit, page, 'tc-foot-taller.png', { screen: taller });
   judgeCrop(kit, t);
   const ground = t.visibleBottom - t.ruleTop;
-  if (!(t.top === t.rows - 6 && t.boxTop === 0 && ground >= t.pitch - 0.5)) kit.fail(`tc-foot-taller.png: a foot of 6 over a reserve of 5 leaves blank ground under the line: ${JSON.stringify({ top: t.top, rows: t.rows, boxTop: t.boxTop, ground, pitch: t.pitch })}.`);
+  // a part row counts (TD 11), so the ground under the line is the room's part row plus what the taller foot takes
+  if (!(t.top === t.rows - 6 && t.boxTop === 0 && ground > 0.5)) kit.fail(`tc-foot-taller.png: a foot of 6 over a reserve of 5 leaves blank ground under the line: ${JSON.stringify({ top: t.top, rows: t.rows, boxTop: t.boxTop, ground, pitch: t.pitch })}.`);
   out.push(t);
   const before = t.sizes, normal = { kind: 'normal', extra: ['  A notification from Claude Code'] };
   await page.js('window.__tcSteady = true; true');
@@ -427,7 +447,7 @@ async function keyboardShot(kit, page, part, file, orb) {
   await page.wait(1200);
   const m = await shot(kit, page, file, { part, orb });
   if (!m.focused || m.composeBottom > m.view + 1) kit.fail(`${file}: Covort's box is not right above the keyboard, focused: ${JSON.stringify(m)}.`);
-  judgeAlways(kit, m);
+  judgeCrop(kit, m);   // TD review: its last row with words right above Covort's box, never blank rows between
   await page.js('window.__keyboard(0); document.activeElement && document.activeElement.blur(); true');
   return m;
 }
@@ -455,13 +475,10 @@ async function tcTerm(kit) {
   const page = await openSheet(kit);
   await page.wait(1500);
   const claims = await page.js("window.__render.sizes.filter(s => s.orb === 'o1').map(s => ({ cols: s.cols, rows: s.rows }))");
-  const room = await page.js(`(() => { const v = document.querySelector('.sheet .term-view'), q = s => v.querySelector(s);
-    const resting = window.AidinalPhoneTermSize.restingOf(window, { view: v, frame: q('.term-frame'), box: q('.term-box'), compose: q('.term-compose'), status: q('.term-status') });
-    const px = q('.xterm-screen').getBoundingClientRect().height / v.querySelectorAll('.xterm-rows > div').length;
-    return { resting, rowPx: px, rows: Math.floor(resting / px) + ${RESERVE_START}, least: Math.floor(resting / (px + ${ROW_SLACK})) + ${RESERVE_START}, most: Math.floor(resting / (px - ${ROW_SLACK})) + ${RESERVE_START} }; })()`);
+  const room = openRange(await page.js(restingScript('.sheet')));
   // xterm draws its screen in whole px, so the row the claim was made by (measured at another row count) may differ
   // from this one by a few hundredths of a px
-  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) kit.fail(`opening the terminal was not one claim of the resting room's rows plus RESERVE.start: ${JSON.stringify({ claims, room })}.`);
+  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) kit.fail(`opening the terminal was not one claim of the resting room's rows (a part row counted) plus RESERVE.start: ${JSON.stringify({ claims, room })}.`);
   const cropped = await croppedShots(kit, page);
   const log = await sizeLog(kit, page);
   const whole = await wholeShots(kit, page);
@@ -487,4 +504,4 @@ async function tcTerm(kit) {
 module.exports = tcTerm;
 // What tools/render/screens/tc-int.js builds on: the page, the stream's stand-ins and the checks.
 module.exports.parts = Object.freeze({ coarse, standIns, unsteady, routes, state, measure, shot, drawn, told, set, typeIn, judgeCrop, judgeWhole, judgeAlways, pageErrors, openSheet, keyboardShot,
-  PAGE, COMPUTER, WIDTH, HEIGHT, KEYBOARD_PX, SETTLE_MS, RESERVE_START, ROW_SLACK, LONG });
+  restingScript, openRange, PAGE, COMPUTER, WIDTH, HEIGHT, KEYBOARD_PX, SETTLE_MS, RESERVE_START, ROW_SLACK, PART_MIN, LONG });

@@ -5,7 +5,8 @@
 // resizes; a laid-out page in fractional px (the view's height, the frame's and the box's CSS numbers, Covort's box's and
 // a note's heights), so the room and the claims can be checked; and stand-ins for Covort's own box, its typing line and
 // its status line (TC contracts C7, C8 and C13, built by the other lanes), set as globals before web/phone-term.js loads,
-// each recording what the view asked of it. Nothing is drawn, typed or sent.
+// each recording what the view asked of it; and an iPhone's window (390 by 844) with a visual viewport the view hears,
+// which a keyboard of px makes shorter (TD). Nothing is drawn, typed or sent.
 const { pzDoc, pzWin, settle, FakeEvent } = require('./pz-term-fakes');
 const { SCREENS, bufferLine, NBSP } = require('./cc-2.1.358-screens');
 
@@ -245,9 +246,15 @@ async function tcViewRig(o = {}) {
     dispose() { this.disposed = true; }
   }
   const store = new Map();
+  // An iPhone's window and its visual viewport (TD): 390 by 844 upright, the visual viewport the window's height until a
+  // keyboard takes some of it; the view hears its resize, as it does on a phone.
+  const heard = {};
+  const vv = { height: 844, width: 390, offsetTop: 0, offsetLeft: 0, scale: 1,
+    addEventListener(n, fn) { heard[n] = [...(heard[n] || []), fn]; }, removeEventListener(n, fn) { heard[n] = (heard[n] || []).filter(f => f !== fn); },
+    fire(n) { (heard[n] || []).slice().forEach(fn => fn({ type: n })); } };
   Object.assign(w.win, { Terminal, EventSource: Source, getComputedStyle: el => styleFor(el), addEventListener() {}, removeEventListener() {},
     localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, val) => store.set(k, String(val)) },
-    matchMedia: q => ({ matches: q === '(pointer: coarse)' && o.coarse !== false, media: q }) });
+    matchMedia: q => ({ matches: q === '(pointer: coarse)' && o.coarse !== false, media: q }), innerWidth: 390, innerHeight: 844, visualViewport: vv, document: doc });
   const v = termMod.createTermView({ win: w.win, doc, orb: o.orb || 'o1', main: o.orb === 'main', line: o.line });
   const q = sel => v.el.querySelector(sel);
   // The page's layout: the view's height from its parent, the box's room what the frame leaves it.
@@ -275,7 +282,17 @@ async function tcViewRig(o = {}) {
     w.frame(4);
   };
   views.push(v);
-  return { doc, w, v, t, q, sources, slot, lay, box, sizePosts, keyPosts, answerAll, take,
+  // A keyboard of px: the visual viewport that much shorter than the window, and the view what the page then gives it
+  // (px less the 4 px the sheet's foot gives back while the keyboard is open, phone.html:401), or view when given; the
+  // visual viewport's resize follows, as on a phone.
+  const rest = lay.viewHeight;
+  const keyboard = (px, view) => {
+    vv.height = w.win.innerHeight - px;
+    const open = vv.height < w.win.innerHeight * 0.8;
+    lay.viewHeight = view !== undefined ? view : rest - px + (px && open ? 4 : 0);
+    vv.fire('resize');
+  };
+  return { doc, w, v, t, q, sources, slot, lay, box, sizePosts, keyPosts, answerAll, take, vv, keyboard,
     compose: StandInCompose.made.at(-1), field: () => StandInField.made.at(-1), status: StandInStatus.made.at(-1),
     replay: (x = {}) => { sources.at(-1).fire('replay', { data: '', running: true, cols: t.cols, rows: t.rows, ...x }); w.frame(4); } };
 }

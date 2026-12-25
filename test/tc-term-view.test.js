@@ -1,8 +1,8 @@
 'use strict';
 // The terminal view on a touch screen (TC decisions 2 to 6, 9, 11 to 13, contract C9): Covort's own box and the status
-// line inside the terminal's frame, no dock; one claim at open, the resting room's rows plus the hidden rows; no claim when
-// Covort's box grows, a note shows, a send goes or Claude Code's own line grows (fractional heights), a claim when the
-// keyboard opens and one when a taller foot holds; the crop on the real screen, a scroll never down into the hidden rows,
+// line inside the terminal's frame, no dock; one claim at open, the resting room's rows (a part row counted, TD 11) plus
+// the hidden rows; no claim when Covort's box grows, a note shows, a send goes, Claude Code's own line grows (fractional
+// heights) or the keyboard opens (TD 9), one when the room changes with the keyboard down and one when a taller foot holds; the crop on the real screen, a scroll never down into the hidden rows,
 // a tap on the cover focusing the box, a key wait uncropping in the same call, a screen wait for a picker nobody reported
 // handed to the typing line and Sam's past messages never one (a tap on them sends nothing); Copy all at the bottom
 // left and Jump in the box; the note out of the frame's flow; the status line's facts asked for and heard; a view without
@@ -24,6 +24,8 @@ test.afterEach(() => { F.stopViews(); F.resetStandIns(); });
 
 const RESTING = 612.4 - (1 + 8 + 1) - (10 + 6) - (2 + 48) - (6 + 16);
 const GUESS = 12 * 1.35;
+// The rows a touch screen claims from a resting room: a part row counts from 2 percent of a row on (TD 11).
+const FILL = resting => Math.ceil(resting / F.ROWPX - 0.02);
 // The view running at the grid it claimed, the computer having taken it, a 2.1.358 screen drawn at that grid.
 async function running(o = {}) {
   const r = await F.tcViewRig(o);
@@ -59,14 +61,15 @@ test('one claim at open: the resting room\'s rows by a row measured at 12 px, pl
   r.w.pass(200);
   await r.answerAll();
   assert.equal(r.sizePosts().length, 1, 'no first guess at the row before xterm draws at 12 px');
-  assert.deepEqual(r.sizePosts()[0].body, { cols: 46, rows: Math.floor(RESTING / F.ROWPX) + crop.RESERVE.start });
+  assert.deepEqual(r.sizePosts()[0].body, { cols: 46, rows: FILL(RESTING) + crop.RESERVE.start });
   await r.take();
   await r.take();
   assert.equal(r.sizePosts().length, 1, 'one claim, one resize');
 });
 
 test('one claim at open when xterm draws its screen in whole px, so the row measured at 12 px drifts with the row count across a row\'s edge', async () => {
-  const resting = 38 * F.ROWPX + 0.01, r = await F.tcViewRig({ viewHeight: resting + (612.4 - RESTING), roundScreen: true });
+  // just under the part row's edge by the exact row (38.02 rows), just over it by a row measured from a whole-px screen
+  const resting = 38.02 * F.ROWPX - 0.01, r = await F.tcViewRig({ viewHeight: resting + (612.4 - RESTING), roundScreen: true });
   r.replay();
   r.w.pass(200);
   await r.answerAll();
@@ -75,7 +78,7 @@ test('one claim at open when xterm draws its screen in whole px, so the row meas
   r.w.pass(3000);
   await r.answerAll();
   assert.equal(r.sizePosts().length, 1, `one claim: ${JSON.stringify(r.sizePosts().map(p => p.body.rows))}`);
-  assert.ok([37, 38].includes(r.sizePosts()[0].body.rows - crop.RESERVE.start));
+  assert.ok([38, 39].includes(r.sizePosts()[0].body.rows - crop.RESERVE.start));
 });
 
 test('a paired computer takes the row xterm draws on every fit, as at 7561929: the whole-px drift guard is the touch screen\'s alone', async () => {
@@ -110,7 +113,7 @@ test('no claim for Covort\'s box grown, a note, a send or Claude Code\'s own lin
   assert.equal(r.sizePosts().length, before, 'not one size post');
 });
 
-test('Claude Code\'s line growing over three rows keeps the foot, so no claim; the keyboard opening claims', async () => {
+test('Claude Code\'s line growing over three rows keeps the foot, so no claim; the keyboard opening claims nothing (TD 9), a room change with it down does', async () => {
   const r = await running();
   const before = r.sizePosts().length;
   const rows = r.t.rows, cols = r.t.cols;
@@ -121,12 +124,19 @@ test('Claude Code\'s line growing over three rows keeps the foot, so no claim; t
   r.w.pass(9000);
   await r.answerAll();
   assert.equal(r.sizePosts().length, before);
+  r.compose.area.focus({ preventScroll: true });
+  r.keyboard(336);
+  r.w.pass(200);
+  await r.answerAll();
+  assert.equal(r.sizePosts().length, before, 'the keyboard moved the view by hundreds of px, and the grid is held');
+  r.keyboard(0);
+  r.compose.area.blur();
   r.lay.viewHeight = 300;
   r.v.fit();
   r.w.pass(200);
   await r.answerAll();
-  assert.equal(r.sizePosts().length, before + 1, 'the keyboard moved the view by hundreds of px');
-  assert.equal(r.sizePosts().at(-1).body.rows, Math.floor((300 - (612.4 - RESTING)) / F.ROWPX) + crop.RESERVE.start);
+  assert.equal(r.sizePosts().length, before + 1, 'the room itself changed, the keyboard down');
+  assert.equal(r.sizePosts().at(-1).body.rows, FILL(300 - (612.4 - RESTING)) + crop.RESERVE.start);
 });
 
 test('a foot one taller than RESERVE.start that holds 1500 ms claims once, with one more hidden row', async () => {
@@ -156,7 +166,10 @@ test('the crop on the real grid: is-cropped, the cover from the top rule down, t
 });
 
 test('the box never scrolls down into the hidden rows: a scroll past the crop\'s rest is put back, one up is kept and stops following, near the rest follows again', async () => {
-  const r = await running();
+  // a transcript that reaches Claude Code's box, so the rest is the box's top rule (TD review: a shorter one rests at its
+  // last row with words)
+  const full = (cols, rows, last) => F.ccScreen({ cols, rows, transcript: Array.from({ length: rows - 5 }, (_, i) => (i === rows - 6 && last ? last : `  line ${i + 1} of the answer`)) });
+  const r = await running({ screen: full });
   r.lay.compose = 84.4;
   r.v.fit();
   const box = r.q('.term-box');
@@ -168,7 +181,7 @@ test('the box never scrolls down into the hidden rows: a scroll past the crop\'s
   box.scrollTop = rest - 30;
   box.fire('scroll');
   assert.equal(box.scrollTop, rest - 30, 'a finger may go up');
-  r.t.show(F.ccScreen({ cols: r.t.cols, rows: r.t.rows, transcript: ['new output'] }));
+  r.t.show(full(r.t.cols, r.t.rows, 'new output'));
   r.w.frame(4);
   assert.equal(box.scrollTop, rest - 30, 'not following: output never pulls it back');
   box.scrollTop = rest - 10;
