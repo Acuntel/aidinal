@@ -102,7 +102,7 @@ test('the map puts the main orb\'s chip beside its name, not under it, and names
   assert.equal(rowOf(readme, 'web/phone-orb-tools.js'), 'An orb\'s controls on the remote: the model chip beside its name in the sheet\'s bar, then under it the account pill, Stop, Start again and Close; the main orb\'s chip, Stop and space; and a teammate\'s Suggest and Start my own.');
   assert.match(rowOf(readme, 'test/px-home-models.test.js'), /the main orb's chip beside its name/);
   assert.match(rowOf(readme, 'tools/render/screens/px-home.js'), /an orb's sheet with its chip beside its name\.$/);
-  assert.match(rowOf(readme, 'web/phone-viewport.js'), /, and the home's scroll kept while its terminal holds the keyboard\.$/);
+  assert.match(rowOf(readme, 'web/phone-viewport.js'), /, and the home's scroll is kept while its terminal holds the keyboard\.$/);
   assert.match(rowOf(readme, 'web/phone-term.js'), /Covort's own box at its foot \(the \+ and the microphone inside it\)/);
   assert.match(rowOf(readme, 'web/phone-keys.js'), /never merged/);
   assert.match(rowOf(readme, 'web/phone-term-look.js'), /Covort's box/);
