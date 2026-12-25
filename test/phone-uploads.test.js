@@ -535,7 +535,7 @@ test('into=term keeps the file at its final name and types its path as one brack
   assert.deepEqual(w.typed, [{ key: 'orb:fable#1', device: 'phone-7', data: `\u001b[200~${at}\u001b[201~ `, grid: null }]);
   assert.ok(!w.typed[0].data.includes('\r') && !w.typed[0].data.includes('\n'));
   const again = api.compose({ id: 'phone-7' }, ORB, 'Look at this.', [r.json.id]);
-  assert.deepEqual(again, { status: 409, error: SAY.notReady }, 'a file typed into the terminal counts as sent');
+  assert.deepEqual(again, { status: 409, error: SAY.notReady, code: 'files' }, 'a file typed into the terminal counts as sent');
   const spaced = world(t, { dataDir: path.join(tempDir(t, 'uploads-space'), 'Covort data') });
   fs.mkdirSync(spaced.dataDir, { recursive: true });
   const s2 = await standIn(t, spaced);
@@ -606,7 +606,7 @@ test('a file not sent within 30 minutes is deleted, and compose then says it is 
   clock.t += LIMITS.expireMs - 1;
   assert.equal(api.compose({ id: 'd1' }, ORB, '', [r.json.id]).ok, true, 'still there at 30 minutes');
   clock.t += 2;
-  assert.deepEqual(api.compose({ id: 'd1' }, ORB, '', [r.json.id]), { status: 409, error: SAY.notReady });
+  assert.deepEqual(api.compose({ id: 'd1' }, ORB, '', [r.json.id]), { status: 409, error: SAY.notReady, code: 'files' }, 'code files: no retry can send it');
   assert.deepEqual(filesIn(inboxOf(w)), [], 'deleted, at its final name too');
 });
 
@@ -636,15 +636,15 @@ test('compose: the words, a blank line, the lead and one line a file with its pa
   assert.match(lines[5], /^"[^"]+\.xlsx" \(Excel workbook, Rooms\): /);
   assert.deepEqual(api.compose('d1', ORB, '', [...ids, ids[0]]).ok, true, 'an id twice counts once');
   const six = await upload(port, TEXT, { type: TYPE.text });
-  assert.deepEqual(api.compose('d1', ORB, '', [...ids, six.json.id]), { status: 400, error: SAY.most });
-  assert.deepEqual(api.compose('d2', ORB, '', [ids[0]]), { status: 409, error: SAY.notReady }, 'another phone\'s file');
-  assert.deepEqual(api.compose('d1', 'main', '', [ids[0]]), { status: 409, error: SAY.notReady }, 'another orb\'s file');
-  assert.deepEqual(api.compose('d1', ORB, '', ['not-an-id', 42]), { status: 409, error: SAY.notReady });
+  assert.deepEqual(api.compose('d1', ORB, '', [...ids, six.json.id]), { status: 400, error: SAY.most, code: 'files' });
+  assert.deepEqual(api.compose('d2', ORB, '', [ids[0]]), { status: 409, error: SAY.notReady, code: 'files' }, 'another phone\'s file');
+  assert.deepEqual(api.compose('d1', 'main', '', [ids[0]]), { status: 409, error: SAY.notReady, code: 'files' }, 'another orb\'s file');
+  assert.deepEqual(api.compose('d1', ORB, '', ['not-an-id', 42]), { status: 409, error: SAY.notReady, code: 'files' });
   assert.deepEqual(api.compose('d1', ORB, 'Just words.', []), { ok: true, text: 'Just words.' });
   api.used('d2', ORB, ids);
   assert.equal(api.compose('d1', ORB, '', ids).ok, true, 'another phone cannot mark them sent');
   api.used({ id: 'd1' }, ORB, ids);
-  assert.deepEqual(api.compose('d1', ORB, '', [ids[0]]), { status: 409, error: SAY.notReady }, 'sent files are not sent again');
+  assert.deepEqual(api.compose('d1', ORB, '', [ids[0]]), { status: 409, error: SAY.notReady, code: 'files' }, 'sent files are not sent again');
   assert.equal(filesIn(inboxOf(w)).length, 6, 'sent files stay in the inbox');
 });
 
@@ -653,7 +653,7 @@ test('compose refuses a message past the main orb\'s 4,000 characters before it 
   const { port, api } = await standIn(t, w);
   const r = await upload(port, PDF, { type: TYPE.pdf, orb: 'main' });
   const long = 'x'.repeat(3900);
-  assert.deepEqual(api.compose('d1', '', long, [r.json.id]), { status: 400, error: SAY.tooLong });
+  assert.deepEqual(api.compose('d1', '', long, [r.json.id]), { status: 400, error: SAY.tooLong, code: 'files' });
   assert.match(filesIn(path.join(w.dataDir, 'main-orb', 'inbox'))[0], /\.wait$/);
   assert.equal(api.compose('d1', 'main', 'Read this.', [r.json.id]).ok, true, '\'\' and main are the main orb');
 });
@@ -711,7 +711,7 @@ test('when no free name can be found or a file vanished before its message, the 
   const second = await upload(port, TEXT, { type: TYPE.text });
   assert.deepEqual([second.status, second.json.error], [500, SAY.save]);
   fs.rmSync(path.join(inboxOf(w), filesIn(inboxOf(w))[0]));
-  assert.deepEqual(api.compose('d1', ORB, 'Here.', [first.json.id]), { status: 500, error: SAY.save });
+  assert.deepEqual(api.compose('d1', ORB, 'Here.', [first.json.id]), { status: 500, error: SAY.save }, 'a save that failed may work again: no code');
   assert.equal(reports.length, 2, 'each said once on the computer');
   assert.ok(reports.every(line => !line.includes(w.dataDir)), 'and without the path');
 });

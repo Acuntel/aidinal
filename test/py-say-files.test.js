@@ -39,9 +39,9 @@ function computer(t, overrides = {}) {
   return { ctx, calls, pastes };
 }
 
-async function phone(t, ctx) {
-  const { port, server } = await startServer(t, ctx);
-  const { cookie } = await pairPhone(ctx, port);
+async function phone(t, ctx, opts = {}) {
+  const { port, server } = await startServer(t, ctx, opts);
+  const { cookie } = await pairPhone(ctx, port, typeof opts.now === 'function' ? opts.now() : Date.now());
   const origin = `http://127.0.0.1:${port}`;
   const say = (body, as = cookie) => ask(port, { method: 'POST', path: '/api/phone/say', body, cookie: as, origin });
   const file = (orb, bytes, type, o = {}) => sendFile(port, { cookie: o.cookie || cookie, origin, orb, bytes, type, ...o });
@@ -120,22 +120,26 @@ test('files with no words go to the main orb with the lead first, and the words 
   assert.deepEqual([(await p.say({ text: '' })).status, (await p.say({ text: '', files: [] })).json.error], [400, phoneServer.SAY.empty]);
 });
 
+// A refusal of the message's files that no retry of the same message can mend carries code 'files' (PYX review fix 2),
+// so the phone gives the words back instead of keeping a line that can never go; the words' own refusals carry none.
 test('the words\' own checks come first, then a slash command with files is refused, and nothing is typed', async t => {
   const { ctx, calls } = computer(t);
   const p = await phone(t, ctx);
   const f = await p.file(ORB, TEXT, 'text/plain');
+  const FILES = uploads.FILES_CODE;
   const cases = [
-    [{ text: '!dir', to: ORB, files: [f.json.id] }, 400, phoneServer.SAY.shell],
-    [{ text: 'x'.repeat(2001), to: ORB, files: [f.json.id] }, 400, phoneServer.SAY.long],
-    [{ text: 'tab\there', to: ORB, files: [f.json.id] }, 400, phoneServer.SAY.hidden],
-    [{ text: '/compact', to: ORB, files: [f.json.id] }, 400, uploads.SAY.slash],
-    [{ text: ' /model', files: [f.json.id] }, 400, uploads.SAY.slash],
-    [{ text: 'Six.', to: ORB, files: ['a', 'b', 'c', 'd', 'e', 'f'] }, 400, uploads.SAY.most],
-    [{ text: 'Not a list.', to: ORB, files: f.json.id }, 400, uploads.SAY.notReady],
+    [{ text: '!dir', to: ORB, files: [f.json.id] }, 400, phoneServer.SAY.shell, undefined],
+    [{ text: 'x'.repeat(2001), to: ORB, files: [f.json.id] }, 400, phoneServer.SAY.long, undefined],
+    [{ text: 'tab\there', to: ORB, files: [f.json.id] }, 400, phoneServer.SAY.hidden, undefined],
+    [{ text: '/compact', to: ORB, files: [f.json.id] }, 400, uploads.SAY.slash, FILES],
+    [{ text: ' /model', files: [f.json.id] }, 400, uploads.SAY.slash, FILES],
+    [{ text: 'Six.', to: ORB, files: ['a', 'b', 'c', 'd', 'e', 'f'] }, 400, uploads.SAY.most, FILES],
+    [{ text: 'Not a list.', to: ORB, files: f.json.id }, 400, uploads.SAY.notReady, FILES],
   ];
-  for (const [body, status, error] of cases) {
+  assert.equal(FILES, 'files');
+  for (const [body, status, error, code] of cases) {
     const r = await p.say(body);
-    assert.deepEqual([r.status, r.json.error], [status, error], JSON.stringify(body).slice(0, 60));
+    assert.deepEqual([r.status, r.json.error, r.json.code], [status, error, code], JSON.stringify(body).slice(0, 60));
   }
   assert.deepEqual(calls, []);
   assert.deepEqual(ctx.hub.calls, []);
@@ -148,9 +152,9 @@ test('another phone\'s file, or a file for another orb, is refused and nothing i
   const { cookie: second } = await pairPhone(ctx, p.port);
   const mine = await p.file(ORB, TEXT, 'text/plain');
   const r = await p.say({ text: 'Mine.', to: ORB, files: [mine.json.id] }, second);
-  assert.deepEqual([r.status, r.json.error], [409, uploads.SAY.notReady]);
+  assert.deepEqual([r.status, r.json.error, r.json.code], [409, uploads.SAY.notReady, 'files']);
   const main = await p.say({ text: 'Wrong orb.', files: [mine.json.id] });
-  assert.deepEqual([main.status, main.json.error], [409, uploads.SAY.notReady]);
+  assert.deepEqual([main.status, main.json.error, main.json.code], [409, uploads.SAY.notReady, 'files']);
   assert.deepEqual([calls, ctx.hub.calls], [[], []]);
   assert.equal((await p.say({ text: 'Mine.', to: ORB, files: [mine.json.id] })).status, 200);
 });
@@ -180,8 +184,20 @@ test('a message for the main orb past its 4,000 characters with the file lines i
   const ids = [];
   for (let i = 0; i < 5; i += 1) ids.push((await p.file('main', office, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', { name: `${'Budget '.repeat(9)}${i}.docx` })).json.id);
   const r = await p.say({ text: 'w'.repeat(2000), files: ids });
-  assert.deepEqual([r.status, r.json.error], [400, uploads.SAY.tooLong]);
+  assert.deepEqual([r.status, r.json.error, r.json.code], [400, uploads.SAY.tooLong, 'files'], 'shortened words can go: the phone gives them back');
   assert.deepEqual(ctx.hub.calls, []);
+});
+
+test('Try again with a file gone after its 30 minutes is refused with code files, so the phone knows no retry can send it, and nothing is typed', async t => {
+  const clock = { t: Date.now() };
+  const { ctx, calls } = computer(t);
+  const p = await phone(t, ctx, { now: () => clock.t });
+  const f = await p.file(ORB, PNG, 'image/png');
+  clock.t += uploads.LIMITS.expireMs + 1;
+  const r = await p.say({ text: 'Is this the room?', to: ORB, id: ID_ONE, files: [f.json.id] });
+  assert.deepEqual([r.status, r.json.error, r.json.code], [409, uploads.SAY.notReady, 'files']);
+  assert.deepEqual(kept(ctx, ORB), [], 'the file was deleted');
+  assert.deepEqual(calls, []);
 });
 
 test('the terminal\'s + through the listener types the file\'s path as one paste with no Enter; a teammate\'s orb never takes a file', async t => {

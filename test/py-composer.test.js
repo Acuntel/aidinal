@@ -316,6 +316,88 @@ test('Try again sends the same words, the same ids and the same message id', asy
   assert.deepEqual(bodyOf(says(b)[1]).files, [ID_A, ID_B]);
 });
 
+// PYX review fix 2: a refusal no retry can mend (the computer says code 'files': a file gone after its 30 minutes or a
+// restart, or words too long with the file lines) never leaves a line that can never go, with no chip left to remove.
+const NOT_READY = 'A file in this message is not ready, so remove it and add it again.';
+
+test('Try again refused with code files: the line goes, its words go back in the empty box, and the reason shows', async () => {
+  const att = attachStandIn();
+  const b = await onlineWith(att);
+  b.say('Two photos.');
+  await flushAll(b);
+  says(b)[0].answer(500, { error: 'The main orb did not take that message.' });
+  await flushAll(b);
+  assert.match(b.parts.chat.innerHTML, /fd-pending is-failed/);
+  b.tap({ act: 'resend', pending: 'p1' });
+  await flushAll(b);
+  says(b)[1].answer(409, { error: NOT_READY, code: 'files' });
+  await flushAll(b);
+  assert.doesNotMatch(b.parts.chat.innerHTML, /fd-pending/, 'no line is left that every retry would send with the same dead ids');
+  assert.deepEqual(b.p.ui.pending, []);
+  assert.equal(b.parts.composer.querySelector('#say-text').value, 'Two photos.', 'the words are back in the box');
+  assert.match(b.parts.composer.innerHTML, /<p class="say-error bad" role="alert">A file in this message is not ready, so remove it and add it again\.<\/p>/);
+  b.tap({ act: 'resend', pending: 'p1' });
+  await flushAll(b);
+  assert.equal(says(b).length, 2, 'nothing left to try again');
+});
+
+test('a first send refused with code files gives its words back too; a box holding other words keeps them, and a reload is no longer held', async () => {
+  const listeners = [];
+  let reloads = 0;
+  const sw = { controller: { state: 'activated' }, addEventListener: (type, fn) => { if (type === 'controllerchange') listeners.push(fn); }, register: () => Promise.resolve({ update: () => Promise.resolve() }) };
+  const store = new Map();
+  const att = attachStandIn();
+  const b = bootPage({ win: { AidinalPhoneAttach: att, CustomEvent: class { constructor(type) { this.type = type; } }, navigator: { serviceWorker: sw }, location: { reload: () => { reloads += 1; } },
+    sessionStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) } } });
+  await flushAll(b);
+  b.pending('/api/phone/state')[0].answer(200, madeUpState());
+  await flushAll(b);
+  b.say('w'.repeat(1990));
+  await flushAll(b);
+  b.parts.composer.querySelector('#say-text').value = 'Something newer.';
+  says(b)[0].answer(400, { error: 'The message and its file lines are too long for the main orb, so shorten the words.', code: 'files' });
+  await flushAll(b);
+  assert.deepEqual(b.p.ui.pending, []);
+  assert.equal(b.parts.composer.querySelector('#say-text').value, 'Something newer.', 'never written over');
+  assert.match(b.parts.composer.innerHTML, /too long for the main orb, so shorten the words\./);
+  listeners.forEach(fn => fn({}));
+  b.p.updater.check();
+  assert.equal(reloads, 1, 'no failed line with files holds the new shell back (the home box\'s words are kept across the reload)');
+});
+
+test('an own orb\'s line refused with code files puts its words back only in that orb\'s empty box, and a refusal with no code keeps the line for Try again', async () => {
+  const att = attachStandIn({ key: 'tell:o1', count: 1, ids: [ID_A] });
+  const b = await onlineWith(att);
+  b.tap({ act: 'orb', orb: '0' });
+  b.tell('o1', 'Price the drying.');
+  await flushAll(b);
+  b.tap({ act: 'close' });
+  b.tap({ act: 'orb', orb: '2' });
+  await flushAll(b);
+  says(b)[0].answer(409, { error: NOT_READY, code: 'files' });
+  await flushAll(b);
+  assert.equal(b.parts.sheet.querySelector('#tell-text').value, '', 'another orb\'s box is never filled');
+  assert.deepEqual(b.p.ui.pending, []);
+  const att2 = attachStandIn({ key: 'tell:o1', count: 1, ids: [ID_A] });
+  const b2 = await onlineWith(att2);
+  b2.tap({ act: 'orb', orb: '0' });
+  b2.tell('o1', 'Price the drying.');
+  await flushAll(b2);
+  says(b2)[0].answer(409, { error: NOT_READY, code: 'files' });
+  await flushAll(b2);
+  assert.equal(b2.parts.sheet.querySelector('#tell-text').value, 'Price the drying.', 'its own box, empty: the words are back');
+  assert.match(b2.parts.sheet.innerHTML, /A file in this message is not ready, so remove it and add it again\./);
+  const att3 = attachStandIn({ key: 'tell:o1', count: 1, ids: [ID_A] });
+  const b3 = await onlineWith(att3);
+  b3.tap({ act: 'orb', orb: '0' });
+  b3.tell('o1', 'Price the drying.');
+  await flushAll(b3);
+  says(b3)[0].answer(409, { error: 'Claude Code is not running in this orb, so the file cannot go in.' });
+  await flushAll(b3);
+  assert.equal(b3.p.ui.pending.length, 1, 'a refusal a retry can mend keeps its line');
+  assert.equal(b3.p.ui.pending[0].state, 'failed');
+});
+
 test('a slash command cannot carry files, and a shell command is refused as before, both before anything waits or goes', async () => {
   const att = attachStandIn({ sending: 1 });
   const b = await onlineWith(att);

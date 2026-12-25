@@ -479,6 +479,7 @@
   // ---------- in a page: sending a message (PT decision 4, PY contract C4) ----------
 
   const SETTLE_MS = 120000;         // a message waits this long at most for its files to finish going up (the uploads' own limit)
+  const FILES_CODE = 'files';       // the computer's code for a refusal of a message's files no retry can mend (lib/phone-uploads.js)
   const MESSAGE_ID_BYTES = 16;
   const SAY_URL = '/api/phone/say';
 
@@ -530,7 +531,8 @@
     const attach = () => { const a = win.AidinalPhoneAttach; return isObj(a) && ['count', 'sending', 'failed', 'settle', 'ready', 'clear'].every(k => typeof a[k] === 'function') ? a : null; };
     const many = (a, k, key) => { try { return Number(a[k](key)) || 0; } catch { return 0; } };
     const inTurn = run => { const turn = chain.then(run); chain = turn.catch(() => {}); return turn; };
-    const empty = el => { if (!el) return; if (o.grow && typeof o.grow.set === 'function') o.grow.set(el, '', win); else el.value = ''; };
+    const fill = (el, text) => { if (!el) return; if (o.grow && typeof o.grow.set === 'function') o.grow.set(el, text, win); else el.value = text; };
+    const empty = el => fill(el, '');
     // The box on the page now, only when it is this message's own: the home's box is the main orb's, a sheet's box is
     // its form's orb's (data-orb). Another orb's box, open since, is never read and never emptied.
     const orbOf = el => { const form = el && typeof el.closest === 'function' ? el.closest('[data-orb]') : null; return form && typeof form.getAttribute === 'function' ? str(form.getAttribute('data-orb')) : ''; };
@@ -572,14 +574,25 @@
       return inTurn(() => deliver(line));
     }
 
+    // A message whose files the computer can never take (gone after their 30 minutes or a restart, or the words too long
+    // with the file lines): Try again would send the same dead ids, and no chip is left to remove, so its line goes, its
+    // words go back in its own box when that box is empty, and the computer's reason is said.
+    function giveBack(line, error) {
+      o.setUi({ pending: dropPending(o.ui().pending, line.id), ...toldPatch(line, { error }) });
+      const own = ownBox(line.box, line.key);
+      if (own && line.text && !str(own.value).trim()) fill(own, line.text);
+    }
+
     // One line to the computer. Taken: its mark goes, or for a slash command its line goes and its orb's Terminal shows.
-    // Not taken: the line stays with its words and Not sent, and the computer's reason, when it gave one, is said.
+    // Not taken: the line stays with its words and Not sent, and the computer's reason, when it gave one, is said; one
+    // whose files no retry can send gives its words back instead.
     async function deliver(line) {
       const files = filesOf(line);
       const got = await o.post(SAY_URL, { text: line.text, ...(line.box === 'say' ? {} : { to: line.key }), ...(line.cid ? { id: line.cid } : {}), ...(files.length ? { files } : {}) });
       const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
       if (!ok) {
         const error = isObj(got.json) && str(got.json.error) ? got.json.error : '';
+        if (files.length && isObj(got.json) && got.json.code === FILES_CODE) { giveBack(line, error); return; }
         o.setUi({ pending: markPending(o.ui().pending, line.id, 'failed'), ...toldPatch(line, { error }) });
         if (got.status === 401) call(o.onPair);
         return;
