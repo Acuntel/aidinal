@@ -192,6 +192,20 @@ test('a screen wait (the trust prompt with no wait event) gives the typing line 
   assert.equal(r.v.waits(), '');
 });
 
+test('a dialog at the foot, then the trust prompt drawn from the top: the box rests at the top again, so the prompt shows from its first row', async () => {
+  const r = await running();
+  const lines = F.ccScreen({ cols: r.t.cols, rows: r.t.rows }).slice(0, r.t.rows - 12).concat([' Allow this?', '', ' \u276f 1. Yes', '   2. No', '', ...Array(6).fill('  more'), ' Esc to cancel']);
+  r.t.show(lines);
+  r.sources[0].fire('wait', { wait: 'keys' });
+  r.w.frame(4);
+  const box = r.q('.term-box');
+  assert.ok(box.scrollTop > 0, `the dialog's last row at the visible bottom: ${box.scrollTop}`);
+  r.sources[0].fire('wait', { wait: '' });
+  r.t.show('trust');
+  r.w.frame(4);
+  assert.equal(box.scrollTop, 0);
+});
+
 test('a remount puts the box back at the crop\'s rest', async () => {
   const r = await running();
   r.lay.compose = 84.4;

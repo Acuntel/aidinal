@@ -1,5 +1,6 @@
 'use strict';
-// Made-up terminal screens for the phone's Terminal tab in the render screens (tools/render/screens/phone.js, and
+// Made-up terminal screens for the phone's Terminal tab in the render screens (tools/render/screens/phone.js, ccScreen for
+// tools/render/screens/tc-term.js with Claude Code 2.1.358's fullscreen shape at any grid, and
 // claudeScreen for tools/render/screens/pz-field.js with Claude Code 2.x's ruled input line): a sub
 // orb's Claude Code at 64 columns mid-turn, the main orb's at 72 columns after it told an orb something and again
 // mid-turn on a message from the phone, and a wide orb's at 110 columns, with the colours Claude Code draws in. stream(screen) is the terminal route's answer: the replay, then the stream ends with a
@@ -172,3 +173,101 @@ function claudeScreen(o) {
 }
 
 module.exports = { SUB, MAIN, MAIN_BUSY, WIDE, stream, claudeScreen, SLASH };
+
+// ---------- Claude Code 2.1.358's fullscreen shape (TC) ----------
+// As the lead's real probe saw it: the alternate buffer, the transcript at the top, and at the screen's foot the input
+// box between two rules (a NO-BREAK SPACE after the live prompt row's mark, a dim placeholder when empty), the status
+// line command's row and the mode line; the slash menu drawn ABOVE the top rule; the ? panel moving the box up; /model's
+// picker replacing the box; the trust prompt drawn from the top of the normal buffer. Drawn at whatever grid is claimed.
+const NB = '\u00a0';
+const TC_HEADER = ['', '           Claude Code v2.1.358', ' \u2590\u259b\u2588\u2588\u2588\u259c\u258c   Opus 5.6 with xhigh effort', '\u259d\u259c\u2588\u2588\u2588\u2588\u2588\u259b\u2598  Example Plan',
+  ' \u2598\u2598 \u259d\u259d   ~\\estimates', ''];
+const TC_SAID = ['\u276f Wire the quantities to the room size, then the tax', '', `${paint(GREEN, '\u25cf')} Read(lib/estimate/rooms.js)`, '  \u23bf  Read 182 lines', '',
+  `${paint(GREEN, '\u25cf')} Update(lib/estimate/rooms.js)`, '  \u23bf  Updated rooms.js with 14 additions and 3 removals', '', `${paint(GREEN, '\u25cf')} Bash(npm test -- rooms)`, '  \u23bf  42 passing', '',
+  '\u25cf Quantities now come from each room, and the tax is taken once on the summed materials.', ''];
+const TC_WORKED = [`${paint(GRAY, '\u273b Worked for 2m 13s')}`];
+const TC_WORKING = [`${paint(ORANGE, '\u2736')} Pricing the drying\u2026 ${paint(DIM, '(31s \u00b7 1.4k tokens \u00b7 esc to interrupt)')}`, '  \u23bf  \u2612 Read the rooms',
+  '     \u2612 Price the walls', '     \u2610 Price the drying', '     \u2610 Write the summary'];
+const TC_STATUS = '  Sonnet 5  12.4k tokens  $0.42';   // made up; hidden under Covort's box, so its "$" never reaches the page
+const TC_PLACEHOLDER = 'Try "fix typecheck errors"';
+const TC_MENU = Object.freeze([['/model', 'Switch model (currently Opus 5.6)'], ['/mobile', 'Show QR code to download the Claude mobile app']]);
+const TC_PANEL = ['  ! for       esc twice to      ctrl+shift+_', '  shell mode  clear input       to undo', '  / for       shift+tab to      alt+v to', '  commands    cycle modes       paste images',
+  '  @ for file  shift+\u2191/\u2193 to      alt+p to', '  paths       change effort     switch model', '  /btw for    ctrl+o to see     ctrl+s to', '  side        full transcript   stash prompt'];
+const TC_DIALOG = [paint(ORANGE, ' Bash command'), '', '   npm test -- rooms', '   Run the room tests', '', ' Do you want to proceed?', ` ${paint(ORANGE, '\u276f 1. Yes')}`,
+  '   2. Yes, and do not ask again for npm test', '   3. No, and tell Claude what to do instead', '', paint(GRAY, ' Esc to cancel')];
+const TC_PICKER = ['\u2594'.repeat(200), '  Select model', '  Your pick is the default for new sessions.', '', '    1.  Default              Opus 5.6', '        (recommended)',
+  `  ${paint(ORANGE, '\u276f 2.  Opus 5.6 \u2714')}           For complex work`, '    3.  Fable 5.2            For your toughest work', '    4.  Sonnet 5.6           Most efficient', '    5.  Haiku 5.5            Fastest',
+  '    \u25b8   More models', '', '  \u25c9 xHigh effort \u2190/\u2192 to adjust', '', '  s to use this session only \u00b7 enter to save', '  \u00b7 esc to cancel'];
+const TC_TRUST = ['', paint(ORANGE, '\u2500'.repeat(200)), ' Trust this folder?', '', ` ${paint(DIM, '\u2502')} D:\\work\\example\\scratch\\folder-never-trusted`, '', ' Files here can run code without asking.',
+  ' Learn more', '', ` ${paint(ORANGE, '\u276f No, exit')}`, '   Yes, I trust this folder', '', paint(GRAY, ' enter to confirm \u00b7 esc to cancel')];
+
+// A line cut to the width (escape codes kept, visible characters counted), and a long plain one wrapped two spaces in.
+function cutTo(s, cols) {
+  let out = '', seen = 0;
+  for (const part of s.split(/(\x1b\[[0-9;]*m)/)) {
+    if (/^\x1b\[/.test(part)) { out += part; continue; }
+    const take = [...part].slice(0, Math.max(0, cols - seen));
+    out += take.join('');
+    seen += take.length;
+  }
+  return out;
+}
+const wrapTo = (s, cols) => (s.includes('\x1b') || [...s].length <= cols ? [cutTo(s, cols)]
+  : [[...s].slice(0, cols).join(''), ...wrapTo(`  ${[...s].slice(cols).join('')}`, cols)]);
+
+// A description in two lines of at most room characters, broken between words, the second cut with an ellipsis.
+function twoLines(say, room) {
+  const lines = [''];
+  say.split(' ').forEach(w => { const last = lines[lines.length - 1]; if (!last || (last + ' ' + w).length <= room) lines[lines.length - 1] = last ? `${last} ${w}` : w; else lines.push(w); });
+  return lines.length > 2 ? [lines[0], `${lines[1].slice(0, room - 1)}\u2026`] : [lines[0], lines[1] || ''];
+}
+
+// The foot: the slash menu above the top rule, the box (or bash mode's), the status row and the mode line.
+function tcFoot(cols, o) {
+  const words = String(o.words || ''), bash = o.kind === 'bash', menu = /^\/\w*$/.test(words) ? TC_MENU.filter(([n]) => n.startsWith(words)) : [];
+  const rows = menu.flatMap(([n, say], i) => {
+    const [first, rest] = twoLines(say, Math.max(8, cols - 24));
+    return [`${i === 0 ? '  \u276f ' : '    '}${n.padEnd(18)}${first}`, ...(rest ? [`${' '.repeat(22)}${rest}`] : [])];
+  });
+  const prompt = bash ? `${paint(PINK, '!')}${NB}${words ? words.slice(1) : paint(DIM, TC_PLACEHOLDER)}` : `\u276f${NB}${words || paint(DIM, TC_PLACEHOLDER)}`;
+  const lines = [...rows.map(r => cutTo(r, cols)), rule(cols), cutTo(prompt, cols), rule(cols)];
+  if (o.status !== false) lines.push(TC_STATUS);
+  lines.push(paint(GRAY, bash ? '  ! for shell mode' : '  \u23f5\u23f5 bypass permissions on'), ...(o.extra || []));
+  return { lines, prompt: rows.length + 1, col: 2 + (bash ? Math.max(0, words.length - 1) : words.length) };
+}
+
+/**
+ * A Claude Code 2.1.358 screen at a grid: idle (the placeholder), words, a slash command with its menu above the box,
+ * bash mode, working (the spinner and a todo list), the ? panel, a permission dialog at the foot (no box), /model's
+ * picker (no box), the trust prompt (the normal buffer, from the top), or the normal shape (the normal buffer, the box
+ * right after a short transcript, or after history lines when history is given).
+ * @param {{cols: number, rows: number, kind?: string, words?: string, extra?: string[], status?: boolean, history?: number, fresh?: boolean}} o fresh: the
+ *   header alone, as a new session shows it
+ * @returns {string} the terminal output that draws it
+ */
+function ccScreen(o) {
+  const cols = Math.max(20, o.cols | 0), rows = Math.max(8, o.rows | 0), kind = o.kind || 'idle';
+  const said = [...TC_HEADER, ...(o.fresh ? [] : [...TC_SAID, ...(kind === 'working' ? TC_WORKING : TC_WORKED)])].flatMap(l => wrapTo(l, cols));
+  const alt = `${E}?25l${E}?1049h${E}H${E}2J`, normal = `${E}?25l${E}?1049l${E}H${E}2J${E}3J`;
+  const pad = (top, foot) => [...top.slice(Math.max(0, top.length - (rows - foot.length))), ...Array(Math.max(0, rows - foot.length - top.length)).fill(''), ...foot];
+  if (kind === 'trust') return `${normal}${TC_TRUST.map(l => cutTo(l, cols)).join('\r\n')}`;
+  if (kind === 'picker') return `${alt}${pad([...TC_HEADER, ''], TC_PICKER.map(l => cutTo(l, cols))).join('\r\n')}`;
+  if (kind === 'keys') return `${alt}${pad(said, TC_DIALOG.map(l => cutTo(l, cols))).join('\r\n')}`;
+  const f = tcFoot(cols, o);
+  if (kind === 'question') {
+    const above = rows - f.lines.length - TC_PANEL.length + (o.status !== false ? 2 : 1);
+    const lines = [...said.slice(Math.max(0, said.length - above)), ...Array(Math.max(0, above - said.length)).fill(''), ...f.lines.slice(0, 3), ...TC_PANEL];
+    return `${alt}${lines.slice(0, rows).join('\r\n')}${E}${Math.min(rows, above) + 2};3H`;
+  }
+  if (kind === 'normal') {
+    const history = Array.from({ length: o.history | 0 }, (_, i) => `  earlier output line ${i + 1}`);
+    const lines = [...history, ...said, ...f.lines];
+    const at = lines.length - f.lines.length + f.prompt, top = Math.max(0, lines.length - rows);
+    return `${normal}${lines.join('\r\n')}${E}${at - top + 1};${f.col + 1}H`;
+  }
+  const lines = pad(said, f.lines);
+  return `${alt}${lines.join('\r\n')}${E}${rows - f.lines.length + f.prompt + 1};${f.col + 1}H`;
+}
+
+module.exports.ccScreen = ccScreen;
+module.exports.TC_STATUS = TC_STATUS;

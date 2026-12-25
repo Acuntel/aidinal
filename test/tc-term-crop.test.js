@@ -163,6 +163,20 @@ test('off: a 12-row dialog drawn from row 0 with blank rows under it has row 0 i
   assert.ok(lastBottom <= visibleBottom && visibleBottom - lastBottom < 1, `its last row's bottom at the visible bottom: ${lastBottom} for ${visibleBottom}`);
 });
 
+test('a dialog drawn from the top after one drawn at the foot (the same read: no box) tells the view to rest the box again', () => {
+  const r = cropRig();
+  r.term.show([...Array(22).fill(''), ' Allow this?', '', ' \u276f 1. Yes', '   2. No', '', ...Array(6).fill('  more of the dialog'), ' Esc to cancel']);
+  r.place();
+  const reads = r.seen.reads.length, low = r.c.target();
+  r.term.show('trust');
+  r.place();
+  assert.equal(r.seen.reads.length, reads, 'nothing new to read');
+  assert.equal(r.seen.target, 1, 'but the rest moved');
+  assert.ok(low > 0 && r.c.target() === 0, `from ${low} to the top`);
+  r.place();
+  assert.equal(r.seen.target, 1, 'once');
+});
+
 test('a key wait uncrops in the same call, and the crop comes back with the next read once it ends', () => {
   const r = cropRig({ screen: 'idle' });
   r.place();

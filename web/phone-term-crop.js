@@ -115,9 +115,10 @@
    * @param {{win: Window, doc: Document, term: object, text: object, boxEl: HTMLElement, screen: HTMLElement, view: HTMLElement,
    *   orb: string, reader: object, picker?: object, wait?: () => string, steady?: () => boolean, holds?: () => boolean,
    *   recording?: () => boolean, onRead?: (read: object) => void, onScreenWait?: (wait: string) => void,
-   *   onReserve?: (rows: number) => void}} o boxEl: the scrolling .term-box; reader: web/phone-term-box.js; picker:
-   *   web/phone-term-pick.js; wait: the stream's wait; steady: Covort's box is steady; holds: the phone holds the size;
-   *   recording: the mic records
+   *   onReserve?: (rows: number) => void, onTarget?: () => void}} o boxEl: the scrolling .term-box; reader:
+   *   web/phone-term-box.js; picker: web/phone-term-pick.js; wait: the stream's wait; steady: Covort's box is steady;
+   *   holds: the phone holds the size; recording: the mic records; onTarget: target() changed with the read the same (a
+   *   dialog drawn from the top after one at the foot), so a following view rests the box again
    * @returns {{refresh: () => void, read: () => object|null, on: () => boolean, target: () => number, align: () => void,
    *   reserve: () => number, stop: () => void}}
    */
@@ -129,13 +130,13 @@
     const { term, text, boxEl, reader } = x, win = isObj(x.win) ? x.win : {}, orb = str(x.orb);
     const fn = (f, d) => (typeof f === 'function' ? f : () => d);
     const wait = fn(x.wait, ''), steady = fn(x.steady, true), holds = fn(x.holds, false), recording = fn(x.recording, false);
-    const onRead = fn(x.onRead), onScreenWait = fn(x.onScreenWait), onReserve = fn(x.onReserve);
+    const onRead = fn(x.onRead), onScreenWait = fn(x.onScreenWait), onReserve = fn(x.onReserve), onTarget = fn(x.onTarget);
     const cover = x.doc.createElement('div');
     cover.className = 'term-crop';
     cover.setAttribute('aria-hidden', 'true');
     cover.hidden = true;
     x.screen.append(cover);
-    const s = { crop: null, seenAt: -Infinity, kept: false, last: -1, read: null, key: '', screen: '', candSince: null, goneSince: null, timer: 0, stopped: false,
+    const s = { crop: null, seenAt: -Infinity, kept: false, last: -1, read: null, key: '', rest: '', screen: '', candSince: null, goneSince: null, timer: 0, stopped: false,
       reserve: kept.has(orb) ? kept.get(orb) : RESERVE.start, since: null, changedAt: null, due: 0 };
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const buf = () => term.buffer.active;
@@ -209,8 +210,8 @@
       settle(t);
       const read = { box, menu: box ? reader.slashMenuOf(rows, box) : null, gap: box ? reader.gapOf({ rows, box, cursor: { x: b.cursorX, y: b.cursorY } }) : '', cropped: Boolean(s.crop) };
       s.read = read;
-      const key = JSON.stringify(read);
-      if (key !== s.key) { s.key = key; onRead(read); }
+      const key = JSON.stringify(read), rest = `${s.crop ? s.crop.from : -1} ${s.last}`;
+      if (key !== s.key) { s.key = key; s.rest = rest; onRead(read); } else if (rest !== s.rest) { s.rest = rest; onTarget(); }
       arm(t);
     }
 

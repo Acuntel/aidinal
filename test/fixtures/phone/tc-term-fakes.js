@@ -108,12 +108,12 @@ function cropRig(o = {}) {
   Object.defineProperty(boxEl, 'clientHeight', { get: () => pad.top + state.roomRows * state.pitch + pad.bottom });
   Object.defineProperty(boxEl, 'scrollHeight', { get: () => pad.top + term.rows * state.pitch + pad.bottom });
   w.win.getComputedStyle = el => styleFor(el);
-  const cuts = [], placed = [], seen = { reads: [], screen: [], reserve: [] };
+  const cuts = [], placed = [], seen = { reads: [], screen: [], reserve: [], target: 0 };
   const text = { el: layer, pitch: () => state.pitch, scrollTop: () => state.scrollTop, cut: line => cuts.push(line), holds: () => state.holds,
     onPlace(fn) { placed.push(fn); return () => { placed.splice(placed.indexOf(fn), 1); }; } };
   if (o.screen) term.show(o.screen);
   const c = crop.createCrop({ win: w.win, doc, term, text, boxEl, screen, view, orb: o.orb || 'o1', reader, picker, wait: () => state.wait, steady: () => state.steady,
-    holds: () => state.phoneHolds, recording: () => state.recording, onRead: r => seen.reads.push(r), onScreenWait: s => seen.screen.push(s), onReserve: n => seen.reserve.push(n) });
+    holds: () => state.phoneHolds, recording: () => state.recording, onRead: r => seen.reads.push(r), onScreenWait: s => seen.screen.push(s), onReserve: n => seen.reserve.push(n), onTarget: () => { seen.target += 1; } });
   const place = () => placed.slice().forEach(fn => fn());
   return { crop, c, doc, w, term, text, view, boxEl, screen, state, cuts, seen, place, cover: () => screen.querySelector('.term-crop') };
 }

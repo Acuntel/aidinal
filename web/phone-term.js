@@ -656,7 +656,7 @@
       if (!coarse || !v.text) return null;
       return py.crop.createCrop({ win, doc, term: v.term, text: v.text, boxEl: p.box, screen: p.screen, view: p.el, orb: o.orb, reader: py.box, picker: py.pick,
         wait: () => v.streamWait, steady: () => (v.field ? v.field.steady() : true), holds, recording: () => p.voice.classList.contains('voice-away'),
-        onRead: read => { if (v.field) v.field.refresh(read); keepUp(); }, onScreenWait: w => { v.screenWait = w; applyWait(true); }, onReserve: () => fit() });
+        onRead: read => { if (v.field) v.field.refresh(read); keepUp(); }, onTarget: keepUp, onScreenWait: w => { v.screenWait = w; applyWait(true); }, onReserve: () => fit() });
     }
 
     function start(ok) {
