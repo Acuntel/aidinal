@@ -484,9 +484,9 @@ function judgeClaims(kit, where, claims, wanted) {
   }
 }
 
-// (2), (3) and (4) over one view's frames; the opening's own frames are counted apart (the view's first paint).
+// (2), (3) and (4) over every painted frame of one view, its opening included.
 function judgeFrames(kit, where, a, rounds) {
-  const judged = a.steps.filter(s => s.step !== 'open');
+  const judged = a.steps;
   for (const [k, label] of [['wordsUnder', 'words under the cover'], ['edgeCut', 'the last row cut by the box\'s bottom'], ['ruleShows', 'Claude Code\'s top rule in sight'],
     ['coverOffCropped', 'cropped with the cover hidden'], ['scrollOff', 'the box off the crop\'s rest'], ['stillMoved', 'the last row moving against Covort\'s box with no screen change']]) {
     const bad = judged.filter(s => s[k]);
