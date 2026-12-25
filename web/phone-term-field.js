@@ -34,6 +34,7 @@
   const GROW = Object.freeze({ rows: 6, share: 0.4 });
   const KEYCODE_COMPOSING = 229;
   const SLACK_PX = 0.5;          // a row this close to the box's edge is still in view; widths get it so a full row never wraps
+  const LOOK_ROWS = 22;          // the line's bottom edge is in the screen's last 12 rows and its top at most 10 above
   const DEL = '\x7f';
   const MARK = '\u276f';
   const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -153,7 +154,7 @@
     const p = parts(doc), area = p.area, advance = measurer(doc);
     const f = { wait: '', waitAt: 0, saved: '', live: '', read: null, lostSince: null, ownSince: null, quietUntil: 0, place: null, outOfView: false,
       jobs: [], running: false, held: false, sendTimer: 0, frame: 0, recheck: 0, capTimer: 0, composing: false, said: false, detached: false, dead: false,
-      finished: null, unhear: [] };
+      finished: null, unhear: [], measured: { key: '', words: 1 } };
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const clear = k => { if (f[k]) { win.clearTimeout(f[k]); f[k] = 0; } };
     const focused = () => doc.activeElement === area;
@@ -165,10 +166,12 @@
 
     // ---------- reading Claude Code's line and placing the field ----------
 
+    // Claude Code's line, read from the rows it can be in (each frame while Claude Code draws), in screen rows.
     function readBox() {
       try {
-        const b = term.buffer.active;
-        return B.inputBoxOf(Array.from({ length: term.rows }, (_, r) => screenRow(b.getLine(b.baseY + r))));
+        const b = term.buffer.active, from = Math.max(0, term.rows - LOOK_ROWS);
+        const read = B.inputBoxOf(Array.from({ length: term.rows - from }, (_, r) => screenRow(b.getLine(b.baseY + from + r))));
+        return read && { ...read, top: read.top + from, bottom: read.bottom + from, prompt: read.prompt + from, contentRows: read.contentRows.map(r => r + from) };
       } catch { return null; }
     }
     function schedule() {
@@ -220,8 +223,12 @@
     // The rows the field's words take, as whole terminal rows: up to 6 or 40 percent of the box's visible height, then
     // it scrolls inside; in live mode at least Claude Code's content rows.
     function rowsOf(g, place, mode) {
-      area.style.height = px(g.row);
-      const words = Math.max(1, Math.ceil(Number(area.scrollHeight) / g.row - 0.01) || 1);
+      const key = `${area.value}\u0001${place.at}\u0001${place.width}\u0001${g.size}\u0001${g.row}\u0001${g.cell}`;
+      if (key !== f.measured.key) {
+        area.style.height = px(g.row);
+        f.measured = { key, words: Math.max(1, Math.ceil(Number(area.scrollHeight) / g.row - 0.01) || 1) };
+      }
+      const words = f.measured.words;
       const most = Math.max(1, Math.min(GROW.rows, Math.floor((GROW.share * (Number(boxEl.clientHeight) || 0)) / g.row)));
       const rows = mode === 'live' ? Math.max(Math.min(words, most), place.rows || 1) : Math.min(words, most);
       area.style.height = px(rows * g.row);
