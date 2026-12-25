@@ -9,7 +9,9 @@
 // line off the top goes for each one xterm scrolls; anything that drifts is rebuilt, at most once a second.
 // A long-press gives iOS's own selection; while one is open the layer freezes as an opaque snapshot, so what is
 // highlighted never moves, and grid claims wait (as they do for a touch held still), so the keyboard closing does not
-// make Claude Code draw again. copyAll copies every line of the terminal. Web addresses are links, opened through the
+// make Claude Code draw again. copyAll copies every line of the terminal, but those Covort's own box hides: cut(line) draws
+// every line from that one on as an empty row of the same height (TC decision 4), so no selection reaches them and Copy
+// all leaves them out. Web addresses are links, opened through the
 // page's openLink; everything is made with createElement and textContent, never markup, as terminal output is shaped by
 // outsiders. The caret: Claude Code hides the terminal's cursor (DECTCEM), so while it is hidden and the person types in
 // the terminal the layer draws a blinking 2 px mint bar at the caret, the parked cursor when it is trusted or else
@@ -114,16 +116,17 @@
   }
 
   /**
-   * Every line of a buffer as text to copy: a wrapped line joins the one before it with no break, and blank lines at
-   * the end are left out.
+   * Every line of a buffer as text to copy (or those before line until, when it is a whole number): a wrapped line joins
+   * the one before it with no break, and blank lines at the end are left out.
    * @param {{length: number, getLine: (i: number) => object}} buffer
+   * @param {number} [until]
    * @returns {string}
    */
-  function allText(buffer) {
+  function allText(buffer, until) {
     if (!isObj(buffer) || !has(buffer, 'getLine')) return '';
-    const out = [];
-    for (let i = 0; i < buffer.length; i += 1) {
-      const line = buffer.getLine(i), next = buffer.getLine(i + 1);
+    const out = [], end = Number.isInteger(until) && until >= 0 ? Math.min(until, buffer.length) : buffer.length;
+    for (let i = 0; i < end; i += 1) {
+      const line = buffer.getLine(i), next = i + 1 < end ? buffer.getLine(i + 1) : null;
       if (!line) continue;
       const text = line.translateToString(!(next && next.isWrapped));
       if (line.isWrapped && out.length) out[out.length - 1] += text; else out.push(text);
@@ -266,7 +269,7 @@
    *   copyAll: () => Promise<'copied'|'select'>, caret: {show: (on: boolean) => void, patch: (on: boolean) => void, key: () => void},
    *   lineAt: (clientY: number) => number, caretLine: () => number, scrollToLine: (n: number) => void,
    *   scrollToBottom: () => void, reset: () => void, geometry: () => object|null, pitch: () => number, scrollTop: () => number,
-   *   onPlace: (fn: () => void) => () => void, restore: () => void, stop: () => void}} holds: grid claims wait (a selection
+   *   onPlace: (fn: () => void) => () => void, restore: () => void, cut: (line: number) => void, stop: () => void}} holds: grid claims wait (a selection
    *   open or a touch held still); lineAt: the buffer line under a point, -1; caretLine: the caret's buffer line, -1;
    *   reset: the terminal was emptied, so the layer is built again; geometry: the drawn grid ({row, cell, size, family,
    *   rows, cols}) or null; onPlace: fn is called at the end of each place, until the function it gives is called;
@@ -283,7 +286,7 @@
     screen.append(view.el);
     const s = { rows: [], keys: [], length: term.buffer.active.length, pitch: 1, dirty: new Set(), frame: 0, rebuild: true, trims: 0, own: false, follow: true, geo: null, rebuiltAt: -Infinity, later: 0,
       frozen: false, open: false, shown: true, caretOn: false, patchOn: false, solid: 0, hold: 0, touch: null, touching: false, quiet: 0, lastTop: 0, caretLine: -1,
-      stopped: false, placed: [] };
+      stopped: false, placed: [], cut: -1 };
     const measure = measurer(doc);
     const links = hyperlinks(term);
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
@@ -305,7 +308,9 @@
     }
     const sameGeo = (a, b) => Boolean(a && b && ['row', 'cell', 'cols', 'rows', 'font'].every(k => a[k] === b[k]));
 
-    function runsOf(i) { return cellsOf(buf().getLine(i), { cell: s.geo.cell, advance: ch => measure.advance(ch) }); }
+    // A line at or after the cut is drawn as an empty row.
+    const isCut = i => s.cut >= 0 && i >= s.cut;
+    function runsOf(i) { return isCut(i) ? [] : cellsOf(buf().getLine(i), { cell: s.geo.cell, advance: ch => measure.advance(ch) }); }
     const wrappedAt = i => { const l = buf().getLine(i); return Boolean(l && l.isWrapped); };
 
     // The rows of the whole logical lines (a line and its wrapped rows) around the given buffer lines, in order, each
@@ -329,7 +334,7 @@
       for (let i = first; i <= last; i += 1) lines.push(b.getLine(i));
       const web = rowLinks(lines.map(rowText), next && !next.isWrapped ? rowText(next) : '');
       return lines.map((line, k) => {
-        const i = first + k, runs = runsOf(i), pieces = merged(web[k], links.on(line, osc.get(i)));
+        const i = first + k, runs = runsOf(i), pieces = isCut(i) ? [] : merged(web[k], links.on(line, osc.get(i)));
         return { i, runs, pieces, key: keyOf(runs, pieces) };
       });
     }
@@ -565,6 +570,16 @@
       drawCaret();
     }
 
+    // Lines from line on drawn empty (-1: none); the rows between the old cut and the new one are drawn again.
+    function cut(line) {
+      const next = Number.isInteger(line) && line >= 0 ? line : -1, old = s.cut;
+      if (next === old) return;
+      s.cut = next;
+      const open = old < 0 || next < 0, lo = open ? Math.max(old, next) : Math.min(old, next), hi = open ? buf().length - 1 : Math.max(old, next) - 1;
+      for (let i = lo; i <= hi; i += 1) s.dirty.add(i);
+      schedule();
+    }
+
     function clearSelection() {
       const sel = has(win, 'getSelection') ? win.getSelection() : null;
       if (sel && has(sel, 'removeAllRanges')) sel.removeAllRanges();
@@ -586,7 +601,7 @@
       selecting: () => s.open,
       holds: () => s.open || Boolean(s.hold),
       copyAll() {
-        const text = allText(buf()), clip = isObj(win.navigator) && isObj(win.navigator.clipboard) ? win.navigator.clipboard : null;
+        const text = allText(buf(), s.cut >= 0 ? s.cut : undefined), clip = isObj(win.navigator) && isObj(win.navigator.clipboard) ? win.navigator.clipboard : null;
         let wrote;
         try { wrote = clip && has(clip, 'writeText') ? clip.writeText(text) : Promise.reject(new Error('no clipboard')); } catch (err) { wrote = Promise.reject(err); }
         return Promise.resolve(wrote).then(() => { clearSelection(); return 'copied'; }, () => { selectAll(); return 'select'; });
@@ -620,6 +635,7 @@
         return () => { s.placed = s.placed.filter(f => f !== fn); };
       },
       restore,
+      cut,
       stop() {
         if (s.stopped) return;
         s.stopped = true;
