@@ -256,13 +256,23 @@ test('a screen wait: /model\'s real picker (it replaces the box) starts one; the
   assert.equal(menu.c.on(), true);
 });
 
-test('a screen wait with a box read: only a numbered picker with an Esc footer above it', () => {
+test('a screen wait with a box read: only a numbered picker with its own Esc footer, ending just above the box', () => {
   const foot = [RULE(46), '\u276f\u00a0', RULE(46), '  Sonnet 5', '  mode'];
   const numbered = cropRig();
-  numbered.term.show([...Array(20).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  esc to cancel', '', '', '', ...foot]);
+  numbered.term.show([...Array(21).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  Esc to cancel', '', '', ...foot]);
   numbered.place();
   numbered.w.pass(150);
   assert.deepEqual(numbered.seen.screen, ['picker']);
+  const far = cropRig();
+  far.term.show([...Array(17).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  Esc to cancel', '', '', '', '', '', '', ...foot]);
+  far.place();
+  far.w.pass(500);
+  assert.deepEqual(far.seen.screen, [], 'a numbered block far up the transcript is not drawn over the box');
+  const lower = cropRig();
+  lower.term.show([...Array(21).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  esc to cancel', '', '', ...foot]);
+  lower.place();
+  lower.w.pass(500);
+  assert.deepEqual(lower.seen.screen, [], 'the picker reader\'s own footer names Esc; any esc in a row under it is not one');
   const noFooter = cropRig();
   noFooter.term.show([...Array(20).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '', '', '', '', ...foot]);
   noFooter.place();
@@ -273,6 +283,39 @@ test('a screen wait with a box read: only a numbered picker with an Esc footer a
   plain.place();
   plain.w.pass(500);
   assert.deepEqual(plain.seen.screen, []);
+});
+
+// Sam's own past messages in the transcript: 2.1.358 draws a past prompt with its mark at column 0 and its wrapped or
+// further lines two spaces in (the trust prompt's pointer is at column 1, /model's at column 2).
+const PAST_NUMBERED = ['\u276f 1. fix the tax table', '  2. fix the room sizes', '', '\u25cf Done. The dialog now closes on esc, and', '  Esc now closes the dialog.', ''];
+const PAST_WRAPPED = ['\u276f fix the tax table and then the room sizes so the', '  totals match the estimate', '', '\u25cf Esc now closes the dialog.', ''];
+const BOX_FOOT = [RULE(46), '\u276f\u00a0', RULE(46), '  Sonnet 5', '  mode'];
+
+test('a past numbered message and a wrapped plain one just above a live box, with Esc and esc in the answer under them, never start a screen wait', () => {
+  [PAST_NUMBERED, PAST_WRAPPED].forEach((past, i) => {
+    const r = cropRig({ orb: `past-${i}` });
+    r.term.show([...Array(34 - past.length - BOX_FOOT.length).fill(''), ...past, ...BOX_FOOT]);
+    r.place();
+    r.w.pass(1000);
+    assert.deepEqual(r.seen.screen, [], `no screen wait over ${past[0]}`);
+    assert.equal(r.c.on(), true, 'the crop stays on');
+  });
+});
+
+test('with no box read, a past message (its mark at column 0) is never a picker; the trust prompt (column 1) and /model\'s picker (column 2) still are', () => {
+  [PAST_NUMBERED, PAST_WRAPPED].forEach((past, i) => {
+    const r = cropRig({ orb: `bare-${i}` });
+    r.term.show([...Array(34 - past.length).fill(''), ...past]);
+    r.place();
+    r.w.pass(1000);
+    assert.deepEqual(r.seen.screen, [], `no screen wait over ${past[0]} with no box`);
+  });
+  ['trust', 'picker'].forEach(name => {
+    const r = cropRig({ screen: name, orb: `real-${name}` });
+    r.place();
+    r.w.pass(150);
+    assert.deepEqual(r.seen.screen, ['picker'], name);
+  });
 });
 
 test('the reserve: a foot of RESERVE.start + 1 that holds 1500 ms gives one change, and none while Covort\'s box is not steady or the phone does not hold the size', () => {

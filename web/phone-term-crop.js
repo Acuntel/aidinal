@@ -9,8 +9,8 @@
 // off at once for a key wait, and 300 ms after the box was last read (a partial repaint, the ? panel); off, target()
 // puts the last row with words at the visible bottom, so a dialog drawn at the foot shows whole and one drawn from the top
 // shows from its first row. A screen wait starts when for 150 ms no box is read and a picker is on the screen (the trust
-// prompt, /model's picker), or a numbered picker with an Esc footer sits above a box that is read, and ends 300 ms after
-// neither holds; the view treats it as a picker wait. The hidden rows under the room (the reserve, claimed with the grid)
+// prompt, /model's picker), or a numbered picker with its Esc footer ends just above a box that is read, and ends 300 ms
+// after neither holds; Sam's past messages (a mark at column 0) never count; the view treats it as a picker wait. The hidden rows under the room (the reserve, claimed with the grid)
 // follow the foot: it grows to the foot after the foot stood above it for 1500 ms, shrinks after 8000 ms below, changes
 // at most once every 2000 ms and only while the crop is on, the phone holds the size, Covort's box is steady, nothing is
 // selected or held and the mic is not recording; each orb keeps its last one for the page's life. While a selection is
@@ -29,13 +29,13 @@
   const KEEP_MS = 300;             // a crop whose box was not read this long goes
   const SCREEN_MS = 150;           // a picker on screen this long with no wait said is a screen wait
   const SCREEN_END_MS = 300;       // and it ends once no picker has been there this long
-  const FOOTER_ROWS = 8;           // a numbered picker's Esc footer is looked for this far under it
+  const NEAR_ROWS = 3;             // a picker drawn over Claude Code's box ends (its footer) at most this far above its top edge
   // The hidden rows under the room: the foot Step 0 measured at 46 columns with --dangerously-skip-permissions (5),
   // the least and most, how long a foot must stand above (grow) or below (shrink), and the least time between changes.
   const RESERVE = Object.freeze({ start: 5, least: 3, most: 12, growMs: 1500, shrinkMs: 8000, gapMs: 2000 });
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);
   const NUMBERED = /^\d+[.)]/;
-  const NAMES_ESC = /\besc\b/i;
+  const PAST_PROMPT = /^[\u276f>]/; // a mark at column 0: Sam's past message in the transcript (2.1.358's pickers point from column 1 on)
 
   const isObj = v => v !== null && typeof v === 'object';
   const has = (o, k) => isObj(o) && typeof o[k] === 'function';
@@ -100,14 +100,16 @@
     return { reserve, since, changedAt, due: Math.max(need - held, gap, 1) };
   }
 
-  // A numbered picker with an Esc footer in these rows (a picker drawn above Claude Code's own box), as the picker reader
-  // reads it.
-  function numberedWithEsc(lines) {
-    const p = pick && has(pick, 'pickerOf') ? pick.pickerOf(lines) : null;
-    if (!p) return false;
-    const plain = lines.map(l => str(l).replace(/[\u00a0\u276f>]/g, ' ').trim());
-    const last = p.choices[p.choices.length - 1].last;
-    return NUMBERED.test(plain[p.choices[p.pointer].first]) && (p.footer >= 0 || plain.slice(last + 1, last + 1 + FOOTER_ROWS).some(l => NAMES_ESC.test(l)));
+  // The rows with a mark at column 0 left blank: 2.1.358 draws Sam's past messages so ("❯ 1. fix the tax table", its
+  // further lines two spaces in), which would read as a list; its pickers put their pointer at column 1 or more.
+  const unprompted = lines => lines.map(l => (PAST_PROMPT.test(str(l)) ? '' : str(l)));
+
+  // A numbered picker with the picker reader's own Esc footer ending just above Claude Code's box (a picker drawn over a
+  // box that is still drawn), read from the rows above the box's top edge.
+  function pickerAbove(pickerOf, lines, top) {
+    const rows = unprompted(lines.slice(0, top)), p = pickerOf(rows);
+    if (!p || p.footer < 0 || top - p.footer > NEAR_ROWS) return false;
+    return NUMBERED.test(rows[p.choices[p.pointer].first].replace(/[\u00a0\u276f>]/g, ' ').trim());
   }
 
   /**
@@ -158,10 +160,10 @@
     }
     function setScreen(w) { if (w !== s.screen) { s.screen = w; onScreenWait(w); } }
 
-    // A picker on screen with no box read, or a numbered one with an Esc footer above a box, for 150 ms starts a screen
-    // wait; none for 300 ms ends it.
+    // A picker on screen with no box read, or a numbered one with its Esc footer just above a box, for 150 ms starts a
+    // screen wait; none for 300 ms ends it. Sam's past messages (a mark at column 0) are never one.
     function judgeScreen(texts, box, t) {
-      const cand = Boolean(pickerOf) && (box ? numberedWithEsc(texts.slice(0, box.top)) : Boolean(pickerOf(texts)));
+      const cand = Boolean(pickerOf) && (box ? pickerAbove(pickerOf, texts, box.top) : Boolean(pickerOf(unprompted(texts))));
       if (cand) {
         s.goneSince = null;
         if (s.candSince === null) s.candSince = t;
