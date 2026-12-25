@@ -443,3 +443,22 @@ test('a stopped view\'s send: a stream error holds its Enter, a replay\'s quiet 
   assert.deepEqual(keysOf(fresh), [PASTE('right after the start'), '\r'], 'the start\'s 300 ms still pass in a stopped view');
   await answer(fresh);
 });
+
+test('a wait up when the stream replays: the replay\'s setWait(\'\') releases nothing, and the Enter goes 600 ms after its quiet says none is up', async () => {
+  const r = await viewRig();
+  r.w.pass(400);
+  await sentWords(r, 'check the tax table');
+  r.sources[0].fire('wait', { wait: 'keys' });
+  r.w.pass(600);
+  await settle();
+  assert.equal(keysOf(r).length, 1, 'held while the dialog is up');
+  r.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  r.w.pass(299);
+  r.w.pass(600);
+  await settle();
+  assert.equal(keysOf(r).length, 1, 'the terminal emptied: the wait is unknown until the computer says, so nothing goes 600 ms after the replay');
+  r.w.pass(600);
+  await settle();
+  assert.deepEqual(keysOf(r), [PASTE('check the tax table'), '\r'], '300 ms with no wait said, then 600 ms');
+  await answer(r);
+});
