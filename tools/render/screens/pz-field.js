@@ -400,6 +400,7 @@ async function homeShot(kit, inject) {
   await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
   const whole = await page.js('window.__render.sizes.slice(-1)[0].rows');
   await page.js(tapRow('[data-part="chat"]', 3));
+  await page.until("document.activeElement && document.activeElement.classList.contains('term-field-box')", 5000);
   await page.js(`window.__keyboard(${KEYBOARD_PX}); true`);
   await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('[data-part="chat"] .xterm-rows'); return Boolean(s && s.rows < ${whole} && r && r.children.length === s.rows); })()`, 20000);
   const m = await shot(kit, page, 'pz-field-home-keyboard.png', '[data-part="chat"]');
