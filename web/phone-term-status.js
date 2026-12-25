@@ -33,9 +33,9 @@
     drop: 'term-status-word term-status-drop' });
   const NUMBERS = 'Consolas, ui-monospace, "SF Mono", Menlo, monospace';
   const STYLE = [
-    // one line, 16 px tall whatever it holds, so the box above it never jumps; its own width is what the container
-    // query measures
-    '.term-status{position:relative;box-sizing:content-box;height:16px;margin:6px 0 0;padding:0 8px;overflow:hidden;container-type:inline-size;',
+    // one line, 16 px tall whatever it holds and never shrunk by the frame's column, so the box above it never jumps; its
+    // own width is what the container query measures
+    '.term-status{position:relative;box-sizing:content-box;flex:none;height:16px;margin:6px 0 0;padding:0 8px;overflow:hidden;container-type:inline-size;',
     'font:11.5px/16px "Segoe UI", system-ui, sans-serif;color:var(--muted);white-space:nowrap;-webkit-user-select:none;user-select:none;cursor:default;',
     'transition:opacity .15s}',
     '.term-status[data-stale]{opacity:.55}',

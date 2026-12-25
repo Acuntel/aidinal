@@ -170,6 +170,8 @@ test('its look is added once: one line 16 px tall with its height kept, numbers 
   const css = ST.STYLE;
   assert.equal(styles[0].textContent, css);
   assert.match(css, /\.term-status\{[^}]*height:16px;[^}]*margin:6px 0 0;[^}]*padding:0 8px;/);
+  // a child of the frame's column flexbox that never gives up its 16 px when the frame is short (decision 12)
+  assert.match(css, /\.term-status\{[^}]*flex:none;/);
   assert.match(css, /\.term-status\{[^}]*font:11\.5px\/16px "Segoe UI"/);
   assert.match(css, /\.term-status\{[^}]*white-space:nowrap/);
   assert.match(css, /\.term-status\{[^}]*container-type:inline-size/);
