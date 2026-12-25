@@ -5,29 +5,37 @@
 // pointer first in its head, Claude Code 2.1.358's screens (tools/render/term-sample.js ccScreen) drawn at whatever grid
 // the page claims, and plain stand-ins for Covort's own box, its typing line and its status line (TC contracts C7, C8 and
 // C13 are other lanes'): a 48 px box with the + and the microphone's place, recording what it is told.
-//   tc-idle.png           a fresh session: the transcript's rows down to the line over Claude Code's box, nothing of
-//                         that box, its rules, its status row or its mode line
-//   tc-worked.png         a turn done: "Worked for 2m 13s" on the last row above Covort's box
-//   tc-working.png        working: Claude Code's spinner and its todo list
+//   tc-idle.png           a fresh session: the header's rows, blank ground under them, nothing of Claude Code's box,
+//                         its rules, its status row or its mode line
+//   tc-worked.png         a turn done, the transcript reaching the line: "Worked for 2m 13s" on the last row above Covort's box
+//   tc-working.png        working: Claude Code's spinner and its todo list on the last rows
 //   tc-slash.png          live /mo: Claude Code's own menu right above Covort's box
-//   tc-bash.png           bash mode
+//   tc-bash.png           bash mode: Claude Code's own "!" line is hidden, so what shows is the command in Covort's box
+//                         (the stand-in holds "!git status"; the real box's stacked shape is another lane's render)
 //   tc-question.png       the ? panel: no box read, the whole terminal from its first row
-//   tc-keys-wait.png      a permission dialog (a keys wait): the whole terminal, the dialog at the foot whole, the box dimmed
+//   tc-keys-wait.png      a permission dialog (a keys wait): the whole terminal, the dialog at the foot whole, the box
+//                         dimmed in place, the hint on answering it as a card over the terminal's top
 //   tc-trust.png          the trust prompt with no wait said: a screen wait, from its first row
 //   tc-model-picker.png   /model's picker, which replaces Claude Code's box: a screen wait
-//   tc-normal-short.png   the normal shape (Brady's PC): the box right after a short transcript, blank rows under it
+//   tc-normal-short.png   the normal shape (Brady's PC): the box high, right after a short transcript (it is hidden as in
+//                         the fullscreen shape, so the shot reads as that transcript over blank ground; the check pins
+//                         the box's row high on the screen and the rows above it top-aligned)
 //   tc-normal-scrolled.png  the normal shape scrolled up into its history, with Jump to newest
-//   tc-foot-shorter.png   a foot shorter than the reserve (no status row): the top rows sit above the room
-//   tc-foot-taller.png    a foot taller than the reserve (a notification row): blank ground under the line for now
-//   tc-normal-reserve.png the normal shape after one reserve change (one size post)
+//   tc-foot-taller.png    a foot of 6 (a notification row) over a reserve of 5: blank ground under the line
+//   tc-normal-reserve.png the normal shape after one reserve change, to 6 (one size post)
+//   tc-foot-shorter.png   a foot of 4 (no status row) under a reserve of 6: the transcript's top rows sit above the room
 //   tc-selection.png      a selection in the terminal: Copy all at its bottom left, Jump at its bottom right
 //   tc-keyboard-sheet.png the keyboard open on an orb's sheet: Covort's box right above it
 //   tc-home.png, tc-keyboard-home.png  the home's main orb terminal, the keyboard closed and open
-// Checks on every cropped shot: no point on a hidden row reaches a row of the text layer (only the cover), the top edge
-// of Claude Code's box at the box's visible bottom (never under it, less than a row over it), no "$" in the text layer
-// (the hidden status row holds a made-up "$0.42"), no field under 16 px (the zoom check), Covort's box and its + and
-// microphone inside the frame; and the size log: one claim for the room plus RESERVE.start, none when Covort's box grows
-// or a note shows, one when the reserve changes. Every name, path and number is made up; nothing leaves this computer.
+// Before each shot the screen asked for must show in xterm's rows (its box's top rule on the row term-sample's ccTop
+// names at the grid drawn), and it must still be there at the shot. Checks on every cropped shot: no point on a hidden
+// row reaches a row of the text layer (only the cover), the top edge of Claude Code's box at the box's visible bottom
+// (never under it, less than a row over it), no "$" in the text layer (the hidden status row holds a made-up "$0.42"),
+// no field under 16 px (the zoom check), Covort's box and its + and microphone inside the frame. And: opening the
+// terminal is one claim, the resting room plus RESERVE.start (on the sheet and on the home); none when Covort's box
+// grows or a note shows, one when the reserve changes; Covort's box at the same place in every shot on the sheet with
+// the keyboard closed (crops, waits, the hint, notes, dialogs). Every name, path and number is made up; nothing leaves
+// this computer.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -38,8 +46,10 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390, HEIGHT = 844;
 const KEYBOARD_PX = 336;
 const SETTLE_MS = 700;
+const DRAWN_MS = 8000;            // how long a screen asked for may take to show in xterm's rows
 const MINUTE = 60 * 1000;
 const RESERVE_START = 5;
+const ROW_SLACK = 0.05;           // px: a row measured from xterm's whole-px screen at one row count against another
 const COMPUTER = Object.freeze({ main: { cols: 72, rows: 30 }, o1: { cols: 64, rows: 24 } });
 const PAGE = '/phone-tc';
 
@@ -95,6 +105,7 @@ function standIns(computer) {
   window.__tc = {
     set: (orb, next) => { st[orb] = { ...next }; return redraw(orb).then(() => true); },
     wait: (orb, w) => { const s = live.get(orb); if (s) s.emit('wait', { wait: w }); return true; },
+    grid: orb => ({ ...gridOf(orb) }),
   };
   const vv = new EventTarget();
   let kb = 0;
@@ -152,7 +163,7 @@ function tcStandIns() {
       const f = { el: o.compose.el, area: o.compose.area, reads: 0, waits: [], focus: opts => o.compose.area.focus(opts), focused: () => document.activeElement === o.compose.area,
         words: () => o.compose.area.value, put: w => { o.compose.area.value = w; }, insert: w => { o.compose.area.value = [o.compose.area.value, w].filter(Boolean).join(' '); },
         setWait: w => { f.waits.push(w); o.compose.setWait(Boolean(w)); }, told: () => {}, refresh: () => { f.reads += 1; }, tapRow: () => {}, tapName: () => {}, sendNow: () => {},
-        steady: () => true, busy: () => false, finish: () => Promise.resolve(), stop: () => {} };
+        steady: () => window.__tcSteady !== false, busy: () => false, finish: () => Promise.resolve(), stop: () => {} };
       made.field.push(f);
       return f;
     },
@@ -245,7 +256,8 @@ const measure = (part, orb) => `(() => {
   return { cropped, top, rows: rows.length, boxTop: box.scrollTop, screenTop: Math.round(at(screen).top - b.top), pitch: Math.round(pitch * 100) / 100, ruleTop: Math.round(ruleTop * 10) / 10, visibleBottom: Math.round(visibleBottom * 10) / 10,
     reached, dollar: (layer.querySelector('.tt-lines') || layer).textContent.includes('$'), small, held,
     composeInFrame: inside(compose, frame), plusIn: inside(compose && compose.querySelector('.attach'), c), micIn: inside(compose && compose.querySelector('.voice-mic'), c),
-    composeBottom: c ? Math.round(c.bottom) : null, view: window.visualViewport.height, focused: document.activeElement === (compose && compose.querySelector('.term-compose-box')),
+    composeBottom: c ? Math.round(c.bottom) : null, composeTop: c ? Math.round(c.top * 10) / 10 : null, grid: window.__tc.grid(${JSON.stringify(orb)}), view: window.visualViewport.height,
+    note: (() => { const n = view.querySelector('.term-note'); return n && !n.hidden && n.textContent ? { text: n.textContent, top: Math.round(at(n).top - at(view.querySelector('.term-frame')).top) } : null; })(), focused: document.activeElement === (compose && compose.querySelector('.term-compose-box')),
     status: status ? { text: status.textContent, height: Math.round(at(status).height) } : null, waits: view.classList.contains('waits'),
     copy: (() => { const k = view.querySelector('.term-corner .term-copy'); return k && !k.hidden ? { left: Math.round(at(k).left - b.left), bottom: Math.round(b.bottom - at(k).bottom) } : null; })(),
     jump: (() => { const j = view.querySelector('.jump-bar .jump'); return j && at(j).width > 0 && getComputedStyle(j).opacity !== '0' ? { right: Math.round(b.right - at(j).right) } : null; })(),
@@ -257,12 +269,30 @@ function pageErrors(kit, page, file) {
   if (errors.length) kit.fail(`${file}: the page logged errors: ${errors.join(' ')}`);
 }
 
-async function shot(kit, page, file, part = '.sheet', orb = 'o1') {
-  await page.wait(SETTLE_MS);
+// Waits until xterm's rows show the screen asked for at the grid the stand-in draws at (its box's top rule on the row
+// tools/render/term-sample.js ccTop names, or none), so a shot is never of the screen before it; fails after a while.
+async function drawn(kit, page, file, part, orb, screen) {
+  const end = Date.now() + DRAWN_MS;
+  for (;;) {
+    const m = await page.js(measure(part, orb));
+    const want = m && m.grid ? TERM.ccTop({ ...screen, cols: m.grid.cols, rows: m.grid.rows }) : NaN;
+    if (m && m.rows === m.grid.rows && m.top === want) return want;
+    if (Date.now() > end) { kit.fail(`${file}: xterm never showed the screen asked for (the box's top rule on row ${want}): ${JSON.stringify(m && { rows: m.rows, grid: m.grid, top: m.top })}.`); return want; }
+    await page.wait(100);
+  }
+}
+
+// o: part and orb (the sheet's o1 by default), screen (the options the screen was drawn with: waited for, and checked
+// again at the shot), settle (ms after it was drawn).
+async function shot(kit, page, file, o = {}) {
+  const part = o.part || '.sheet', orb = o.orb || 'o1';
+  const want = o.screen ? await drawn(kit, page, file, part, orb, o.screen) : null;
+  await page.wait(o.settle === undefined ? SETTLE_MS : o.settle);
   const m = await page.js(measure(part, orb));
   await page.shot(file);
   pageErrors(kit, page, file);
-  return { file, ...m };
+  if (o.screen && m && m.top !== TERM.ccTop({ ...o.screen, cols: m.grid.cols, rows: m.grid.rows })) kit.fail(`${file}: the box's top rule moved to row ${m.top} before the shot (row ${want} was drawn).`);
+  return { file, want, ...m };
 }
 
 // A cropped shot: the hidden rows out of reach and out of sight, the box's top edge on the visible bottom, no "$".
@@ -311,48 +341,61 @@ async function openSheet(kit) {
   return page;
 }
 
-// The transcript's shapes, cropped.
+// The transcript's shapes, cropped: a fresh session's header alone, then a transcript long enough to reach the line.
+const LONG = 40;
+const CROPPED = Object.freeze([['tc-idle.png', { kind: 'idle', fresh: true }], ['tc-worked.png', { kind: 'idle', history: LONG }], ['tc-working.png', { kind: 'working', history: LONG }],
+  ['tc-slash.png', { kind: 'idle', words: '/mo', history: LONG }], ['tc-bash.png', { kind: 'bash', words: '!git status', history: LONG }]]);
 async function croppedShots(kit, page) {
   const out = [];
-  for (const [file, o] of [['tc-idle.png', { kind: 'idle', fresh: true }], ['tc-worked.png', { kind: 'idle' }], ['tc-working.png', { kind: 'working' }], ['tc-slash.png', { kind: 'idle', words: '/mo' }],
-    ['tc-bash.png', { kind: 'bash', words: '!' }]]) {
+  for (const [file, o] of CROPPED) {
     await page.js(set('o1', o));
-    const m = await shot(kit, page, file);
+    // bash mode: Claude Code's own "!" line is hidden, so what shows is the command in Covort's box (the stand-in holds it)
+    await page.js(`document.querySelector('.sheet .term-compose-box').value = ${JSON.stringify(o.kind === 'bash' ? o.words : '')}; true`);
+    const m = await shot(kit, page, file, { screen: o });
     judgeCrop(kit, m);
     out.push(m);
   }
+  await page.js("document.querySelector('.sheet .term-compose-box').value = ''; true");
   return out;
 }
 
-// The size log: one claim of the resting room plus RESERVE.start, and none when Covort's box grows or a note shows.
+// The size log: none when a note shows (and Covort's box stays where it was), nor when Covort's box grows.
 async function sizeLog(kit, page) {
-  const first = await page.js("window.__render.sizes.filter(s => s.orb === 'o1').map(s => s.rows)");
-  const before = first.length;
-  await page.js(`(() => { const a = document.querySelector('.sheet .term-compose-box'); a.style.height = '120px'; const n = document.querySelector('.sheet .term-note'); n.hidden = false; n.textContent = 'Copied the whole terminal.'; return true; })()`);
+  const count = () => page.js("window.__render.sizes.filter(s => s.orb === 'o1').length");
+  const top = () => page.js("Math.round(document.querySelector('.sheet .term-compose').getBoundingClientRect().top * 10) / 10");
+  const before = await count(), restTop = await top();
+  await page.js(`(() => { const n = document.querySelector('.sheet .term-note'); n.hidden = false; n.textContent = 'Copied the whole terminal.'; return true; })()`);
+  await page.wait(400);
+  const noteTop = await top();
+  if (noteTop !== restTop) kit.fail(`a note moved Covort's box from ${restTop} to ${noteTop}.`);
+  await page.js("(() => { document.querySelector('.sheet .term-compose-box').style.height = '120px'; return true; })()");
   await page.wait(1500);
-  const grown = await page.js("window.__render.sizes.filter(s => s.orb === 'o1').length");
+  const grown = await count();
   await page.js(`(() => { document.querySelector('.sheet .term-compose-box').style.height = ''; const n = document.querySelector('.sheet .term-note'); n.textContent = ''; n.hidden = true; return true; })()`);
   await page.wait(1500);
-  const back = await page.js("window.__render.sizes.filter(s => s.orb === 'o1').length");
+  const back = await count();
   if (grown !== before || back !== before) kit.fail(`the size log moved when Covort's box grew or a note showed: ${before}, ${grown}, ${back}.`);
-  return { claims: first, grown, back };
+  return { before, grown, back, restTop, noteTop };
 }
 
-// The whole terminal: the ? panel, a keys wait, the trust prompt and /model's picker (screen waits).
+// The whole terminal: the ? panel, a keys wait (its hint card showing over the terminal's top), the trust prompt and
+// /model's picker (screen waits).
 async function wholeShots(kit, page) {
   const out = [];
   await page.js(set('o1', { kind: 'question' }));
-  await page.wait(400);
-  out.push(await shot(kit, page, 'tc-question.png'));
+  out.push(await shot(kit, page, 'tc-question.png', { screen: { kind: 'question' } }));
   judgeWhole(kit, out[out.length - 1]);
+  await page.js("localStorage.removeItem('aidinal-phone-pick-hints'); true");
   await page.js(set('o1', { kind: 'keys' }));
   await page.js("window.__tc.wait('o1', 'keys')");
-  out.push(await shot(kit, page, 'tc-keys-wait.png'));
-  judgeWhole(kit, out[out.length - 1], { wait: true });
+  const keys = await shot(kit, page, 'tc-keys-wait.png', { screen: { kind: 'keys' } });
+  judgeWhole(kit, keys, { wait: true });
+  if (!keys.note) kit.fail(`tc-keys-wait.png: the hint on how to answer a wait did not show, so the shot does not prove it leaves Covort's box in place: ${JSON.stringify(keys.note)}.`);
+  out.push(keys);
   await page.js("window.__tc.wait('o1', '')");
   for (const [file, kind] of [['tc-trust.png', 'trust'], ['tc-model-picker.png', 'picker']]) {
     await page.js(set('o1', { kind }));
-    const m = await shot(kit, page, file);
+    const m = await shot(kit, page, file, { screen: { kind } });
     judgeWhole(kit, m, { wait: true, fromTop: kind === 'trust' });
     out.push(m);
   }
@@ -362,12 +405,14 @@ async function wholeShots(kit, page) {
 // The normal shape: short, then scrolled up into its history with Jump; a selection with Copy all.
 async function normalShots(kit, page) {
   const out = [];
-  await page.js(set('o1', { kind: 'normal' }));
-  await page.wait(400);
-  out.push(await shot(kit, page, 'tc-normal-short.png'));
-  judgeCrop(kit, out[out.length - 1]);
+  const short = { kind: 'normal', history: 4 };
+  await page.js(set('o1', short));
+  const high = await shot(kit, page, 'tc-normal-short.png', { screen: short });
+  judgeCrop(kit, high);
+  if (!(high.top < high.rows - 5 && high.boxTop === 0)) kit.fail(`tc-normal-short.png: the box is not high on the screen with the rows above it top-aligned: ${JSON.stringify({ top: high.top, rows: high.rows, boxTop: high.boxTop })}.`);
+  out.push(high);
   await page.js(set('o1', { kind: 'normal', history: 60 }));
-  await page.wait(400);
+  await drawn(kit, page, 'tc-normal-scrolled.png', '.sheet', 'o1', { kind: 'normal', history: 60 });
   await page.js("(() => { const l = document.querySelector('.sheet .term-text'); l.scrollTop = Math.max(0, l.scrollTop - 30 * 15); l.dispatchEvent(new Event('scroll')); return true; })()");
   const scrolled = await shot(kit, page, 'tc-normal-scrolled.png');
   if (!scrolled.jump) kit.fail(`tc-normal-scrolled.png: Jump to newest does not show: ${JSON.stringify(scrolled)}.`);
@@ -375,7 +420,7 @@ async function normalShots(kit, page) {
   out.push(scrolled);
   await page.js("(() => { const j = document.querySelector('.sheet .jump-bar .jump'); if (j) j.click(); return true; })()");
   await page.js(set('o1', { kind: 'idle' }));
-  await page.wait(400);
+  await drawn(kit, page, 'tc-selection.png', '.sheet', 'o1', { kind: 'idle' });
   await page.js("(() => { const row = [...document.querySelectorAll('.sheet .term-text .tt-row')].find(r => /Quantities/.test(r.textContent)); const g = getSelection(); g.removeAllRanges(); const r = document.createRange(); r.selectNodeContents(row); g.addRange(r); return true; })()");
   const sel = await shot(kit, page, 'tc-selection.png');
   if (!sel.copy || sel.copy.left > 12) kit.fail(`tc-selection.png: Copy all is not at the terminal's bottom left: ${JSON.stringify(sel.copy)}.`);
@@ -386,29 +431,40 @@ async function normalShots(kit, page) {
   return out;
 }
 
-// A foot shorter, then taller, than the reserve; then the normal shape's reserve change (one size post).
+// A foot taller than the reserve (6 over 5: blank ground under the line), the normal shape's reserve change to that foot
+// (one size post), then a foot shorter than the reserve (4 under 6: the transcript's top rows above the room), each
+// transcript reaching the line. Covort's box is held unsteady for the two foot shots, so the reserve keeps still.
 async function footShots(kit, page) {
-  const out = [];
-  await page.js(set('o1', { kind: 'idle', status: false }));
-  out.push(await shot(kit, page, 'tc-foot-shorter.png'));
-  judgeAlways(kit, out[out.length - 1]);
-  await page.js(set('o1', { kind: 'idle', extra: ['  A notification from Claude Code'] }));
-  out.push(await shot(kit, page, 'tc-foot-taller.png'));
-  judgeAlways(kit, out[out.length - 1]);
-  const before = out[out.length - 1].sizes;
-  await page.js(set('o1', { kind: 'normal', extra: ['  A notification from Claude Code'] }));
+  const out = [], taller = { kind: 'idle', extra: ['  A notification from Claude Code'], history: LONG }, shorter = { kind: 'idle', status: false, history: LONG };
+  await page.js('window.__tcSteady = false; true');
+  await page.js(set('o1', taller));
+  const t = await shot(kit, page, 'tc-foot-taller.png', { screen: taller });
+  judgeCrop(kit, t);
+  const ground = t.visibleBottom - t.ruleTop;
+  if (!(t.top === t.rows - 6 && t.boxTop === 0 && ground >= t.pitch - 0.5)) kit.fail(`tc-foot-taller.png: a foot of 6 over a reserve of 5 leaves blank ground under the line: ${JSON.stringify({ top: t.top, rows: t.rows, boxTop: t.boxTop, ground, pitch: t.pitch })}.`);
+  out.push(t);
+  const before = t.sizes, normal = { kind: 'normal', extra: ['  A notification from Claude Code'] };
+  await page.js('window.__tcSteady = true; true');
+  await page.js(set('o1', normal));
   await page.wait(2600);
-  const m = await shot(kit, page, 'tc-normal-reserve.png');
-  if (m.sizes !== before + 1 || !m.lastSize || m.lastSize.rows !== out[out.length - 1].lastSize.rows + 1) kit.fail(`tc-normal-reserve.png: one size post with one more hidden row was due: ${before} then ${m.sizes}, ${JSON.stringify(m.lastSize)}.`);
+  const m = await shot(kit, page, 'tc-normal-reserve.png', { screen: normal });
+  if (m.sizes !== before + 1 || !m.lastSize || m.lastSize.rows !== t.lastSize.rows + 1) kit.fail(`tc-normal-reserve.png: one size post with one more hidden row was due: ${before} then ${m.sizes}, ${JSON.stringify(m.lastSize)}.`);
   judgeCrop(kit, m);
   out.push(m);
+  await page.js('window.__tcSteady = false; true');
+  await page.js(set('o1', shorter));
+  const s1 = await shot(kit, page, 'tc-foot-shorter.png', { screen: shorter });
+  judgeCrop(kit, s1);
+  if (!(s1.top === s1.rows - 4 && s1.boxTop >= s1.pitch * 0.5 && s1.sizes === m.sizes)) kit.fail(`tc-foot-shorter.png: a foot of 4 under a reserve of 6 leaves the transcript's top rows above the room: ${JSON.stringify({ top: s1.top, rows: s1.rows, boxTop: s1.boxTop, pitch: s1.pitch, sizes: s1.sizes })}.`);
+  out.push(s1);
+  await page.js('window.__tcSteady = true; true');
   return out;
 }
 
 async function keyboardShot(kit, page, part, file, orb) {
   await page.js(`document.querySelector(${JSON.stringify(part)} + ' .term-compose-box').focus({ preventScroll: true }); window.__keyboard(${KEYBOARD_PX}); true`);
   await page.wait(1200);
-  const m = await shot(kit, page, file, part, orb);
+  const m = await shot(kit, page, file, { part, orb });
   if (!m.focused || m.composeBottom > m.view + 1) kit.fail(`${file}: Covort's box is not right above the keyboard, focused: ${JSON.stringify(m)}.`);
   judgeAlways(kit, m);
   await page.js('window.__keyboard(0); document.activeElement && document.activeElement.blur(); true');
@@ -421,9 +477,12 @@ async function homeShots(kit) {
     await page.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act=\"main-tab\"][data-tab=\"term\"]')");
     await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
     await page.until("(() => { const s = window.__render.sizes.filter(x => x.orb === 'main').slice(-1)[0], r = document.querySelector('[data-part=\"chat\"] .xterm-rows'); return Boolean(s && s.cols && r && r.children.length === s.rows); })()", 20000);
-    await page.js(set('main', { kind: 'idle' }));
+    await page.wait(1500);
+    const opened = await page.js("window.__render.sizes.filter(s => s.orb === 'main').length");
+    if (opened !== 1) kit.fail(`the home's main orb terminal made ${opened} size posts at open; one was due.`);
+    await page.js(set('main', { kind: 'idle', history: LONG }));
     await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
-    const home = await shot(kit, page, 'tc-home.png', '[data-part="chat"]', 'main');
+    const home = await shot(kit, page, 'tc-home.png', { part: '[data-part="chat"]', orb: 'main', screen: { kind: 'idle', history: LONG } });
     judgeCrop(kit, home);
     const kb = await keyboardShot(kit, page, '[data-part="chat"]', 'tc-keyboard-home.png', 'main');
     return [home, kb];
@@ -438,8 +497,10 @@ module.exports = async function tcTerm(kit) {
   const room = await page.js(`(() => { const v = document.querySelector('.sheet .term-view'), q = s => v.querySelector(s);
     const resting = window.AidinalPhoneTermSize.restingOf(window, { view: v, frame: q('.term-frame'), box: q('.term-box'), compose: q('.term-compose'), status: q('.term-status') });
     const px = q('.xterm-screen').getBoundingClientRect().height / v.querySelectorAll('.xterm-rows > div').length;
-    return { resting, rowPx: px, rows: Math.floor(resting / px) + ${RESERVE_START} }; })()`);
-  if (!claims.length || claims[claims.length - 1].rows !== room.rows) kit.fail(`the claim is not the resting room's rows plus RESERVE.start: ${JSON.stringify({ claims, room })}.`);
+    return { resting, rowPx: px, rows: Math.floor(resting / px) + ${RESERVE_START}, least: Math.floor(resting / (px + ${ROW_SLACK})) + ${RESERVE_START}, most: Math.floor(resting / (px - ${ROW_SLACK})) + ${RESERVE_START} }; })()`);
+  // xterm draws its screen in whole px, so the row the claim was made by (measured at another row count) may differ
+  // from this one by a few hundredths of a px
+  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) kit.fail(`opening the terminal was not one claim of the resting room's rows plus RESERVE.start: ${JSON.stringify({ claims, room })}.`);
   const cropped = await croppedShots(kit, page);
   const log = await sizeLog(kit, page);
   const whole = await wholeShots(kit, page);
@@ -449,8 +510,12 @@ module.exports = async function tcTerm(kit) {
   page.close();
   const home = await homeShots(kit);
   const shots = [...cropped, ...whole, ...normal, sheetKeyboard, ...foot, ...home];
+  // Covort's box never moves on the sheet with the keyboard closed: not for the crop, a wait, its hint, a note or a dialog.
+  const tops = [...cropped, ...whole, ...normal, ...foot].map(m => m.composeTop);
+  if (Math.max(...tops) - Math.min(...tops) > 0.5) kit.fail(`Covort's box moved between shots on the sheet: ${JSON.stringify([...cropped, ...whole, ...normal, ...foot].map(m => [m.file, m.composeTop, m.note && m.note.text]))}.`);
   const summary = { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, reserveStart: RESERVE_START, claims, room, sizeLog: log,
-    shots: shots.map(s => ({ file: s.file, cropped: s.cropped, top: s.top, rows: s.rows, ruleTop: s.ruleTop, visibleBottom: s.visibleBottom, reached: s.reached, dollar: s.dollar, status: s.status, sizes: s.sizes })) };
+    shots: shots.map(s => ({ file: s.file, cropped: s.cropped, top: s.top, want: s.want, rows: s.rows, boxTop: s.boxTop, ruleTop: s.ruleTop, visibleBottom: s.visibleBottom, composeTop: s.composeTop,
+      note: s.note, reached: s.reached, dollar: s.dollar, status: s.status, sizes: s.sizes })) };
   kit.write('tc-term.json', summary);
   return { shots: shots.map(s => s.file) };
 };

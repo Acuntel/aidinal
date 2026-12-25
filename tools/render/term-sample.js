@@ -236,38 +236,48 @@ function tcFoot(cols, o) {
   return { lines, prompt: rows.length + 1, col: 2 + (bash ? Math.max(0, words.length - 1) : words.length) };
 }
 
+// A screen drawn, and the row of its box's top rule (-1 when it draws no box: the trust prompt, /model's picker, a
+// permission dialog; the ? panel's moved box counts).
+function drawCc(o) {
+  const cols = Math.max(20, o.cols | 0), rows = Math.max(8, o.rows | 0), kind = o.kind || 'idle';
+  const earlier = Array.from({ length: o.history | 0 }, (_, i) => `  earlier output line ${i + 1}`);
+  const said = [...TC_HEADER, ...earlier, ...(o.fresh ? [] : [...TC_SAID, ...(kind === 'working' ? TC_WORKING : TC_WORKED)])].flatMap(l => wrapTo(l, cols));
+  const alt = `${E}?25l${E}?1049h${E}H${E}2J`, normal = `${E}?25l${E}?1049l${E}H${E}2J${E}3J`;
+  const pad = (top, foot) => [...top.slice(Math.max(0, top.length - (rows - foot.length))), ...Array(Math.max(0, rows - foot.length - top.length)).fill(''), ...foot];
+  if (kind === 'trust') return { out: `${normal}${TC_TRUST.map(l => cutTo(l, cols)).join('\r\n')}`, top: -1 };
+  if (kind === 'picker') return { out: `${alt}${pad([...TC_HEADER, ''], TC_PICKER.map(l => cutTo(l, cols))).join('\r\n')}`, top: -1 };
+  if (kind === 'keys') return { out: `${alt}${pad(said, TC_DIALOG.map(l => cutTo(l, cols))).join('\r\n')}`, top: -1 };
+  const f = tcFoot(cols, o), menu = f.prompt - 1;
+  if (kind === 'question') {
+    const above = rows - f.lines.length - TC_PANEL.length + (o.status !== false ? 2 : 1);
+    const lines = [...said.slice(Math.max(0, said.length - above)), ...Array(Math.max(0, above - said.length)).fill(''), ...f.lines.slice(0, 3), ...TC_PANEL];
+    return { out: `${alt}${lines.slice(0, rows).join('\r\n')}${E}${Math.min(rows, above) + 2};3H`, top: Math.min(rows, above) };
+  }
+  if (kind === 'normal') {
+    const lines = [...said, ...f.lines], first = Math.max(0, lines.length - rows), at = lines.length - f.lines.length + f.prompt;
+    return { out: `${normal}${lines.join('\r\n')}${E}${at - first + 1};${f.col + 1}H`, top: lines.length - f.lines.length + menu - first };
+  }
+  return { out: `${alt}${pad(said, f.lines).join('\r\n')}${E}${rows - f.lines.length + f.prompt + 1};${f.col + 1}H`, top: rows - f.lines.length + menu };
+}
+
 /**
  * A Claude Code 2.1.358 screen at a grid: idle (the placeholder), words, a slash command with its menu above the box,
  * bash mode, working (the spinner and a todo list), the ? panel, a permission dialog at the foot (no box), /model's
  * picker (no box), the trust prompt (the normal buffer, from the top), or the normal shape (the normal buffer, the box
- * right after a short transcript, or after history lines when history is given).
+ * right after the transcript). history: earlier output lines after the header, so the transcript reaches the box.
  * @param {{cols: number, rows: number, kind?: string, words?: string, extra?: string[], status?: boolean, history?: number, fresh?: boolean}} o fresh: the
  *   header alone, as a new session shows it
  * @returns {string} the terminal output that draws it
  */
-function ccScreen(o) {
-  const cols = Math.max(20, o.cols | 0), rows = Math.max(8, o.rows | 0), kind = o.kind || 'idle';
-  const said = [...TC_HEADER, ...(o.fresh ? [] : [...TC_SAID, ...(kind === 'working' ? TC_WORKING : TC_WORKED)])].flatMap(l => wrapTo(l, cols));
-  const alt = `${E}?25l${E}?1049h${E}H${E}2J`, normal = `${E}?25l${E}?1049l${E}H${E}2J${E}3J`;
-  const pad = (top, foot) => [...top.slice(Math.max(0, top.length - (rows - foot.length))), ...Array(Math.max(0, rows - foot.length - top.length)).fill(''), ...foot];
-  if (kind === 'trust') return `${normal}${TC_TRUST.map(l => cutTo(l, cols)).join('\r\n')}`;
-  if (kind === 'picker') return `${alt}${pad([...TC_HEADER, ''], TC_PICKER.map(l => cutTo(l, cols))).join('\r\n')}`;
-  if (kind === 'keys') return `${alt}${pad(said, TC_DIALOG.map(l => cutTo(l, cols))).join('\r\n')}`;
-  const f = tcFoot(cols, o);
-  if (kind === 'question') {
-    const above = rows - f.lines.length - TC_PANEL.length + (o.status !== false ? 2 : 1);
-    const lines = [...said.slice(Math.max(0, said.length - above)), ...Array(Math.max(0, above - said.length)).fill(''), ...f.lines.slice(0, 3), ...TC_PANEL];
-    return `${alt}${lines.slice(0, rows).join('\r\n')}${E}${Math.min(rows, above) + 2};3H`;
-  }
-  if (kind === 'normal') {
-    const history = Array.from({ length: o.history | 0 }, (_, i) => `  earlier output line ${i + 1}`);
-    const lines = [...history, ...said, ...f.lines];
-    const at = lines.length - f.lines.length + f.prompt, top = Math.max(0, lines.length - rows);
-    return `${normal}${lines.join('\r\n')}${E}${at - top + 1};${f.col + 1}H`;
-  }
-  const lines = pad(said, f.lines);
-  return `${alt}${lines.join('\r\n')}${E}${rows - f.lines.length + f.prompt + 1};${f.col + 1}H`;
-}
+const ccScreen = o => drawCc(o).out;
+
+/**
+ * The screen row of the box's top rule in ccScreen's screen for the same options, -1 when it draws no box.
+ * @param {object} o ccScreen's options
+ * @returns {number}
+ */
+const ccTop = o => drawCc(o).top;
 
 module.exports.ccScreen = ccScreen;
+module.exports.ccTop = ccTop;
 module.exports.TC_STATUS = TC_STATUS;
