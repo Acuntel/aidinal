@@ -16,8 +16,15 @@
 //                             "Sending the text file." under the terminal
 //   py-int-term-done.png      the file is in: the computer typed its path into Claude Code's line as one paste with no
 //                             Enter, and the line under the terminal is clear
+//   py-int-copy-no-max-scale.png  a copy of the page whose viewport tag lacks maximum-scale=1, on the same orb's Terminal:
+//                             the zoom check fails Covort's 12 px typing line there (PZ contract C6)
+// The page runs with a coarse pointer (matchMedia('(pointer: coarse)') answers true, as on an iPhone; nothing else is
+// changed, the viewport tag least of all), so Covort's own typing line is on in the terminal, loaded by the page itself.
+// In the terminal shots it sits docked in the dock's strip: this stream is a sample drawn once and never redrawn at the
+// phone's grid, so its input box lies more than 12 rows above the foot and is not read as Claude Code's line.
 // Checks: a press on either + is cancelled (the keyboard stays) and its tap reaches the file picker, one hidden file
-// input at 16 px and every field at 16 px or more, the say body's ids are the ones the uploads answered, the listener
+// input at 16 px and every field at 16 px or more (the typing line, marked data-zoom-held, let off only while the
+// page's own viewport tag holds maximum-scale=1, and failed on the copy without it), the say body's ids are the ones the uploads answered, the listener
 // took the message and typed it once with paths into the orb's own inbox (the files there under their final names), and
 // the terminal's paste is the path alone with a space and no Enter. Nothing is sent anywhere else and no real terminal
 // runs; every name and number is made up.
@@ -40,6 +47,7 @@ const RELAY_POLL_MS = 40;
 const BLOCKED_PICKER = /blocked a click on a file input/;
 const jsonOf = text => { try { return JSON.parse(text); } catch { return null; } };
 const TERM_LINE = 'Sending the text file.';
+const NO_MAX_SCALE = 'width=device-width, initial-scale=1, viewport-fit=cover';
 
 // ---------- the computer: a real listener with a made-up orb ----------
 
@@ -97,6 +105,7 @@ function routes(kit, pc, relay) {
   kit.route(`GET /api/phone/orb/${ORB}/feed`, () => ({ v: 1, orb: ORB, items: [{ id: 'd1', t: 1, k: 'step', dot: 'ok', text: 'Added the rooms' }], earlier: [] }));
   kit.route(`GET /api/phone/orb/${ORB}/term`, () => ({ status: 200, type: 'text/event-stream', body: TERM.stream(TERM.SUB) }));
   kit.route(`POST /api/phone/orb/${ORB}/size`, () => ({ ok: true }));
+  kit.route('GET /phone-copy', () => copyOfPage());
   kit.route(`GET /api/phone/orb/${ORB}/model`, () => ({ current: 'fable', items: [{ id: 'fable', name: 'Claude Fable 5.2', short: 'Fable', color: '#e2620e', kind: 'claude', on: true, say: '' }] }));
   kit.route(`GET /api/phone/orb/${ORB}/account`, () => ({ current: 'sam-main', items: [{ id: 'sam-main', label: 'Main', tag: 'Yours', group: 'yours', owner: 'sam', on: true, say: '' }],
     usage: { account: { id: 'sam-main' }, week: { used: 0.41 } } }));
@@ -124,6 +133,15 @@ function routes(kit, pc, relay) {
     const entry = relay.done.get(url.searchParams.get('t') || '');
     return !entry || relay.held(entry.what) ? { pending: true } : entry.answer;
   });
+}
+
+// A copy of the real page whose viewport tag lacks maximum-scale=1, with the coarse pointer put first in its head (the
+// harness's guard goes before it), as the screen's own pages get it.
+function copyOfPage() {
+  const page = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
+  const tag = /<meta name="viewport" content="[^"]*maximum-scale=1[^"]*">/;
+  if (!tag.test(page)) return { status: 500, type: 'text/plain', body: 'phone.html has no viewport tag with maximum-scale=1 to take out.' };
+  return page.replace(tag, `<meta name="viewport" content="${NO_MAX_SCALE}">`).replace(/<head>/i, m => `${m}<script>(${coarsePointer.toString()})();</script>`);
 }
 
 // Runs in the page before its own scripts: the stand-ins that hand an upload or a message to the harness's relay and
@@ -179,7 +197,21 @@ function relayInPage(pollMs) {
   });
 }
 
+// An iPhone's coarse pointer, and nothing else: the viewport tag is the page's own.
+function coarsePointer() {
+  const real = window.matchMedia.bind(window);
+  const said = q => ({ matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  window.matchMedia = q => (/\(pointer:\s*coarse\)/.test(String(q)) ? said(q) : real(q));
+}
+
 // ---------- in the page ----------
+
+// Every text box an iPhone would zoom into: under 16 px, unless it is marked data-zoom-held while the page's viewport tag
+// holds maximum-scale=1 (PZ contract C6).
+const SMALL_FIELDS = `(() => {
+  const held = ((document.querySelector('meta[name=viewport]') || {}).content || '').includes('maximum-scale=1');
+  return [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX} && !(held && e.hasAttribute('data-zoom-held'))).map(e => e.id || e.className || e.tagName);
+})()`;
 
 // A press on a + and its tap, as a finger gives them: whether the press was cancelled, then the tap.
 const pressAndTap = sel => `(() => {
@@ -191,7 +223,7 @@ const pressAndTap = sel => `(() => {
   b.click();
   const inputs = [...document.querySelectorAll('input[type="file"]')];
   return { pressKept: down.defaultPrevented && ptr.defaultPrevented, inputs: inputs.length, inputPx: inputs.map(i => parseFloat(getComputedStyle(i).fontSize)),
-    small: [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX}).map(e => e.id || e.className || e.tagName) };
+    small: ${SMALL_FIELDS} };
 })()`;
 
 // The picker's answer: files made in the page put on the hidden input, then its change, as iOS gives them.
@@ -310,6 +342,7 @@ async function terminal(kit, page, pc, relay) {
   await page.js(`document.querySelector('.sheet [role="tab"][data-tab="term"]').click(); true`);
   await page.until("(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Welcome to Claude Code')); })()", 20000);
   await page.until(`(() => { const b = document.querySelector('.sheet .term-attach'); return Boolean(b && b.getClientRects().length); })()`);
+  const field = await fieldOn(kit, page, 'py-int-term.png');
   const plus = await page.js(pressAndTap('.sheet .term-attach'));
   checkPlus(kit, 'py-int-term.png', plus);
   tookPicker(kit, 'py-int-term.png');
@@ -337,7 +370,44 @@ async function terminal(kit, page, pc, relay) {
   if (upload.length !== 1 || upload[0].type !== 'text/markdown') kit.fail(`py-int-term-done.png: the terminal's file went as ${JSON.stringify(upload)}.`);
   if (pc.pastes.length !== 1 || pc.pastes[0].data !== want || pc.pastes[0].grid !== null || /\r/.test(pc.pastes[0].data)) kit.fail(`py-int-term-done.png: the terminal got ${JSON.stringify(pc.pastes)}, not ${JSON.stringify(want)}.`);
   if (pc.typed.length !== 1) kit.fail(`py-int-term-done.png: the terminal's file went as a message too (${pc.typed.length} messages).`);
-  return { going, upload: upload.map(u => ({ ...u, body: undefined })), paste: pc.pastes.map(p => ({ ...p, data: p.data.replace(pc.ctx.dataDir, '<data>') })) };
+  return { going, field, upload: upload.map(u => ({ ...u, body: undefined })), paste: pc.pastes.map(p => ({ ...p, data: p.data.replace(pc.ctx.dataDir, '<data>') })) };
+}
+
+// ---------- Covort's typing line and the zoom checks (PZ contract C6) ----------
+
+// The coarse pointer put Covort's own 12 px typing line in the terminal, marked data-zoom-held; xterm's box is not
+// focused, and under the page's real viewport tag no field fails the zoom check.
+const FIELD_SEEN = `(() => {
+  const a = document.querySelector('.sheet .term-field .term-field-box'), at = document.activeElement;
+  return a ? { px: parseFloat(getComputedStyle(a).fontSize), held: a.hasAttribute('data-zoom-held'), tag: (document.querySelector('meta[name=viewport]') || {}).content || '',
+    on: document.querySelector('.sheet .term-view').classList.contains('has-field'), xterm: Boolean(at && at.classList.contains('xterm-helper-textarea')), small: ${SMALL_FIELDS} } : null;
+})()`;
+async function fieldOn(kit, page, file) {
+  await page.until(`!!document.querySelector('.sheet .term-field .term-field-box')`, 20000);
+  const seen = await page.js(FIELD_SEEN);
+  if (!seen || !seen.on || !(seen.px < FIELD_MIN_PX) || !seen.held || seen.xterm) kit.fail(`${file}: Covort's typing line is not on the real page as a 12 px field marked data-zoom-held: ${JSON.stringify(seen)}.`);
+  if (seen && (!seen.tag.includes('maximum-scale=1') || seen.small.length)) kit.fail(`${file}: under the page's own viewport tag the zoom check must pass: ${JSON.stringify(seen)}.`);
+  return seen;
+}
+
+// The copy whose tag lacks maximum-scale=1: the same check fails the typing line there.
+async function copyWithoutMaxScale(kit) {
+  const file = 'py-int-copy-no-max-scale.png';
+  const page = await kit.open({ path: '/phone-copy', width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
+  try {
+    await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"][data-orb="0"]')`);
+    await page.js(`document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
+    await page.until(`!!document.querySelector('.sheet [role="tab"][data-tab="term"]')`);
+    await page.js(`document.querySelector('.sheet [role="tab"][data-tab="term"]').click(); true`);
+    await page.until("(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Welcome to Claude Code')); })()", 20000);
+    await page.until(`!!document.querySelector('.sheet .term-field .term-field-box')`, 20000);
+    await page.wait(SETTLE_MS);
+    const seen = await page.js(FIELD_SEEN);
+    await page.shot(file);
+    pageErrors(kit, page, file);
+    if (!seen || seen.tag !== NO_MAX_SCALE || !seen.small.some(s => /term-field-box/.test(s))) kit.fail(`${file}: without maximum-scale=1 the zoom check must fail the 12 px typing line: ${JSON.stringify(seen)}.`);
+    return seen;
+  } finally { page.close(); }
 }
 
 module.exports = async function pyIntScreen(kit) {
@@ -346,7 +416,8 @@ module.exports = async function pyIntScreen(kit) {
   try {
     routes(kit, pc, relay);
     const plainTab = "localStorage.setItem('aidinal-phone-tab', 'plain');";
-    const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: [plainTab, `(${relayInPage.toString()})(${RELAY_POLL_MS});`] });
+    const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e',
+      inject: [plainTab, `(${coarsePointer.toString()})();`, `(${relayInPage.toString()})(${RELAY_POLL_MS});`] });
     await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"][data-orb="0"]')`);
     await page.js(`document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
     await page.until(`!!document.querySelector('.sheet #tell-text') && !!window.AidinalPhoneAttach && window.AidinalPhoneAttach.LEAD === 'I attached'`);
@@ -357,7 +428,9 @@ module.exports = async function pyIntScreen(kit) {
     const left = kit.blocked();
     if (left.length) kit.fail(`py-int: the harness refused more than the two pickers: ${left.join(' ')}`);
     page.close();
-    const summary = { window: { ...PHONE, scale: kit.scale }, plain: { ...sent, typed: undefined, told }, term, statuses: relay.answers.map(a => `${a.url.replace(/\/files\/?.*$/, '/files')} ${a.status}`) };
+    const copy = await copyWithoutMaxScale(kit);
+    const summary = { window: { ...PHONE, scale: kit.scale }, plain: { ...sent, typed: undefined, told }, term, copyWithoutMaxScale: copy,
+      statuses: relay.answers.map(a => `${a.url.replace(/\/files\/?.*$/, '/files')} ${a.status}`) };
     kit.write('py-int.json', summary);
     return summary;
   } finally { await pc.close(); }

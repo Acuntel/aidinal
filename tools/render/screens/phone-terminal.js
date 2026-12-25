@@ -99,11 +99,13 @@ function drawScreen(orb, cols, rows, picker) {
 // Code marks with OSC 8 whose words are not its address.
 const LINKS = Object.freeze({ wrapped: 'https://example.com/restomo/estimates/rooms/quantities?from=room-size&case=48', osc: 'https://example.com/docs/room-scan',
   label: 'the room scan guide' });
-function earlier(orb, links) {
+// The history ends with a screen's worth of empty rows, so a resize's clear (which erases rows and moves none into the
+// scrollback) never reaches it, however many rows the phone's grid gains.
+function earlier(orb, links, rows) {
   if (orb !== 'o1') return '';
   const lines = Array.from({ length: 48 }, (_, i) => `  \x1b[32m\u2713\x1b[0m rooms \u203a quantity from the room size, case ${i + 1}`);
   const osc = (url, words) => `\x1b]8;;${url}\x1b\\${words}\x1b]8;;\x1b\\`;
-  return `${[...lines, `  Notes: ${links.wrapped}`, `  See ${osc(links.osc, links.label)}.`].join('\r\n')}\r\n`;
+  return `${[...lines, `  Notes: ${links.wrapped}`, `  See ${osc(links.osc, links.label)}.`].join('\r\n')}${'\r\n'.repeat(rows + 1)}`;
 }
 
 // Injected before the page's scripts: the terminal stream and the visual viewport as stand-ins the screen drives.
@@ -541,9 +543,10 @@ const TERM_TOP = 'window.__termTop = (l, h) => Math.round(l.scrollTop / h);';
 
 module.exports = async function phoneTerminal(kit) {
   routes(kit);
-  const history = `orb => (${earlier.toString()})(orb, ${JSON.stringify(LINKS)})`;
+  const history = `orb => (${earlier.toString()})(orb, ${JSON.stringify(LINKS)}, ${COMPUTER.o1.rows})`;
   const inject = [TERM_TOP, `(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()}, ${history});`];
   const shots = [...await home(kit, inject), ...await sheets(kit, inject), ...await slashed(kit, inject)];
   kit.write('phone-terminal.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, shots });
   return { shots };
 };
+module.exports.earlier = earlier;   // for test/pz-int.test.js

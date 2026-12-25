@@ -265,12 +265,15 @@
       return place.at === 'over' ? overAt(place, g, rows, mode) : dockAt(g, rows);
     }
     const rectOf = el => (has(el, 'getBoundingClientRect') ? el.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 });
-    // Over: the layer's cell position from the frame, the draft growing upward from the prompt row (live mode never
-    // grows upward), clipped to the box's visible part; false when its row is out of view.
+    // Over: the cell position xterm draws from the frame, the draft growing upward from the prompt row (live mode never
+    // grows upward), clipped to the box's visible part; false when its row is out of view. xterm shows its line shifted
+    // up only by what the layer rests past it (web/phone-term-text.js shift), so a layer resting a device pixel above that
+    // line leaves xterm, and the field with it, on whole rows: no edge of Claude Code's caret cell shows above the field.
     function overAt(place, g, rows, mode) {
-      const fr = rectOf(frame), lr = rectOf(text.el), br = rectOf(boxEl), b = term.buffer.active;
+      const fr = rectOf(frame), lr = rectOf(text.el), br = rectOf(boxEl), b = term.buffer.active, pitch = text.pitch();
       const left = lr.left - fr.left + place.col * g.cell;
-      const rowTop = lr.top - fr.top + (b.baseY + place.row) * text.pitch() - text.scrollTop();
+      const rest = text.scrollTop() - b.viewportY * pitch;
+      const rowTop = lr.top - fr.top + (b.baseY + place.row - b.viewportY) * pitch - Math.max(0, rest);
       const visTop = br.top - fr.top + (Number(boxEl.clientTop) || 0), visBottom = visTop + (Number(boxEl.clientHeight) || 0);
       const visLeft = br.left - fr.left + (Number(boxEl.clientLeft) || 0), visRight = visLeft + (Number(boxEl.clientWidth) || br.width);
       const inView = rowTop >= visTop - SLACK_PX && rowTop + g.row <= visBottom + SLACK_PX && left >= visLeft - SLACK_PX;

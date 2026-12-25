@@ -61,3 +61,98 @@ test('no render screen injects the typing line\'s modules any more: the page loa
     assert.doesNotMatch(src, /read\(['"]web\/phone-term-(box|field)\.js['"]\)/, `${name} reads a typing line module to inject it`);
   }
 });
+
+// ---------- the map ----------
+
+const NEW_FILES = ['web/phone-term-box.js', 'web/phone-term-field.js', 'test/pz-term-box.test.js', 'test/pz-term-field.test.js', 'test/pz-term-send.test.js',
+  'test/pz-term-mic.test.js', 'test/pz-header.test.js', 'test/pz-page.test.js', 'test/pz-int.test.js', 'tools/render/screens/pz-field.js', 'tools/render/screens/pz-header.js',
+  'tools/render/screens/pz-int.js'];
+const rowOf = (readme, file) => (new RegExp(`^\\| \`${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\` \\| (.+) \\|\\r?$`, 'm').exec(readme) || [])[1] || '';
+
+test('every new file of the PZ build has its line in the README map, the lanes\' lines as they wrote them', () => {
+  const readme = read('README.md');
+  NEW_FILES.forEach(f => assert.ok(rowOf(readme, f), `${f} has a row`));
+  assert.match(rowOf(readme, 'web/phone-term-box.js'), /^Claude Code's input line read from the phone terminal's screen: its box \(the 2\.x rules or the old rounded one\)/);
+  assert.match(rowOf(readme, 'web/phone-term-field.js'), /^Covort's own typing line in the phone terminal on a touch screen: one native text box over Claude Code's line with iOS's own caret and selection/);
+  assert.match(rowOf(readme, 'test/pz-page.test.js'), /narrow home's scroll bar kept so a growing box never wraps again under a new one\.$/);
+  assert.match(rowOf(readme, 'tools/render/screens/pz-header.js'), /at 320, 375, 390 and 430 px and docked two panes wide\.$/);
+});
+
+test('the map puts the main orb\'s chip beside its name, not under it, and names what each changed module now does', () => {
+  const readme = read('README.md');
+  assert.match(rowOf(readme, 'web/phone-model-chip.js'), /the main orb's chip beside its name and each own orb's model under its name in the orbs row/);
+  assert.equal(rowOf(readme, 'web/phone-orb-tools.js'), 'An orb\'s controls on the remote: the model chip beside its name in the sheet\'s bar, then under it the account pill, Stop, Start again and Close; the main orb\'s chip, Stop and space; and a teammate\'s Suggest and Start my own.');
+  assert.match(rowOf(readme, 'test/px-home-models.test.js'), /the main orb's chip beside its name/);
+  assert.match(rowOf(readme, 'tools/render/screens/px-home.js'), /an orb's sheet with its chip beside its name\.$/);
+  assert.match(rowOf(readme, 'web/phone-viewport.js'), /, and the home's scroll kept while its terminal holds the keyboard\.$/);
+  assert.match(rowOf(readme, 'web/phone-term.js'), /Covort's own typing line/);
+  assert.match(rowOf(readme, 'web/phone-keys.js'), /never merged/);
+  assert.match(rowOf(readme, 'web/phone-term-look.js'), /typing line/);
+  assert.match(rowOf(readme, 'web/phone-term-text.js'), /typing line/);
+  assert.match(rowOf(readme, 'tools/render/screens/py-int.js'), /coarse pointer/);
+  for (const f of ['web/phone-model-chip.js', 'web/phone-orb-tools.js', 'test/px-home-models.test.js']) assert.doesNotMatch(rowOf(readme, f), /main orb's chip under its name|chip first/, f);
+});
+
+// ---------- PZH's hand-off to the terminal's render ----------
+
+test('the terminal render\'s history ends with a screen\'s worth of empty rows, so a resize\'s clear never reaches it', () => {
+  const screen = require('../tools/render/screens/phone-terminal.js');
+  assert.equal(typeof screen.earlier, 'function', 'the screen hands out its history for this check');
+  const links = { wrapped: 'https://example.com/a', osc: 'https://example.com/b', label: 'the guide' };
+  const rows = 34;
+  const got = screen.earlier('o1', links, rows);
+  assert.ok(got.endsWith(`See \x1b]8;;${links.osc}\x1b\\${links.label}\x1b]8;;\x1b\\.${'\r\n'.repeat(rows + 1)}`), JSON.stringify(got.slice(-120)));
+  assert.equal(screen.earlier('main', links, rows), '', 'the main orb has no history');
+  const src = read('tools/render/screens/phone-terminal.js');
+  assert.match(src, /\(orb, \$\{JSON\.stringify\(LINKS\)\}, \$\{COMPUTER\.o1\.rows\}\)/, 'the injected history is given the computer\'s rows');
+  const body = /function earlier\(orb, links, rows\) \{([\s\S]*?)\n\}/.exec(src);
+  assert.ok(body && !/\/\//.test(body[1].replace(/https?:\/\//g, '')), 'no // comment inside earlier(): its source is injected');
+});
+
+// ---------- the viewport tag and the zoom checks (C6) ----------
+
+test('the page\'s viewport tag holds maximum-scale=1, and every render check that fails a text box under 16 px lets data-zoom-held off only under it', () => {
+  const tag = /<meta name="viewport" content="([^"]+)">/.exec(read('phone.html'));
+  assert.ok(tag, 'phone.html has its viewport tag');
+  assert.deepEqual(tag[1].split(/,\s*/), ['width=device-width', 'initial-scale=1', 'maximum-scale=1', 'viewport-fit=cover']);
+  const dir = path.join(ROOT, 'tools', 'render', 'screens');
+  const checks = [];
+  for (const name of fs.readdirSync(dir).filter(n => n.endsWith('.js'))) {
+    const src = read(path.join('tools', 'render', 'screens', name));
+    for (const m of src.matchAll(/querySelectorAll\('([^']*textarea[^']*)'\)\]\.filter\(([^\n]*?fontSize\) < [^\n]*)/g)) checks.push({ name, filter: m[2], src });
+  }
+  assert.ok(checks.length >= 4, `the zoom checks found: ${checks.map(c => c.name).join(', ')}`);
+  for (const c of checks) {
+    assert.match(c.filter, /!\(held && e\.hasAttribute\('data-zoom-held'\)\)/, `${c.name} lets the held field off only under maximum-scale=1`);
+    assert.match(c.src, /const held = \(\(document\.querySelector\('meta\[name=viewport\]'\) \|\| \{\}\)\.content \|\| ''\)\.includes\('maximum-scale=1'\)/, `${c.name} reads the tag`);
+  }
+  assert.ok(checks.some(c => c.name === 'py-int.js'), 'py-int.js is one of them');
+});
+
+test('py-int renders on the real page with a coarse pointer that changes nothing else, and proves the zoom check fails on a copy of the page without maximum-scale=1', () => {
+  const src = read('tools/render/screens/py-int.js');
+  assert.match(src, /function coarsePointer\(\)/, 'its own coarse-pointer stand-in');
+  const stub = /function coarsePointer\(\) \{([\s\S]*?)\n\}/.exec(src)[1];
+  assert.doesNotMatch(stub, /viewport|meta/, 'the stand-in never touches the viewport tag: the proof is on the real one');
+  assert.match(src, /maximum-scale=1/);
+  assert.match(src, /kit\.route\('GET \/phone-copy'/, 'a copy of the page is served for the failing half');
+});
+
+// ---------- the field on xterm's own rows (found in the full pass: the home with the keyboard up) ----------
+
+test('over the line, the field lies on the row xterm draws, even when the layer rests a device pixel above it', () => {
+  const F = require('./fixtures/phone/pz-term-fakes');
+  const topWith = st => {
+    const r = F.fieldRig({ screen: F.LINE_SCREEN, make: false });
+    const text = { ...r.layer, scrollTop: () => st };
+    const field = r.fieldMod.createTermField({ win: r.w.win, doc: r.doc, frame: r.frame, box: r.box, dock: r.dock, term: r.term, text, keys: r.keys, sender: r.sender, waits: () => '' });
+    r.w.frame();
+    const at = { place: field.el.getAttribute('data-place'), top: parseFloat(field.el.style.top), pitch: r.layer.pitch() };
+    field.stop();
+    return at;
+  };
+  const whole = topWith(0), past = topWith(0.4), short = topWith(-0.4);
+  assert.deepEqual([whole.place, past.place, short.place], ['over', 'over', 'over']);
+  assert.ok(Math.abs(past.top - (whole.top - 0.4)) < 0.01, `past a whole row xterm is shifted up by the rest, and the field with it: ${past.top} for ${whole.top}`);
+  assert.ok(Math.abs(short.top - whole.top) < 0.01, `a hair above the row xterm shows leaves xterm where it is, so the field stays on its row: ${short.top} for ${whole.top}`);
+});

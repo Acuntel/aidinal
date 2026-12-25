@@ -213,7 +213,9 @@ const MEASURE = `(() => {
   const font = s => { const e = document.querySelector(s); return e ? getComputedStyle(e).fontFamily : ''; };
   const cut = [...document.querySelectorAll('.rs-label, .rs-say, .rs-value, .rs-why, .rs-opt, .rs-item, .rs-sec-h, .rs-pane-say, .rc-label, .rc-note, .rc-where, .rc-title, .rc-h span, .btn, .rs-confirm p, .rc-text')]
     .filter(e => e.offsetParent !== null && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.slice(0, 60));
-  const small = [...document.querySelectorAll('input:not([type=range]), select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX}).map(e => e.className);
+  // the terminal's own typing line (data-zoom-held) is let off only while the viewport tag holds maximum-scale=1 (PZ C6)
+  const held = ((document.querySelector('meta[name=viewport]') || {}).content || '').includes('maximum-scale=1');
+  const small = [...document.querySelectorAll('input:not([type=range]), select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX} && !(held && e.hasAttribute('data-zoom-held'))).map(e => e.className);
   const short = [...document.querySelectorAll('.rs-row')].filter(e => e.getBoundingClientRect().height < ${ROW_MIN_PX} - 0.5).map(e => e.dataset.row);
   const seg = at('.rs-seg'), pane = at('.rs-pane');
   return { overflow: sheet ? sheet.scrollWidth > sheet.clientWidth + 1 : true, text: document.body.innerText, cut, small, short,

@@ -434,3 +434,5 @@ module.exports = async function pzField(kit) {
   kit.write('pz-field.json', summary);
   return { shots: [...over, ...live.out, ...docked, ...keyboard, home].map(s => s.file) };
 };
+// The stand-ins and in-page helpers, for tools/render/screens/pz-int.js, which drives the same field end to end.
+Object.assign(module.exports, { COMPUTER, KEYBOARD_PX, standIns, routes, measure, judgeOver, typeIn, keyIn, tapRow, rowIndex, keysSince, recording });
