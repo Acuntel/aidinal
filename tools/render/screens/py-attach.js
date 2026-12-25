@@ -1,7 +1,8 @@
 'use strict';
 // Photos and files on the phone (PY decisions 7 and 9, web/phone-attach.js), rendered hidden (see
-// tools/render/harness.js) at 390 by 844. The page is made up here: phone.html's own styles, an orb sheet with the C1
-// field (the + at the left, the words, the mic and send) in its full-bleed bar, or a terminal view with the C2 dock
+// tools/render/harness.js) at 390 by 844. The page is made up here: phone.html's own styles, an orb sheet with the
+// message box in its full-bleed bar (since TD the terminal's box, TD contract C8, in web/phone-compose.js's own look: the
+// words, the + at the left, the mic and send at the right), or a terminal view with the C2 dock
 // (the + then the mic at its bottom right) around a stand-in for xterm's rows; neither field nor dock exists on this
 // package's base, so their look here is close to PYC's and PYT's, not theirs. web/phone-attach.js is loaded as the page
 // loads it and boots itself. XMLHttpRequest is a stand-in the screen answers, so nothing is sent; the photos are drawn
@@ -18,6 +19,7 @@
 // terminal, one 16 px hidden file input, and no page errors.
 const fs = require('fs');
 const path = require('path');
+const compose = require('../../../web/phone-compose.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -41,7 +43,7 @@ const ICON = Object.freeze({
   send: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.6V4.6M5.4 9.2L10 4.6l4.6 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 });
 
-// The made-up sheet, bar, field and dock (close to C1 and C2, built here only).
+// The made-up sheet, bar and dock (close to C2, built here only); the box takes web/phone-compose.js's look.
 const MADE_UP_CSS = `
 body { overflow:hidden; }
 .pya { height:100vh; display:flex; flex-direction:column; padding:max(20px, env(safe-area-inset-top)) 16px 0; }
@@ -56,13 +58,8 @@ body { overflow:hidden; }
 .pya-feed .meta { font:12.5px Consolas, monospace; color:var(--muted); }
 .pya-bar { margin:0 -16px; padding:8px 8px max(8px, env(safe-area-inset-bottom)); background:#0a0f0ee0; -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-top:1px solid #ffffff0a; }
 form.composer { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
-.composer-field { position:relative; display:flex; align-items:flex-end; gap:4px; min-height:48px; padding:5px; border:1px solid var(--edge); border-radius:24px; background:var(--panel); }
-.composer-field textarea { flex:1; min-width:0; min-height:36px; height:36px; margin:0; padding:7px 4px; border:0; border-radius:0; background:transparent; font-size:16px; line-height:22px; }
-.composer-field .attach, .composer-field .voice-mic, .composer-field .send { flex:none; position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:50%; }
-.composer-field .attach, .composer-field .voice-mic { background:transparent; box-shadow:none; color:var(--soft); }
-.composer-field .send { background:var(--mint); color:var(--ink); }
-.composer-field :is(.attach, .voice-mic, .send)::before { content:""; position:absolute; inset:-4px; border-radius:50%; }
-.composer-field .icon { width:20px; height:20px; }
+form.composer .msg-box .voice-mic { display:grid; place-items:center; padding:0; }
+form.composer .msg-box .voice-mic .icon { width:20px; height:20px; }
 .pya-term .term-view { flex:1; min-height:0; padding-bottom:max(16px, env(safe-area-inset-bottom)); }
 .pya-lines { margin:0; font:12.5px/17px Consolas, "SF Mono", Menlo, monospace; color:#d6ded9; white-space:pre; }
 .pya-lines .dim { color:#7f9389; } .pya-lines .ok { color:var(--mint); }
@@ -76,7 +73,7 @@ form.composer { display:flex; flex-direction:column; align-items:stretch; gap:8p
 function pageHtml(mode) {
   const { csp, css } = phoneParts();
   const head = `<!doctype html><html lang="en"><head><meta charset="utf-8">${csp}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
-    + `<meta name="color-scheme" content="dark"><title>Covort</title><style>${css}</style><style>${MADE_UP_CSS}</style>`
+    + `<meta name="color-scheme" content="dark"><title>Covort</title><style>${css}</style><style>${compose.STYLE}</style><style>${MADE_UP_CSS}</style>`
     + '<script src="/py-attach-stub.js"></script><script src="/web/phone-attach.js"></script></head>';
   const top = `<h1 class="pya-title">Estimates: room quantities</h1><div class="pya-tabs"><span${mode === 'term' ? '' : ' class="on"'}>Plain</span><span${mode === 'term' ? ' class="on"' : ''}>Terminal</span></div>`;
   if (mode === 'term') {
@@ -94,11 +91,12 @@ function pageHtml(mode) {
     + '<p>The kitchen now takes its size from the scan: 12 by 14 feet, 8 foot ceiling. Send me photos of the water line and I will add the drying lines.</p>'
     + '<p class="meta">2 min · 8.1k tokens</p>';
   return `${head}<body><div class="pya">${top}<main class="pya-feed">${feed}</main><div class="pya-bar">`
-    + '<form class="composer" data-act="tell" data-orb="o1"><label class="vh" for="tell-text">Message Estimates</label><div class="composer-field">'
-    + `<button type="button" class="attach" data-attach aria-label="Add a photo or file">${ICON.plus}</button>`
-    + '<textarea id="tell-text" name="text" rows="1" placeholder="Message Estimates" data-grow data-voice></textarea>'
+    + '<form class="composer" data-act="tell" data-orb="o1"><label class="vh" for="tell-text">Message Estimates</label><div class="msg-box" data-shape="row">'
+    + '<textarea class="msg-words" id="tell-text" name="text" rows="1" placeholder="Message Estimates"></textarea>'
+    + `<button type="button" class="attach" data-attach aria-label="Add a photo or file">${ICON.plus}</button><div class="msg-voice">`
+    + '<textarea class="msg-voice-box vh" id="tell-voice" data-voice="plain" tabindex="-1" aria-hidden="true" rows="1" aria-label="Words for the message"></textarea>'
     + `<button type="button" class="voice-mic" aria-label="Speak your message">${ICON.mic}</button>`
-    + `<button type="submit" class="send" data-send aria-label="Send">${ICON.send}</button></div></form></div></div></body></html>`;
+    + `<button type="submit" class="send" data-send aria-label="Send">${ICON.send}</button></div></div></form></div></div></body></html>`;
 }
 
 // The page's stand-ins: XMLHttpRequest the screen answers, a note of any CSP refusal, the terminal's line as PYT's view

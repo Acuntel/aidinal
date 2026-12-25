@@ -1,11 +1,15 @@
 'use strict';
 // PY decisions 8 and 10 rendered hidden (see tools/render/harness.js): the message box runs across the bottom of the
-// screen as one field, grows with its words and sits right on the keyboard. 390 by 844 unless said:
+// screen as one field, grows with its words and sits right on the keyboard. Since TD (decisions 13 and 14) the field is
+// the terminal's box (web/phone-compose.js, loaded through tools/render/phone-with-compose.js until phone.html carries
+// it): one row when empty with no send, the words on their own line above the +, the mic and send from the first
+// letter, six lines at most. 390 by 844 unless said:
 //   py-home-empty.png      the home bar, empty: dark glass from edge to edge and to the bottom, the field 8 px in, the + at
-//                          its left, the mic and a dimmed send at its right
-//   py-home-3.png          three lines typed: the field grew, its buttons stay at its bottom
-//   py-home-8.png          eight lines: every line shows, no word runs under a button
-//   py-home-recording.png  recording inside the field: the level in the words' place, the + hidden, Stop in send's place
+//                          its left, the mic at its right, no send (nothing to send)
+//   py-home-3.png          three lines typed: the words on their own lines at the top, the +, the mic and send under them
+//   py-home-8.png          eight lines: six show and the rest scroll inside, no word runs under a button
+//   py-home-recording.png  recording inside the field: the level in the words' place (the words kept under it), the +
+//                          hidden in place, Stop at the right
 //   py-keyboard-home.png   the box focused with the keyboard up (a stubbed visual viewport): the bar right on the
 //                          keyboard, no gap, placed ahead at the keyboard's last height on the second focus
 //   py-keyboard-sheet.png  an orb's sheet on Plain, its box focused with the keyboard up: the sheet holds the visible part
@@ -21,6 +25,7 @@ const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const FEED = require('../feed-sample');
+const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -28,7 +33,7 @@ const WIDE = Object.freeze({ width: 1024, height: 768 });
 const KEYBOARD_PX = 336;          // an iPhone's keyboard with its suggestion bar
 const SETTLE_MS = 600;
 const MINUTE = 60 * 1000;
-const FIELD = Object.freeze({ min: 48, inset: 8, radius: '24px', button: 36, hit: 44, line: 22, pad: 14 });
+const FIELD = Object.freeze({ min: 48, inset: 8, radius: '24px', button: 36, hit: 44, line: 22, pad: 14, rows: 6 });
 const LINES = Object.freeze({
   three: 'Use the second price column.\nRound tax half up to the cent.\nThen run the tests again.',
   eight: ['Check the tax table for the Lincoln Park job.', 'Move overhead and profit above tax.', 'Keep the room notes as they are.', 'Use the second price column.',
@@ -102,21 +107,24 @@ function fakeMicrophone() {
 const script = fn => '(' + fn.toString() + ')();';
 const injections = () => [script(keyboardStub), script(fakeMicrophone)];
 
-// Runs in the page: a bar, its field and what is in it, as drawn.
+// Runs in the page: a bar, its field and what is in it, as drawn (in the box's order: the words, the +, then the voice
+// part's mic, Stop or pill and send; the hidden voice box left out).
 const lookOf = barSel => `(() => {
-  const bar = document.querySelector(${JSON.stringify(barSel)}), field = bar && bar.querySelector('.composer-field');
+  const bar = document.querySelector(${JSON.stringify(barSel)}), field = bar && bar.querySelector('.msg-box');
   if (!field) return null;
   const r = e => e.getBoundingClientRect(), box = e => { const b = r(e); return { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom), height: Math.round(b.height) }; };
-  const shown = [...field.children].filter(e => e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none');
+  const parts = [...field.children].flatMap(e => (e.classList.contains('msg-voice') ? [...e.children] : [e])).filter(e => !e.classList.contains('vh'));
+  const shown = parts.filter(e => e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden');
   const name = e => e.matches('[data-attach]') ? 'attach' : e.matches('textarea') ? 'words' : e.classList.contains('voice-mic') ? 'mic' : e.classList.contains('voice-stop') ? 'stop'
     : e.matches('[data-send]') ? 'send' : e.classList.contains('voice-pill') ? 'pill' : e.className;
-  const f = r(field), words = field.querySelector('textarea'), mic = field.querySelector('.voice-mic'), send = field.querySelector('[data-send]'), cs = getComputedStyle(field);
+  const f = r(field), words = field.querySelector('.msg-words'), mic = field.querySelector('.voice-mic'), send = field.querySelector('[data-send]'), cs = getComputedStyle(field);
   const hit = e => { const b = getComputedStyle(e, '::before'); return Math.round(r(e).width - 2 * parseFloat(b.left || '0')); };
   return { edge: document.documentElement.clientWidth, view: innerHeight, bar: box(bar), field: box(field), radius: cs.borderTopLeftRadius, border: cs.borderTopColor, names: shown.map(name),
-    buttons: shown.filter(e => e.tagName === 'BUTTON').map(e => ({ name: name(e), w: Math.round(r(e).width), h: Math.round(r(e).height), hit: hit(e), gap: Math.round(f.bottom - r(e).bottom) })),
+    shape: field.getAttribute('data-shape'), buttons: shown.filter(e => e.tagName === 'BUTTON').map(e => ({ name: name(e), w: Math.round(r(e).width), h: Math.round(r(e).height), hit: hit(e), gap: Math.round(f.bottom - r(e).bottom) })),
     words: words && words.getClientRects().length ? { ...box(words), lines: words.value ? words.value.split('\\n').length : 1, scrolls: words.scrollHeight > words.clientHeight + 1, ground: getComputedStyle(words).backgroundColor,
-      line: parseFloat(getComputedStyle(words).lineHeight), size: parseFloat(getComputedStyle(words).fontSize) } : null,
-    micLeft: mic && mic.getClientRects().length ? Math.round(r(mic).left) : null, sendOpacity: send ? Number(getComputedStyle(send).opacity) : null,
+      line: parseFloat(getComputedStyle(words).lineHeight), size: parseFloat(getComputedStyle(words).fontSize), opacity: Number(getComputedStyle(words).opacity), overflow: getComputedStyle(words).overflowY } : null,
+    micLeft: mic && mic.getClientRects().length ? Math.round(r(mic).left) : null, micTop: mic && mic.getClientRects().length ? Math.round(r(mic).top) : null,
+    sendShown: Boolean(send && send.getClientRects().length && getComputedStyle(send).display !== 'none'), sendOpacity: send ? Number(getComputedStyle(send).opacity) : null,
     barPad: getComputedStyle(bar).paddingBottom, barGround: getComputedStyle(bar).backgroundColor, blur: getComputedStyle(bar).backdropFilter, edgeTop: getComputedStyle(bar).borderTopColor,
     keyboard: document.documentElement.dataset.keyboard || '', glide: document.documentElement.dataset.glide || '',
     vars: ['--vvh', '--kb', '--bar-h'].map(k => getComputedStyle(document.documentElement).getPropertyValue(k).trim()) };
@@ -137,7 +145,8 @@ async function shoot(kit, page, file, barSel) {
 }
 
 // The field is the visible box: 48 px at least, 8 px from each edge of its bar, a 24 px radius, buttons 36 px drawn
-// with 44 px to tap and held to its bottom, the words 16 px on 22 px lines on no ground of their own, never under a button.
+// with 44 px to tap and held to its bottom, the words 16 px on 22 px lines on no ground of their own, never under a button
+// (beside the buttons in the row shape, above them in the stack shape), six lines at most and scrolling past them.
 function judgeField(kit, shot, want) {
   const s = shot.seen;
   if (!s) return;
@@ -147,16 +156,18 @@ function judgeField(kit, shot, want) {
   if (s.radius !== FIELD.radius) why.push(`its radius is ${s.radius}`);
   if (want.names && s.names.join() !== want.names.join()) why.push(`it holds ${s.names.join(', ')}, not ${want.names.join(', ')}`);
   s.buttons.forEach(b => { if (b.w !== FIELD.button || b.h !== FIELD.button || b.hit !== FIELD.hit) why.push(`${b.name} is ${b.w} by ${b.h} with ${b.hit} px to tap`); if (Math.abs(b.gap - 6) > 1) why.push(`${b.name} is ${b.gap} px off the field's bottom`); });
-  if (s.words) {
+  if (s.words && s.words.opacity > 0) {
     if (s.words.size !== 16 || s.words.line !== FIELD.line || s.words.ground !== 'rgba(0, 0, 0, 0)') why.push(`the words are ${JSON.stringify(s.words)}`);
-    if (s.words.scrolls) why.push('the words scroll instead of showing whole');
-    if (want.lines && Math.round(s.words.height) < want.lines * FIELD.line + FIELD.pad) why.push(`${want.lines} lines get ${s.words.height} px`);
-    if (s.micLeft !== null && s.words.right > s.micLeft + 1) why.push('the words run under the microphone');
+    const shows = Math.min(want.lines || 1, FIELD.rows);
+    if (Math.round(s.words.height) < shows * FIELD.line + FIELD.pad) why.push(`${want.lines || 1} lines get ${s.words.height} px`);
+    if ((want.lines || 1) > FIELD.rows ? !s.words.scrolls || s.words.overflow !== 'auto' : s.words.scrolls) why.push(`${want.lines || 1} lines ${s.words.scrolls ? 'scroll' : 'do not scroll'} inside`);
+    if (s.micLeft !== null && (s.shape === 'stack' ? s.words.bottom > s.micTop + 1 : s.words.right > s.micLeft + 1)) why.push('the words run under the microphone');
   }
   if (want.bleed && (s.bar.left !== 0 || s.bar.right !== s.edge)) why.push(`the bar runs from ${s.bar.left} to ${s.bar.right}, not edge to edge (${s.edge})`);
   if (want.bottom !== undefined && Math.abs(s.bar.bottom - want.bottom) > 1) why.push(`the bar's bottom is at ${s.bar.bottom}, not ${want.bottom}`);
   if (want.glass && (!/blur\(14px\)/.test(s.blur) || s.edgeTop !== 'rgba(255, 255, 255, 0.04)')) why.push(`the bar is not the glass with its hairline: ${s.blur}, ${s.edgeTop}`);
-  if (want.dim !== undefined && (want.dim ? s.sendOpacity !== 0.5 : s.sendOpacity !== 1)) why.push(`send is at ${s.sendOpacity} opacity`);
+  if (want.send !== undefined && s.sendShown !== want.send) why.push(`send is ${s.sendShown ? 'shown' : 'hidden'}`);
+  if (s.sendShown && s.sendOpacity !== 1) why.push(`send is drawn at ${s.sendOpacity} opacity`);
   why.forEach(w => kit.fail(`${shot.file}: ${w}. ${JSON.stringify(s)}`));
 }
 
@@ -172,39 +183,40 @@ const HOME_BAR = '[data-part="composer"]';
 // The orb's feed scrolled to its newest line, as a person reading it, and whether it still is.
 const FEED_TO_END = "(() => { const p = document.querySelector('.sheet .plain'); p.scrollTop = p.scrollHeight; p.dispatchEvent(new Event('scroll')); return true; })()";
 const FEED_AT_END = "(() => { const p = document.querySelector('.sheet .plain'); return p.scrollTop + p.clientHeight >= p.scrollHeight - 2; })()";
-const WITH_MIC = "!!document.querySelector('.composer-field .voice-mic')";
+const WITH_MIC = "!!document.querySelector('.msg-box .voice-mic')";
 
 async function home(kit) {
-  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
+  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && ${WITH_MIC} && document.querySelectorAll('[data-part="chat"] .plain > *').length > 2`);
   await page.js(toFoot);
   const out = [];
   const empty = await shoot(kit, page, 'py-home-empty.png', HOME_BAR);
-  judgeField(kit, empty, { names: ['attach', 'words', 'mic', 'send'], bleed: true, bottom: PHONE.height, glass: true, dim: true });
+  judgeField(kit, empty, { names: ['words', 'attach', 'mic'], bleed: true, bottom: PHONE.height, glass: true, send: false });
   if (empty.seen && empty.seen.field.height !== FIELD.min) kit.fail(`py-home-empty.png: the empty field is ${empty.seen.field.height} px, not ${FIELD.min}.`);
   if (empty.seen && empty.seen.vars[2] !== `${empty.seen.bar.height}px`) kit.fail(`py-home-empty.png: --bar-h is ${empty.seen.vars[2]}, not the bar's ${empty.seen.bar.height} px.`);
   out.push(empty);
   await page.js(typeInto('#say-text', LINES.three));
   await page.js(toFoot);
   const three = await shoot(kit, page, 'py-home-3.png', HOME_BAR);
-  judgeField(kit, three, { names: ['attach', 'words', 'mic', 'send'], bleed: true, bottom: PHONE.height, lines: 3, dim: false });
+  judgeField(kit, three, { names: ['words', 'attach', 'mic', 'send'], bleed: true, bottom: PHONE.height, lines: 3, send: true });
   if (three.seen && three.seen.vars[2] !== `${three.seen.bar.height}px`) kit.fail(`py-home-3.png: --bar-h did not follow the bar as it grew: ${three.seen.vars[2]}.`);
   out.push(three);
   await page.js(typeInto('#say-text', LINES.eight));
   await page.js(toFoot);
   const eight = await shoot(kit, page, 'py-home-8.png', HOME_BAR);
-  judgeField(kit, eight, { names: ['attach', 'words', 'mic', 'send'], bleed: true, bottom: PHONE.height, lines: 8 });
+  judgeField(kit, eight, { names: ['words', 'attach', 'mic', 'send'], bleed: true, bottom: PHONE.height, lines: 8, send: true });
   out.push(eight);
   await page.js("(() => { const b = document.querySelector('#say-text'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); b.blur(); return true; })()");
-  await page.js("document.querySelector('.composer-field .voice-mic').click(); true");
-  await page.until("(document.querySelector('.composer-field .voice-pill') || {}).dataset.phase === 'recording'");
+  await page.js("document.querySelector('.msg-box .voice-mic').click(); true");
+  await page.until("(document.querySelector('.msg-box .voice-pill') || {}).dataset.phase === 'recording'");
   await page.wait(1800);
   const rec = await shoot(kit, page, 'py-home-recording.png', HOME_BAR);
-  judgeField(kit, rec, { names: ['pill', 'stop'], bleed: true, bottom: PHONE.height });
+  judgeField(kit, rec, { names: ['words', 'pill', 'stop'], bleed: true, bottom: PHONE.height });
+  if (rec.seen && (!rec.seen.words || rec.seen.words.opacity !== 0)) kit.fail(`py-home-recording.png: the words are not kept in place under the pill: ${JSON.stringify(rec.seen.words)}.`);
   if (rec.seen && rec.seen.field.height !== FIELD.min) kit.fail(`py-home-recording.png: the field is ${rec.seen.field.height} px while it records.`);
   out.push(rec);
   await page.js("document.querySelector('.voice-cancel').click(); true");
-  await page.until("!document.querySelector('.composer-field .voice-pill:not([hidden])')");
+  await page.until("!document.querySelector('.msg-box .voice-pill:not([hidden])')");
   out.push(await keyboardHome(kit, page));
   page.close();
   return out;
@@ -225,14 +237,14 @@ async function keyboardHome(kit, page) {
   if (ahead.keyboard !== 'open' || !ahead.glide || ahead.kb !== `${KEYBOARD_PX}px`) kit.fail(`py-keyboard-home.png: the second focus did not place the bar ahead at the last height: ${JSON.stringify(ahead)}.`);
   await page.js(`window.__keyboard(${KEYBOARD_PX}); true`);
   const shot = await shoot(kit, page, 'py-keyboard-home.png', HOME_BAR);
-  judgeField(kit, shot, { names: ['attach', 'words', 'mic', 'send'], bleed: true, bottom: PHONE.height - KEYBOARD_PX });
+  judgeField(kit, shot, { names: ['words', 'attach', 'mic'], bleed: true, bottom: PHONE.height - KEYBOARD_PX, send: false });
   if (shot.seen && (shot.seen.barPad !== '8px' || shot.seen.keyboard !== 'open')) kit.fail(`py-keyboard-home.png: with the keyboard up the bar keeps ${shot.seen.barPad} at its foot (${shot.seen.keyboard}).`);
   shot.ahead = ahead;
   return shot;
 }
 
 async function sheets(kit) {
-  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
+  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"][data-orb="0"]')`);
   await page.js("localStorage.setItem('aidinal-phone-tab', 'plain'); document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]').click(); true");
   await page.until(`!!document.querySelector('.sheet #tell-text') && ${WITH_MIC} && document.querySelectorAll('.sheet .plain > *').length > 2`);
@@ -240,7 +252,7 @@ async function sheets(kit) {
   await page.js("document.querySelector('#tell-text').blur(); true");
   await page.js(FEED_TO_END);
   const bar = await shoot(kit, page, 'py-sheet.png', '.sheet .tell-bar');
-  judgeField(kit, bar, { names: ['attach', 'words', 'mic', 'send'], bleed: true, bottom: PHONE.height, lines: 3, glass: true });
+  judgeField(kit, bar, { names: ['words', 'attach', 'mic', 'send'], bleed: true, bottom: PHONE.height, lines: 3, glass: true, send: true });
   await page.js("(() => { const b = document.querySelector('#tell-text'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
   await page.js(FEED_TO_END);
   await page.wait(SETTLE_MS);
@@ -248,7 +260,7 @@ async function sheets(kit) {
   await page.js(`window.__keyboard(${KEYBOARD_PX}); true`);
   const typing = await shoot(kit, page, 'py-keyboard-sheet.png', '.sheet .tell-bar');
   if (!await page.js(FEED_AT_END)) kit.fail('py-keyboard-sheet.png: the feed was at its newest line and lost it when the sheet gave room to the keyboard.');
-  judgeField(kit, typing, { names: ['attach', 'words', 'mic', 'send'], bleed: true, bottom: PHONE.height - KEYBOARD_PX });
+  judgeField(kit, typing, { names: ['words', 'attach', 'mic'], bleed: true, bottom: PHONE.height - KEYBOARD_PX, send: false });
   const held = await page.js("(() => { const s = document.querySelector('.sheet').getBoundingClientRect(), p = document.querySelector('.sheet .plain').getBoundingClientRect(); return { top: Math.round(s.top), height: Math.round(s.height), plain: Math.round(p.height) }; })()");
   if (held.top !== 0 || held.height !== PHONE.height - KEYBOARD_PX || held.plain < 96) kit.fail(`py-keyboard-sheet.png: the sheet does not hold the visible part with its feed above the bar: ${JSON.stringify(held)}.`);
   typing.held = held;
@@ -258,11 +270,11 @@ async function sheets(kit) {
 
 // Two panes: the main orb's bar spans the right pane at its foot, and the pane keeps room for it (--bar-h).
 async function wide(kit) {
-  const page = await kit.open({ path: '/phone', width: WIDE.width, height: WIDE.height, background: '#0a0f0e', inject: injections() });
+  const page = await openWithCompose(kit, { width: WIDE.width, height: WIDE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && document.getElementById('app').dataset.layout === 'wide' && ${WITH_MIC}`);
   await page.until("(() => { const p = document.querySelector('[data-part=\"chat\"] .plain'); return Boolean(p && p.textContent.trim()); })()");
   const shot = await shoot(kit, page, 'py-wide.png', HOME_BAR);
-  judgeField(kit, shot, { names: ['attach', 'words', 'mic', 'send'] });
+  judgeField(kit, shot, { names: ['words', 'attach', 'mic'], send: false });
   const pane = await page.js(`(() => { const c = document.querySelector('[data-part="chat"]').getBoundingClientRect(), b = document.querySelector('${HOME_BAR}').getBoundingClientRect(),
     p = document.querySelector('[data-part="chat"] .main-panel').getBoundingClientRect(), pad = getComputedStyle(document.querySelector('[data-part="chat"]')).paddingBottom;
     return { pane: [Math.round(c.left), Math.round(c.right), Math.round(c.bottom)], bar: [Math.round(b.left), Math.round(b.right), Math.round(b.bottom), Math.round(b.height)], panelBottom: Math.round(p.bottom), barTop: Math.round(b.top), pad }; })()`);
@@ -274,7 +286,7 @@ async function wide(kit) {
 }
 
 async function newOrb(kit) {
-  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
+  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="rm-new"]')`);
   await page.js("document.querySelector('[data-act=\"rm-new\"]').click(); true");
   await page.until("!!document.querySelector('#rmn-text[data-voice] ~ .voice-mic')");

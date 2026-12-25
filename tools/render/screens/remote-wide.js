@@ -12,7 +12,8 @@
 //   remote-wide-new.png    1024 by 768: New orb docked on the right, its models in their colours
 //   remote-ipad-orb.png    810 by 1000 (an iPad upright): an orb docked in the narrow right pane, its chip, account
 //                          pill, Stop and More side by side with nothing drawn over another
-// The page is phone.html as it ships, with the navigation, Settings, Context, New orb, the orb tools and helpers. Every
+// The page is phone.html as it ships (with web/phone-compose.js added through tools/render/phone-with-compose.js until
+// phone.html carries it, TD), with the navigation, Settings, Context, New orb, the orb tools and helpers. Every
 // fact here is made up: the state is lib/phone-state.js phoneState of made-up orbs, and the views are made-up answers of
 // the remote's routes.
 const fs = require('fs');
@@ -21,6 +22,7 @@ const { phoneState } = require('../../../lib/phone-state');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const FEED = require('../feed-sample');
 const TERM = require('../term-sample');
+const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -138,7 +140,7 @@ async function shoot(kit, page, file, words) {
 }
 
 async function open(kit, size, how) {
-  const page = await kit.open({ path: '/phone', width: size.width, height: size.height, background: '#0a0f0e' });
+  const page = await openWithCompose(kit, { width: size.width, height: size.height, background: '#0a0f0e' });
   await page.until(`${modeIs} && ${how.empty ? "!!document.querySelector('.rm-start')" : "!!document.querySelector('.rm-new-orb')"}`);
   return page;
 }
@@ -175,7 +177,7 @@ function judgePanes(kit, r, right) {
 
 // Runs in the page: the main orb's bar and its field against the right pane they sit in.
 const BAR = `(() => { const at = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]; };
-  return { pane: at('[data-part="chat"]'), bar: at('[data-part="composer"]'), field: at('[data-part="composer"] .composer-field'), panel: at('[data-part="chat"] .main-panel') }; })()`;
+  return { pane: at('[data-part="chat"]'), bar: at('[data-part="composer"]'), field: at('[data-part="composer"] .msg-box'), panel: at('[data-part="chat"] .main-panel') }; })()`;
 
 // The bar spans the pane inside its 1 px edge, at its foot, its field 8 px in, and the main orb's panel ends above it.
 function judgeBar(kit, file, b) {
