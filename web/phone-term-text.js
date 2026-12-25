@@ -33,6 +33,9 @@
   const TRUST_COLS = 2;           // a parked cursor is trusted with text this close to its left
   const SPACING_EPS = 0.01;       // px of letter spacing too small to set
   const ROW_SLACK_PX = 0.5;       // a scroll position this close above a row's start is on that row (scrollTop is device pixels)
+  const LINKS_MOST = 400;         // OSC 8 links kept, the newest
+  const LINK_ROWS_MOST = 16;      // an OSC 8 link whose words take more rows than this is nobody's link
+  const OSC_LINK = 8;             // OSC 8: a hyperlink opens (with its address) or closes (with none)
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const FIND_WEB = /https?:\/\/[^\s<>"']+/gi;
   const TRAIL = /[.,;:!?)\]}'"]+$/;   // punctuation that ends a sentence, not an address
@@ -126,24 +129,69 @@
     return out.join('\n');
   }
 
+  // A web address that may be a link: http or https as the URL parser reads it, with no name or password before its
+  // host, which would show one site and open another (the page's openLink refuses those too).
+  function isSafe(url) {
+    if (!WEB.test(url)) return false;
+    try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password; } catch { return false; }
+  }
+
+  // The web addresses in a text: where each starts and ends, and where it ended before the punctuation after it was
+  // left out (raw).
+  function found(text) {
+    return [...str(text).matchAll(FIND_WEB)].map(m => ({ start: m.index, raw: m.index + m[0].length, url: m[0].replace(TRAIL, '') }))
+      .filter(l => isSafe(l.url)).map(l => ({ ...l, end: l.start + l.url.length }));
+  }
+
   /**
    * The web addresses in a line of text that may become links: http or https only, as the URL parser reads them, with
-   * the punctuation that ends a sentence left out.
+   * no name or password before the host, and the punctuation that ends a sentence left out.
    * @param {string} text
    * @returns {{start: number, end: number, url: string}[]}
    */
   function linksOf(text) {
-    return [...str(text).matchAll(FIND_WEB)].map(m => ({ start: m.index, url: m[0].replace(TRAIL, '') })).filter(l => {
-      if (!WEB.test(l.url)) return false;
-      try { return /^https?:$/.test(new URL(l.url).protocol); } catch { return false; }
-    }).map(l => ({ ...l, end: l.start + l.url.length }));
+    return found(text).map(({ start, end, url }) => ({ start, end, url }));
   }
 
-  // One line's element: text nodes, spans for runs that need letter spacing, links around web addresses.
-  function lineEl(doc, runs) {
+  /**
+   * The web addresses of a logical line (a buffer line and the wrapped rows after it) as each row's pieces: an address
+   * that runs onto the next rows is a link on each, every piece opening the whole address. One that reaches the last
+   * column of the last row stays text when the row after it (not a wrapped one) holds text, as it may go on there, and
+   * a cut address could open another site.
+   * @param {string[]} rows each row's text with one character a cell (a buffer line's every cell, an empty one a space)
+   * @param {string} [after] the text of the row after them, when it does not continue them
+   * @returns {{start: number, end: number, url: string}[][]} each row's pieces, by character within that row
+   */
+  function rowLinks(rows, after = '') {
+    const texts = Array.isArray(rows) ? rows.map(str) : [];
+    const starts = texts.reduce((at, t, k) => [...at, k ? at[k - 1] + texts[k - 1].length : 0], []);
+    const whole = texts.join(''), goesOn = /\S/.test(str(after));
+    const links = found(whole).filter(l => !(goesOn && l.raw >= whole.length));
+    return texts.map((t, k) => links.flatMap(l => {
+      const start = Math.max(l.start, starts[k]) - starts[k], end = Math.min(l.end, starts[k] + t.length) - starts[k];
+      return start < end ? [{ start, end, url: l.url }] : [];
+    }));
+  }
+
+  // A buffer line's text with one character for each cell it draws (an empty cell a space, the empty half of a wide
+  // character none), as cellsOf reads it, so a line's runs are the start of its text and wrapped rows join as shown.
+  function rowText(line) {
+    if (!isObj(line) || !has(line, 'getCell')) return '';
+    let out = '';
+    for (let x = 0; x < line.length; x += 1) { const c = line.getCell(x); if (!c || c.getWidth() !== 0) out += (c && str(c.getChars())) || ' '; }
+    return out;
+  }
+  // Where cell x starts in rowText(line).
+  function indexAt(line, x) {
+    let at = 0;
+    for (let i = 0; i < Math.min(x, line.length); i += 1) { const c = line.getCell(i); if (!c || c.getWidth() !== 0) at += ((c && str(c.getChars())) || ' ').length; }
+    return at;
+  }
+
+  // One line's element: text nodes, spans for runs that need letter spacing, and an anchor around each link's piece.
+  function lineEl(doc, runs, links) {
     const div = doc.createElement('div');
     div.className = CLASS.row;
-    const links = linksOf(runs.map(r => r.text).join(''));
     let pos = 0, anchor = null, anchorOf = -1;
     runs.forEach(r => {
       for (let i = 0; i < r.text.length;) {
@@ -170,16 +218,22 @@
     return span;
   }
 
+  // A link's piece: a page of its own (iOS's long-press Open, a middle click) never takes the phone page away; a tap goes
+  // through the page's openLink.
   function linkEl(doc, url) {
     const a = doc.createElement('a');
     a.className = CLASS.link;
     a.href = url;
+    a.target = '_blank';
     a.rel = 'noopener noreferrer';
     return a;
   }
 
-  // A line's fingerprint, to tell a line that changed from one drawn again the same.
-  const keyOf = runs => runs.map(r => `${r.spacing}\u0002${r.text}`).join('\u0001');
+  // A line's fingerprint, to tell a line that changed (its words or its links) from one drawn again the same.
+  const keyOf = (runs, links = []) => `${runs.map(r => `${r.spacing}\u0002${r.text}`).join('\u0001')}\u0003${links.map(l => `${l.start},${l.end},${l.url}`).join('\u0004')}`;
+  const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+  // A row's links: OSC 8 ones where they are, and web addresses where none is, in order.
+  const merged = (web, osc) => [...osc, ...web.filter(w => !osc.some(o => overlaps(o, w)))].sort((a, b) => a.start - b.start);
 
   // Each character's advance in the layer's font, measured once with a canvas, until the font changes.
   function measurer(doc) {
@@ -221,8 +275,9 @@
     const view = parts(doc);
     screen.append(view.el);
     const s = { rows: [], keys: [], length: term.buffer.active.length, pitch: 1, dirty: new Set(), frame: 0, rebuild: true, trims: 0, own: false, follow: true, geo: null, rebuiltAt: -Infinity, later: 0,
-      frozen: false, open: false, shown: true, caretOn: false, solid: 0, hold: 0, touch: null, caretLine: -1, stopped: false };
+      frozen: false, open: false, shown: true, caretOn: false, solid: 0, hold: 0, touch: null, touching: false, lastTop: 0, caretLine: -1, stopped: false };
     const measure = measurer(doc);
+    const links = hyperlinks(term);
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const buf = () => term.buffer.active;
     const cap = () => term.rows + (Number(term.options && term.options.scrollback) || 0);
@@ -243,10 +298,38 @@
     const sameGeo = (a, b) => Boolean(a && b && ['row', 'cell', 'cols', 'rows', 'font'].every(k => a[k] === b[k]));
 
     function runsOf(i) { return cellsOf(buf().getLine(i), { cell: s.geo.cell, advance: ch => measure.advance(ch) }); }
+    const wrappedAt = i => { const l = buf().getLine(i); return Boolean(l && l.isWrapped); };
+
+    // The rows of the whole logical lines (a line and its wrapped rows) around the given buffer lines, in order, each
+    // with its runs, its links and its fingerprint: a link's pieces depend on every row of its line, and an address
+    // at a row's end on the row after it.
+    function drawn(indices) {
+      const b = buf(), osc = links.byLine(), out = [];
+      let done = -1;
+      [...new Set(indices)].filter(i => i >= 0 && i < b.length).sort((x, y) => x - y).forEach(i => {
+        if (i <= done) return;
+        let first = i, last = i;
+        while (first > 0 && wrappedAt(first)) first -= 1;
+        while (last + 1 < b.length && wrappedAt(last + 1)) last += 1;
+        out.push(...group(first, last, osc));
+        done = last;
+      });
+      return out;
+    }
+    function group(first, last, osc) {
+      const b = buf(), lines = [], next = b.getLine(last + 1);
+      for (let i = first; i <= last; i += 1) lines.push(b.getLine(i));
+      const web = rowLinks(lines.map(rowText), next && !next.isWrapped ? rowText(next) : '');
+      return lines.map((line, k) => {
+        const i = first + k, runs = runsOf(i), pieces = merged(web[k], links.on(line, osc.get(i)));
+        return { i, runs, pieces, key: keyOf(runs, pieces) };
+      });
+    }
+    const keyAt = i => (drawn([i]).find(r => r.i === i) || { key: '' }).key;
 
     function rebuild() {
       const b = buf(), rows = [], keys = [];
-      for (let i = 0; i < b.length; i += 1) { const runs = runsOf(i); rows.push(lineEl(doc, runs)); keys.push(keyOf(runs)); }
+      drawn(Array.from({ length: b.length }, (_, i) => i)).forEach(r => { rows.push(lineEl(doc, r.runs, r.pieces)); keys.push(r.key); });
       view.lines.replaceChildren(...rows);
       Object.assign(s, { rows, keys, rebuild: false, trims: 0, rebuiltAt: now(), length: b.length });
       s.dirty.clear();
@@ -260,31 +343,28 @@
       s.rows.slice(0, n).forEach(d => d.remove());
       s.rows = s.rows.slice(n);
       s.keys = s.keys.slice(n);
-      s.dirty = new Set([...s.dirty].map(i => i - n).filter(i => i >= 0));
-      if (!s.follow) view.el.scrollTop = Math.max(0, view.el.scrollTop - n * s.pitch);
+      // the new top line may be the wrapped end of a line that went: it is drawn again on its own
+      s.dirty = new Set([...[...s.dirty].map(i => i - n).filter(i => i >= 0), 0]);
+      if (!s.follow) { view.el.scrollTop = Math.max(0, view.el.scrollTop - n * s.pitch); s.lastTop = view.el.scrollTop; }
     }
 
+    // New lines at the end, and the lines that changed with the rest of their logical lines (and the line before each,
+    // whose address may end where it begins), drawn again only where their words or links changed.
     function catchUp() {
       trim();
-      const b = buf();
-      if (b.length < s.rows.length) { rebuild(); return; }
-      const added = [], addedKeys = [];
-      for (let i = s.rows.length; i < b.length; i += 1) {
-        const runs = runsOf(i);
-        added.push(lineEl(doc, runs));
-        addedKeys.push(keyOf(runs));
-        s.dirty.delete(i);
-      }
-      if (added.length) view.lines.append(...added);
-      const rows = [...s.rows, ...added], keys = [...s.keys, ...addedKeys];
-      [...s.dirty].filter(i => i < rows.length).forEach(i => {
-        const runs = runsOf(i), key = keyOf(runs);
-        if (key === keys[i]) return;
-        const div = lineEl(doc, runs);
-        rows[i].replaceWith(div);
-        rows[i] = div;
-        keys[i] = key;
+      const b = buf(), old = s.rows.length;
+      if (b.length < old) { rebuild(); return; }
+      const look = [...s.dirty].filter(i => i < b.length).flatMap(i => [i - 1, i]);
+      for (let i = b.length > old ? Math.max(0, old - 1) : b.length; i < b.length; i += 1) look.push(i);
+      const rows = [...s.rows], keys = [...s.keys], added = [];
+      drawn(look).forEach(r => {
+        if (r.i < old && r.key === keys[r.i]) return;
+        const div = lineEl(doc, r.runs, r.pieces);
+        if (r.i < old) rows[r.i].replaceWith(div); else added.push(div);
+        rows[r.i] = div;
+        keys[r.i] = r.key;
       });
+      if (added.length) view.lines.append(...added);
       Object.assign(s, { rows, keys });
       s.dirty.clear();
       safety();
@@ -294,7 +374,7 @@
     // second (a later look is kept for when it may).
     function safety() {
       const b = buf(), last = b.length - 1;
-      const drift = s.rows.length !== b.length || (last >= 0 && (keyOf(runsOf(0)) !== s.keys[0] || keyOf(runsOf(last)) !== s.keys[last]));
+      const drift = s.rows.length !== b.length || (last >= 0 && (keyAt(0) !== s.keys[0] || keyAt(last) !== s.keys[last]));
       if (!drift) return;
       const wait = REBUILD_MS - (now() - s.rebuiltAt);
       if (wait <= 0) { rebuild(); return; }
@@ -325,12 +405,14 @@
     }
 
     // The layer's size and scroll, xterm on the same line, the leftover fraction as a shift of xterm's screen, the caret.
-    function place() {
+    // While a finger is on the layer it is the finger's: new output never moves it (force: Jump to the newest line).
+    function place(force = false) {
       const g = s.geo, b = buf(), el = view.el;
       Object.assign(el.style, { height: `${g.rows * g.row}px`, width: `${g.cols * g.cell}px`, fontSize: `${g.size}px`, fontFamily: g.family });
       if (has(el.style, 'setProperty')) el.style.setProperty('--term-row', `${g.row}px`);
       s.pitch = pitchOf();
-      if (s.follow) el.scrollTop = Math.max(0, (s.rows.length - g.rows) * s.pitch);
+      if (s.follow && (force || !s.touching)) el.scrollTop = Math.max(0, (s.rows.length - g.rows) * s.pitch);
+      s.lastTop = el.scrollTop;
       const at = lineOf(el.scrollTop);
       if (at.line !== b.viewportY) to(at.line);
       shift(at.rest);
@@ -349,11 +431,15 @@
       if (shown && isObj(shown.style)) shown.style.transform = px > SPACING_EPS ? `translateY(${-round(px)}px)` : '';
     }
 
+    // Within half a row of the foot it follows the newest line; a finger that moves it up at all stops that until it
+    // lifts, so a slow drag is never pulled back.
+    const atFoot = () => view.el.scrollTop >= Math.max(0, (s.rows.length - s.geo.rows) * s.pitch) - s.pitch / 2;
     function onLayerScroll() {
       const g = s.geo;
       if (s.frozen || !g) return;
-      const el = view.el, max = Math.max(0, (s.rows.length - g.rows) * s.pitch);
-      s.follow = el.scrollTop >= max - s.pitch / 2;
+      const el = view.el, up = el.scrollTop < s.lastTop - SPACING_EPS;
+      s.lastTop = el.scrollTop;
+      s.follow = s.touching ? s.follow && !up && atFoot() : atFoot();
       const at = lineOf(el.scrollTop);
       if (at.line !== buf().viewportY) to(at.line);
       shift(at.rest);
@@ -393,6 +479,7 @@
     // A touch held still holds grid claims for a moment, so the keyboard closing as a selection starts does not repaint.
     function touchStart(e) {
       const t = e && e.touches && e.touches[0];
+      s.touching = Boolean(t);
       s.touch = t ? { x: t.clientX, y: t.clientY } : null;
       if (!s.touch) return;
       if (s.hold && has(win, 'clearTimeout')) win.clearTimeout(s.hold);
@@ -406,6 +493,14 @@
       letGo();
     }
     function letGo() { s.hold = 0; if (!s.open) onSelecting(false); }
+    // The last finger lifted (or the touch was cancelled): a finger that never moved it up (a tap) leaves it following
+    // the newest line, and one that did leaves it where it rests, following only from within half a row of the foot.
+    function touchEnd(e) {
+      s.touching = Boolean(e && e.touches && e.touches.length);
+      if (s.touching || !s.geo || s.frozen) return;
+      s.follow = s.follow || atFoot();
+      schedule();
+    }
 
     // xterm scrolled by itself: at the cap, a scroll that did not make the buffer longer took a line off its top.
     function onScroll() {
@@ -421,10 +516,11 @@
       has(term, 'onWriteParsed') ? term.onWriteParsed(() => { const b = buf(); for (let r = 0; r < term.rows; r += 1) s.dirty.add(b.baseY + r); schedule(); }) : null,
       has(term, 'onScroll') ? term.onScroll(onScroll) : null,
       has(term, 'onResize') ? term.onResize(() => { s.rebuild = true; schedule(); }) : null,
-      isObj(term.buffer) && has(term.buffer, 'onBufferChange') ? term.buffer.onBufferChange(() => { s.rebuild = true; s.follow = true; schedule(); }) : null,
-      ...cursorWatch(term, on => { s.shown = on; schedule(); }),
+      isObj(term.buffer) && has(term.buffer, 'onBufferChange') ? term.buffer.onBufferChange(() => { links.leave(); s.rebuild = true; s.follow = true; schedule(); }) : null,
+      ...cursorWatch(term, on => { s.shown = on; schedule(); }, () => links.clear()),
     ];
-    const listen = [[view.el, 'scroll', onLayerScroll], [view.el, 'touchstart', touchStart], [view.el, 'touchmove', touchMove], [view.el, 'click', onClick], [doc, 'selectionchange', onSelection]];
+    const listen = [[view.el, 'scroll', onLayerScroll], [view.el, 'touchstart', touchStart], [view.el, 'touchmove', touchMove], [view.el, 'touchend', touchEnd],
+      [view.el, 'touchcancel', touchEnd], [view.el, 'click', onClick], [doc, 'selectionchange', onSelection]];
     listen.forEach(([t, n, fn]) => { if (has(t, 'addEventListener')) t.addEventListener(n, fn, { passive: n !== 'click' }); });
 
     // A link opens through the page's own openLink; the layer never navigates.
@@ -478,14 +574,15 @@
       },
       caretLine: () => s.caretLine,
       scrollToLine(n) { if (s.geo && isNum(n)) { s.follow = false; view.el.scrollTop = Math.max(0, n) * s.pitch; onLayerScroll(); } },
-      scrollToBottom() { s.follow = true; if (s.geo && !s.frozen) place(); else schedule(); },
-      reset() { s.rebuild = true; s.follow = true; schedule(); },
+      scrollToBottom() { s.follow = true; if (s.geo && !s.frozen) place(true); else schedule(); },
+      reset() { links.clear(); s.rebuild = true; s.follow = true; schedule(); },
       stop() {
         if (s.stopped) return;
         s.stopped = true;
         [s.later, s.hold, s.solid].forEach(t => { if (t && has(win, 'clearTimeout')) win.clearTimeout(t); });
         if (s.frame && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(s.frame);
         heard.forEach(d => { if (has(d, 'dispose')) d.dispose(); });
+        links.dispose();
         listen.forEach(([t, n, fn]) => { if (has(t, 'removeEventListener')) t.removeEventListener(n, fn); });
         shift(0);
         view.el.remove();
@@ -502,17 +599,87 @@
     return { el, lines, caret, patch };
   }
 
-  // Claude Code's DECTCEM (CSI ? 25 h shows the cursor, l hides it) and a reset (ESC c, which shows it), watched with
-  // xterm still acting on each.
-  function cursorWatch(term, set) {
+  // Claude Code's DECTCEM (CSI ? 25 h shows the cursor, l hides it) and a reset (ESC c, which shows it and empties the
+  // terminal), watched with xterm still acting on each.
+  function cursorWatch(term, set, onReset) {
     const p = isObj(term.parser) ? term.parser : null;
     if (!p || !has(p, 'registerCsiHandler')) return [];
     return [
       p.registerCsiHandler({ prefix: '?', final: 'h' }, params => { if (has25(params)) set(true); return false; }),
       p.registerCsiHandler({ prefix: '?', final: 'l' }, params => { if (has25(params)) set(false); return false; }),
-      has(p, 'registerEscHandler') ? p.registerEscHandler({ final: 'c' }, () => { set(true); return false; }) : null,
+      has(p, 'registerEscHandler') ? p.registerEscHandler({ final: 'c' }, () => { set(true); onReset(); return false; }) : null,
     ];
   }
 
-  return Object.freeze({ createTermText, cellsOf, caretCell, allText, linksOf, CLASS, HOLD_MS, SOLID_MS, REBUILD_MS });
+  // OSC 8 hyperlinks, as Claude Code marks its links (an orb's terminal sets FORCE_HYPERLINK): xterm keeps them in cells
+  // its API does not show, so the layer hears each one open and close in the stream (xterm still acting on both) and
+  // keeps where its words were drawn: a marker on its first line, which follows the buffer as lines go from the top, and
+  // the words each of its rows held, so a link whose cells were drawn over is not one any more. Drawn again in place, it
+  // is still one link; the newest 400 are kept. Web addresses only, with no name or password before the host.
+  function hyperlinks(term) {
+    const p = isObj(term.parser) ? term.parser : null;
+    const s = { open: null, list: [] };
+    const b = () => term.buffer.active;
+    const here = () => ({ line: b().baseY + b().cursorY, x: Math.max(0, Math.min(b().cursorX, term.cols)) });
+    const drop = l => { if (l && isObj(l.marker) && has(l.marker, 'dispose')) l.marker.dispose(); };
+    const live = l => !l.marker.isDisposed;
+    function partsOf(start, x, at) {
+      const parts = [];
+      if (at.line - start >= LINK_ROWS_MOST) return parts;
+      for (let line = start; line <= at.line; line += 1) {
+        const row = b().getLine(line), x0 = line === start ? x : 0, x1 = line === at.line ? at.x : term.cols;
+        if (row && x1 > x0) parts.push({ k: line - start, x0, x1, text: rowText(row).slice(indexAt(row, x0), indexAt(row, x1)) });
+      }
+      return parts;
+    }
+    function close(at) {
+      const o = s.open;
+      s.open = null;
+      const parts = !live(o) || o.type !== b().type ? [] : partsOf(o.marker.line, o.x, at);
+      if (!parts.length) { drop(o); return; }
+      const where = parts.map(r => `${r.k},${r.x0},${r.x1}`).join(';');
+      s.list.filter(l => live(l) && l.where === where && l.marker.line === o.marker.line).forEach(drop);
+      const list = [...s.list.filter(live), { marker: o.marker, url: o.url, type: o.type, where, parts }];
+      list.slice(0, Math.max(0, list.length - LINKS_MOST)).forEach(drop);
+      s.list = list.slice(-LINKS_MOST);
+    }
+    function onOsc(data) {
+      const d = str(data), cut = d.indexOf(';'), url = cut >= 0 ? d.slice(cut + 1) : '', at = here();
+      if (s.open) close(at);
+      const marker = url && isSafe(url) ? term.registerMarker(0) : null;
+      if (isObj(marker)) s.open = { marker, x: at.x, url, type: b().type };
+      return false;
+    }
+    const hook = p && has(p, 'registerOscHandler') && has(term, 'registerMarker') ? p.registerOscHandler(OSC_LINK, onOsc) : null;
+    const clear = () => { [...s.list, s.open].forEach(drop); s.list = []; s.open = null; };
+    return {
+      // The live links of the active buffer, by buffer line: each row's part of each, with its address.
+      byLine() {
+        s.list = s.list.filter(live);
+        const map = new Map(), type = b().type;
+        s.list.filter(l => l.type === type).forEach(l => l.parts.forEach(pt => { const at = l.marker.line + pt.k; map.set(at, [...(map.get(at) || []), { ...pt, url: l.url }]); }));
+        return map;
+      },
+      // A row's links where its cells still hold their words, by character within its text; the newest wins a cell.
+      on(line, parts) {
+        if (!parts || !line) return [];
+        const text = rowText(line), kept = [];
+        [...parts].reverse().forEach(pt => {
+          const start = indexAt(line, pt.x0), end = indexAt(line, pt.x1);
+          if (end > start && text.slice(start, end) === pt.text && !kept.some(k => overlaps(k, { start, end }))) kept.push({ start, end, url: pt.url });
+        });
+        return kept;
+      },
+      // Back on the normal screen: the alternate screen's links went with it.
+      leave() {
+        if (b().type === 'alternate') return;
+        s.list.filter(l => l.type === 'alternate').forEach(drop);
+        s.list = s.list.filter(l => l.type !== 'alternate');
+      },
+      clear,
+      dispose() { clear(); if (hook && has(hook, 'dispose')) hook.dispose(); },
+    };
+  }
+
+  return Object.freeze({ createTermText, cellsOf, caretCell, allText, linksOf, rowLinks, CLASS, HOLD_MS, SOLID_MS, REBUILD_MS, LINKS_MOST });
 }));

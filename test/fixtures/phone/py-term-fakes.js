@@ -141,10 +141,15 @@ function emitter() {
 }
 
 function makeBuffer(type, cols, rows) {
-  const b = { type, lines: Array.from({ length: rows }, () => lineOf('', cols)), baseY: 0, viewportY: 0, cursorX: 0, cursorY: 0 };
+  const b = { type, lines: Array.from({ length: rows }, () => lineOf('', cols)), baseY: 0, viewportY: 0, cursorX: 0, cursorY: 0, markers: [] };
   Object.defineProperty(b, 'length', { get: () => b.lines.length });
   b.getLine = i => b.lines[i];
   return b;
+}
+
+// The top line of a buffer went: each marker moves up a line, and one on the line that went is disposed, as xterm's do.
+function markersUp(b) {
+  b.markers.slice().forEach(m => { m.line -= 1; if (m.line < 0) m.dispose(); });
 }
 
 /**
@@ -153,8 +158,8 @@ function makeBuffer(type, cols, rows) {
  */
 function fakeTerm({ cols = 40, rows = 10, scrollback = 2000 } = {}) {
   const normal = makeBuffer('normal', cols, rows), alternate = makeBuffer('alternate', cols, rows);
-  let active = normal;
-  const csi = [], esc = [];
+  let active = normal, ids = 0;
+  const csi = [], esc = [], osc = [];
   const t = {
     cols, rows, options: { fontSize: 12, fontFamily: 'Consolas, monospace', scrollback }, scrolled: [],
     onRender: emitter(), onWriteParsed: emitter(), onScroll: emitter(), onResize: emitter(),
@@ -162,12 +167,22 @@ function fakeTerm({ cols = 40, rows = 10, scrollback = 2000 } = {}) {
     parser: {
       registerCsiHandler: (id, fn) => { const h = { id, fn }; csi.push(h); return { dispose: () => csi.splice(csi.indexOf(h), 1) }; },
       registerEscHandler: (id, fn) => { const h = { id, fn }; esc.push(h); return { dispose: () => esc.splice(esc.indexOf(h), 1) }; },
+      registerOscHandler: (id, fn) => { const h = { id, fn }; osc.push(h); return { dispose: () => osc.splice(osc.indexOf(h), 1) }; },
     },
-    handlers: () => csi.length + esc.length,
+    handlers: () => csi.length + esc.length + osc.length,
+    // A marker on the cursor's line (or offset lines from it) in the active buffer, which follows it as lines go.
+    registerMarker(offset = 0) {
+      const b = active, m = { id: ++ids, line: b.baseY + b.cursorY + offset, isDisposed: false };
+      m.dispose = () => { if (m.isDisposed) return; m.isDisposed = true; m.line = -1; b.markers = b.markers.filter(x => x !== m); };
+      b.markers.push(m);
+      return m;
+    },
+    markers: () => normal.markers.length + alternate.markers.length,
     scrollToLine(n) { active.viewportY = Math.max(0, Math.min(n, active.baseY)); t.scrolled.push(n); t.onScroll.fire(active.viewportY); },
     // A CSI or ESC sequence as xterm's parser meets it: the hooks run, and what they answer is given back.
     csi: (prefix, final, params) => csi.filter(h => h.id.prefix === prefix && h.id.final === final).map(h => h.fn(params)),
     esc: final => esc.filter(h => h.id.final === final).map(h => h.fn()),
+    osc: (ident, data) => osc.filter(h => h.id === ident).map(h => h.fn(data)),
   };
   const cap = () => rows + scrollback;
   // A new line as a terminal makes one: down a row, or the screen scrolls; at the cap the top line goes.
@@ -175,13 +190,14 @@ function fakeTerm({ cols = 40, rows = 10, scrollback = 2000 } = {}) {
     const b = active;
     if (b.cursorY < rows - 1) { b.cursorY += 1; return; }
     const scrolledUp = b.viewportY !== b.baseY;
-    if (b === alternate) { b.lines = [...b.lines.slice(1), lineOf('', cols)]; t.onScroll.fire(b.viewportY); return; }
+    if (b === alternate) { b.lines = [...b.lines.slice(1), lineOf('', cols)]; markersUp(b); t.onScroll.fire(b.viewportY); return; }
     if (b.lines.length < cap()) {
       b.lines = [...b.lines, lineOf('', cols)];
       b.baseY += 1;
       if (!scrolledUp) b.viewportY = b.baseY;
     } else {
       b.lines = [...b.lines.slice(1), lineOf('', cols)];
+      markersUp(b);
       if (scrolledUp) b.viewportY = Math.max(0, b.viewportY - 1);
     }
     t.onScroll.fire(b.viewportY);
@@ -192,6 +208,27 @@ function fakeTerm({ cols = 40, rows = 10, scrollback = 2000 } = {}) {
     b.lines = b.lines.map((l, i) => (i === b.baseY + b.cursorY ? lineOf(text, cols, o) : l));
     if (o.stay !== true) newline();
     if (o.quiet !== true) t.onWriteParsed.fire();
+  };
+  // Writes a line with OSC 8 hyperlinks in it, as Claude Code marks a link: parts are text, or {text, url} for a link,
+  // whose OSC 8 opens with the cursor at its first character, once the words before it are drawn, and closes after
+  // its words are drawn; then a new line and the write is done.
+  t.printLinked = (parts, o = {}) => {
+    const b = active, at = b.baseY + b.cursorY;
+    let text = '';
+    const draw = () => { b.lines = b.lines.map((l, i) => (i === at ? lineOf(text, cols, o) : l)); };
+    parts.forEach(part => {
+      if (typeof part === 'string') { text += part; return; }
+      draw();
+      b.cursorX = [...text].length;
+      t.osc(8, `${part.params || ''};${part.url}`);
+      text += part.text;
+      draw();
+      b.cursorX = [...text].length;
+      t.osc(8, ';');
+    });
+    draw();
+    newline();
+    t.onWriteParsed.fire();
   };
   // Puts a line in place without a new line (a redraw), as Claude Code redraws its input line.
   t.set = (index, text, o = {}) => { active.lines = active.lines.map((l, i) => (i === index ? lineOf(text, cols, o) : l)); };

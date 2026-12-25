@@ -289,3 +289,191 @@ test('a layer that drifted from the buffer is rebuilt by the safety net, at most
   l.w.frame();
   assert.equal(l.texts()[0], 'again', 'then it is rebuilt');
 });
+
+// ---------- links across wrapped rows, OSC 8 links, and a finger held on the layer ----------
+
+const anchors = row => row.querySelectorAll('a').map(a => [a.href, a.textContent]);
+
+test('rowLinks: an address that runs onto the next rows is a link on each, every piece opening the whole address, a cut inside its host included', () => {
+  assert.deepEqual(text.rowLinks(['see https://exam', 'ple.com/a then  ']), [
+    [{ start: 4, end: 16, url: 'https://example.com/a' }], [{ start: 0, end: 9, url: 'https://example.com/a' }]], 'split across 2 rows');
+  assert.deepEqual(text.rowLinks(['ab see https://ex.co', 'm/pay now           ']), [
+    [{ start: 7, end: 20, url: 'https://ex.com/pay' }], [{ start: 0, end: 5, url: 'https://ex.com/pay' }]], 'cut inside the host: .co on one row, m on the next, opens .com');
+  assert.deepEqual(text.rowLinks(['x https://ab', 'c.example.co', 'm/q/r. done ']), [
+    [{ start: 2, end: 12, url: 'https://abc.example.com/q/r' }], [{ start: 0, end: 12, url: 'https://abc.example.com/q/r' }],
+    [{ start: 0, end: 5, url: 'https://abc.example.com/q/r' }]], 'split across 3 rows, the full stop after it left out');
+  assert.deepEqual(text.rowLinks([]), []);
+  assert.deepEqual(text.rowLinks(null), []);
+});
+
+test('rowLinks: an address reaching the last column, with text on the row after it that is not a wrapped row, may go on there, so it stays text', () => {
+  const full = 'see https://a.example/lon';
+  assert.deepEqual(text.rowLinks([full], 'g/path'), [[]], 'the next row goes on with text: a cut address could open another site');
+  assert.deepEqual(text.rowLinks([full], '    g/path'), [[]], 'an indented row after it may go on too');
+  assert.deepEqual(text.rowLinks(['see https://a.example/a.'], 'b/c'), [[]], 'a full stop at the last column may be inside it');
+  assert.deepEqual(text.rowLinks([full], ''), [[{ start: 4, end: 25, url: 'https://a.example/lon' }]], 'a blank row after it: it ends there');
+  assert.deepEqual(text.rowLinks([full], '   '), [[{ start: 4, end: 25, url: 'https://a.example/lon' }]]);
+  assert.deepEqual(text.rowLinks(['see https://a.example/x  '], 'next line'), [[{ start: 4, end: 23, url: 'https://a.example/x' }]], 'one that ends before the last column is whole');
+});
+
+test('an address with a name or password before its host is never a link, as openLink would refuse it', () => {
+  assert.deepEqual(text.linksOf('https://github.com@evil.example/x and https://user:pw@evil.example/'), []);
+  assert.deepEqual(text.rowLinks(['https://github.com@evil.example/x']), [[]]);
+  const l = layer({ cols: 60, lines: ['open https://github.com@evil.example/x now'] });
+  assert.equal(l.t.el.querySelectorAll('a').length, 0, 'no anchor, so no long-press menu or middle click can follow it');
+});
+
+test('a wrapped address in the buffer: each row\'s piece is an anchor with the whole address, opened in a page of its own', () => {
+  const l = layer({ cols: 20, lines: ['ab see https://ex.co'] });
+  l.term.print('m/pay now', { wrapped: true });
+  l.w.frame();
+  assert.deepEqual(anchors(l.rowsOf()[0]), [['https://ex.com/pay', 'https://ex.co']], 'the row cut inside the host opens the whole host');
+  assert.deepEqual(anchors(l.rowsOf()[1]), [['https://ex.com/pay', 'm/pay']], 'the wrapped row is a link too');
+  assert.ok(l.t.el.querySelectorAll('a').every(a => a.target === '_blank' && a.rel === 'noopener noreferrer'), 'a long-press Open never takes the phone page away');
+  l.t.el.fire('click', { target: l.rowsOf()[1].querySelector('a') });
+  assert.deepEqual(l.seen.opened, ['https://ex.com/pay']);
+  const three = layer({ cols: 12, lines: ['x https://ab'] });
+  three.term.print('c.example.co', { wrapped: true });
+  three.term.print('m/q/r. done', { wrapped: true });
+  three.w.frame();
+  assert.deepEqual([0, 1, 2].map(i => anchors(three.rowsOf()[i])), [[['https://abc.example.com/q/r', 'https://ab']], [['https://abc.example.com/q/r', 'c.example.co']],
+    [['https://abc.example.com/q/r', 'm/q/r']]], 'three rows, each opening the whole address');
+});
+
+test('a change to one row of a wrapped address draws its whole group again; a row after a full one, when it changes, draws that one again', () => {
+  const l = layer({ cols: 12, lines: ['x https://ab'] });
+  l.term.print('c.example.co', { wrapped: true });
+  l.term.print('m/q/r. done', { wrapped: true });
+  l.w.frame();
+  l.term.set(2, 'm/zz done', { wrapped: true });
+  l.term.onRender.fire({ start: 2, end: 2 });
+  l.w.frame();
+  assert.deepEqual(anchors(l.rowsOf()[0]), [['https://abc.example.com/zz', 'https://ab']], 'the first row follows its last');
+  assert.deepEqual(anchors(l.rowsOf()[1]), [['https://abc.example.com/zz', 'c.example.co']]);
+  const g = layer({ cols: 20, lines: ['go to https://ab.com', '/very/long/path'] });
+  assert.equal(g.rowsOf()[0].querySelectorAll('a').length, 0, 'it reaches the last column and the next row goes on: text');
+  g.term.set(1, '');
+  g.term.onRender.fire({ start: 1, end: 1 });
+  g.w.frame();
+  assert.deepEqual(anchors(g.rowsOf()[0]), [['https://ab.com', 'https://ab.com']], 'the row after it went blank: the row above is drawn again, a link');
+});
+
+test('a link Claude Code marks with OSC 8 is a link on its own words, whatever they say; web addresses only, and words drawn over are not one any more', () => {
+  const l = layer({ cols: 40 });
+  l.term.printLinked(['See ', { text: 'the docs', url: 'https://example.com/docs/x', params: 'id=7' }, ' and ', { text: 'this file', url: 'file:///etc/passwd' }, '.']);
+  l.term.printLinked([{ text: 'pwned', url: 'https://github.com@evil.example/x' }, ' ', { text: 'click', url: 'javascript:alert(1)' }]);
+  l.term.printLinked([{ text: 'https://example.com/long/path', url: 'https://example.com/long/path' }]);
+  l.w.frame();
+  assert.deepEqual(anchors(l.rowsOf()[0]), [['https://example.com/docs/x', 'the docs']], 'its words open its address; a file: link stays text');
+  assert.equal(l.rowsOf()[1].querySelectorAll('a').length, 0, 'a name before the host, or javascript:, is never a link');
+  assert.deepEqual(anchors(l.rowsOf()[2]), [['https://example.com/long/path', 'https://example.com/long/path']], 'one anchor where its words are an address too');
+  assert.ok(l.t.el.querySelectorAll('a').every(a => a.target === '_blank'));
+  l.t.el.fire('click', { target: l.rowsOf()[0].querySelector('a') });
+  assert.deepEqual(l.seen.opened, ['https://example.com/docs/x']);
+  l.term.set(0, 'See the dogs and this file.');
+  l.term.onRender.fire({ start: 0, end: 0 });
+  l.w.frame();
+  assert.equal(l.rowsOf()[0].querySelectorAll('a').length, 0, 'other words drawn over its cells: not a link any more');
+});
+
+test('an OSC 8 link whose words wrap onto the next row is a link on both; Claude Code opening it again on each row it wraps gives the same', () => {
+  const l = layer({ cols: 12 });
+  const b = l.term.buffer.active;
+  b.cursorX = 5;
+  l.term.osc(8, ';https://example.com/guide');
+  l.term.set(0, 'Read the gui');
+  l.term.set(1, 'de now', { wrapped: true });
+  Object.assign(b, { cursorY: 1, cursorX: 2 });
+  l.term.osc(8, ';');
+  l.term.onWriteParsed.fire();
+  l.w.frame();
+  assert.deepEqual(anchors(l.rowsOf()[0]), [['https://example.com/guide', 'the gui']]);
+  assert.deepEqual(anchors(l.rowsOf()[1]), [['https://example.com/guide', 'de']]);
+  const ink = layer({ cols: 12 });
+  Object.assign(ink.term.buffer.active, { cursorY: 0 });
+  ink.term.printLinked([{ text: 'https://exam', url: 'https://example.com/z' }]);
+  ink.term.printLinked([{ text: 'ple.com/z', url: 'https://example.com/z' }]);
+  ink.w.frame();
+  assert.deepEqual([0, 1].map(i => anchors(ink.rowsOf()[i])), [[['https://example.com/z', 'https://exam']], [['https://example.com/z', 'ple.com/z']]],
+    'each row opens the whole address, though the rows are not wrapped ones');
+});
+
+test('OSC 8 links follow the buffer and never pile up: one drawn again in place is one, lines gone from the top take theirs, and a reset or stop lets go of all', () => {
+  const l = layer({ rows: 10, scrollback: 5 });
+  const b = l.term.buffer.active;
+  for (let i = 0; i < 5; i += 1) { b.cursorY = 0; l.term.printLinked(['go ', { text: 'here', url: 'https://example.com/a' }]); }
+  l.w.frame();
+  assert.equal(l.term.markers(), 1, 'Claude Code drawing the same link again in place keeps one');
+  assert.deepEqual(anchors(l.rowsOf()[0]), [['https://example.com/a', 'here']]);
+  for (let i = 0; i < 20; i += 1) l.term.print(`row ${i}`);
+  l.w.frame();
+  assert.equal(l.term.markers(), 0, 'its line went from the top, and its link with it');
+  assert.equal(l.t.el.querySelectorAll('a').length, 0);
+  l.term.printLinked(['go ', { text: 'there', url: 'https://example.com/b' }]);
+  assert.equal(l.term.markers(), 1);
+  l.t.reset();
+  assert.equal(l.term.markers(), 0, 'a reset lets go of every link');
+  l.term.printLinked(['go ', { text: 'there', url: 'https://example.com/b' }]);
+  l.t.stop();
+  assert.equal(l.term.markers(), 0, 'stopped: none kept');
+  const many = layer({ rows: 10, scrollback: 2000 });
+  for (let i = 0; i <= text.LINKS_MOST; i += 1) many.term.printLinked([{ text: `link ${i}`, url: `https://example.com/${i}` }]);
+  assert.equal(many.term.markers(), text.LINKS_MOST, 'the newest links are kept, the oldest let go');
+});
+
+test('an OSC 8 link on the alternate screen goes with it, and one left open when its line went is dropped', () => {
+  const l = layer({ rows: 10, scrollback: 2000 });
+  l.term.useAlternate(true);
+  l.term.printLinked([{ text: 'alt', url: 'https://example.com/alt' }]);
+  l.w.frame();
+  assert.deepEqual(anchors(l.rowsOf()[0]), [['https://example.com/alt', 'alt']]);
+  l.term.useAlternate(false);
+  l.w.frame();
+  assert.equal(l.term.markers(), 0, 'the alternate screen\'s links went with it');
+  l.term.osc(8, ';https://example.com/open');
+  l.term.useAlternate(true);
+  l.term.osc(8, ';');
+  l.w.frame();
+  assert.equal(l.t.el.querySelectorAll('a').length, 0, 'opened on one screen and closed on the other: no link');
+  assert.equal(l.term.markers(), 0);
+});
+
+test('a finger on the layer is never pulled back to the newest line by new output, not even in a slow drag up of a few pixels', () => {
+  const l = layer({ lines: Array.from({ length: 40 }, (_, i) => `line ${i}`) });
+  const foot = () => l.term.buffer.active.baseY * ROW;
+  const bottom = l.t.el.scrollTop;
+  const down = () => l.t.el.fire('touchstart', { touches: [{ clientX: 100, clientY: 100 }] });
+  const by = px => { l.t.el.scrollTop += px; l.t.el.fire('scroll'); };
+  down();
+  by(-3);
+  l.term.print('more output');
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, bottom - 3, 'touch down, 3 px up, output written: where the finger put it');
+  l.t.el.fire('touchend', { touches: [] });
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, bottom - 3, 'moved up, and the output took the foot a row further: it stays where the finger left it');
+  l.t.scrollToBottom();
+  down();
+  by(-3);
+  l.t.el.fire('touchend', { touches: [] });
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot(), 'lifted within half a row of the foot, it rests on the newest line, as the scroll snap would');
+  down();
+  l.term.print('still more');
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot() - ROW, 'a finger held still at the foot: the words do not move under it');
+  l.t.el.fire('touchcancel', { touches: [] });
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot(), 'a tap never stops it following: lifted (here cancelled), it goes to the newest line');
+  down();
+  l.t.el.fire('touchstart', { touches: [{ clientX: 100, clientY: 100 }, { clientX: 140, clientY: 100 }] });
+  l.t.el.fire('touchend', { touches: [{ clientX: 140, clientY: 100 }] });
+  l.term.print('two fingers');
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot() - ROW, 'one of two fingers lifted: still the finger\'s');
+  l.term.print('and on');
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot() - 2 * ROW);
+  l.t.scrollToBottom();
+  assert.equal(l.t.el.scrollTop, foot(), 'Jump to the newest line goes there even with a finger down');
+});
