@@ -1,6 +1,6 @@
 'use strict';
-// PX decision 3 on the phone's home: the main orb's model chip right under its name (the same chip and menu as an orb's
-// sheet), and each own orb's model's short name under its title in the orbs row, a press away from the same menu over
+// PX decision 3 on the phone's home: the main orb's model chip right beside its name (PZ decision 17; the same chip and
+// menu as an orb's sheet), and each own orb's model's short name under its title in the orbs row, a press away from the same menu over
 // the home, never opening the sheet. They come with the remote (its plug-in and the model chip module); without them
 // the home is exactly as it was. Pure HTML under Node, then a made-up browser with the real navigation, orb tools and
 // model chip modules; every name is made up.
@@ -37,10 +37,11 @@ test('the orbs row puts an own orb\'s model under its title, before its count; a
   assert.equal(dropsPage.orbsHtml(STATE, {}), dropsPage.orbsHtml(STATE), 'with no model drawn the row is as it was');
 });
 
-test('the main orb\'s card puts the chip under its name, before its tabs; none while it is not running', () => {
+test('the main orb\'s card puts the chip beside its name, in its head before its tabs; none while it is not running', () => {
   const html = mainPage.mainHtml(STATE, {}, { chip: '<div class="main-model">C</div>' });
   assert.ok(html.indexOf('<div class="main-model">C</div>') > html.indexOf('class="main-open"'));
   assert.ok(html.indexOf('<div class="main-model">C</div>') < html.indexOf('class="tabs"'));
+  assert.match(html, /<div class="main-head"><button type="button" class="main-open" data-act="main"[^>]*>.*?<\/button><div class="main-model">C<\/div><span class="main-go" data-act="main" aria-hidden="true">/);
   assert.equal(mainPage.mainHtml(STATE, {}, {}), mainPage.mainHtml(STATE, {}), 'with no chip the card is as it was');
   assert.doesNotMatch(mainPage.mainHtml(madeUpState({ hub: null }), {}, { chip: '<div class="main-model">C</div>' }), /main-model/);
 });
@@ -55,7 +56,7 @@ test('with the remote, the home has the main orb\'s chip and each own orb\'s mod
   const out = page.render(deepFreeze(onlineUi(STATE, { rm: { home: { orbs: { main: { model: MENU } } } } })));
   assert.deepEqual(modelLines(out.orbs), ['o1', 'o2', 'o3']);
   assert.match(out.orbs, /data-orb="o2"[^>]*aria-label="The model of Price book: import, Qwen 27B\. Press to switch it\."><i class="rmt-dot" style="--c:#0e9e90"/);
-  assert.match(out.chat, /<span class="main-name">Main orb<\/span>.*<\/button><div class="main-model"><button type="button" class="rmt-chip" data-act="rm-model-open" data-orb="main"[^>]*><span class="rmt-clabel">Model<\/span><i class="rmt-dot" style="--c:#7c3aed" aria-hidden="true"><\/i><span class="rmt-cname">Opus<\/span>/);
+  assert.match(out.chat, /<div class="main-head"><button type="button" class="main-open"[^>]*><i class="main-ring" aria-hidden="true"><\/i><span class="main-name">Main orb<\/span><\/button><div class="main-model"><button type="button" class="rmt-chip" data-act="rm-model-open" data-orb="main"[^>]*><span class="rmt-clabel">Model<\/span><i class="rmt-dot" style="--c:#7c3aed" aria-hidden="true"><\/i><span class="rmt-cname">Opus<\/span>/);
   assert.doesNotMatch(out.orbs + out.chat, /rmt-pop/, 'no menu is open');
 });
 

@@ -1,8 +1,8 @@
 'use strict';
-// An orb's controls on the remote (web/phone-orb-tools.js, RM6): your own orb's model chip and its menu, the account
-// pill and its menu with usage, Stop while it works, Start again once its Claude Code ended, and Close behind More with
-// its confirm; the main orb's chip, Stop and space and view picker; a teammate's orb's Suggest and Start my own, and
-// nothing that acts on it. Pure HTML under Node, the presses through a made-up page; every name and number is made up.
+// An orb's controls on the remote (web/phone-orb-tools.js, RM6): your own orb's model chip (beside its name in the
+// sheet's bar, PZ decision 16) and its menu, the account pill and its menu with usage, Stop while it works, Start again
+// once its Claude Code ended, and Close behind More with its confirm; the main orb's chip, Stop and space and view
+// picker; a teammate's orb's Suggest and Start my own, and nothing that acts on it. Pure HTML under Node, the presses through a made-up page; every name and number is made up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -36,14 +36,18 @@ const ACCOUNTS = deepFreeze({ current: 'sam-max', items: [
 const stateWith = (over = {}, orbs = o => o) => { const s = madeUpState(over); return deepFreeze({ ...s, orbs: s.orbs.map(orbs) }); };
 const uiFor = (sheet, tools_ = {}, state = stateWith()) => deepFreeze({ state, sheet, rm: { tools: tools_ } });
 const draw = (sheet, t = {}, state = stateWith()) => { const ui = uiFor(sheet, t.key ? t : { key: keyOf(sheet), ...t }, state); return tools.html(viewOf(ui.state, sheet), ui); };
+// the chip beside the orb's name, in the sheet's bar
+const bar = (sheet, t = {}, state = stateWith()) => { const ui = uiFor(sheet, t.key ? t : { key: keyOf(sheet), ...t }, state); return tools.barHtml(viewOf(ui.state, sheet), ui); };
 const keyOf = sheet => (sheet.kind === 'main' ? 'main' : sheet.owner === 'sam' ? sheet.id : `peer:${sheet.owner}:${sheet.id}`);
 const pageFor = (sheet, t = {}, answers = {}, state = stateWith()) => fakePage({ ui: { state, sheet, rm: { tools: { key: keyOf(sheet), ...t } } }, answers });
 const T = page => page.ui.rm.tools;
 
-test('your own orb gets the model chip first, on a line of its own, then the account pill, Stop while it works and More in a row', () => {
+test('your own orb gets the model chip beside its name, then the account pill, Stop while it works and More in a row', () => {
   const html = draw(OWN);
-  // PX decision 3: the chip is the first thing under the name, and plainly a dropdown: Model, the model's dot, its name
-  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-mrow"><button type="button" class="rmt-chip" data-act="rm-tool-model" aria-haspopup="menu" aria-expanded="false" aria-label="The model, Fable\. Press to switch it in the same chat\."><span class="rmt-clabel">Model<\/span><i class="rmt-dot" style="--c:#e2620e" aria-hidden="true"><\/i><span class="rmt-cname">Fable<\/span><i class="rmt-chev" aria-hidden="true"><\/i><\/button><\/div><div class="rmt-row">/);
+  // PX decision 3, PZ decision 16: the chip sits beside the name in the bar, plainly a dropdown: Model, the model's dot, its name
+  assert.equal(bar(OWN), '<button type="button" class="rmt-chip" data-act="rm-tool-model" aria-haspopup="menu" aria-expanded="false" aria-label="The model, Fable. Press to switch it in the same chat."><span class="rmt-clabel">Model</span><i class="rmt-dot" style="--c:#e2620e" aria-hidden="true"></i><span class="rmt-cname">Fable</span><i class="rmt-chev" aria-hidden="true"></i></button>');
+  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-row">/, 'the row comes first under the name');
+  assert.doesNotMatch(html, /rmt-chip|rmt-mrow/);
   assert.match(html, /data-act="rm-tool-account"[^>]*><span class="rmt-aname">Account<\/span>/, 'before its doors answer, the pill says Account');
   assert.match(html, /data-act="rm-tool-stop"[^>]*>.*Stop<\/button>/);
   assert.match(html, /data-act="rm-tool-more" aria-haspopup="menu" aria-expanded="false" aria-label="More"/);
@@ -52,7 +56,7 @@ test('your own orb gets the model chip first, on a line of its own, then the acc
 
 test('the chip\'s menu groups the models, ticks the current one, and dims one that cannot be picked with its reason', () => {
   const html = draw(OWN, { model: MODEL_MENU, menu: 'model' });
-  assert.match(html, /aria-expanded="true" aria-label="The model, Fable/);
+  assert.match(bar(OWN, { model: MODEL_MENU, menu: 'model' }), /aria-expanded="true" aria-label="The model, Fable/);
   assert.match(html, /<button type="button" class="rmt-scrim" data-act="rm-tool-dismiss" aria-label="Close the menu" tabindex="-1"><\/button><div class="rmt-pop" role="menu" aria-label="Switch the model"><h4>Claude<\/h4>/);
   assert.match(html, /role="menuitemradio" aria-checked="true" data-act="rm-tool-pick" data-model="fable"><i class="rmt-tick" aria-hidden="true"><\/i><i class="rmt-dot" style="--c:#e2620e" aria-hidden="true"><\/i><span class="rmt-iname">Fable<\/span><span class="rmt-ifull">Claude Fable 5.2<\/span>/);
   assert.match(html, /aria-checked="false" data-act="rm-tool-pick" data-model="sonnet" disabled>.*<span class="rmt-isay">No account on this computer has Sonnet left now\.<\/span>/);
@@ -62,11 +66,11 @@ test('the chip\'s menu groups the models, ticks the current one, and dims one th
 
 test('a held switch shows the model it waits for, quiet, and MS\'s own line', () => {
   const html = draw(OWN, { model: HELD });
-  assert.match(html, /<button type="button" class="rmt-chip held"[^>]*aria-label="Switches to Opus when this turn ends\. Press to pick again\."><span class="rmt-clabel">Switching to<\/span><i class="rmt-dot" style="--c:#7c3aed" aria-hidden="true"><\/i><span class="rmt-cname">Opus<\/span>/);
+  assert.match(bar(OWN, { model: HELD }), /<button type="button" class="rmt-chip held"[^>]*aria-label="Switches to Opus when this turn ends\. Press to pick again\."><span class="rmt-clabel">Switching to<\/span><i class="rmt-dot" style="--c:#7c3aed" aria-hidden="true"><\/i><span class="rmt-cname">Opus<\/span>/);
   assert.match(html, /<p class="rmt-held" role="status"><i class="rmt-wait-dot" aria-hidden="true"><\/i>Switches to Opus when this turn ends\.<\/p>/);
   const menu = draw(OWN, { model: HELD, menu: 'model' });
   assert.match(menu, /class="rmt-item going" role="menuitemradio" aria-checked="false" data-act="rm-tool-pick" data-model="opus">.*<span class="rmt-isay">Switches to Opus when this turn ends\.<\/span>/);
-  const pending = draw(OWN, { model: { ...MODEL_MENU, pending: 'opus' } });
+  const pending = bar(OWN, { model: { ...MODEL_MENU, pending: 'opus' } });
   assert.match(pending, /class="rmt-chip pending"[^>]*aria-label="Switching to Opus\. Press to pick again\."/);
 });
 
@@ -206,7 +210,8 @@ test('Close is behind More and asks first, then closes the orb and its sheet', a
 test('the main orb gets its chip, Stop while it works, and its space and view picker, and never Close', async () => {
   const busy = stateWith({ hub: { busy: true, chat: [] } });
   const html = draw(MAIN, { model: { ...MODEL_MENU, current: 'opus' }, space: { id: 'restomo', view: 'everyone' } }, busy);
-  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-mrow"><button type="button" class="rmt-chip"[^>]*><span class="rmt-clabel">Model<\/span><i class="rmt-dot"[^>]*><\/i><span class="rmt-cname">Opus<\/span>.*<\/div><div class="rmt-row"><button type="button" class="rmt-pill" data-act="rm-tool-space"/);
+  assert.match(bar(MAIN, { model: { ...MODEL_MENU, current: 'opus' } }, busy), /^<button type="button" class="rmt-chip"[^>]*><span class="rmt-clabel">Model<\/span><i class="rmt-dot"[^>]*><\/i><span class="rmt-cname">Opus<\/span>/);
+  assert.match(html, /^<div class="rmt" data-rm="tools"><div class="rmt-row"><button type="button" class="rmt-pill" data-act="rm-tool-space"/);
   assert.match(html, /data-act="rm-tool-space" aria-haspopup="menu" aria-expanded="false" aria-label="The main orb shows Restomo, with everyone&#39;s orbs\. Press to change it\."><span class="rmt-aname">Restomo · Everyone<\/span>/);
   assert.match(html, /data-act="rm-tool-stop"/);
   assert.doesNotMatch(html, /rm-tool-more|rm-tool-close|rm-tool-again|rm-tool-account|rm-tool-suggest/);
@@ -326,7 +331,8 @@ test('load asks for your own orb\'s model and account at once, and for the main 
 test('what one orb\'s controls held never shows on another orb\'s sheet', () => {
   const html = tools.html(viewOf(stateWith(), IDLE), uiFor(IDLE, { key: 'o1', said: 'Stopped.', menu: 'model', model: MODEL_MENU }));
   assert.doesNotMatch(html, /Stopped\.|rmt-pop/);
-  assert.match(html, /<span class="rmt-cname">Opus<\/span>/, 'its chip names its own model from the state');
+  assert.match(tools.barHtml(viewOf(stateWith(), IDLE), uiFor(IDLE, { key: 'o1', said: 'Stopped.', menu: 'model', model: MODEL_MENU })), /<span class="rmt-cname">Opus<\/span>/,
+    'its chip names its own model from the state');
 });
 
 test('a press that throws says so under the row instead of going quiet', async () => {
@@ -389,8 +395,8 @@ test('style adds its sheet and the chip\'s once', () => {
   tools.style(doc);
   assert.deepEqual(added.map(e => e.id), ['rmc-style', 'rmt-style'], 'the chip\'s and the menus\' look first (web/phone-model-chip.js), then the row\'s');
   const css = added[1].textContent;
-  assert.match(css, /\.rmt-mrow\{/);
-  assert.match(css, /\.rmt-low\{top:104px\}/, 'a menu of the row under the chip drops from that row');
+  assert.doesNotMatch(css, /\.rmt-mrow\{/, 'the chip has no line of its own: it is in the bar');
+  assert.match(css, /\.rmt-low\{top:52px\}/, 'a menu of the row drops from under that row');
   assert.match(css, /\.rmt-pop/);
   // The row is measured by its own width, never the window's, so a pane docked on an iPad upright is tight too: what is
   // left of the week folds away, then Start again's words; the pill clips and cuts its name with an ellipsis.

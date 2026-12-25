@@ -119,6 +119,7 @@ test('an own orb\'s sheet asks for its chip and account and shows its helpers; t
   assert.deepEqual([looks(b, '/api/phone/orb/o1/model').length, looks(b, '/api/phone/orb/o1/account').length], [1, 1]);
   const sheet = b.parts.sheet.innerHTML;
   assert.match(sheet, /<div class="rmt" data-rm="tools">/);
+  assert.match(sheet, /<div class="sheet-bar"><div class="sheet-title"><h2 id="sheet-h">[^<]*<\/h2><button type="button" class="rmt-chip" data-act="rm-tool-model"/, 'its chip beside its name, in the bar');
   assert.match(sheet, /data-act="rm-helpers" data-orb="o1"[^>]*aria-label="Helpers: 2 agents and 1 shell running\."/, 'the way to its helpers, under its controls');
   b.tap({ act: 'rm-helpers', orb: 'o1' });
   await b.flush();

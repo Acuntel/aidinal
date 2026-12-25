@@ -97,6 +97,22 @@ test('a plug-in\'s tools sit under the name of your own orb, the main orb and a 
   assert.doesNotMatch(sheet({ kind: 'orb', id: 'gone1', owner: 'sam', title: 'Gone' }), /rm-tools/);
 });
 
+test('a plug-in\'s piece beside an orb\'s name lands in the bar with the title; with none the bar is as it was', t => {
+  const s = madeUpState();
+  const sheet = sh => page.render(onlineUi(s, { sheet: sh })).sheet;
+  const own = { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates' }, main = { kind: 'main', id: 'main', title: 'Main orb' };
+  const { rm } = stubPlugin();
+  withPlugin(t, rm);
+  const before = { own: sheet(own), main: sheet(main) };
+  globalThis.AidinalPhoneRemote = { ...rm, orbBarHtml: (st, ui, v) => (v.kind === 'theirs' ? '' : `<b class="rm-bar" data-view="${v.kind}"></b>`) };
+  assert.equal(sheet(own), before.own.replace('<h2 id="sheet-h">Estimates</h2>', '<div class="sheet-title"><h2 id="sheet-h">Estimates</h2><b class="rm-bar" data-view="own"></b></div>'));
+  assert.match(sheet(main), /<div class="sheet-bar"><div class="sheet-title"><h2 id="sheet-h"><i class="main-ring" aria-hidden="true"><\/i>Main orb<\/h2><b class="rm-bar" data-view="main"><\/b><\/div><button/);
+  assert.doesNotMatch(sheet({ kind: 'orb', id: 'b1', owner: 'brady', title: 'Owner report' }), /sheet-title/, 'a piece that is empty leaves the bar as it was');
+  assert.doesNotMatch(sheet({ kind: 'mock', id: 'l2', title: 'Calendar' }), /sheet-title|rm-bar/);
+  globalThis.AidinalPhoneRemote = { ...rm, orbBarHtml: () => { throw new Error('made up'); } };
+  assert.equal(sheet(own), before.own, 'one that throws draws nothing');
+});
+
 test('a plug-in that throws, or lacks a part, draws nothing there and the page is as it was', t => {
   const s = madeUpState();
   const before = page.render(onlineUi(s, { sheet: { kind: 'orb', id: 'o1', owner: 'sam', title: 'Estimates' } }));

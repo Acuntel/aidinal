@@ -387,15 +387,19 @@
   }
 
   /**
-   * A sheet's frame: its title and Close in its bar, then what goes under the bar and its body.
-   * @param {{title?: string, cls?: string, head?: string, body?: string}} o title, head and body are HTML, already
-   *   escaped; cls: more classes for the sheet (lower-case words)
+   * A sheet's frame: its title and Close in its bar, then what goes under the bar and its body. With a piece beside the
+   * title (an orb's model chip, PZ decision 16) the title and that piece sit together in a group of their own; without
+   * one the frame is exactly as it always was.
+   * @param {{title?: string, cls?: string, head?: string, body?: string, aside?: string}} o title, head, body and aside are
+   *   HTML, already escaped; aside: drawn right after the title, only when a non-empty string; cls: more classes for the
+   *   sheet (lower-case words)
    * @returns {string}
    */
   function frameHtml(o) {
     const x = isObj(o) ? o : {};
     const cls = CLASSES.test(str(x.cls)) ? ` ${x.cls}` : '';
-    return `<div class="sheet${cls}" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar"><h2 id="sheet-h">${str(x.title)}</h2>`
+    const title = `<h2 id="sheet-h">${str(x.title)}</h2>`, aside = str(x.aside);
+    return `<div class="sheet${cls}" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-bar">${aside ? `<div class="sheet-title">${title}${aside}</div>` : title}`
       + `<button type="button" class="btn" data-act="close">${WORDS.close}</button></div>${str(x.head)}${str(x.body)}</div>`;
   }
 
@@ -409,9 +413,10 @@
    * @param {boolean} live online: boxes and buttons work
    * @param {(orb: object) => string} glassOf the colour of an orb's drop
    * @param {(view: object) => string} [tools] the plug-in's tools for an orb (viewOf's answer), under the name
+   * @param {(view: object) => string} [bar] the plug-in's piece for an orb beside its name, in the bar (its model chip)
    * @returns {string}
    */
-  function sheetHtml(s, u, live, glassOf, tools) {
+  function sheetHtml(s, u, live, glassOf, tools, bar) {
     const ui = isObj(u) ? u : {};
     const sh = isObj(ui.sheet) ? ui.sheet : null;
     if (!sh) return '';
@@ -421,8 +426,8 @@
     const title = main ? `<i class="main-ring" aria-hidden="true"></i>${WORDS.mainTitle}` : esc(plain(sh.title)) || WORDS.mockTitle;
     const body = mock ? `<iframe class="mock" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${title}" src="/api/phone/mock/${encodeURIComponent(str(sh.id))}"></iframe>`
       : main ? mainSheet(s, sh, ui, live) : orbSheet(s, sh, ui, live, glassOf);
-    const made = typeof tools === 'function' && TOOLED.includes(view.kind) ? tools(view) : '';
-    return frameHtml({ title, cls: mock ? 'is-mock' : main ? 'is-main' : '', head: typeof made === 'string' ? made : '', body });
+    const plugged = fn => { const out = typeof fn === 'function' && TOOLED.includes(view.kind) ? fn(view) : ''; return typeof out === 'string' ? out : ''; };
+    return frameHtml({ title, cls: mock ? 'is-mock' : main ? 'is-main' : '', head: plugged(tools), aside: plugged(bar), body });
   }
 
   // ---------- in a page: the open sheet's feed ----------

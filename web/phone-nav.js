@@ -11,7 +11,8 @@
 // What a sheet holds is drawn by the Settings, Context, New orb, orb tools and helpers modules (window.AidinalPhoneSettings
 // and the rest, {html, act, style}), each optional. One with load keeps its own view: Settings (with Context's), New orb,
 // and the orb tools, asked when their sheet opens; a change, form or slider goes to its change, submit or input first.
-// An own orb's sheet also shows the way to its helpers. In a page this is window.AidinalPhoneRemote; Node loads it too.
+// An orb's model chip sits beside its name, in the sheet's bar (orbBarHtml), and an own orb's sheet also shows the way to
+// its helpers. In a page this is window.AidinalPhoneRemote; Node loads it too.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -130,14 +131,25 @@
     return null;
   }
 
+  // The open sheet's orb, as the orb tools take it with its view: the main orb, or the orb the state has for the sheet.
+  function orbFor(s, ui, view) {
+    const sh = isObj(ui) && isObj(ui.sheet) ? ui.sheet : {};
+    return view.kind === 'main' ? { id: 'main', name: WORDS.mainOrb, main: true }
+      : list(isObj(s) ? s.orbs : null).find(o => isObj(o) && o.id === sh.id && (!sh.owner || o.owner === sh.owner)) || null;
+  }
+
   /** The orb tools under an orb's name (the orb tools module), given the sheet's view (web/phone-sheet.js viewOf) and its orb.
    * @param {object} s the state @param {object} ui @param {{kind: string, key: string, tab: string}} view @returns {string} */
   function orbToolsHtml(s, ui, view) {
     if (!isObj(view)) return '';
-    const sh = isObj(ui) && isObj(ui.sheet) ? ui.sheet : {};
-    const orb = view.kind === 'main' ? { id: 'main', name: WORDS.mainOrb, main: true }
-      : list(isObj(s) ? s.orbs : null).find(o => isObj(o) && o.id === sh.id && (!sh.owner || o.owner === sh.owner)) || null;
+    const orb = orbFor(s, ui, view);
     return drawn('tools', { ...view, orb }, ui) + (view.kind === 'own' ? drawnBy('helpers', 'entryHtml', orb) : '');
+  }
+
+  /** The piece beside an orb's name in its sheet's bar (the orb tools' model chip, PZ decision 16), given the sheet's view.
+   * @param {object} s the state @param {object} ui @param {{kind: string, key: string, tab: string}} view @returns {string} */
+  function orbBarHtml(s, ui, view) {
+    return isObj(view) ? drawnBy('tools', 'barHtml', { ...view, orb: orbFor(s, ui, view) }, ui) : '';
   }
 
   // ---------- addresses ----------
@@ -402,7 +414,7 @@
   const style = doc => { try { look.style(doc); } catch { /* the page draws unstyled */ } };
 
   return Object.freeze({
-    headHtml, orbsLeadHtml, emptyHtml, sheetHtml, orbToolsHtml, onClick, onSubmit, onChange, onInput, onEvent, layout,
+    headHtml, orbsLeadHtml, emptyHtml, sheetHtml, orbToolsHtml, orbBarHtml, onClick, onSubmit, onChange, onInput, onEvent, layout,
     showGroup, reload, hashOf, sheetOfHash, style, WORDS, GROUPS, WIDE_PX,
   });
 }));

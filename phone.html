@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0f0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -161,9 +161,20 @@
   .main-open:active .main-go { border-color:var(--edge); color:var(--text); }
   .main-go .go { width:11px; height:11px; }
   .main-off { display:flex; align-items:center; gap:11px; min-height:36px; margin:0 0 4px; }
-  /* with the remote, the main orb's model chip sits right under its name (PX decision 3), lined up with the name */
+  /* with the remote, the main orb's model chip sits right beside its name (PZ decision 17), Open at the row's end: a
+     narrower row than the name and chip need puts the chip under the name, and a held switch's line has its own line */
   .main-model { display:flex; flex-direction:column; align-items:flex-start; margin:-2px 0 14px 25px; }
   .main-model .rmt-held { margin:9px 2px 0; }
+  .main-head { position:relative; display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:-6px 0 8px; padding-right:84px; }
+  .main-head .main-open { flex:0 1 auto; width:auto; min-width:0; margin:0 0 0 -8px; }
+  .main-head .main-model { display:contents; }
+  .main-head .rmt-held { order:1; flex-basis:100%; margin:0 -84px 4px 2px; }
+  .main-head .main-go { position:absolute; top:24px; right:0; box-sizing:border-box; width:76px; justify-content:center; margin:0; padding:6px 0; transform:translateY(-50%); cursor:pointer;
+                        -webkit-tap-highlight-color:transparent; transition:border-color .2s ease, color .2s ease; }
+  .main-head .main-go::before { content:""; position:absolute; inset:-9px -4px; }
+  .main-head .main-go:active { border-color:var(--edge); color:var(--text); }
+  @media (max-width:375px) { .main-head .rmt-clabel { display:none; } }
+  @media (prefers-reduced-motion: reduce) { .main-head .main-go { transition:none; } }
   .main-card .tabs { margin-bottom:12px; }
   .main-note { margin:10px 4px 0; color:var(--muted); font-size:13px; }
 
@@ -282,6 +293,11 @@
            padding:var(--sheet-pt) var(--sheet-px) max(12px, env(safe-area-inset-bottom)); background:var(--bg); overflow-y:auto; }
   .sheet-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:56px; }
   .sheet-bar h2 { margin:0; min-width:0; font:normal 21px/1.2 Georgia, serif; font-variant-numeric:lining-nums; letter-spacing:-.02em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* an orb's sheet: the title and its model chip side by side (PZ decision 16), the chip right after the title as on the
+     computer; a long title takes two lines, which the bar holds. Neither the bar nor this group is a stacking context, so
+     the chip (web/phone-orb-tools.js) rises over its menu's dimming in the sheet's own. */
+  .sheet-title { display:flex; align-items:center; gap:8px; min-width:0; flex:1 1 auto; }
+  .sheet-title h2 { flex:0 1 auto; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
   .sheet-meta { margin:0 0 14px; color:var(--muted); font-size:13px; }
   .sheet-meta .owner { position:static; display:inline-block; vertical-align:1px; margin:0 8px 0 0; transform:none; max-width:60%; }
   .sheet-meta .glass-dot { display:inline-block; width:9px; height:9px; margin:0 8px 0 0; vertical-align:0; border-radius:50%; background:var(--glass);

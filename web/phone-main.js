@@ -7,8 +7,9 @@
 // (web/plain-feed.js createLoader, Jiggle 0.4, still under reduced motion), kept across repaints and put in the slot
 // of the Plain that shows, in its orb's colour. While memory is low on the computer the card opens with that line and how
 // much waits (CTX decision 12), read-only: a paired device never lets held work run. createPeek keeps a sliver of the home's panel from showing between its
-// tabs and the page's box. With the remote, the main orb's model chip sits right under its name (the page hands mainHtml
-// the model chip module's drawing, PX decision 3). In a page this is window.AidinalPhoneMain; Node loads it with require.
+// tabs and the page's box. With the remote, the main orb's model chip sits right beside its name, with Open at the row's end
+// (the page hands mainHtml the model chip module's drawing, PX decision 3, PZ decision 17). In a page this is
+// window.AidinalPhoneMain; Node loads it with require.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -52,8 +53,13 @@
       + `<span>${sized(m.say)}${count}</span></p>`;
   }
 
-  const openHtml = () => `<button type="button" class="main-open" data-act="main" aria-label="${WORDS.openSay}"><i class="main-ring" aria-hidden="true"></i>`
-    + `<span class="main-name">${WORDS.mainOrb}</span><span class="main-go">${WORDS.open}${EXPAND}</span></button>`;
+  const nameHtml = () => `<i class="main-ring" aria-hidden="true"></i><span class="main-name">${WORDS.mainOrb}</span>`;
+  const openHtml = () => `<button type="button" class="main-open" data-act="main" aria-label="${WORDS.openSay}">${nameHtml()}`
+    + `<span class="main-go">${WORDS.open}${EXPAND}</span></button>`;
+  // With the model chip (PZ decision 17): the ring and name (the one named button), the chip right beside it, and Open at
+  // the row's end, a second place for a finger that screen readers and keyboards skip.
+  const headHtml = chip => `<div class="main-head"><button type="button" class="main-open" data-act="main" aria-label="${WORDS.openSay}">${nameHtml()}</button>`
+    + `${chip}<span class="main-go" data-act="main" aria-hidden="true">${WORDS.open}${EXPAND}</span></div>`;
 
   /**
    * The home's main orb: its ring and name, which open it full screen, its Plain and Terminal tabs, and the open tab's
@@ -61,7 +67,7 @@
    * @param {object|null} s the state from /api/phone/state
    * @param {{tab?: 'plain'|'term', mainFeed?: object|null, feed?: object|null}} u what the page holds: the tab used last
    *   and the main orb's feed from its route
-   * @param {{chip?: string}} [more] chip: the model chip's HTML, under the name
+   * @param {{chip?: string}} [more] chip: the model chip's HTML, beside the name
    * @returns {string}
    */
   function mainHtml(s, u, more = {}) {
@@ -76,7 +82,7 @@
     const panel = tab === 'term' ? sheetPage.termHtml(MAIN, 'home', 'main-panel') : sheetPage.mainPlainHtml(s, ui, { scope: 'home', cls: 'main-panel' });
     const queued = Number(s.queued) > 0 ? `<p class="main-note" role="status">${WORDS.queued}</p>` : '';
     const chip = isObj(more) ? str(more.chip) : '';
-    return `<section class="chat main-card" aria-label="${WORDS.label}">${memoryHtml(s)}${openHtml()}${chip}${sheetPage.tabsHtml(tab, 'home', 'main-tab')}${panel}${queued}</section>`;
+    return `<section class="chat main-card" aria-label="${WORDS.label}">${memoryHtml(s)}${chip ? headHtml(chip) : openHtml()}${sheetPage.tabsHtml(tab, 'home', 'main-tab')}${panel}${queued}</section>`;
   }
 
   // ---------- in a page: the drop ----------

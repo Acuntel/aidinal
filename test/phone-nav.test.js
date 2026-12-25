@@ -130,6 +130,7 @@ test('New orb and helpers hand over to their modules, and say so plainly without
   assert.match(nav.sheetHtml(s, onlineUi(s, { sheet: { kind: 'helpers', id: 'o1', title: 'Helpers' }, rm: { helpers: { v: 1, items: [{}] } } }), true), /<p>H 1<\/p><\/div>$/);
   assert.equal(nav.orbToolsHtml(s, onlineUi(s, { sheet: { kind: 'orb', id: 'o1', owner: 'sam' } }), { kind: 'own', key: 'o1', tab: 'plain' }), '<p>T own Estimates o1</p>');
   assert.equal(nav.orbToolsHtml(s, onlineUi(s, { sheet: { kind: 'main', id: 'main' } }), { kind: 'main', key: 'main', tab: 'plain' }), '<p>T main Main orb main</p>');
+  assert.equal(nav.orbBarHtml(s, onlineUi(s, { sheet: { kind: 'orb', id: 'o1', owner: 'sam' } }), { kind: 'own', key: 'o1', tab: 'plain' }), '', 'orb tools with no bar piece put nothing beside the name');
   assert.equal(nav.sheetHtml(s, onlineUi(s, { sheet: { kind: 'orb', id: 'o1' } }), true), null, 'not one of the remote\'s own');
 });
 
