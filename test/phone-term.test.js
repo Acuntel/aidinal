@@ -1036,6 +1036,42 @@ test('the + tells the view what to say under the terminal; and the page\'s viewp
   assert.deepEqual([updates, set], [2, {}], 'web/phone-viewport.js writes --vvh, --vvtop and data-keyboard; the view only asks it to');
 });
 
+// PY-INT step 5: both modules on one page. A spy on the page's root names the file each write comes from (the innermost
+// web file on the stack), so a write the view made itself would show as web/phone-term.js.
+test('with the real web/phone-viewport.js on the page it is the one writer of the visible part, and the terminal still fits to the keyboard', async () => {
+  const viewport = require('../web/phone-viewport.js');
+  const b = fakeBrowser({ viewport: true, observer: true });
+  const writes = [];
+  const fromFile = () => (/web[\\/](phone-viewport|phone-term)\.js/.exec(String(new Error().stack)) || ['', 'elsewhere'])[1];
+  const dataset = {};
+  let keyboard = '';
+  Object.defineProperty(dataset, 'keyboard', { enumerable: true, get: () => keyboard, set: v => { writes.push(['data-keyboard', fromFile(), v]); keyboard = v; } });
+  b.doc.documentElement = { style: { setProperty: (k, v) => writes.push([k, fromFile(), v]) }, dataset };
+  Object.assign(b.win, { innerHeight: 844, innerWidth: 390 });
+  Object.assign(b.win.visualViewport, { height: 844, offsetTop: 0, scale: 1 });
+  const stop = viewport.watch(b.win, b.doc);
+  b.win.AidinalPhoneViewport = viewport;
+  const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'main', main: true });
+  await b.load();
+  await settle();
+  const t = b.terms[0], box = boxOf(v);
+  v.mount(element('div'));
+  Object.assign(box, { clientWidth: 358, clientHeight: 600 });
+  b.sources[0].fire('replay', { data: 'Hello\r\n', running: true, cols: 60, rows: 20 });
+  assert.deepEqual(t.calls.at(-2), ['resize', 60, 44], 'its 60 columns and the rows its room holds');
+  // the keyboard opens: the visual viewport is 336 px shorter, and the box has that much less room
+  Object.assign(b.win.visualViewport, { height: 508 });
+  box.clientHeight = 300;
+  b.seen.viewport.resize.forEach(fn => fn());
+  assert.deepEqual(t.calls.at(-1), ['resize', 60, 22], 'the terminal fits the smaller room');
+  const shared = writes.filter(([k]) => ['--vvh', '--vvtop', 'data-keyboard'].includes(k));
+  assert.ok(shared.length >= 6, `the visible part was written at the start and when the keyboard opened (${shared.length} writes)`);
+  assert.deepEqual([...new Set(shared.map(w => w[1]))], ['phone-viewport'], 'every write came from web/phone-viewport.js, none from the view');
+  assert.deepEqual([shared.filter(w => w[0] === '--vvh').at(-1)[2], keyboard], ['508px', 'open']);
+  stop();
+  v.stop();
+});
+
 test('a choice or Esc is sent once: a second tap or swipe before the picker changes sends nothing; a new picker, a new wait or 2 s later, the next one counts', async () => {
   const { b, t, q, keyPosts, tap } = await pyRunning();
   const box = q('.term-box');

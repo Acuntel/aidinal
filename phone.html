@@ -203,7 +203,7 @@
   .send:active { background:var(--mint-hi); }
   :is(.attach, .send, .composer-field .voice-mic, .composer-field .voice-stop, .composer-field .voice-cancel, .rmn-row .voice-mic, .rmn-row .voice-stop, .rmn-row .voice-cancel)::before { content:""; position:absolute; inset:-4px; border-radius:50%; }
   /* send dims while the box is empty and nothing is attached, and stays pressable */
-  .composer:not(:has(.attach-chips > *)) .composer-field:has(> textarea:placeholder-shown) > .send:not(:disabled) { opacity:.5; }
+  .composer:not(:has(.attach-chip)) .composer-field:has(> textarea:placeholder-shown) > .send:not(:disabled) { opacity:.5; }
   .say-error { margin:2px 12px 0; font-size:13.5px; }
 
   /* the microphone in every phone and remote message box (web/phone-voice.js): a quiet round button before send; while
@@ -331,7 +331,8 @@
      the phone holds its size, the grid its box holds at 12 px, so it fills the whole height under its tabs down to the
      bottom safe area; a grid the computer holds is fitted by font size (past the smallest size it scrolls sideways) with
      as many rows as the room holds. The box keeps a strip clear at its foot (--dock), and in it, inside the terminal's own
-     frame, the dock floats: the picker keys at its left while a picker waits, the round microphone at its right end. */
+     frame, the dock floats at its right end: the + and the round microphone (web/phone-term-look.js draws the + and Copy
+     all, and the picker keys a key wait whose picker cannot be read still shows). */
   .term-panel, .term-slot, .term-view, .term-frame { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
   .term-panel { min-height:150px; }
   .term-view { --dock:44px; }
@@ -349,10 +350,6 @@
   .term-box { scrollbar-color:auto; }
   .term-box::-webkit-scrollbar { width:5px; height:5px; } .term-box::-webkit-scrollbar-button { display:none; width:0; height:0; }
   .term-box::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; } .term-box::-webkit-scrollbar-corner { background:transparent; }
-  /* xterm's own bar beside the lines it keeps: thin and in the page's green, as the computer's main orb has it */
-  .term-box .xterm-scrollable-element > .scrollbar.vertical, .term-box .xterm-scrollable-element > .scrollbar.vertical > .slider { width:4px !important; }
-  .term-box .xterm-scrollable-element > .scrollbar.vertical { right:0 !important; }
-  .term-box .xterm-scrollable-element > .scrollbar.vertical > .slider { left:0 !important; border-radius:2px; background:#2f4239 !important; }
   /* xterm's hidden text box takes the keyboard; 16px so an iPhone never zooms in when it is focused. It stands where the
      cursor last was, so it is kept inside the terminal: after the grid gets fewer rows it would make the box scroll. */
   .term-box .xterm-helper-textarea { font-size:16px; }
@@ -366,25 +363,14 @@
      takes the keyboard; nothing in it ever takes the focus, so a phone's keyboard stays up */
   .term-dock { position:absolute; left:8px; right:8px; bottom:8px; height:var(--dock); display:flex; align-items:center; gap:8px; pointer-events:none; }
   .term-dock > * { pointer-events:auto; }
-  /* the picker keys rise into place as a picker opens (from their starting style, a transition, nothing that loops) */
-  .term-pick { display:flex; gap:6px; min-width:0; transition:opacity .24s cubic-bezier(.2,.9,.25,1), transform .24s cubic-bezier(.2,.9,.25,1); }
-  @starting-style { .term-pick { opacity:0; transform:translateY(6px); } }
-  .term-key { flex:none; display:inline-grid; place-items:center; min-width:46px; height:var(--dock); padding:0 12px; border:1px solid var(--line); border-radius:12px;
-              background:var(--panel); color:var(--soft); font:500 13.5px/1 "Segoe UI", system-ui, sans-serif; white-space:nowrap;
-              box-shadow:inset 0 1px 0 #ffffff0a, 0 2px 5px -3px #000000e6; touch-action:manipulation; -webkit-user-select:none; user-select:none;
-              transition:background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s cubic-bezier(.2,.9,.25,1); }
-  .term-key .icon { width:17px; height:17px; }
-  .term-key:active { background:#1b2923; border-color:var(--edge); color:var(--text); transform:translateY(1px); }
-  .term-key-enter { color:var(--mint); }
   /* the microphone at the dock's right end (web/phone-voice.js draws it beside the hidden box): round, raised a little
-     off the terminal's dark; while it records, its pill takes the dock's width and the picker keys give way */
-  .term-voice { flex:none; display:flex; align-items:center; gap:8px; margin-left:auto; min-width:0; }
+     off the terminal's dark; while it records, its pill takes the dock's width */
+  .term-voice { flex:none; display:flex; align-items:center; gap:8px; min-width:0; }
   .term-voice-box { font-size:16px; }   /* never focused, but a field: 16px, as every field here, so an iPhone never zooms */
   .term-voice .voice-mic, .term-voice .voice-stop { width:var(--dock); height:var(--dock); }
   .term-voice .voice-mic { background:#101a17; box-shadow:inset 0 1px 0 #ffffff12, 0 6px 14px -6px #000000f0; }
   .term-voice .voice-pill { height:var(--dock); border-radius:22px; }
   .term-voice:has(.voice-pill:not([hidden])) { flex:1; margin-left:0; }
-  .term-dock:has(.voice-pill:not([hidden])) .term-pick { display:none; }
   /* what went wrong with a recording, just above the microphone */
   .term-dock > .voice-note { position:absolute; right:0; bottom:calc(100% + 8px); max-width:min(100%, 330px); margin:0; padding:8px 12px; border:1px solid var(--line);
                              border-radius:12px; background:var(--panel); box-shadow:0 8px 20px -10px #000; }
@@ -413,7 +399,7 @@
   .plain .fd-now { margin:10px 0 4px; }
   .drop-slot { flex:none; display:block; width:22px; height:22px; margin-left:-3px; }
   .drop-slot .fd-drop { display:block; margin:0; }
-  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel, .term-key { transition:none; } .term-key:active { transform:none; } .term-pick { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .tabs::before, .tab, .main-open, .main-panel { transition:none; } }
 </style>
 </head>
 <body>
@@ -436,8 +422,12 @@
 <script src="/web/plain-feed.js"></script>
 <script src="/web/jump.js"></script>
 <script src="/web/grow.js"></script>
+<script src="/web/phone-viewport.js"></script>
 <script src="/web/phone-sheet.js"></script>
 <script src="/web/phone-keys.js"></script>
+<script src="/web/phone-term-text.js"></script>
+<script src="/web/phone-term-pick.js"></script>
+<script src="/web/phone-term-look.js"></script>
 <script src="/web/phone-term.js"></script>
 <script src="/web/phone-main.js"></script>
 <script src="/web/phone-update.js"></script>
@@ -454,5 +444,6 @@
 <script src="/web/phone-nav.js"></script>
 <script src="/phone.js"></script>
 <script src="/web/phone-voice.js"></script>
+<script src="/web/phone-attach.js"></script>
 </body>
 </html>

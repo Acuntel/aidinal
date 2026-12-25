@@ -111,7 +111,7 @@ test('the buttons are 36 px drawn with 44 px to tap; send stays the mint circle 
   assert.match(rule('.send'), /background:var\(--mint\)/);
   assert.match(rule('.attach'), /background:transparent/, 'the + is quieter than send');
   assert.match(CSS, /:is\(\.attach, \.send, \.composer-field \.voice-mic, \.composer-field \.voice-stop, \.composer-field \.voice-cancel, \.rmn-row \.voice-mic, \.rmn-row \.voice-stop, \.rmn-row \.voice-cancel\)::before \{ content:""; position:absolute; inset:-4px; border-radius:50%; \}/);
-  assert.match(CSS, /\.composer:not\(:has\(\.attach-chips > \*\)\) \.composer-field:has\(> textarea:placeholder-shown\) > \.send:not\(:disabled\) \{ opacity:\.5; \}/);
+  assert.match(CSS, /\.composer:not\(:has\(\.attach-chip\)\) \.composer-field:has\(> textarea:placeholder-shown\) > \.send:not\(:disabled\) \{ opacity:\.5; \}/);
   assert.doesNotMatch(rule('.send'), /pointer-events/, 'it stays pressable');
 });
 
