@@ -510,3 +510,38 @@ test('a touch whose end is never heard (the row under the finger drawn again, so
   l.t.stop();
   assert.equal(l.w.timers.size, 0, 'stopped: no timer left');
 });
+
+// PZ C5: what Covort's own typing line (web/phone-term-field.js) reads from the layer to lie over Claude Code's line.
+test('geometry, pitch, scrollTop and onPlace: the drawn grid, the line pitch, where the layer rests, and a call after each place', () => {
+  const l = layer({ lines: Array.from({ length: 30 }, (_, i) => `line ${i}`) });
+  assert.deepEqual(l.t.geometry(), { row: ROW, cell: CELL, size: 12, family: 'Consolas, monospace', rows: 10, cols: 40 });
+  assert.equal(l.t.pitch(), ROW);
+  assert.equal(l.t.scrollTop(), l.term.buffer.active.baseY * ROW);
+  const placed = [];
+  const off = l.t.onPlace(() => placed.push(l.t.scrollTop()));
+  l.term.print('more');
+  l.w.frame();
+  assert.deepEqual(placed, [l.term.buffer.active.baseY * ROW], 'called at the end of the place');
+  off();
+  l.term.print('again');
+  l.w.frame();
+  assert.equal(placed.length, 1, 'no longer once let go');
+  l.shown.rect = null;
+  assert.equal(l.t.geometry(), null, 'not drawn: none');
+});
+
+test('restore after a remount: following, back to the newest line; else to the line it rested on, before any frame', () => {
+  const l = layer({ lines: Array.from({ length: 40 }, (_, i) => `line ${i}`) });
+  l.t.el.scrollTop = 5 * ROW;
+  l.t.el.fire('scroll');
+  l.t.el.scrollTop = 0;   // taken out of the page and put back: the browser forgot where it rested
+  l.t.restore();
+  assert.equal(l.t.el.scrollTop, 5 * ROW, 'on the line it rested on');
+  assert.equal(l.term.buffer.active.viewportY, 5, 'and xterm with it');
+  l.w.frame();
+  assert.equal(l.term.buffer.active.viewportY, 5, 'the next place keeps it there');
+  l.t.scrollToBottom();
+  l.t.el.scrollTop = 0;
+  l.t.restore();
+  assert.equal(l.t.el.scrollTop, l.term.buffer.active.baseY * ROW, 'following: the newest line');
+});
