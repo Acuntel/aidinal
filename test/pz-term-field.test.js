@@ -469,3 +469,14 @@ test('a slash command that turns into a path leaves live mode: Claude Code\'s li
   assert.equal(area.value, '/model x');
   assert.equal(r.keyPosts().map(p => p.body.d).slice(-1)[0], '/model x');
 });
+
+// ---------- a fix from the PZ final review: the sheet's menus over the terminal ----------
+
+test('the terminal\'s frame is its own stacking context with no layer of its own, so the field, the dock and the text layer all go under the sheet\'s menus', () => {
+  const frame = look.STYLE.split('}').filter(rule => /(^|,)\.term-frame\{/.test(rule));
+  assert.deepEqual(frame, ['.term-frame{position:relative;isolation:isolate'], 'isolation makes it a stacking context at the page\'s own level');
+  assert.equal(/\.term-frame\{[^}]*z-index/.test(look.STYLE), false, 'no z-index: it stays under the tools\' row (6) and its scrim');
+  assert.match(look.STYLE, /\.term-field\{[^}]*z-index:8/, 'inside it the field still lies over the layer (6) and xterm\'s helpers (7)');
+  assert.match(look.STYLE, /\.term-frame>\.term-dock\{z-index:8\}/);
+  assert.match(look.STYLE, /\.term-box \.jump-bar\{z-index:9\}/);
+});

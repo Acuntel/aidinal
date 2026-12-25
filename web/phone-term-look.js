@@ -10,7 +10,8 @@
 // its Stop), the + gone while the microphone records, and Copy all, one quiet pill, in their place while a selection is
 // open; and the picker row of up, down, Enter and Esc, kept only for a key wait whose picker cannot be read from the
 // screen, and out of the way while the microphone records; and Covort's own typing line (PZ), which looks like the
-// terminal's own line, with iOS's own blue caret and selection. In a page this is window.AidinalPhoneTermLook.
+// terminal's own line, with iOS's own blue caret and selection. All of it lies inside the terminal's frame, a stacking
+// context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -24,6 +25,10 @@
   const EASE = 'cubic-bezier(.2,.9,.25,1)';
   const IDLE = ':not(:has(.voice-pill:not([hidden])))';   // the microphone's box while it is not recording (web/phone-voice.js)
   const STYLE = [
+    // the terminal's frame is a stacking context of its own at the page's level (isolation, no z-index), so its layers
+    // (the text layer 6, xterm's helpers 7, the typing line and the dock 8, Jump to newest 9) keep their order among
+    // themselves and all lie under the sheet's tools (6), their menus and their scrim
+    '.term-frame{position:relative;isolation:isolate}',
     // the text layer: over xterm's rows, beside .xterm (so it takes none of xterm's user-select: none)
     '.term-screen{position:relative}',
     '.term-text{position:absolute;left:0;top:0;z-index:6;overflow-x:hidden;overflow-y:auto;overflow-anchor:none;scroll-snap-type:y mandatory;scrollbar-width:none;',

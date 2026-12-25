@@ -23,6 +23,10 @@
 //                           shell's reload waiting for that Enter's answer (it comes once the answer does)
 //   pz-int-mic-home.png     the home's main orb with the keyboard up: the microphone pressed and its words put in at the
 //                           field's caret, the field, the terminal and the page where they were
+//   pz-int-model-menu.png   your orb's sheet on Terminal, short (the keyboard's room left out), the model menu open:
+//                           nothing of the terminal (the field, the + and the microphone, the text layer) draws over
+//                           the menu or takes its taps, and outside it the scrim covers them
+//   pz-int-more-menu.png    the same with the More menu
 // and pz-int.json: the keys log of each step and every check's numbers. Every name and number is made up; nothing
 // leaves this computer and no real terminal runs.
 const fs = require('fs');
@@ -101,8 +105,16 @@ function state(now, changed) {
   });
 }
 
+// Your orb's model menu with every model in the list, Claude's and this computer's, so it is long enough to open over
+// the terminal's foot.
+function modelMenu() {
+  const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'models.json'), 'utf8')).models;
+  return { current: 'fable', items: models.map(m => ({ id: m.id, name: m.name, short: m.name, full: m.full, kind: m.kind, color: m.color.toLowerCase(), on: true, say: '' })) };
+}
+
 function routes(kit, computer) {
   PZ.routes(kit);
+  kit.route('GET /api/phone/orb/o1/model', modelMenu);
   kit.route('GET /api/phone/state', () => state(Date.now(), computer.changed));
   kit.route('GET /__pzi/change', () => { computer.changed = true; return { ok: true }; });
 }
@@ -370,6 +382,78 @@ async function micOnHome(kit, inject) {
   } finally { page.close(); }
 }
 
+// The sheet's menus over the terminal: every point inside the open menu where it shows (its edge and corners set aside,
+// and cut at the sheet's foot, above the keyboard) is the menu's,
+// a menu item over the field or the dock is the menu's there, and the field, the + and the microphone outside the menu
+// lie under the scrim, so nothing of the terminal draws over a menu or takes its taps.
+const MENU_INSET_PX = 14, MENU_STEP_PX = 10;
+const menuLook = `(() => {
+  const q = s => document.querySelector(s), pop = q('.sheet .rmt-pop'), box = e => e.getBoundingClientRect();
+  if (!pop || !q('.sheet .rmt-scrim')) return null;
+  const what = e => (!e ? 'nothing' : e.closest('.rmt-pop') ? 'menu' : e.closest('.rmt-scrim') ? 'scrim' : e.closest('.term-field') ? 'field'
+    : e.closest('.term-dock') ? 'dock' : e.closest('.term-text') ? 'layer' : String(e.className || e.tagName));
+  const sheet = box(q('.sheet')), r0 = box(pop), foot = Math.min(r0.bottom, sheet.bottom, window.visualViewport.height);
+  const m = { left: r0.left, right: r0.right, top: Math.max(r0.top, sheet.top), bottom: foot, height: foot - Math.max(r0.top, sheet.top) };
+  const at = (x, y) => what(document.elementFromPoint(x, y)), inMenu = (x, y) => x >= m.left && x <= m.right && y >= m.top && y <= m.bottom;
+  const off = [];
+  let checked = 0;
+  for (let y = m.top + ${MENU_INSET_PX}; y <= m.bottom - ${MENU_INSET_PX}; y += ${MENU_STEP_PX}) {
+    for (let x = m.left + ${MENU_INSET_PX}; x <= m.right - ${MENU_INSET_PX}; x += ${MENU_STEP_PX}) {
+      checked += 1;
+      const w = at(x, y);
+      if (w !== 'menu') off.push({ x: Math.round(x), y: Math.round(y), w });
+    }
+  }
+  const parts = [['field', q('.sheet .term-field')], ['attach', q('.sheet .term-attach')], ['mic', q('.sheet .term-voice .voice-mic')]]
+    .filter(([, e]) => e && e.getClientRects().length).map(([name, e]) => { const r = box(e), x = r.left + r.width / 2, y = r.top + r.height / 2; return { name, rect: r.toJSON(), inMenu: inMenu(x, y), hit: at(x, y) }; });
+  const items = [...pop.querySelectorAll('.rmt-item')].map(box).filter(r => r.bottom <= m.bottom && r.top >= m.top);
+  const over = items.flatMap(r => parts.filter(p => r.top < p.rect.bottom && r.bottom > p.rect.top).map(p => {
+    const x = Math.min(Math.max(p.rect.left + p.rect.width / 2, r.left + ${MENU_INSET_PX}), r.right - ${MENU_INSET_PX});
+    const y = (Math.max(r.top, p.rect.top) + Math.min(r.bottom, p.rect.bottom)) / 2;
+    return { part: p.name, x: Math.round(x), y: Math.round(y), hit: at(x, y) };
+  }));
+  return { menu: m, checked, off: off.slice(0, 12), offCount: off.length, parts, over };
+})()`;
+
+async function judgeMenu(kit, page, file, needOver) {
+  const look = await page.js(menuLook);
+  const m = await shot(kit, page, file);
+  const why = [];
+  if (!look) why.push('no menu with its scrim is open');
+  else {
+    if (look.offCount) why.push(`${look.offCount} of ${look.checked} points inside the menu show something else on top`);
+    look.parts.filter(p => p.hit !== (p.inMenu ? 'menu' : 'scrim')).forEach(p => why.push(`the ${p.name} ${p.inMenu ? 'draws over the menu' : 'is not under the scrim'} (${p.hit} is on top)`));
+    look.over.filter(o => o.hit !== 'menu').forEach(o => why.push(`a menu item over the ${o.part} shows ${o.hit} there`));
+    if (needOver && !look.over.length) why.push('no menu item lies over the field or the dock, so the check proves nothing');
+  }
+  why.forEach(w => kit.fail(`${file}: ${w}: ${JSON.stringify(look)}.`));
+  return { ...m, menuLook: look };
+}
+
+// Your orb's sheet on Terminal with the keyboard's room left out (so the terminal's foot sits under the menus), the
+// field out of focus as a tap on the chip leaves it on an iPhone (a focused box holds its part from repaints), the
+// model menu open, then the More menu.
+async function menusOverTerminal(kit, inject) {
+  const page = await openSheet(kit, inject);
+  try {
+    const whole = await page.js('window.__render.sizes.slice(-1)[0].rows');
+    await page.js(PZ.tapRow(SHEET, 3));
+    await page.js(`window.__keyboard(${PZ.KEYBOARD_PX}); true`);
+    await page.until(`(() => { const s = window.__render.sizes.slice(-1)[0], r = document.querySelector('.sheet .xterm-rows'); return Boolean(s && s.rows < ${whole} && r && r.children.length === s.rows); })()`, 20000);
+    await page.js('document.activeElement && document.activeElement.blur(); true');
+    await page.wait(SETTLE_MS);
+    await page.js("document.querySelector('.sheet .rmt-chip').click(); true");
+    await page.until("!!document.querySelector('.sheet .rmt-pop .rmt-item')", 10000);
+    const model = await judgeMenu(kit, page, 'pz-int-model-menu.png', true);
+    await page.js("document.querySelector('.sheet .rmt-chip').click(); true");
+    await page.until("!document.querySelector('.sheet .rmt-pop')", 10000);
+    await page.js("document.querySelector('.sheet [data-act=\"rm-tool-more\"]').click(); true");
+    await page.until("!!document.querySelector('.sheet .rmt-pop.rmt-small .rmt-item')", 10000);
+    const more = await judgeMenu(kit, page, 'pz-int-more-menu.png', false);
+    return { model, more };
+  } finally { page.close(); }
+}
+
 module.exports = async function pzInt(kit) {
   const computer = { changed: false };
   routes(kit, computer);
@@ -387,7 +471,8 @@ module.exports = async function pzInt(kit) {
     sheet = { tapped, held, live, picker, esc, repaint, closed };
   } finally { page.close(); }
   const home = await micOnHome(kit, inject);
-  kit.write('pz-int.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: PZ.KEYBOARD_PX }, ...sheet, home });
+  const menus = await menusOverTerminal(kit, inject);
+  kit.write('pz-int.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: PZ.KEYBOARD_PX }, ...sheet, home, menus });
   return { shots: ['pz-int-tapped.png', 'pz-int-enter-held.png', 'pz-int-live-slash.png', 'pz-int-slash-tapped.png', 'pz-int-picker.png', 'pz-int-esc.png', 'pz-int-repaint.png',
-    'pz-int-closed.png', 'pz-int-mic-home.png'] };
+    'pz-int-closed.png', 'pz-int-mic-home.png', 'pz-int-model-menu.png', 'pz-int-more-menu.png'] };
 };
