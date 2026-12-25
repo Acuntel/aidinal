@@ -50,9 +50,9 @@ async function run(input, env) {
   return { code, out: stdout.text() };
 }
 
-test('toMeter keeps the model, tokens, cost and limits in the meter shape', () => {
+test('toMeter keeps the model, tokens, effort, context, cost and limits in the meter shape', () => {
   assert.deepEqual(statusline.toMeter(SAMPLE, 42), {
-    v: 1, at: 42, model: 'Fable 5.2', modelId: 'claude-fable-5-2', tokens: { in: 12000, out: 400 }, costUsd: 0.0421,
+    v: 1, at: 42, model: 'Fable 5.2', modelId: 'claude-fable-5-2', tokens: { in: 12000, out: 400 }, effort: '', contextPct: 6, costUsd: 0.0421,
     limits: { five_hour: { used_percentage: 12, resets_at: 1765000000 }, seven_day: { used_percentage: 34, resets_at: 1765300000 } },
   });
 });
@@ -68,11 +68,76 @@ test('toMeter keeps no account, email or odd value, and fills what is missing pl
   assert.ok(!JSON.stringify(meter).includes('Pat'));
   assert.equal(meter.model, '');
   assert.deepEqual(meter.limits, { five_hour: { used_percentage: 12 } });
-  assert.deepEqual(statusline.toMeter({}, 1), { v: 1, at: 1, model: '', modelId: '', tokens: { in: 0, out: 0 }, costUsd: null, limits: null });
+  assert.deepEqual(statusline.toMeter({}, 1), { v: 1, at: 1, model: '', modelId: '', tokens: { in: 0, out: 0 }, effort: '', contextPct: null, costUsd: null, limits: null });
   assert.deepEqual(statusline.toMeter(null, 1).tokens, { in: 0, out: 0 });
   assert.equal(statusline.toMeter({ cost: { total_cost_usd: -1 }, context_window: { total_input_tokens: 'many' } }, 1).costUsd, null);
   assert.equal(statusline.toMeter({ model: 'claude-fable-5-2' }, 1).modelId, 'claude-fable-5-2');
   assert.equal(statusline.toMeter({ rate_limits: { five_hour: { used_percentage: Infinity } } }, 1).limits, null);
+});
+
+// Claude Code 2.1.358's status JSON before the first answer, as it came (TC Step 0), with every folder and the session
+// replaced by made-up words.
+const REAL_358 = {
+  session_id: '00000000-0000-4000-8000-000000000358', transcript_path: 'cut', cwd: 'cut', scratchpad_dir: 'cut', effort: { level: 'xhigh' },
+  model: { id: 'claude-opus-5-6', display_name: 'Opus 5.6' }, workspace: { current_dir: 'cut', project_dir: 'cut', added_dirs: [] }, version: '2.1.358',
+  output_style: { name: 'default' }, cost: { total_cost_usd: 0, total_duration_ms: 30309, total_api_duration_ms: 0, total_lines_added: 0, total_lines_removed: 0 },
+  context_window: { total_input_tokens: 0, total_output_tokens: 0, context_window_size: 1000000, current_usage: null, used_percentage: null, remaining_percentage: null },
+  exceeds_200k_tokens: false, fast_mode: false, thinking: { enabled: true }, rate_limits: { seven_day: { used_percentage: 20, resets_at: 1798574400 } },
+};
+const withWindow = more => ({ ...REAL_358, context_window: { ...REAL_358.context_window, ...more } });
+
+test('toMeter keeps Claude Code\'s effort and its own context percentage from the real 2.1.358 status, before the first answer', () => {
+  const m = statusline.toMeter(REAL_358, 7);
+  assert.equal(m.effort, 'xhigh');
+  assert.equal(m.contextPct, null, 'Claude Code has not reported a percentage yet');
+  assert.deepEqual(m.tokens, { in: 0, out: 0 });
+  assert.equal(m.model, 'Opus 5.6');
+  assert.equal(m.modelId, 'claude-opus-5-6');
+});
+
+test('contextPct is Claude Code\'s used_percentage to a tenth, only a number from 0 to 1000, and never worked out from current_usage', () => {
+  const pct = more => statusline.toMeter(withWindow(more), 1).contextPct;
+  assert.equal(pct({ used_percentage: 23.5 }), 23.5);
+  assert.equal(pct({ used_percentage: 15.04 }), 15);
+  assert.equal(pct({ used_percentage: 0 }), 0);
+  assert.equal(pct({ used_percentage: 1000 }), 1000);
+  assert.equal(pct({ used_percentage: 5000 }), null);
+  assert.equal(pct({ used_percentage: -1 }), null);
+  assert.equal(pct({ used_percentage: '15' }), null);
+  assert.equal(pct({ used_percentage: Infinity }), null);
+  assert.equal(pct({ used_percentage: null, total_input_tokens: 151000, current_usage: { input_tokens: 2000, output_tokens: 300, cache_creation_input_tokens: 9000, cache_read_input_tokens: 140000 } }),
+    null, 'no fallback: a share of the auto-compact window cannot be worked out from the status JSON');
+});
+
+test('effort is Claude Code\'s own short lower-case word, else empty', () => {
+  const effort = level => statusline.toMeter({ ...REAL_358, effort: level === undefined ? undefined : { level } }, 1).effort;
+  assert.equal(effort('max'), 'max');
+  assert.equal(effort('low'), 'low');
+  assert.equal(effort('X HIGH!'), '');
+  assert.equal(effort('a'.repeat(40)), '');
+  assert.equal(effort(3), '');
+  assert.equal(effort(undefined), '');
+  assert.equal(statusline.toMeter({ ...REAL_358, effort: 'xhigh' }, 1).effort, '', 'only effort.level counts');
+});
+
+test('a run whose content did not change sets meter.json\'s modified time to now and leaves its words alone', async () => {
+  const orb = tempDir('touch');
+  const env = cleanEnv({ AIDINAL_ORB_DIR: orb });
+  const file = path.join(orb, 'meter.json');
+  await run(REAL_358, env);
+  const written = fs.readFileSync(file, 'utf8');
+  const hourAgo = new Date(Date.now() - 3600 * 1000);
+  fs.utimesSync(file, hourAgo, hourAgo);
+  const before = Date.now();
+  await run(REAL_358, env);
+  assert.equal(fs.readFileSync(file, 'utf8'), written, 'the words are the same');
+  assert.ok(fs.statSync(file).mtimeMs >= before - 2, 'the modified time says this run reported it');
+  const next = withWindow({ used_percentage: 15 });
+  await run(next, env);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).contextPct, 15, 'a new percentage is a change, so it is written');
+  await run({ ...next, effort: { level: 'max' } }, env);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).effort, 'max', 'a new effort is a change too');
+  assert.deepEqual(fs.readdirSync(orb), ['meter.json']);
 });
 
 test('main writes meter.json only when something changed, and prints one short line', async () => {
@@ -86,8 +151,8 @@ test('main writes meter.json only when something changed, and prints one short l
   const stamp = fs.statSync(file).mtimeMs;
   await new Promise(resolve => setTimeout(resolve, 30));
   await run(SAMPLE, env);
-  assert.equal(fs.readFileSync(file, 'utf8'), written, 'the same status leaves the file alone');
-  assert.equal(fs.statSync(file).mtimeMs, stamp);
+  assert.equal(fs.readFileSync(file, 'utf8'), written, 'the same status leaves the content alone');
+  assert.ok(fs.statSync(file).mtimeMs >= stamp, 'and its modified time is now at or after the earlier one');
   await run({ ...SAMPLE, context_window: { ...SAMPLE.context_window, total_output_tokens: 900 } }, env);
   const next = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(next.tokens, { in: 12000, out: 900 });
