@@ -2,8 +2,8 @@
 // Claude Code's input line read from the phone terminal's screen (web/phone-term-box.js, PZ decisions 2, 6 and 7, C1):
 // inputBoxOf finds the line's box (the old rounded one or the 2.x rules) near the screen's foot, its mark (>, the
 // pointer or ! in bash mode), where its words start and end and Claude Code's own words (dim cells are its placeholder);
-// slashRowsOf finds the slash menu's rows under it; modeOf, liveText, placeOf and veilOf decide what Covort's own typing
-// line does with it. All pure: made-up screens of strings, nothing drawn.
+// slashMenuOf finds the slash menu's rows under it (the older shape); modeOf and liveText decide what Covort's typing
+// does with it. All pure: made-up screens of strings, nothing drawn.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const box = require('../web/phone-term-box.js');
@@ -110,17 +110,21 @@ test('inputBoxOf: a box whose top edge is more than 10 rows above its bottom is 
   assert.equal(box.inputBoxOf(rows), null);
 });
 
-test('slashRowsOf: the rows under the line whose first word is / and a letter, names limited to letters, digits, -, _ and : up to 40 characters', () => {
+test('slashMenuOf below the box (the older shape): items whose first word is / and a letter, a name a tap may not type kept as an item with no name, up to 10 rows', () => {
   const long = `/${'a'.repeat(40)}`;
   const rows = screen([...filler(4), RULE, '\u276f /', RULE, '  /model       Set the AI model', '  /mcp__srv:do  A tool', '  /9lives      no', '  /bad$name    no', `  ${long} too long`,
     '  plain words', '\u276f /compact     Clear the history']);
   rows[11] = { text: `  ${long} too long`, dim: [] };   // past the made-up screen's width, as a wider one draws it
   const b = box.inputBoxOf(rows);
-  assert.deepEqual(box.slashRowsOf(rows, b), [{ row: 7, name: '/model' }, { row: 8, name: '/mcp__srv:do' }, { row: 13, name: '/compact' }]);
-  assert.deepEqual(box.slashRowsOf(rows, null), []);
+  const m = box.slashMenuOf(rows, b);
+  assert.equal(m.where, 'below');
+  assert.deepEqual(m.items.map(i => [i.name, i.first, i.last, i.selected]), [['/model', 7, 7, false], ['/mcp__srv:do', 8, 8, false], ['', 10, 10, false], ['', 11, 11, false],
+    ['/compact', 13, 13, true]], 'a name past the allowed characters or 40 characters is an item with no name; a digit after / is not an item');
+  assert.equal(m.items[0].say, 'Set the AI model');
+  assert.equal(box.slashMenuOf(rows, null), null);
   const many = screen([RULE, '\u276f /', RULE, ...Array.from({ length: 12 }, (_, i) => `  /cmd${i}  words`)]);
   const near = { top: 0, bottom: 2, prompt: 1, mark: '\u276f', textCol: 2, rightCol: 39, contentRows: [1], words: '/' };
-  assert.equal(box.slashRowsOf(many, near).length, 10, 'up to 10 rows under the line');
+  assert.equal(box.slashMenuOf(many, near).items.length, 10, 'up to 10 rows under the line');
 });
 
 test('modeOf: live only for / or ! with no words of Claude Code\'s own; a key wait is a wait', () => {
@@ -142,68 +146,6 @@ test('liveText: one line, the command name lowercased, curly quotes and the dash
   assert.equal(box.liveText('!ls\r\n-la'), '!ls -la');
   assert.equal(box.liveText('!LS'), '!LS', 'only a slash command\'s name is lowercased');
   assert.equal(box.liveText(null), '');
-});
-
-const B = { top: 30, bottom: 32, prompt: 31, mark: '\u276f', textCol: 2, rightCol: 39, contentRows: [31], words: '' };
-const OVER = { at: 'over', row: 31, col: 2, width: 38, rows: 1, foot: 9 };
-
-test('placeOf: over the line as read; its words-row count in live mode', () => {
-  assert.deepEqual(box.placeOf({ box: B, mode: 'draft', lostMs: 0, ownMs: 0, inflight: false, prev: null, screen: 40 }), OVER);
-  const two = { ...B, bottom: 33, contentRows: [31, 32] };
-  assert.deepEqual(box.placeOf({ box: two, mode: 'live', screen: 40 }), { ...OVER, rows: 2 }, 'live mode covers every content row');
-  assert.deepEqual(box.placeOf({ box: two, mode: 'draft', screen: 40 }), OVER, 'a draft lies on the prompt row and grows upward itself');
-});
-
-test('placeOf: docked once the box cannot be read for 500 ms, and not before; a flicker keeps the last place', () => {
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 16, prev: OVER, screen: 40 }), OVER, 'one frame never moves it');
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 499, prev: OVER, screen: 40 }), OVER);
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 500, prev: OVER, screen: 40 }), { at: 'dock' });
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 0, prev: null }), { at: 'dock' }, 'never read: the dock');
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 10, prev: { at: 'dock' } }), { at: 'dock' });
-});
-
-test('placeOf: docked once Claude Code\'s line held words of its own for 1500 ms, not before, and never while the field\'s own send is in flight', () => {
-  const own = { ...B, words: '"D:/work/photo.jpg"' };
-  assert.deepEqual(box.placeOf({ box: own, mode: 'draft', ownMs: 1499, prev: OVER, screen: 40 }), OVER);
-  assert.deepEqual(box.placeOf({ box: own, mode: 'draft', ownMs: 1500, prev: OVER, screen: 40 }), { at: 'dock' });
-  assert.deepEqual(box.placeOf({ box: own, mode: 'draft', ownMs: 5000, inflight: true, prev: OVER, screen: 40 }), OVER, 'its own words never count');
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 5000, inflight: true, prev: OVER, screen: 40 }), OVER, 'nor a box lost on its send');
-});
-
-test('placeOf: a main-orb-like sequence (a paste in the line for 700 ms, then Enter) never docks', () => {
-  const frames = [];
-  let since = null, prev = OVER;
-  for (let t = 0; t <= 2000; t += 16) {
-    const words = t >= 100 && t < 800 ? 'Check the tax table next.' : '';
-    since = words ? (since === null ? t : since) : null;
-    prev = box.placeOf({ box: { ...B, words }, mode: 'draft', lostMs: 0, ownMs: since === null ? 0 : t - since, inflight: false, prev, screen: 40 });
-    frames.push(prev.at);
-  }
-  assert.equal(frames.includes('dock'), false);
-});
-
-test('placeOf: live mode keeps the last overlay while the box is lost, and docks only if there never was one', () => {
-  const live = { ...OVER, rows: 2 };
-  assert.deepEqual(box.placeOf({ box: null, mode: 'live', lostMs: 9000, prev: live, screen: 40 }), live);
-  assert.deepEqual(box.placeOf({ box: null, mode: 'live', lostMs: 9000, prev: null, screen: 40 }), { at: 'dock' });
-  assert.deepEqual(box.placeOf({ box: null, mode: 'live', lostMs: 9000, prev: { at: 'dock' }, screen: 40 }), { at: 'dock' });
-});
-
-test('placeOf: between a grid change and Claude Code\'s repaint the overlay keeps its distance in rows from the screen\'s foot', () => {
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 30, prev: OVER, screen: 22 }), { ...OVER, row: 13 });
-  assert.deepEqual(box.placeOf({ box: null, mode: 'live', lostMs: 30, prev: OVER, screen: 22 }), { ...OVER, row: 13 });
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 30, prev: OVER, screen: 5 }), { ...OVER, row: 0 }, 'never above the screen');
-  assert.deepEqual(box.placeOf({ box: null, mode: 'draft', lostMs: 30, prev: OVER }), OVER, 'no screen size: where it was');
-  assert.deepEqual(box.placeOf(null), { at: 'dock' });
-});
-
-test('veilOf: veiled during a key wait, out of view, or docked while the mic records; over while it records it shows', () => {
-  assert.equal(box.veilOf({ mode: 'wait', at: 'over', recording: false, inView: true }), 'veiled');
-  assert.equal(box.veilOf({ mode: 'draft', at: 'over', recording: false, inView: false }), 'veiled');
-  assert.equal(box.veilOf({ mode: 'draft', at: 'dock', recording: true, inView: true }), 'veiled');
-  assert.equal(box.veilOf({ mode: 'draft', at: 'over', recording: true, inView: true }), 'shown');
-  assert.equal(box.veilOf({ mode: 'live', at: 'dock', recording: false, inView: true }), 'shown');
-  assert.equal(box.veilOf(null), 'shown');
 });
 
 // ---------- a fix from the PZ final review: a path is not a slash command ----------

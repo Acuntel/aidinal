@@ -7,8 +7,8 @@
 // neither dim (its placeholder) nor its one-cell inverse caret. cropOf says how much of the screen's foot Covort may hide
 // under its own box (nothing during a key wait, nor over a panel, a picker or a choice row); slashMenuOf reads the slash
 // menu drawn above the box (2.1.358) or under it (older), names limited to what a tap may type; gapOf says whether a
-// draft pasted after Claude Code's own words needs a space first. modeOf, liveText, placeOf and veilOf decide what the
-// typing line does. All of it is pure, so tests run it under Node. In a page this is window.AidinalPhoneTermBox.
+// draft pasted after Claude Code's own words needs a space first. modeOf and liveText decide what Covort's typing does
+// with Claude Code's line. All of it is pure, so tests run it under Node. In a page this is window.AidinalPhoneTermBox.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -27,7 +27,7 @@
   const RULE = Object.freeze({ least: 10, share: 0.6 });   // a full rule: this many cells at least, this share of the columns
   const LOOK_ROWS = 12;                                    // the bottom edge is looked for in the rows ending at the last with words
   const TOP_ROWS = 10;                                     // the top edge is at most this many rows above it
-  const SLASH_ROWS = 10;                                   // slash menu rows read under the line
+  const SLASH_ROWS = 10;                                   // slash menu rows read under the box (the older shape)
   const NAME_MOST = 40;
   const MENU_ROWS = 20;                                    // the selected menu row is looked for this far above the box
   const FOOT_MOST = 4;                                     // more rows of words than this under the box is a panel
@@ -39,9 +39,6 @@
   // a file name pasted or dictated stays a draft with its case and new lines.
   const BASH = /^!/;
   const COMMAND = /^\/[A-Za-z0-9_:-]*(\s|$)/;
-  const LOST_MS = 500;                                     // a line not read this long docks the draft
-  const OWN_MS = 1500;                                     // words of Claude Code's own held this long dock it
-  const DOCK = Object.freeze({ at: 'dock' });
 
   const isObj = v => v !== null && typeof v === 'object';
   const str = v => (typeof v === 'string' ? v : '');
@@ -147,23 +144,6 @@
       if (found) return found;
     }
     return null;
-  }
-
-  /**
-   * The slash menu's rows under the line: those whose first word is a slash and a letter, with a name of letters,
-   * digits, -, _ and : of at most 40 characters (a row that names anything else is left out).
-   * @param {{text: string}[]} rows the screen's rows, as inputBoxOf takes them
-   * @param {{bottom: number}|null} box the line, from inputBoxOf
-   * @returns {{row: number, name: string}[]}
-   */
-  function slashRowsOf(rows, box) {
-    if (!Array.isArray(rows) || !isObj(box) || !Number.isInteger(box.bottom)) return [];
-    const out = [];
-    for (let r = box.bottom + 1; r <= box.bottom + SLASH_ROWS && r < rows.length; r += 1) {
-      const first = unboxed(rowAt(rows[r]).text).trim().replace(new RegExp(`^${POINTER} `), '').split(/\s+/)[0] || '';
-      if (/^\/[A-Za-z]/.test(first) && NAME.test(first) && first.length <= NAME_MOST) out.push({ row: r, name: first });
-    }
-    return out;
   }
 
   // A menu name a tap may type: a slash, a letter, then letters, digits, -, _ and :, at most 40 characters; else ''.
@@ -295,46 +275,5 @@
     return cut < 0 ? s.toLowerCase() : s.slice(0, cut).toLowerCase() + s.slice(cut);
   }
 
-  // Over the line: its prompt row, its words' columns, and in live mode every content row; foot: rows from the screen's
-  // foot, kept across a grid change.
-  function over(box, live, screen) {
-    return { at: 'over', row: box.prompt, col: box.textCol, width: box.rightCol - box.textCol + 1, rows: live ? box.contentRows.length : 1,
-      foot: isNum(screen) ? screen - box.prompt : undefined };
-  }
-  // The last overlay, at the same distance from the screen's foot when the grid changed.
-  function kept(prev, screen) {
-    if (!isNum(screen) || !isNum(prev.foot)) return prev;
-    return { ...prev, row: Math.max(0, screen - prev.foot) };
-  }
-
-  /**
-   * Where the typing line lies: over Claude Code's line, or docked at the terminal's foot when the line cannot be read
-   * for 500 ms in a row or has held words of its own for 1500 ms in a row (in a draft, and never while the field's own
-   * send is in flight). Live mode keeps its last overlay while the line cannot be read.
-   * @param {{box: object|null, mode: string, lostMs?: number, ownMs?: number, inflight?: boolean, prev?: object|null,
-   *   screen?: number}} o screen: the screen's rows now
-   * @returns {{at: 'over', row: number, col: number, width: number, rows: number, foot?: number}|{at: 'dock'}}
-   */
-  function placeOf(o) {
-    const x = isObj(o) ? o : {}, prev = isObj(x.prev) ? x.prev : null, last = prev && prev.at === 'over' ? prev : null;
-    if (x.mode === 'live') return x.box ? over(x.box, true, x.screen) : last ? kept(last, x.screen) : DOCK;
-    const quiet = x.inflight === true;
-    if (!x.box) return !quiet && Number(x.lostMs) >= LOST_MS ? DOCK : last ? kept(last, x.screen) : prev || DOCK;
-    if (!quiet && str(x.box.words) && Number(x.ownMs) >= OWN_MS) return DOCK;
-    return over(x.box, false, x.screen);
-  }
-
-  /**
-   * Whether the typing line shows: veiled during a key wait, while its row is out of view, and docked while the
-   * microphone records.
-   * @param {{mode: string, at: string, recording: boolean, inView: boolean}} o
-   * @returns {'shown'|'veiled'}
-   */
-  function veilOf(o) {
-    const x = isObj(o) ? o : {};
-    if (x.mode === 'wait' || (x.at === 'over' && x.inView === false) || (x.at === 'dock' && x.recording === true)) return 'veiled';
-    return 'shown';
-  }
-
-  return Object.freeze({ inputBoxOf, cropOf, slashMenuOf, gapOf, slashRowsOf, modeOf, liveText, placeOf, veilOf, KEY_WAITS, LOST_MS, OWN_MS });
+  return Object.freeze({ inputBoxOf, cropOf, slashMenuOf, gapOf, modeOf, liveText, KEY_WAITS });
 }));
