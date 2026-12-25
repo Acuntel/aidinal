@@ -613,12 +613,13 @@
       wait: x => told(str(x.wait)),
     };
 
-    // A stream the browser gave up on (refused, or Covort away) is opened again later, a little later each time. Until
-    // its replay, what the terminal waits for is unknown, so held words stay held.
+    // A stream that broke: until its next replay what the terminal waits for is unknown, so words said meanwhile are held.
+    // One the browser gave up on (refused, or Covort away) is opened again later, a little later each time.
     function broke() {
-      if (v.stopped || !v.events || v.events.readyState !== CLOSED) return;
+      if (v.stopped || !v.events) return;
       clear('toldTimer');
       v.told = false;
+      if (v.events.readyState !== CLOSED) return;
       v.events.close();
       v.fails += 1;
       say(WORDS.cannot);

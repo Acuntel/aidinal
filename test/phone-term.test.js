@@ -1218,6 +1218,31 @@ test('a stream opened again while words are held: they wait for the computer to 
   assert.equal(v.words(), '');
 });
 
+test('while the browser opens the stream again by itself, words said are held until its replay, and go in a moment after it with no wait said', async () => {
+  const { b, v, keyPosts, q } = await pyRunning();
+  b.pass(300);
+  const box = q('.term-voice-box');
+  box.value = 'first';
+  box.fire('input');
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~first\x1b[201~'], 'nothing waits: at once');
+  keyPosts()[0].answer(200);
+  await settle();
+  b.sources[0].readyState = 0;
+  b.sources[0].fire('error', {});
+  assert.equal(b.sources.length, 1, 'left to the browser');
+  box.value = 'second';
+  box.fire('input');
+  await settle();
+  assert.equal(keyPosts().length, 1, 'the stream is down: a wait may have begun meanwhile');
+  assert.equal(v.words(), 'second');
+  b.sources[0].readyState = 1;
+  b.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  b.pass(300);
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d).slice(1), ['\x1b[200~second\x1b[201~']);
+});
+
 test('a view made with words an older page held types nothing while a picker waits after its replay, and puts them in once the wait ends', async () => {
   const b = pyBrowser();
   const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'o1', line: 'git log --oneline' });
