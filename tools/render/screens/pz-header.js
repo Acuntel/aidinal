@@ -8,7 +8,8 @@
 //   sheet-long    "Estimates: room quantities": the title on two lines in the same bar, nothing cut, the chip beside it
 //   menu          that orb's chip pressed: the menu right under the bar over the row, nothing drawn over it, the chip lit
 //                 and the title and Close dimmed under it
-//   main          the main orb's sheet: its chip with the word Model (above 339 px), its space and view, and Stop
+//   main          the main orb's sheet: its chip beside the title, its name whole (its word goes on a phone as an own
+//                 orb's does), its space and view, and Stop
 //   theirs        Brady's orb: no chip, the bar as it always was
 // And two panes wide, an iPad upright (810 by 1000) and a small laptop (1024 by 768), the sheet docked on the right
 // (pzh-<width>-docked-long.png and -docked-main.png): the chip drops its word as on a phone of the pane's width.
@@ -24,13 +25,13 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTHS = Object.freeze([390, 320, 430, 375]);
 const DOCKED = Object.freeze([{ width: 810, height: 1000 }, { width: 1024, height: 768 }]);   // an iPad upright (this PC's screen caps its height)
 const PANE_PX = 474;          // a docked sheet's content is this much narrower than the window (web/phone-nav-look.js)
-const DOCKED_MAIN_PX = 839;   // docked, the main orb's chip keeps its word only in a window wider than this, so its title keeps one line
 const HEIGHT = 844;
 const SETTLE_MS = 600;
 const TAP_MIN_PX = 44;        // the least a control is tall to press, its touch area counted
 const BAR_PX = 56;            // the sheet's bar: two lines of a 21 px title at 1.2 fit in it
-const WORD_PX = 511;          // up to this window width the chip in an own orb's bar drops its word
-const MAIN_WORD_PX = 339;     // the main orb's keeps it above this, its title being short
+const WORD_PX = 511;          // up to this window width the chip in an orb's bar drops its word (the main orb's too: kept,
+                              // the 56 percent cap cut Sonnet at 375 and 390 px)
+const NAME_PX = 339;          // up to this width only its dot and chevron show
 const HOME_WORD_PX = 375;     // the home's chip drops its word up to this width
 const MINUTE = 60 * 1000;
 const NO_COPY = /\u2014|!/;
@@ -85,7 +86,7 @@ const MEASURE = `(() => {
   const q = s => document.querySelector(s), box = e => (e ? e.getBoundingClientRect().toJSON() : null), shown = e => Boolean(e) && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
   const reach = e => { const r = e.getBoundingClientRect(), b = getComputedStyle(e, '::before'); const pad = b.content !== 'none' && b.position === 'absolute' ? -parseFloat(b.top) - parseFloat(b.bottom) : 0; return r.height + Math.max(0, pad); };
   const h2 = q('.sheet-bar h2'), chip = q('.sheet .rmt-chip'), close = q('.sheet-bar [data-act="close"]');
-  const cut = [...document.querySelectorAll('.sheet-bar h2, .rmt-clabel, .btn, .main-name, .rmt-held, .rmt-aname')].filter(shown)
+  const cut = [...document.querySelectorAll('.sheet-bar h2, .rmt-clabel, .rmt-cname, .btn, .main-name, .rmt-held, .rmt-aname')].filter(shown)
     .filter(e => e.scrollWidth > e.clientWidth + 1 || (e.tagName === 'H2' && e.scrollHeight > e.clientHeight + 1)).map(e => e.textContent.trim());
   const line = h2 ? parseFloat(getComputedStyle(h2).lineHeight) : 0;
   const head = q('.main-head'), name = q('.main-head .main-open'), homeChip = q('.main-head .rmt-chip'), go = q('.main-head .main-go'), held = q('.main-head .rmt-held');
@@ -173,13 +174,13 @@ const titled = name => `(document.querySelector('#sheet-h') || {}).textContent =
 const shut = "!document.querySelector('.sheet')";
 
 async function sheets(kit, page, w) {
-  const own = { label: w > WORD_PX, cname: w > MAIN_WORD_PX, chip: true };
+  const own = { label: w > WORD_PX, cname: w > NAME_PX, chip: true };
   const shots = [];
   await page.js(`window.__pzOrbs = ${JSON.stringify(state(Date.now()).orbs.map(o => o.name))}; true`);
   for (const [name, file, lines, words] of [['Calendar', 'sheet-short', 1, ['Calendar', 'Opus', 'Sam Max', 'Close']], ['Estimates: room quantities', 'sheet-long', 2, ['Estimates: room quantities', 'Fable', 'Sam Max', 'Stop']]]) {
     if (!await page.js(openOrb(name))) throw new Error(`No tile opens ${name}.`);
     await page.until(`${titled(name)} && /Sam Max/.test((document.querySelector('[data-act="rm-tool-account"]') || {}).textContent || '')`, 15000);
-    shots.push(await shoot(kit, page, `pzh-${w}-${file}.png`, w > MAIN_WORD_PX ? words : words.filter(x => !/^(Opus|Fable)$/.test(x)), s => checkSheet(kit, `pzh-${w}-${file}.png`, s.sheet, { ...own, lines })));
+    shots.push(await shoot(kit, page, `pzh-${w}-${file}.png`, w > NAME_PX ? words : words.filter(x => !/^(Opus|Fable)$/.test(x)), s => checkSheet(kit, `pzh-${w}-${file}.png`, s.sheet, { ...own, lines })));
     if (file === 'sheet-long') {
       await press(page, '.sheet .rmt-chip', "!!document.querySelector('.rmt-pop .rmt-item')");
       shots.push(await shoot(kit, page, `pzh-${w}-menu.png`, ['Claude', 'Claude Fable 5.2', 'On this computer'], s => {
@@ -195,8 +196,8 @@ async function sheets(kit, page, w) {
     await press(page, '.sheet-bar [data-act="close"]', shut);
   }
   await press(page, '.main-head .main-open', `${titled('Main orb')} && /Restomo/.test((document.querySelector('[data-act="rm-tool-space"]') || {}).textContent || '')`);
-  shots.push(await shoot(kit, page, `pzh-${w}-main.png`, ['Main orb', 'Restomo', 'Stop', ...(w > MAIN_WORD_PX ? ['Model', 'Opus'] : [])],
-    s => checkSheet(kit, `pzh-${w}-main.png`, s.sheet, { label: w > MAIN_WORD_PX, cname: w > MAIN_WORD_PX, chip: true, lines: 1 })));
+  shots.push(await shoot(kit, page, `pzh-${w}-main.png`, ['Main orb', 'Restomo', 'Stop', ...(w > NAME_PX ? ['Opus'] : []), ...(w > WORD_PX ? ['Model'] : [])],
+    s => checkSheet(kit, `pzh-${w}-main.png`, s.sheet, { label: w > WORD_PX, cname: w > NAME_PX, chip: true, lines: 1 })));
   await press(page, '.sheet-bar [data-act="close"]', shut);
   if (!await page.js(openOrb('Owner report'))) throw new Error('No tile opens Owner report.');
   await page.until(`${titled('Owner report')} && !!document.querySelector('[data-act="rm-tool-suggest"]')`, 15000);
@@ -232,11 +233,11 @@ async function docked(kit, how, size) {
   if (!await page.js(openOrb(name))) throw new Error(`No tile opens ${name}.`);
   await page.until(`${titled(name)} && /Sam Max/.test((document.querySelector('[data-act="rm-tool-account"]') || {}).textContent || '')`, 15000);
   shots.push(await shoot(kit, page, `pzh-${w}-docked-long.png`, [name, 'Fable', 'Sam Max', 'Stop'],
-    s => checkSheet(kit, `pzh-${w}-docked-long.png`, s.sheet, { label: phone > WORD_PX, cname: phone > MAIN_WORD_PX, chip: true })));
+    s => checkSheet(kit, `pzh-${w}-docked-long.png`, s.sheet, { label: phone > WORD_PX, cname: phone > NAME_PX, chip: true })));
   await press(page, '.sheet-bar [data-act="close"]', shut);
   await press(page, '.main-head .main-open', `${titled('Main orb')} && /Restomo/.test((document.querySelector('[data-act="rm-tool-space"]') || {}).textContent || '')`);
-  shots.push(await shoot(kit, page, `pzh-${w}-docked-main.png`, ['Main orb', 'Opus', 'Restomo', 'Stop', ...(w > DOCKED_MAIN_PX ? ['Model'] : [])],
-    s => checkSheet(kit, `pzh-${w}-docked-main.png`, s.sheet, { label: w > DOCKED_MAIN_PX, cname: phone > MAIN_WORD_PX, chip: true, lines: 1 })));
+  shots.push(await shoot(kit, page, `pzh-${w}-docked-main.png`, ['Main orb', 'Opus', 'Restomo', 'Stop', ...(phone > WORD_PX ? ['Model'] : [])],
+    s => checkSheet(kit, `pzh-${w}-docked-main.png`, s.sheet, { label: phone > WORD_PX, cname: phone > NAME_PX, chip: true, lines: 1 })));
   page.close();
   return shots;
 }

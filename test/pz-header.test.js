@@ -134,16 +134,19 @@ test('the chip in the bar rises over the menu\'s dimming, the menus open under t
   assert.ok(!TOOL_RULES.some(r => /rmt-mrow/.test(r.selector)), 'the chip\'s own line and its CSS are gone');
 });
 
-test('the chip\'s words hide in the bar on a phone by media queries, the main orb\'s above 339 px, and only the dot and chevron below', () => {
+// Found in PZ-INT's pass on the real page: the chip is held to 56 percent of the title group, so with its word the main
+// orb's chip cut Sonnet to "Son..." at 375 and 390 px and Fable under 375 px; its word now goes as an own orb's does.
+test('the chip\'s words hide in the bar on a phone by media queries, the main orb\'s as an own orb\'s, and only the dot and chevron below', () => {
   const css = cssOf(tools);
-  assert.match(css, /@media \(max-width:511px\)\{\.sheet:not\(\.is-main\) \.sheet-title \.rmt-clabel\{display:none\}\}/);
+  assert.match(css, /@media \(max-width:511px\)\{\.sheet-title \.rmt-clabel\{display:none\}\}/);
+  assert.doesNotMatch(css, /is-main/, 'no word rule of the main orb\'s own: its name never ends in an ellipsis for the word');
   assert.match(css, /@media \(max-width:339px\)\{\.sheet-title \.rmt-clabel,\.sheet-title \.rmt-cname\{display:none\}\}/);
   assert.doesNotMatch(css, /@container[^{]*\{[^}]*sheet-(title|bar)/, 'never a container query for the bar');
   // docked on the right of two panes, the pane is 474 px narrower than the window, so the same widths move by that much
   const wide = '.app[data-layout="wide"]';
-  assert.ok(rulesOf(navLook.CSS).some(r => r.media === '(max-width:953px)' && r.selector === `${wide} .sheet:not(.is-main) .sheet-title .rmt-clabel` && decl(r.body, 'display') === 'none'));
-  assert.ok(rulesOf(navLook.CSS).some(r => r.media === '(max-width:839px)' && r.selector === `${wide} .sheet.is-main .sheet-title .rmt-clabel` && decl(r.body, 'display') === 'none'),
-    'the main orb\'s keeps its word only where its title still has one line');
+  assert.ok(rulesOf(navLook.CSS).some(r => r.media === '(max-width:953px)' && r.selector === `${wide} .sheet-title .rmt-clabel` && decl(r.body, 'display') === 'none'),
+    'docked, the main orb\'s chip drops its word where an own orb\'s does');
+  assert.doesNotMatch(navLook.CSS, /is-main \.sheet-title/);
   assert.ok(rulesOf(navLook.CSS).some(r => r.media === '(max-width:781px)' && r.selector === `${wide} .sheet-title .rmt-clabel, ${wide} .sheet-title .rmt-cname` && decl(r.body, 'display') === 'none'));
   assert.doesNotMatch(navLook.CSS, /@container/);
 });

@@ -53,11 +53,10 @@
     `${Array.from({ length: 24 }, (_, i) => `${W}[data-rm-orb="${i}"] .orb:has(> .drop[data-orb="${i}"])`).join(', ')} { background:#c2efd00c; box-shadow:inset 0 0 0 1px #c2efd026; }`,
     // the chip beside a docked sheet's title (PZ decision 16) drops its words as on a phone of the pane's width: the pane
     // holds 474 px less than the window (the column, its gutters, the pane's edge and padding), so a window up to 953 px
-    // is a phone up to 511, and one up to 781 a phone up to 339, where only the dot and the chevron show. The main orb's
-    // keeps its word only from 840 px, where "Main orb" and the chip with its word still share one line. By the window's
-    // width, never a container's, so neither the bar nor the title group becomes a stacking context.
-    `@media (max-width:953px) { ${W} .sheet:not(.is-main) .sheet-title .rmt-clabel { display:none; } }
-      @media (max-width:839px) { ${W} .sheet.is-main .sheet-title .rmt-clabel { display:none; } }
+    // is a phone up to 511, and one up to 781 a phone up to 339, where only the dot and the chevron show; the main orb's
+    // as an own orb's, so its name is never cut for the word. By the window's width, never a container's, so neither the
+    // bar nor the title group becomes a stacking context.
+    `@media (max-width:953px) { ${W} .sheet-title .rmt-clabel { display:none; } }
       @media (max-width:781px) { ${W} .sheet-title .rmt-clabel, ${W} .sheet-title .rmt-cname { display:none; } }`,
     `@media (prefers-reduced-motion: reduce) { .rm-gear, .rm-ring, ${W} .orb { transition:none; } }`,
   ].join('\n');

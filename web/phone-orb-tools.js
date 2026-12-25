@@ -342,10 +342,11 @@
     // the chip, the menus' look and their items are the chip module's (web/phone-model-chip.js), shared with the home
     '.rmt{position:relative;z-index:6;margin:2px 0 14px}',
     // the chip beside the title (PZ decision 16): above .rmt and its scrim in the sheet's own stacking context, so it stays
-    // lit and closes its menu; its words go on a phone (by the window's width, never a container's), the main orb's
-    // title being short keeps them above 339 px, and below that only its dot and chevron show
+    // lit and closes its menu; its words go on a phone (by the window's width, never a container's), the main orb's as
+    // an own orb's (held to 56 percent, with its word it would cut Sonnet at 390 px), and below 340 px only its dot and
+    // chevron show
     '.sheet-title .rmt-chip{position:relative;z-index:7;flex:none;max-width:min(56%,170px)}',
-    '@media (max-width:511px){.sheet:not(.is-main) .sheet-title .rmt-clabel{display:none}}@media (max-width:339px){.sheet-title .rmt-clabel,.sheet-title .rmt-cname{display:none}}',
+    '@media (max-width:511px){.sheet-title .rmt-clabel{display:none}}@media (max-width:339px){.sheet-title .rmt-clabel,.sheet-title .rmt-cname{display:none}}',
     '.rmt-row{position:relative;z-index:3;display:flex;align-items:center;gap:7px;min-width:0;container:rmt/inline-size}',
     `.rmt-pill,.rmt-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;height:44px;padding:0 14px;border:1px solid var(--edge,#3b5346);border-radius:22px;background:rgba(255,255,255,.035);`,
     `  color:${TEXT};font:500 14px/1 ${FONT};white-space:nowrap;transition:border-color .2s ${EASE},background-color .2s ${EASE}}`,
