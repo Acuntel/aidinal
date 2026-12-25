@@ -20,7 +20,7 @@ const SHELL = Object.freeze(['/phone', '/phone.js', '/phone.webmanifest', '/phon
   '/web/phone-needs.js', '/web/phone-drops.js', '/web/phone-context.js', '/web/phone-settings-look.js', '/web/phone-settings.js', '/web/phone-new.js', '/web/phone-orb-tools.js',
   '/web/phone-helpers.js', '/web/phone-nav-look.js', '/web/phone-nav.js', '/x/xterm.js', '/x/xterm.css', '/web/phone-keys.js', '/x/xterm-links.js',
   '/web/grow.js', '/web/jump.js', '/web/phone-voice.js', '/web/phone-model-chip.js', '/web/phone-viewport.js', '/web/phone-term-text.js', '/web/phone-term-pick.js',
-  '/web/phone-term-look.js', '/web/phone-attach.js']);
+  '/web/phone-term-look.js', '/web/phone-term-box.js', '/web/phone-term-field.js', '/web/phone-attach.js']);
 const PAGE_HEADER = 'x-aidinal-page';      // a page that reloads itself for a new shell sends this with its looks
 const NUDGE_MOST = 4;                      // old pages one worker reloads, at most
 const QUIET_MS = 90 * 1000;                // an old page that is seen looks every minute (and gives up in 4 s): a longer gap means it was away

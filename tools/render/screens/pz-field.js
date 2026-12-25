@@ -1,9 +1,8 @@
 'use strict';
 // Covort's own typing line in the phone's terminal (PZ decisions 2 to 15), rendered hidden (tools/render/harness.js) at
 // a phone's 390 by 844 on the real phone page, with a coarse-pointer stand-in (matchMedia('(pointer: coarse)') answers
-// true, as on an iPhone), the page's viewport tag given maximum-scale=1 in the page (phone.html holds it after PZH), and
-// web/phone-term-box.js and web/phone-term-field.js injected before the page's own scripts (phone.html loads them after
-// PZ-INT). Claude Code is a stand-in that draws its screen at the phone's grid (tools/render/term-sample.js claudeScreen),
+// true, as on an iPhone), the page's own viewport tag (it holds maximum-scale=1; the stand-in sets it only on a page that
+// lacks it), and the page's own web/phone-term-box.js and web/phone-term-field.js. Claude Code is a stand-in that draws its screen at the phone's grid (tools/render/term-sample.js claudeScreen),
 // in the 2.x shape (rules around a pointer row) or the old rounded box, and keeps its input line as the keys posted
 // make it, so live mode mirrors under the field. Every shot is your own orb's sheet on Terminal unless it says:
 //   pz-field-over-rules.png      the field over Claude Code's empty 2.x line, in its font, size and row: one caret
@@ -420,8 +419,7 @@ async function zoomHeld(kit, page) {
 
 module.exports = async function pzField(kit) {
   routes(kit);
-  const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-  const inject = [`(${coarse.toString()})();`, `(${standIns.toString()})(${JSON.stringify(COMPUTER)});`, read('web/phone-term-box.js'), read('web/phone-term-field.js')];
+  const inject = [`(${coarse.toString()})();`, `(${standIns.toString()})(${JSON.stringify(COMPUTER)});`];
   const page = await openSheet(kit, inject);
   const over = await overShots(kit, page);
   const sent = await sendShots(kit, page);
