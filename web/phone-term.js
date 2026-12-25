@@ -614,7 +614,7 @@
         setGrid(x.cols, x.rows);
         if (str(x.data)) v.term.write(x.data);
         keepUp();
-        say(x.running === true ? '' : main ? WORDS.mainNotRunning : WORDS.notRunning);
+        say(x.running === true ? v.fieldLine : main ? WORDS.mainNotRunning : WORDS.notRunning);
       },
       data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
       started: () => { fresh(); say(''); runs(true); fit(); },
@@ -670,11 +670,11 @@
     }
 
     // Covort's own typing line (web/phone-term-field.js) on a touch screen with the text layer; words kept from an older
-    // page go into it, never into Claude Code.
+    // page, or given back by a send refused after this orb's last view stopped, go into it, never into Claude Code.
     function makeField() {
       if (!coarse || !v.text || !sender) return null;
-      const f = py.field.createTermField({ win, doc, frame: p.frame, box: p.box, dock: p.dock, term: v.term, text: v.text, keys, sender, waits: () => v.wait,
-        onLine: line => { if (line) { v.fieldLine = line; say(line); } else unsay(v.fieldLine); } });
+      const f = py.field.createTermField({ win, doc, frame: p.frame, box: p.box, dock: p.dock, term: v.term, text: v.text, keys, sender, waits: () => v.wait, orb: o.orb,
+        onLine: line => { if (line) { v.fieldLine = line; say(line); } else { unsay(v.fieldLine); v.fieldLine = ''; } } });
       p.el.classList.add('has-field');
       if (v.held) { f.put(v.held); v.held = ''; }
       return f;

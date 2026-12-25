@@ -355,3 +355,82 @@ test('stop: gone from the page, deaf to the terminal, and the patch off', () => 
   assert.equal(r.field.tapRow(6), false);
   return settle();
 });
+
+// ---------- fixes from the PZ review ----------
+
+const replayed = s => { let line = ''; for (const ch of s) line = ch === '\x7f' ? line.slice(0, -1) : line + ch; return line; };
+
+test('kept words that start with / or ! are never typed into Claude Code by themselves: only the person\'s next edit makes them live', async () => {
+  for (const kept of ['/mo', '!rm -rf build']) {
+    const r = fieldRig({ screen: LINE_SCREEN });
+    r.field.put(kept);
+    r.w.frame();
+    r.w.pass(2000);
+    r.w.frame();
+    r.layer.update();
+    r.w.frame();
+    await r.answerAll();
+    assert.equal(r.keyPosts().length, 0, `${kept}: nothing goes until the person types`);
+    assert.equal(r.field.area.value, kept);
+    type(r.field.area, `${kept}x`);
+    await r.answerAll();
+    assert.equal(replayed(r.keyPosts().map(p => p.body.d).join('')), `${kept}x`, 'typed: now it is live');
+  }
+});
+
+test('a / drafted while Claude Code\'s line had words of its own is never typed by itself once that line clears', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  r.term.set(PROMPT_ROW, '\u276f "D:/work/photo.jpg"');
+  r.layer.update();
+  r.w.frame();
+  type(r.field.area, '/model');
+  r.term.set(PROMPT_ROW, '\u276f ');
+  r.layer.update();
+  r.w.frame();
+  r.w.pass(2000);
+  r.w.frame();
+  await r.answerAll();
+  assert.equal(r.keyPosts().length, 0);
+  assert.equal(r.field.area.value, '/model', 'still a draft, sent only on Return');
+});
+
+test('live words are in Claude Code\'s line already: words() leaves them out, during a key wait too, so a new view never types them twice', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  type(r.field.area, '/mo');
+  await r.answerAll();
+  assert.equal(r.field.words(), '');
+  r.field.setWait('keys');
+  assert.equal(r.field.words(), '');
+  r.field.setWait('');
+  assert.equal(r.field.area.value, '/mo', 'the field still shows them');
+  type(r.field.area, 'mo', { inputType: 'deleteContentBackward' });
+  assert.equal(r.field.words(), 'mo', 'out of live mode they are a draft again');
+});
+
+test('while its row is out of view the veiled field is parked inside the box\'s visible part, never past the frame', () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  Array.from({ length: 30 }, (_, i) => `old ${i}`).forEach(l => r.term.print(l, { quiet: true }));
+  LINE_SCREEN.forEach((l, i) => r.term.set(r.term.buffer.active.baseY + i, l));
+  r.layer.update();
+  r.w.frame();
+  const inside = () => {
+    const s = r.field.el.style, n = v => Number.parseFloat(v);
+    const F = LAYOUT.frame;
+    assert.ok(n(s.top) >= r.box.clientTop, `top ${s.top} inside the box`);
+    assert.ok(n(s.top) + n(s.height) <= r.box.clientTop + r.box.clientHeight, `bottom ${n(s.top) + n(s.height)} inside the box`);
+    assert.ok(n(s.top) + n(s.height) <= F.height, 'never past the frame');
+    assert.ok(n(s.left) >= 0 && n(s.left) + n(s.width) <= F.width, 'across, inside the frame');
+  };
+  inside();
+  r.layer.scrollToLine(2);
+  r.layer.el.fire('scroll');
+  r.w.frame();
+  assert.equal(r.field.el.classList.contains('is-veiled'), true, 'out of view: veiled');
+  inside();
+  type(r.field.area, '/model opus\nnow');
+  r.layer.scrollToLine(2);
+  r.layer.el.fire('scroll');
+  r.w.frame();
+  assert.equal(r.field.el.classList.contains('is-veiled'), true, 'still out of view, judged from its true row');
+  inside();
+});

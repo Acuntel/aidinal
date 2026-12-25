@@ -10,9 +10,11 @@
 // but Return), its command name lowercased and iOS's smart punctuation put back, and a tap on the slash menu's row
 // picks it. During a key wait single keys go straight in after its first 800 ms. Hardware Esc, Tab, Shift+Tab, Ctrl+C
 // and the arrows pass through. A send outlives its view (finish) for up to 10 s; busy() counts every field's sends in
-// the page, so a new shell never reloads under one. keepDock and watchVoice keep the microphone's press from moving
-// anything (decision 14a and 14b), with the field on or off. Everything is made with createElement and set as
-// properties, never markup. In a page this is window.AidinalPhoneTermField; web/phone-term.js makes one only when this
+// the page, so a new shell never reloads under one; refused after its view stopped, its words wait in the page for the
+// next field of that orb (one open already takes them at once), and busy() counts them meanwhile. The mic's words
+// never move the terminal, and only the person's own typing makes a slash command or bash mode live. keepDock and
+// watchVoice keep the microphone's press from moving anything (decision 14a and 14b), with the field on or off.
+// Everything is made with createElement and set as properties, never markup. In a page this is window.AidinalPhoneTermField; web/phone-term.js makes one only when this
 // module is present and the pointer is coarse.
 (function expose(root, build) {
   'use strict';
@@ -57,12 +59,32 @@
   const isChar = k => typeof k === 'string' && [...k].length === 1 && k >= ' ' && k !== DEL;
   const composing = e => e.isComposing === true || e.keyCode === KEYCODE_COMPOSING;
   const pending = new Set();     // fields with a send on its way, stopped views' included
+  const kept = new Map();        // orb -> {words, line}: what a send refused after its view stopped gave back, for that orb's next field
+  const open = new Map();        // orb -> the fields on the page for it, oldest first, as the functions that take its kept words
 
   /**
-   * Any typing line in the page with a send on its way (a stopped view's too, until it ends).
+   * Any typing line in the page with a send on its way (a stopped view's too, until it ends), or words a send refused
+   * after its view stopped gave back, waiting for the next field of their orb.
    * @returns {boolean}
    */
-  const busy = () => pending.size > 0;
+  const busy = () => pending.size > 0 || [...kept.values()].some(k => Boolean(k.words));
+
+  // A stopped view's refused send: its words (after any kept already) and its sentence wait for that orb's next field,
+  // and a field of that orb on the page takes them now.
+  function handOff(orb, words, line) {
+    if (!orb) return;
+    const was = kept.get(orb);
+    kept.set(orb, { words: [was && was.words, words].filter(Boolean).join(' '), line });
+    const take = (open.get(orb) || []).at(-1);
+    if (take) take();
+  }
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+  // A place {left, top, width, height} moved and cut to lie inside the visible part {left, top, right, bottom}.
+  function parked(at, vis) {
+    const width = clamp(at.width, 0, Math.max(0, vis.right - vis.left)), height = clamp(at.height, 0, Math.max(0, vis.bottom - vis.top));
+    return { left: clamp(at.left, vis.left, vis.right - width), top: clamp(at.top, vis.top, vis.bottom - height), width, height };
+  }
 
   /**
    * Cancels every press inside the dock, so the microphone, Stop, the +, Copy all and anything put there later never
@@ -138,10 +160,11 @@
   /**
    * Covort's own typing line for one terminal view.
    * @param {{win: Window, doc: Document, frame: HTMLElement, box: HTMLElement, dock: HTMLElement, term: object,
-   *   text: object, keys: object, sender: object, waits?: () => string, onLine?: (sentence: string) => void}} o frame:
+   *   text: object, keys: object, sender: object, waits?: () => string, onLine?: (sentence: string) => void, orb?: string}} o frame:
    *   the terminal's frame (the field goes in it, before the dock); box: the box that scrolls; text: the text layer
    *   (web/phone-term-text.js); keys: web/phone-keys.js; sender: the view's key sender; waits: the key wait now;
-   *   onLine: a sentence to say under the terminal ('' takes it away)
+   *   onLine: a sentence to say under the terminal ('' takes it away); orb: whose terminal, so words a send refused after
+   *   its view stopped come back in the next field of that orb
    * @returns {{el: HTMLElement, area: HTMLTextAreaElement, focus: (opts?: object) => void, focused: () => boolean,
    *   words: () => string, put: (words: string) => void, insert: (words: string) => void, setWait: (wait: string) => void,
    *   refresh: () => void, tapRow: (row: number) => boolean, busy: () => boolean, finish: () => Promise<void>, stop: () => void}}
@@ -151,9 +174,10 @@
     if (!ok) throw new Error('Covort\'s typing line needs the terminal, its text layer, its sender and the page it is drawn in.');
     const { win, doc, frame, box: boxEl, dock, term, text, keys, sender } = o;
     const onLine = typeof o.onLine === 'function' ? o.onLine : () => {};
+    const orb = str(o.orb);
     const p = parts(doc), area = p.area, advance = measurer(doc);
     const f = { wait: '', waitAt: 0, saved: '', live: '', read: null, lostSince: null, ownSince: null, quietUntil: 0, place: null, outOfView: false,
-      jobs: [], running: false, held: false, sendTimer: 0, frame: 0, recheck: 0, capTimer: 0, composing: false, said: false, detached: false, dead: false,
+      jobs: [], running: false, held: false, sendTimer: 0, frame: 0, recheck: 0, capTimer: 0, composing: false, quiet: false, said: false, detached: false, dead: false,
       finished: null, unhear: [], measured: { key: '', words: 1 } };
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const clear = k => { if (f[k]) { win.clearTimeout(f[k]); f[k] = 0; } };
@@ -200,7 +224,6 @@
       if (!g) { p.el.classList.add('is-veiled'); return; }
       const read = readBox();
       track(read, t);
-      if (!f.live && !f.wait) maybeLive();
       const mode = modeNow();
       const place = B.placeOf({ box: read, mode, lostMs: f.lostSince === null ? 0 : t - f.lostSince, ownMs: f.ownSince === null ? 0 : t - f.ownSince,
         inflight: inflight(), prev: f.place, screen: term.rows });
@@ -250,13 +273,16 @@
       const rowTop = lr.top - fr.top + (b.baseY + place.row) * text.pitch() - text.scrollTop();
       const visTop = br.top - fr.top + (Number(boxEl.clientTop) || 0), visBottom = visTop + (Number(boxEl.clientHeight) || 0);
       const visLeft = br.left - fr.left + (Number(boxEl.clientLeft) || 0), visRight = visLeft + (Number(boxEl.clientWidth) || br.width);
-      const width = Math.min(place.width * g.cell + SLACK_PX, visRight - left);
-      Object.assign(p.el.style, { left: px(left), top: px(mode === 'live' ? rowTop : rowTop - (rows - 1) * g.row), bottom: '', width: px(width),
-        height: px(rows * g.row), paddingTop: '', paddingBottom: '' });
+      const inView = rowTop >= visTop - SLACK_PX && rowTop + g.row <= visBottom + SLACK_PX && left >= visLeft - SLACK_PX;
+      const real = { left, top: mode === 'live' ? rowTop : rowTop - (rows - 1) * g.row, width: Math.min(place.width * g.cell + SLACK_PX, visRight - left), height: rows * g.row };
+      // Out of view it is veiled and parked inside the box's visible part, so it never lies past the frame or lengthens the page.
+      const at = inView ? real : parked(real, { left: visLeft, top: visTop, right: visRight, bottom: visBottom });
+      if (at.height < real.height) area.style.height = px(at.height);
+      Object.assign(p.el.style, { left: px(at.left), top: px(at.top), bottom: '', width: px(at.width), height: px(at.height), paddingTop: '', paddingBottom: '' });
       // A draft grown upward covers the rows above its line from their first column, so no edge of Claude Code's box shows
       // beside it; the prompt row keeps its mark.
       if (has(p.el.style, 'setProperty')) { p.el.style.setProperty('--lead', px(mode !== 'live' && rows > 1 ? place.col * g.cell : 0)); p.el.style.setProperty('--row', px(g.row)); }
-      return rowTop >= visTop - SLACK_PX && rowTop + g.row <= visBottom + SLACK_PX && left >= visLeft - SLACK_PX;
+      return inView;
     }
     // Docked: from 8 px inside the frame's left to 8 px before the first dock button that shows, 44 px tall at one line.
     function dockAt(g, rows) {
@@ -287,7 +313,7 @@
     }
     function liveEdit() {
       const next = B.liveText(area.value);
-      if (!LIVE.test(next)) { const was = f.live; f.live = ''; sendKey(keys.editKeys(was, '')); return; }
+      if (!LIVE.test(next)) { const was = f.live; f.live = ''; sendKey(keys.editKeys(was, '')); claim(); return; }
       if (next !== area.value) setValue(next);
       const k = keys.editKeys(f.live, next);
       f.live = next;
@@ -332,14 +358,26 @@
       schedule();
     }
     // A refused paste puts its words (and any queued behind them) back in front of what was typed since; a refused
-    // Enter leaves the words in Claude Code's line and gives queued words back.
+    // Enter leaves the words in Claude Code's line and gives queued words back. Refused after the view stopped, the
+    // words and the sentence go to that orb's next field instead.
     function refused(paste) {
-      const back = (paste ? f.jobs : f.jobs.slice(1)).map(j => j.words).filter(Boolean);
+      const back = (paste ? f.jobs : f.jobs.slice(1)).map(j => j.words).filter(Boolean), line = paste ? WORDS.back : WORDS.notSent;
       f.jobs = [];
       f.running = false;
-      if (back.length) area.value = [...back, area.value].filter(Boolean).join(' ');
-      say(paste ? WORDS.back : WORDS.notSent);
+      if (f.detached) handOff(orb, back.join(' '), line);
+      else { if (back.length) area.value = [...back, area.value].filter(Boolean).join(' '); say(line); }
       settle();
+      schedule();
+    }
+    // Words a stopped view's refused send gave back for this orb: in front of the draft (or the draft a key wait set
+    // aside), with their sentence. Never into live mode's mirrored line: they wait until it ends.
+    function claim() {
+      const lost = orb && !f.detached && !f.live ? kept.get(orb) : null;
+      if (!lost) return;
+      kept.delete(orb);
+      const front = rest => [lost.words, rest].filter(w => str(w).trim()).join(' ');
+      if (f.wait) f.saved = front(f.saved); else area.value = front(area.value);
+      if (lost.line) say(lost.line);
       schedule();
     }
     function settle() {
@@ -385,6 +423,7 @@
       f.jobs = [...f.jobs, { words: '' }];
       pending.add(api);
       run();
+      claim();
     }
     // Input with no key during a wait: dropped in a menu or a picker (one character is a key), sent clean at a sign-in.
     function waitInput(e) {
@@ -396,12 +435,17 @@
       const clean = got.replace(CONTROL, '');
       if (f.wait === 'auth' || [...clean].length === 1) sendKey(clean);
     }
-    function onInput(e) {
-      if (f.detached || f.composing || (isObj(e) && e.isComposing === true)) return;
-      bringBack();
+    // Any change of the words: set aside in a key wait, else mirrored in live mode (or into it), and looked at again.
+    function edited(e) {
       if (f.wait) { waitInput(e); return; }
       if (f.live) liveEdit(); else maybeLive();
       schedule();
+    }
+    // The person's own typing also brings the terminal back to the newest line; the mic's words (quiet) never do.
+    function onInput(e) {
+      if (f.detached || f.composing || (isObj(e) && e.isComposing === true)) return;
+      if (!f.quiet) bringBack();
+      edited(e);
     }
 
     // ---------- the page's handles ----------
@@ -426,6 +470,8 @@
     function detach() {
       if (f.detached) return;
       f.detached = true;
+      const others = (open.get(orb) || []).filter(fn => fn !== claim);
+      if (others.length) open.set(orb, others); else open.delete(orb);
       f.unhear.forEach(fn => fn());
       f.unhear = [];
       if (f.frame && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(f.frame);
@@ -449,7 +495,8 @@
       area,
       focus(opts) { if (!f.detached && has(area, 'focus')) area.focus({ preventScroll: true, ...(isObj(opts) ? opts : {}) }); },
       focused,
-      words: () => (f.wait ? f.saved : area.value),
+      // Live words are in Claude Code's line already, so they are not kept for a later view (which would type them again).
+      words: () => (f.live ? '' : f.wait ? f.saved : area.value),
       put(words) {
         const w = str(words).trim();
         if (!w || f.dead) return;
@@ -466,7 +513,9 @@
         const next = inserted(v, s, e, w);
         area.value = next.value;
         if (on && has(area, 'setSelectionRange')) area.setSelectionRange(next.caret, next.caret);
-        if (typeof win.Event === 'function' && has(area, 'dispatchEvent')) area.dispatchEvent(new win.Event('input', { bubbles: true })); else onInput(null);
+        if (!(typeof win.Event === 'function' && has(area, 'dispatchEvent'))) { if (!f.composing) edited(null); return; }
+        f.quiet = true;
+        try { area.dispatchEvent(new win.Event('input', { bubbles: true })); } finally { f.quiet = false; }
       },
       setWait(w) {
         const next = B.KEY_WAITS.includes(w) ? w : '';
@@ -501,6 +550,7 @@
       },
       stop() { detach(); end(); },
     };
+    if (orb) { open.set(orb, [...(open.get(orb) || []), claim]); claim(); }
     schedule();
     return api;
   }

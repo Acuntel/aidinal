@@ -255,3 +255,107 @@ test('a tap on a slash menu row in live mode sets the field to that command, mir
   assert.equal(r.doc.activeElement, r.field);
   assert.equal(r.keyPosts().map(p => p.body.d).join(''), '/model ');
 });
+
+// ---------- fixes from the PZ review ----------
+
+// A view scrolled up into its history: 30 lines of output, Claude Code's line on the screen below, the layer 4 rows down.
+async function scrolledBack(o) {
+  const r = await viewRig(o);
+  const layer = r.q('.term-text');
+  Array.from({ length: 30 }, (_, i) => `old ${i}`).forEach(l => r.t.print(l, { quiet: true }));
+  (o && o.screen || require('./fixtures/phone/pz-term-fakes').LINE_SCREEN).forEach((l, i) => r.t.set(r.t.buffer.active.baseY + i, l));
+  r.t.onWriteParsed.fire();
+  r.w.frame();
+  layer.scrollTop = 4 * ROW;
+  layer.fire('scroll');
+  r.w.frame();
+  return { ...r, layer };
+}
+
+test('the mic\'s words never move a terminal scrolled up into its history, also when a key wait held them', async () => {
+  const r = await scrolledBack();
+  assert.equal(r.q('.term-field').classList.contains('is-veiled'), true, 'the field\'s row is out of view');
+  type(r.field, 'price the drying');
+  r.layer.scrollTop = 4 * ROW;
+  r.layer.fire('scroll');
+  r.w.frame();
+  dictate(r, 'from the photos');
+  r.w.frame();
+  assert.equal(r.field.value, 'price the drying from the photos');
+  assert.equal(r.layer.scrollTop, 4 * ROW, 'it stays where Sam pressed the mic');
+  r.sources[0].fire('wait', { wait: 'keys' });
+  r.w.frame();
+  dictate(r, 'and the fans');
+  r.w.pass(900);
+  r.sources[0].fire('wait', { wait: '' });
+  r.w.frame();
+  assert.equal(r.field.value, 'price the drying from the photos and the fans', 'released after the wait, at the end of the draft');
+  assert.equal(r.layer.scrollTop, 4 * ROW, 'still where it was');
+  assert.notEqual(r.doc.activeElement, r.field, 'no keyboard opens by itself');
+  await answer(r);
+  assert.equal(r.keyPosts().length, 0);
+});
+
+test('a kept line starting with / or ! types nothing into Claude Code when the view opens; the person\'s next edit does', async () => {
+  for (const line of ['/mo', '!rm -rf build']) {
+    const r = await viewRig({ line });
+    r.w.pass(1000);
+    r.w.frame();
+    await answer(r);
+    r.w.pass(2000);
+    r.w.frame();
+    await answer(r);
+    assert.deepEqual(r.keyPosts().map(p => p.body.d), [], `${line}: nothing typed by itself`);
+    assert.equal(r.field.value, line);
+    type(r.field, `${line}x`);
+    await answer(r);
+    assert.equal(r.keyPosts().map(p => p.body.d).join(''), `${line}x`, 'typed by the person: live');
+    stopViews();
+  }
+});
+
+test('a tab switch in live mode never types the words twice: they are in Claude Code\'s line, not kept for the next view', async () => {
+  const r = await viewRig();
+  type(r.field, '/mo');
+  await answer(r);
+  assert.equal(r.keyPosts().map(p => p.body.d).join(''), '/mo');
+  r.t.set(7, '\u276f /mo');
+  r.w.frame();
+  const left = r.v.words();
+  assert.equal(left, '', 'nothing to keep');
+  r.v.stop();
+  const screen = ['  line 0 of the output', '', '\u25cf Done.', '', '', '', '\u2500'.repeat(40), '\u276f /mo', '\u2500'.repeat(40), '  ? for shortcuts'];
+  const next = await viewRig({ line: left, screen });
+  next.w.pass(2000);
+  next.w.frame();
+  await answer(next);
+  assert.deepEqual(next.keyPosts().map(p => p.body.d), [], 'the new view types nothing');
+  assert.equal(next.field.value, '');
+});
+
+test('a send that outlives its view and is then refused keeps its words for the next view of that orb, which says so', async () => {
+  const r = await viewRig();
+  type(r.field, 'price the drying');
+  key(r.field, 'Enter');
+  assert.equal(r.v.words(), '', 'Return took the words out of the field');
+  r.v.stop();
+  await answer(r, 500);
+  assert.equal(field.busy(), true, 'the words wait for a home, so a new shell does not reload under them');
+  const next = await viewRig();
+  assert.equal(next.field.value, 'price the drying');
+  assert.equal(next.q('.term-note').textContent, field.WORDS.back);
+  assert.equal(next.v.words(), 'price the drying');
+  assert.equal(field.busy(), false);
+  await answer(next);
+  assert.equal(next.keyPosts().length, 0, 'back in the field, never into Claude Code');
+  next.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  assert.equal(next.q('.term-note').textContent, field.WORDS.back, 'the stream opened again: the sentence stays');
+  key(next.field, 'Enter');
+  await answer(next);
+  next.w.pass(600);
+  await answer(next);
+  assert.deepEqual(next.keyPosts().map(p => p.body.d), [PASTE('price the drying'), '\r']);
+  assert.equal(next.q('.term-note').textContent, '', 'sent: the sentence goes');
+  next.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  assert.equal(next.q('.term-note').textContent, '', 'and stays gone');
+});

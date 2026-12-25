@@ -255,3 +255,83 @@ test('a send is quiet: Claude Code\'s line holding the field\'s own pasted words
   r.w.frame();
   assert.equal(r.field.el.getAttribute('data-place'), 'over', 'quiet until 1000 ms after its Enter\'s answer');
 });
+
+// ---------- fixes from the PZ review: a refusal that comes after the view stopped ----------
+
+test('finish, then the paste refused: the words wait in the page for the next field of that orb, which puts them back and says so', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o7' } });
+  type(r.field.area, 'price the drying');
+  key(r.field.area, 'Enter');
+  key(r.field.area, 'Enter');
+  let ended = false;
+  r.field.finish().then(() => { ended = true; });
+  await answer(r, 500);
+  assert.equal(ended, true, 'the stopped view lets go');
+  assert.deepEqual(r.said, [], 'nothing said on a view that is gone');
+  assert.equal(r.fieldMod.busy(), true, 'the words wait for a home: no reload under them');
+  const other = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o8' } });
+  assert.equal(other.field.area.value, '', 'another orb\'s field takes nothing');
+  const next = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o7' } });
+  assert.equal(next.field.area.value, 'price the drying');
+  assert.deepEqual(next.said, [r.fieldMod.WORDS.back]);
+  assert.equal(r.fieldMod.busy(), false);
+  await next.answerAll();
+  assert.equal(next.keyPosts().length, 0, 'into the field, never into Claude Code');
+  assert.equal(fieldRig({ screen: LINE_SCREEN, field: { orb: 'o7' } }).field.area.value, '', 'taken once');
+});
+
+test('a field of that orb already open takes the refused words at once, in front of its draft, or of the draft a key wait set aside', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o9' } });
+  type(r.field.area, 'first words');
+  key(r.field.area, 'Enter');
+  r.field.finish();
+  const open = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o9' } });
+  type(open.field.area, 'typed since');
+  await answer(r, 409);
+  assert.equal(open.field.area.value, 'first words typed since');
+  assert.deepEqual(open.said, [r.fieldMod.WORDS.back]);
+  assert.equal(r.fieldMod.busy(), false);
+  const again = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o9' } });
+  type(again.field.area, 'second');
+  key(again.field.area, 'Enter');
+  again.field.finish();
+  open.field.setWait('picker');
+  await answer(again, 500);
+  assert.equal(open.field.area.value, '', 'veiled during the wait');
+  assert.equal(open.field.words(), 'second first words typed since');
+  open.field.setWait('');
+  assert.equal(open.field.area.value, 'second first words typed since');
+});
+
+test('finish, then the Enter refused: the next field of that orb says the words are in the terminal\'s line, with nothing put back', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o10' } });
+  type(r.field.area, 'go');
+  key(r.field.area, 'Enter');
+  await answer(r);
+  r.field.finish();
+  r.w.pass(600);
+  await answer(r, 500);
+  assert.equal(r.fieldMod.busy(), false, 'no words wait: nothing to hold a reload for');
+  const next = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o10' } });
+  assert.equal(next.field.area.value, '');
+  assert.deepEqual(next.said, [r.fieldMod.WORDS.notSent]);
+});
+
+test('refused words never go into live mode\'s mirrored line: they wait, and come in once Return ends live mode', async () => {
+  const open = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o11' } });
+  type(open.field.area, '/mo');
+  await answer(open);
+  const r = fieldRig({ screen: LINE_SCREEN, field: { orb: 'o11' } });
+  type(r.field.area, 'words to keep');
+  key(r.field.area, 'Enter');
+  r.field.finish();
+  await answer(r, 500);
+  assert.equal(open.field.area.value, '/mo', 'the mirrored line is left alone');
+  assert.equal(r.fieldMod.busy(), true, 'the words wait');
+  key(open.field.area, 'Enter');
+  assert.equal(open.field.area.value, 'words to keep', 'live mode ended: they come in');
+  assert.deepEqual(open.said, [r.fieldMod.WORDS.back]);
+  await answer(open);
+  assert.deepEqual(sent(open), ['/mo', '\r'], 'only the slash command and its Enter went');
+  assert.equal(r.fieldMod.busy(), false);
+});
