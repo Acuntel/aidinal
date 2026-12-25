@@ -340,7 +340,7 @@
   const EASE = 'cubic-bezier(.16,1,.3,1)', FONT = '"Segoe UI",system-ui,sans-serif', SOFT = 'var(--soft,#b4c9bc)', MUTE = 'var(--muted,#8fa59a)', TEXT = 'var(--text,#eef2ed)';
   const STYLE = [
     // the chip, the menus' look and their items are the chip module's (web/phone-model-chip.js), shared with the home
-    '.rmt{position:relative;z-index:6;margin:-2px 0 14px}',
+    '.rmt{position:relative;z-index:6;margin:2px 0 14px}',
     // the chip beside the title (PZ decision 16): above .rmt and its scrim in the sheet's own stacking context, so it stays
     // lit and closes its menu; its words go on a phone (by the window's width, never a container's), the main orb's
     // title being short keeps them above 339 px, and below that only its dot and chevron show
