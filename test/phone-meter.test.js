@@ -202,6 +202,30 @@ test('a failed read is never kept, so the next look at the same stamp reads the 
   assert.equal(reads.length, 2, 'a read that worked is kept for its stamp');
 });
 
+test('a meter.json over 64 KB is never read (an orb\'s own Claude Code can write any file into its folder): it counts as no meter', () => {
+  const dir = path.join(DATA, 'orbs', 'sampc1_estimates');
+  const file = path.join(dir, 'meter.json');
+  const files = { [file]: { mtimeMs: T0 + 5000, size: 64 * 1024 + 1, json: METER } };
+  const disk = fakeDisk(files);
+  const reader = pm.createMeterReader(disk);
+  const ctx = ctxWith([{ key: 'fable#1', orbId: 'sampc1_estimates', dir }]);
+  const run = { running: true, startedAt: T0 };
+  assert.deepEqual(reader.look(ctx, 'sampc1_estimates', run), { v: 1, live: false, why: 'none' });
+  assert.equal(disk.reads.length, 0, 'not read at all');
+  files[file] = { ...files[file], size: 64 * 1024 };
+  assert.equal(reader.look(ctx, 'sampc1_estimates', run).live, true, '64 KB is still read');
+});
+
+test('a model name of megabytes is cut before it is cleaned, so one look stays quick and still gives at most 40 plain characters', () => {
+  const huge = `Opus 5.6 ${'x'.repeat(4 * 1024 * 1024)}`;
+  const t = process.hrtime.bigint();
+  const got = pm.phoneMeter({ ...METER, model: huge }, RUN);
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.equal(got.model, `Opus 5.6 ${'x'.repeat(31)}`);
+  assert.ok(ms < 250, `one look took ${ms.toFixed(1)} ms`);
+  assert.equal(pm.phoneMeter({ ...METER, model: `${' '.repeat(5000)}Opus 5.6` }, RUN).model, '', 'only the start of the name is looked at');
+});
+
 test('the reader works on the real disk with its defaults', t => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-tc-meter-'));
   t.after(() => fs.rmSync(data, { recursive: true, force: true }));
