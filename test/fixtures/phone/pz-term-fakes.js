@@ -164,6 +164,76 @@ function fieldRig(o = {}) {
   return { doc, w, term, layer, sender, field, fieldMod, keys, view, frame, box, dock, attach, copy, voice, voiceBox, said, waitNow, keyPosts, answerAll, screen };
 }
 
+/**
+ * A whole terminal view (web/phone-term.js) on the made-up page: xterm a made-up one whose screen the test sets, the
+ * stream a stand-in the test fires, the pointer coarse (a touch screen) or fine (a paired computer).
+ * @param {{coarse?: boolean, line?: string, screen?: string[]}} [o]
+ */
+async function viewRig(o = {}) {
+  const termMod = require('../../../web/phone-term.js');
+  const doc = pzDoc(), w = pzWin(), sources = [], terms = [];
+  class Source {
+    constructor(url) { this.url = url; this.readyState = 0; this.handlers = {}; this.closed = false; sources.push(this); }
+    addEventListener(name, fn) { this.handlers[name] = [...(this.handlers[name] || []), fn]; }
+    close() { this.readyState = 2; this.closed = true; }
+    fire(name, data) { (this.handlers[name] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+  }
+  class Terminal {
+    constructor(opts) {
+      Object.assign(this, fakes.fakeTerm({ cols: COLS, rows: ROWS }));
+      this.opts = opts;
+      this.options = { ...this.options, fontSize: opts.fontSize };
+      this.modes = { applicationCursorKeysMode: false };
+      terms.push(this);
+    }
+    open(el) {
+      const x = doc.createElement('div'), shown = doc.createElement('div'), area = doc.createElement('textarea');
+      x.className = 'xterm'; shown.className = 'xterm-screen';
+      shown.rect = rect(0, 0, COLS * CELL, ROWS * ROW);
+      x.append(shown, area);
+      el.append(x);
+      Object.assign(this, { el, area, shown });
+    }
+    onData(fn) { this.type = fn; }
+    focus() { this.focused = (this.focused || 0) + 1; }
+    hasSelection() { return false; }
+    write() {}
+    reset() {}
+    resize(c, r) { this.cols = c; this.rows = r; }
+    dispose() { this.disposed = true; }
+  }
+  const store = new Map();
+  Object.assign(w.win, { Terminal, EventSource: Source, getComputedStyle: () => ({}), addEventListener() {}, removeEventListener() {},
+    localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, val) => store.set(k, String(val)) },
+    matchMedia: q => ({ matches: q === '(pointer: coarse)' && o.coarse !== false, media: q }) });
+  const v = termMod.createTermView({ win: w.win, doc, orb: 'o1', line: o.line });
+  const slot = doc.createElement('div');
+  doc.body.append(slot);
+  v.mount(slot);
+  await settle();
+  const t = terms[0];
+  const q = sel => v.el.querySelector(sel);
+  const F = LAYOUT.frame;
+  [q('.term-frame'), q('.term-box')].forEach(x => { x.rect = rect(F.left, F.top, F.width, F.height); });
+  // a room of exactly the grid's ten rows, so the view keeps it
+  Object.assign(q('.term-box'), { clientTop: 1, clientHeight: ROWS * ROW, clientWidth: F.width - 2 });
+  q('.term-attach').rect = rect(LAYOUT.attach, 168, 44, 44);
+  q('.term-voice').rect = rect(LAYOUT.mic, 168, 44, 44);
+  if (q('.term-text')) q('.term-text').rect = rect(LAYOUT.layer.left, LAYOUT.layer.top, COLS * CELL, ROWS * ROW);
+  (o.screen || LINE_SCREEN).forEach((line, i) => t.set(i, line));
+  sources[0].fire('replay', { data: '', running: true, cols: COLS, rows: ROWS });
+  w.frame();
+  const field = v.el.querySelector('.term-field-box');
+  const keyPosts = () => w.posts.filter(p => p.url.endsWith('/keys'));
+  if (field) Object.defineProperty(field, 'scrollHeight', { get: () => field.value.split('\n').length * ROW });
+  views.push(v);
+  // A tap on a screen row of the terminal, as the box hears a click on the text layer at that row's middle.
+  const tap = row => q('.term-box').fire('click', { target: q('.term-text'), clientY: LAYOUT.layer.top + row * ROW + 7 });
+  return { doc, w, v, t, q, field, sources, keyPosts, slot, tap };
+}
+const views = [];
+const stopViews = () => { views.splice(0).forEach(v => v.stop()); };
+
 // Every field a rig made, stopped after each test, so one test's send never keeps the module busy in the next.
 const made = [];
 const stopAll = () => { made.splice(0).forEach(f => f.stop()); };
@@ -171,4 +241,4 @@ const stopAll = () => { made.splice(0).forEach(f => f.stop()); };
 // Claude Code's 2.x line on a ten-row screen: output, a rule, the prompt row, a rule, its footer.
 const LINE_SCREEN = Object.freeze(['  line 0 of the output', '', '\u25cf Done.', '', '', '', RULE, '\u276f ', RULE, '  ? for shortcuts']);
 
-module.exports = { pzDoc, pzWin, key, type, settle, FakeEvent, grow, fieldRig, stopAll, dimmed, rect, CELL, ROW, COLS, ROWS, RULE, LAYOUT, LINE_SCREEN };
+module.exports = { pzDoc, pzWin, key, type, settle, FakeEvent, grow, fieldRig, stopAll, viewRig, stopViews, dimmed, rect, CELL, ROW, COLS, ROWS, RULE, LAYOUT, LINE_SCREEN };
