@@ -397,12 +397,13 @@
   html[data-keyboard="open"] .sheet:has(.term-panel) { padding-bottom:8px; }
   /* the home's main orb on Terminal: a screen's height of its own, so scrolled to it the whole terminal shows, and the
      page's box gives way to the terminal, which is typed straight into. While it is typed in with the keyboard open it
-     holds the visible part of the screen, as a sheet does. */
+     holds the visible part of the screen, as a sheet does, with the page's sides and the 18 px top it has in the page
+     (.chat), so its title, its tabs and the terminal's top stay where they were. */
   .app:has([data-part="chat"] .term-panel) > [data-part="composer"] { display:none; }
   .main-card:has(.term-panel) { flex:0 0 auto; height:var(--vvh, 100dvh); padding-bottom:max(12px, env(safe-area-inset-bottom)); }
   .main-card:has(.term-panel) .main-panel, .main-card:has(.term-panel) .main-panel.main-peek { min-height:0; opacity:1; }
   html[data-keyboard="open"] .app:not([data-layout="wide"]) .main-card:has(.term-view:focus-within) { position:fixed; z-index:15; top:var(--vvtop, 0px); left:0; right:0; height:var(--vvh, 100dvh);
-    padding:10px max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left)); background:var(--bg); }
+    padding:18px max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left)); background:var(--bg); }
   /* a short visible part (the keyboard up with the phone turned): the orb's or the main orb's own bar and the box stay
      in sight, the meta line and the tabs step aside, and the terminal or the feed gives up its least height (TD 7) */
   html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) :is(.sheet-meta, .tabs),

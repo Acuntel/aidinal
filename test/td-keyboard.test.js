@@ -55,7 +55,7 @@ function phone(o = {}) {
     : { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { writes.push([k, v]); store.set(k, String(v)); } };
   const scrolls = [];
   const win = target({
-    innerHeight: 844, innerWidth: 390, visualViewport: vv, document: doc, scrollY: 0, localStorage: storage,
+    innerHeight: 844, innerWidth: 390, visualViewport: vv, document: doc, scrollY: 0, localStorage: storage, performance: { now: () => now },
     scrollTo(x, y) { scrolls.push([x, y]); this.scrollY = y; },
     setTimeout: (fn, ms) => { const id = next++; timers = new Map([...timers, [id, { fn, at: now + ms }]]); return id; },
     clearTimeout: id => { timers = new Map([...timers].filter(([k]) => k !== id)); },
@@ -83,8 +83,14 @@ function phone(o = {}) {
     frames: () => frames.size, sets: () => sets };
 }
 const vars = ph => [ph.props['--vvh'], ph.props['--vvtop'], ph.props['--kb'], ph.dataset.keyboard];
-// A first keyboard of px upright, then down, so the viewport has seen its height.
-function learn(ph, px = 336) { ph.focus(reply()); ph.keyboard(px); ph.keyboard(0); ph.blur(); ph.advance(VP.REFOCUS_MS); }
+// The keyboard at rest: a frame STEADY_MS later reads the same height (a step of a slide never lasts that long).
+function rest(ph) { ph.advance(VP.STEADY_MS); ph.frame(); }
+// A first keyboard of px upright under a field being typed in, at rest, then down, so the viewport has kept its height.
+function learn(ph, px = 336) { ph.focus(reply()); ph.keyboard(px); rest(ph); ph.keyboard(0); ph.blur(); ph.advance(VP.REFOCUS_MS); }
+// The visible part read at each height in turn, each on frames 16 ms apart (per: how many frames see each height).
+function slide(ph, heights, per = 1) {
+  return heights.map(h => { ph.vv.height = h; for (let i = 0; i < per; i += 1) { ph.advance(16); ph.frame(); } return ph.props['--vvh']; });
+}
 
 // ---------- the module (C1) ----------
 
@@ -92,6 +98,8 @@ test('the module says its new constants and selectors exactly, and its keyboard 
   assert.equal(VP.KB_HOLD_PX, 40);
   assert.equal(VP.SHORT_PX, 360);
   assert.equal(VP.SETTLE_MS, 1000);
+  assert.equal(VP.ARRIVE_PX, 4);
+  assert.equal(VP.STEADY_MS, 100);
   assert.equal(VP.GUESS_KEY, 'aidinal-phone-kb');
   assert.deepEqual(VP.GUESS, { least: 120, share: 0.7 });
   assert.ok(Object.isFrozen(VP.GUESS));
@@ -120,9 +128,13 @@ test('keyboard(): down at rest, up once the visual viewport is 336 px short, and
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
   vp.update();
   assert.deepEqual(vp.keyboard(), { up: false, kb: 0, orientation: 'portrait' });
+  ph.focus(reply());
   ph.keyboard(336);
   assert.deepEqual(vp.keyboard(), { up: true, kb: 336, orientation: 'portrait' });
+  rest(ph);
   ph.keyboard(0);
+  ph.blur();
+  ph.advance(VP.REFOCUS_MS);
   assert.equal(vp.keyboard().up, false);
   ph.focus(termBox());
   assert.deepEqual(vp.keyboard(), { up: true, kb: 336, orientation: 'portrait' }, 'placed at the last height and held: up before iOS says anything');
@@ -220,21 +232,31 @@ test('a Plain box still glides; a hidden voice box, a button and a reply are nev
 
 // ---------- the guesses kept across launches (decision 5 b) ----------
 
-test('an open keyboard\'s height is saved per orientation, only when it changed by 1 px or more, and read by the next viewport', () => {
+test('an open keyboard\'s height is saved per orientation once it is at rest under a field, only when it changed by 1 px or more, and read by the next viewport', () => {
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
   vp.update();
+  ph.keyboard(336);
+  rest(ph);
+  assert.deepEqual(ph.writes, [], 'no field focused (a keyboard going after a blur): nothing kept');
+  ph.keyboard(0);
+  ph.focus(reply());
   ph.keyboard(55);
+  rest(ph);
   assert.deepEqual(ph.writes, [], 'nothing is written for a 55 px bar');
   ph.keyboard(336);
-  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 });
+  assert.deepEqual(ph.writes, [], 'a height read once may be a step of the slide: not yet');
+  rest(ph);
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 }, 'at rest: kept');
   ph.vv.fire('scroll');
-  ph.keyboard(336);
+  rest(ph);
   assert.equal(ph.writes.length, 1, 'the same height is not written again');
   ph.keyboard(320);
+  rest(ph);
   assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 320 });
   ph.keyboard(0);
   ph.win.innerWidth = 844; ph.win.innerHeight = 390; ph.vv.height = 190; ph.vv.fire('resize');
+  rest(ph);
   assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 320, landscape: 200 });
   vp.stop();
   const next = phone({ stored: ph.store.get(VP.GUESS_KEY) });
@@ -250,14 +272,76 @@ test('an open keyboard taller than 0.7 of the window (a visible part of 230 upri
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
   vp.update();
+  ph.focus(reply());
   ph.keyboard(336);
+  rest(ph);
   ph.keyboard(844 - 230);
+  rest(ph);
   assert.equal(ph.dataset.keyboard, 'open', 'still written as measured');
   assert.equal(vp.keyboardGuess(), 336);
   assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 });
   ph.keyboard(0);
+  ph.blur();
+  ph.advance(VP.REFOCUS_MS);
   ph.focus(termBox());
   assert.equal(ph.props['--vvh'], '508px', 'placed at the good height');
+  vp.stop();
+});
+
+test('a keyboard closing after a blur, read on every frame mid-slide, never teaches a guess, and neither does one closing in steps under the words', () => {
+  const ph = phone();
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  vp.update();
+  ph.focus(termBox());              // no guess yet: nothing is placed
+  ph.keyboard(336);
+  rest(ph);
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 });
+  ph.blur();
+  slide(ph, [540, 600, 660, 720, 790, 844]);
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 }, 'the close after the blur taught nothing (today 184)');
+  assert.equal(vp.keyboardGuess(), 336);
+  ph.advance(VP.SETTLE_MS);
+  ph.focus(termBox());
+  assert.deepEqual(vars(ph), ['508px', '0px', '336px', 'open'], 'the next focus is placed where the keyboard will reach (today 660px)');
+  ph.keyboard(336);
+  rest(ph);
+  slide(ph, [550, 592, 634, 676, 718, 760, 802, 844], 3);   // steps 48 ms apart, each read on 3 frames, the words still focused
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 }, 'no step of a slide reads steady');
+  vp.stop();
+});
+
+test('a page placed ahead holds through the keyboard\'s slide read on every frame, and follows the keyboard once it reaches the placement', () => {
+  const ph = phone({ stored: '{"portrait":336}' });
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  vp.update();
+  ph.focus(termBox());
+  const steps = [802, 760, 718, 676, 634, 592, 550, 508];
+  assert.deepEqual(slide(ph, steps), steps.map(() => '508px'), 'one frame each: the box never drops (today 634, 592, 550 at the last four)');
+  ph.keyboard(320);
+  assert.equal(ph.props['--vvh'], '524px', 'let go: the keyboard is followed again at once');
+  ph.blur(); ph.keyboard(0); ph.advance(VP.SETTLE_MS);
+  ph.focus(termBox());
+  assert.deepEqual(slide(ph, steps, 3), steps.map(() => '508px'), 'steps 48 ms apart read on 3 frames each: held too');
+  vp.stop();
+});
+
+test('a keyboard at rest shorter than the placement is followed once it reads steady and becomes the guess; a taller one is followed at once', () => {
+  const ph = phone({ stored: '{"portrait":336}' });
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  vp.update();
+  ph.focus(termBox());
+  ph.keyboard(291);                 // no row of suggestions this time
+  assert.equal(ph.props['--vvh'], '508px', 'read once: it may be a step of the slide');
+  ph.advance(VP.STEADY_MS - 16); ph.frame();
+  assert.equal(ph.props['--vvh'], '508px');
+  ph.advance(16); ph.frame();
+  assert.deepEqual(vars(ph), ['553px', '0px', '291px', 'open'], 'at rest: followed');
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 291 });
+  ph.blur(); ph.keyboard(0); ph.advance(VP.SETTLE_MS);
+  ph.focus(termBox());
+  assert.equal(ph.props['--vvh'], '553px', 'placed at the new height');
+  ph.keyboard(336);
+  assert.deepEqual(vars(ph), ['508px', '0px', '336px', 'open'], 'taller than the placement: followed at once');
   vp.stop();
 });
 
@@ -274,7 +358,7 @@ test('a stored guess is used only as a whole number from 120 to 0.7 of the windo
   }
   const ph = phone({ storage: 'throws' });
   let vp;
-  assert.doesNotThrow(() => { vp = VP.createViewport({ win: ph.win, doc: ph.doc }); vp.update(); ph.keyboard(336); });
+  assert.doesNotThrow(() => { vp = VP.createViewport({ win: ph.win, doc: ph.doc }); vp.update(); ph.focus(reply()); ph.keyboard(336); rest(ph); });
   assert.equal(vp.keyboardGuess(), 336, 'storage that throws: the guess still holds for this launch');
   vp.stop();
   const edge = phone({ stored: '{"portrait":120,"landscape":273}' });
@@ -286,7 +370,7 @@ test('a stored guess is used only as a whole number from 120 to 0.7 of the windo
   vp3.stop();
   const none = phone();
   delete none.win.localStorage;
-  assert.doesNotThrow(() => { const v = VP.createViewport({ win: none.win, doc: none.doc }); v.update(); none.keyboard(336); v.stop(); }, 'no storage at all');
+  assert.doesNotThrow(() => { const v = VP.createViewport({ win: none.win, doc: none.doc }); v.update(); none.focus(reply()); none.keyboard(336); rest(none); v.stop(); }, 'no storage at all');
 });
 
 // ---------- followed every frame while it settles (decision 5 c) ----------
@@ -326,8 +410,11 @@ test('the settle loop writes only on a change, stops a second after the last eve
   assert.equal(ph.frames(), 0, 'stop drops the pending frame');
   const still = phone({ noRaf: true });
   const vp2 = VP.createViewport({ win: still.win, doc: still.doc });
-  assert.doesNotThrow(() => { vp2.update(); still.keyboard(336); still.focus(termBox()); });
+  assert.doesNotThrow(() => { vp2.update(); still.focus(termBox()); still.keyboard(336); });
   assert.equal(still.dataset.keyboard, 'open', 'no requestAnimationFrame: the events alone are followed');
+  assert.equal(vp2.keyboardGuess(), 0, 'read once: not kept yet');
+  still.advance(VP.SETTLE_MS);
+  assert.equal(vp2.keyboardGuess(), 336, 'the settle\'s last look, a second after the last event, finds it at rest and keeps it');
   vp2.stop();
 });
 
@@ -438,11 +525,13 @@ test('the Plain sheet\'s glide is gone; the home bar keeps its glide and its red
   assert.match(HTML, /the sheet holds the visible part of the screen at once, as on Terminal/);
 });
 
-test('the fixed home card keeps the page\'s sides and is never fixed in the wide layout', () => {
+test('the fixed home card keeps the page\'s sides and the top it has in the page, and is never fixed in the wide layout', () => {
   const sel = 'html[data-keyboard="open"] .app:not([data-layout="wide"]) .main-card:has(.term-view:focus-within)';
   const rule = ruleOf(HTML, sel);
   assert.ok(rule, 'the card\'s rule, narrowed to the narrow layout');
-  assert.ok(rule.includes('padding:10px max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left));'));
+  assert.ok(rule.includes('padding:18px max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left));'));
+  const inFlow = /\n {2}\.chat \{ padding:(\d+)px 0 8px; \}\n/.exec(HTML), fixed = /padding:(\d+)px max\(20px/.exec(rule);
+  assert.ok(inFlow && fixed && inFlow[1] === fixed[1], 'the card fixed to the visible part keeps the top padding it has in the page (.chat), so its title, tabs and terminal do not move on a tap');
   for (const want of ['position:fixed;', 'z-index:15;', 'top:var(--vvtop, 0px);', 'left:0;', 'right:0;', 'height:var(--vvh, 100dvh);', 'background:var(--bg);']) assert.ok(rule.includes(want), want);
   assert.doesNotMatch(HTML, /max\(16px, env\(safe-area-inset/, 'no 16 px sides left');
   assert.ok(!HTML.includes('\n  html[data-keyboard="open"] .main-card:has(.term-view:focus-within) {'), 'the old selector is gone');
@@ -473,15 +562,19 @@ test('the short room\'s three rules (and the tools row) and the ground strip\'s 
 test('the wide layout\'s docked Terminal sheet and docked main orb cannot scroll and hold the visible part with the keyboard up', () => {
   const W = '.app[data-layout="wide"]', OPEN = `body:not(.has-sheet) ${W}`;
   const rules = [
-    `${W} .sheet:has(.term-panel) { overflow:hidden; overflow:clip; }`,
+    `${W} .sheet:has(.term-panel) { overflow:hidden; overflow:clip; height:auto; }`,
     `html[data-keyboard="open"] ${W} .sheet:has(.term-panel) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
     `${OPEN} > [data-part="chat"]:has(.term-panel) { overflow:hidden; overflow:clip; }`,
     `html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
   ];
   rules.forEach(r => assert.ok(NAV.includes(r), r));
   const foot = [`html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { padding-bottom:8px; }`,
-    `html[data-keyboard="open"] ${OPEN} .main-card:has(.term-view:focus-within) { padding-top:10px; padding-bottom:0; }`];
+    `html[data-keyboard="open"] ${OPEN} .main-card:has(.term-view:focus-within) { padding-bottom:0; }`];
   foot.forEach(r => assert.ok(NAV.includes(r) && NAV.indexOf(r) > NAV.indexOf(rules[3]), `${r}: the docked main orb keeps 8 px at its foot while typed in`));
+  assert.doesNotMatch(NAV, /\.main-card[^{]*\{[^}]*padding-top/, 'the docked card keeps the top it has with the keyboard down: its title, chip and Open never move');
+  const status = `html[data-room="short"] :is(${W} .sheet, ${OPEN} > [data-part="chat"]) .term-status { display:none; }`;
+  assert.ok(NAV.includes(status) && NAV.indexOf(status) > NAV.indexOf(foot[1]), 'a short docked pane lets the status line step aside, so the box stays inside the terminal\'s frame');
+  assert.equal(NAV.split('padding-top').length - 1, 0);
   const plainPane = NAV.indexOf('html[data-keyboard="open"] .app[data-layout="wide"] .sheet:has(> .tell-bar .composer:focus-within)');
   assert.ok(plainPane > 0 && plainPane < NAV.indexOf(rules[0]), 'after the Plain pane\'s rule');
 });

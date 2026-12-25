@@ -19,9 +19,12 @@
 // 508px, open, the field's bottom at or above 508.5); (2) scrollIntoView nearest and center move no ancestor after the
 // next frame, and on the Plain sheet no painted frame shows it scrolled; (3) the Terminal sheet clips, and at 230 px
 // nothing scrolls, the bar stays at 10, the tabs and meta step aside and Covort's box stays in view; (4) iOS's order (a
-// pan to the field's rect at focus, then the resize) pans 0 and keeps the landmarks in view in every frame; (5) a top
-// moved with no event is followed within 2 frames; (6) after a blur nothing is scrolled, the home is back where it was
-// and the page rests; (7) the Plain sheet has no scroll range at the instant of the focus; (8) and (8b) the wide panes;
+// pan to the field's rect at focus, then the resize) pans 0 and keeps the landmarks in view in every frame, and with the
+// keyboard up each landmark's top is where it was before the tap, within 1 px (4b); (5) a top moved with no event is
+// followed within 2 frames; (6) after a blur nothing is scrolled, the home is back where it was and the page rests; (7)
+// the Plain sheet has no scroll range at the instant of the focus; (8) and (8b) the wide panes: the head where it was
+// with the keyboard down, Covort's box and the status line (or the status line stepped aside) inside the terminal's
+// frame, and the pane's foot on the screen with the keyboard down;
 // (9) the home terminal's width with the keyboard up and down; (10) under a placed sheet or card only the page's own
 // ground, in the hit test and in the PNG; (11) the home's Plain bar glides onto the keyboard with nothing moved. Every
 // name, path and number is made up; nothing leaves this computer.
@@ -197,6 +200,7 @@ const fail = (kit, file, why, data) => kit.fail(`${file}: ${why}. ${JSON.stringi
 async function walk(kit, page, t) {
   const r = { name: t.name };
   r.scrollBefore = await page.js('window.scrollY');
+  r.down = await td(page, `marks(${q(t.marks)})`);
   r.focus = await td(page, `focusNow(${q(t.field)}, ${q(t.holder)}, ${KB}, ${q(t.scroll || null)})`);
   await td(page, `start(${q({ marks: t.marks, holder: t.holder, field: t.field })})`);
   await td(page, `vv({ pan: ${r.focus.pan}, h: innerHeight, fire: ['scroll'] })`);   // UIKit's pan, the height still the window's
@@ -229,6 +233,8 @@ function judgeWalk(kit, t, r) {
   if (r.strip.off > 0) fail(kit, f, `(10) ${r.strip.off} of ${r.strip.seen} pixels under it are not the page's ground (worst ${r.strip.worst})`, r.strip);
   const cut = frames.filter(x => x.marks && Object.entries(x.marks).some(([sel, m]) => m && (sel.endsWith('.term-frame') ? !m.topInside : !m.inside)));
   if (cut.length) fail(kit, f, `(4) a landmark left the visible part in ${cut.length} of ${frames.length} frames`, cut[0].marks);
+  const shifted = Object.entries(r.keyboard.marks).filter(([sel, m]) => m && m.shown && r.down[sel] && r.down[sel].shown && Math.abs(m.top - r.down[sel].top) > 1);
+  if (shifted.length) fail(kit, f, `(4b) ${shifted.map(([sel, m]) => `${sel} moved from ${r.down[sel].top} to ${m.top}`).join(', ')} with the keyboard up`, { down: r.down, up: r.keyboard.marks });
   const moved = [r.focus.chain, ...frames.map(x => x.chain)].filter(c => c && moves(r.focus.before, c, { page: true }).length);
   if (!frames.length || moved.length) fail(kit, f, `(4) an ancestor scrolled in ${moved.length} of ${frames.length + 1} looks`, moved.length ? moves(r.focus.before, moved[0], { page: true }) : {});
   for (const rv of [r.nearest, r.center]) if (changed(rv).length) fail(kit, f, `(2) scrollIntoView ${rv.block} moved ${changed(rv).join(', ')}`, rv);
@@ -342,23 +348,30 @@ async function narrowHome(kit, out) {
 
 // (8) and (8b): a pane docked on the right holds the visible part with a 200 px keyboard, clipped, nothing scrolls.
 async function widePane(kit, page, o) {
-  const down = await td(page, `rect(${q(o.width)})`);
+  const down = await td(page, `rect(${q(o.width)})`), headDown = await td(page, `rect(${q(o.head)})`), paneDown = await td(page, `rect(${q(o.pane)})`);
   await page.js(`document.querySelector(${q(o.field)}).focus({ preventScroll: true }); true`);
   await td(page, `keyboard(${WIDE_KB})`);
   await page.wait(SETTLE_MS);
   const r = await page.js(`(() => { const p = document.querySelector(${q(o.pane)}), shown = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).display : 'absent'; };
     return { pane: window.__td.rect(${q(o.pane)}), overflowY: getComputedStyle(p).overflowY, head: window.__td.rect(${q(o.head)}), box: window.__td.rect(${q(o.box)}),
-      card: ${o.card ? `window.__td.rect(${q(o.card)})` : 'null'}, status: window.__td.rect(${q(o.status)}), width: window.__td.rect(${q(o.width)}), tabs: shown(${q(o.tabs)}), meta: shown('.sheet .sheet-meta'), vars: window.__td.vars() }; })()`);
+      card: ${o.card ? `window.__td.rect(${q(o.card)})` : 'null'}, status: window.__td.rect(${q(o.status)}), statusShown: shown(${q(o.status)}), width: window.__td.rect(${q(o.width)}), tabs: shown(${q(o.tabs)}),
+      meta: shown('.sheet .sheet-meta'), frameInner: (() => { const f = p.querySelector('.term-frame'), c = getComputedStyle(f); return Math.round((f.getBoundingClientRect().bottom - parseFloat(c.borderBottomWidth) - parseFloat(c.paddingBottom)) * 10) / 10; })(),
+      vars: window.__td.vars() }; })()`);
   await page.shot(o.file);
   r.reveal = await td(page, `reveal(${q(o.field)}, 'center', ${q(o.pane)})`);
   r.paneTop = r.reveal.watched;
   r.widthDown = down.width;
+  r.headDown = headDown;
+  r.paneDown = paneDown;
   const vvh = WIDE.height - WIDE_KB, why = [];
   if (Math.abs(r.pane.top - 16) > HALF || Math.abs(r.pane.height - (vvh - 32)) > HALF) why.push(`the pane is ${r.pane.top} to ${r.pane.bottom}, not 16 to ${vvh - 16}`);
   if (r.overflowY !== 'clip') why.push(`its overflow-y is ${r.overflowY}`);
   if (r.head.top < 16 - HALF) why.push(`its head starts at ${r.head.top}`);
+  if (Math.abs(r.head.top - headDown.top) > HALF) why.push(`its head moved from ${headDown.top} to ${r.head.top} with the keyboard up`);
+  if (paneDown.bottom > WIDE.height - 16 + HALF) why.push(`with the keyboard down the pane runs to ${paneDown.bottom}, past the screen's ${WIDE.height - 16}`);
   if (r.box.bottom > vvh - 16 + HALF) why.push(`Covort's box ends at ${r.box.bottom}`);
-  if (!r.status || r.status.bottom > r.pane.bottom - 1 + HALF) why.push(`the status line under the box is cut by the pane (${q(r.status)})`);
+  if (r.box.bottom > r.frameInner + HALF) why.push(`Covort's box ends at ${r.box.bottom}, past the terminal frame's inside (${r.frameInner})`);
+  if (r.statusShown !== 'none' && (!r.status || r.status.bottom > r.frameInner + HALF)) why.push(`the status line runs past the terminal frame's inside, ${r.frameInner} (${q(r.status)})`);
   if (r.tabs !== 'none' || !['none', 'absent'].includes(r.meta)) why.push(`the tabs (${r.tabs}) or the meta line (${r.meta}) still show`);
   if (r.card && (r.card.left < r.pane.left - HALF || r.card.right > r.pane.right + HALF || r.card.top < r.pane.top - HALF || r.card.bottom > r.pane.bottom + HALF)) why.push(`the card left its pane (${q(r.card)})`);
   if (Math.abs(r.width.width - down.width) > HALF) why.push(`the terminal is ${down.width} px wide down and ${r.width.width} up`);
@@ -382,6 +395,9 @@ async function wide(kit, out) {
   } finally { page.close(); }
 }
 
+// Each landmark's top before the tap and with the keyboard up, for the run's summary.
+const stillOf = w => (w ? Object.fromEntries(Object.keys(w.down).filter(k => w.down[k] && w.keyboard.marks[k]).map(k => [k, [w.down[k].top, w.keyboard.marks[k].top]])) : null);
+
 module.exports = async function tdKeyboard(kit) {
   P.routes(kit);
   kit.route(`GET ${PAGE}`, () => pageCopy());
@@ -394,6 +410,9 @@ module.exports = async function tdKeyboard(kit) {
   const pick = w => (w ? { fieldBottom: w.focus.fieldBottom, vvh: w.focus.vars.vvh, pan: w.focus.pan, held: w.focus.held, strip: w.strip, frames: w.sampled.frames.length, dropped: w.sampled.dropped,
     nearest: changed(w.nearest), center: changed(w.center), after: w.after.vars.vvh, scrollY: w.after.scrollY } : null);
   return { sheetTerm: pick(out.sheetTerm), sheetPlain: pick(out.sheetPlain), homeTerm: pick(out.homeTerm), silentPan: out.silentPan, plainFrames: out.plainFrames, homePlain: out.homePlain,
-    homeWidth: out.homeWidth, short: out.short, wideSheet: out.wideSheet && { pane: out.wideSheet.pane, head: out.wideSheet.head, box: out.wideSheet.box, status: out.wideSheet.status, paneTop: out.wideSheet.paneTop },
-    wideMain: out.wideMain && { pane: out.wideMain.pane, card: out.wideMain.card, box: out.wideMain.box, status: out.wideMain.status, width: [out.wideMain.widthDown, out.wideMain.width.width], paneTop: out.wideMain.paneTop } };
+    homeWidth: out.homeWidth, short: out.short, still: { sheetTerm: stillOf(out.sheetTerm), homeTerm: stillOf(out.homeTerm), sheetPlain: stillOf(out.sheetPlain) },
+    wideSheet: out.wideSheet && { pane: out.wideSheet.pane, paneDown: out.wideSheet.paneDown, head: [out.wideSheet.headDown.top, out.wideSheet.head.top], box: out.wideSheet.box,
+      status: out.wideSheet.statusShown, frameInner: out.wideSheet.frameInner, paneTop: out.wideSheet.paneTop },
+    wideMain: out.wideMain && { pane: out.wideMain.pane, card: out.wideMain.card, head: [out.wideMain.headDown.top, out.wideMain.head.top], box: out.wideMain.box, status: out.wideMain.statusShown,
+      frameInner: out.wideMain.frameInner, width: [out.wideMain.widthDown, out.wideMain.width.width], paneTop: out.wideMain.paneTop } };
 };
