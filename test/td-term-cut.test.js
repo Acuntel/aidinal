@@ -3,9 +3,11 @@
 // no box (a short partial repaint after a quiet spell keeps it); while kept its row is read again from the screen
 // (keptFrom: the lowest full rule with a prompt row under it in the 12 rows that end at the last row with words, else the
 // kept row while it still holds a rule, else just under the last row with words), so it never covers words nor lies past
-// the screen; the cover's top and the box's rest come from the row xterm draws (drawnTop), the text layer's pitch only
-// when that row is not drawn; and the terminal's top row fades into the frame's top edge, drawn by the frame outside the
-// scroller. Run under Node on test/fixtures/phone/tc-term-fakes.js; nothing is drawn.
+// the screen; the cover's top comes from the row xterm draws (drawnTop) and the box's rest from xterm's drawn row height,
+// never from where the text layer's scroll into the history puts the rows (the text layer's pitch only when that row is
+// not drawn); cropped, the box rests at the last row with words above Claude Code's box when blank rows lie between
+// (lead call on TD review finding 2); and the terminal's top row fades into the frame's top edge, drawn by the frame
+// outside the scroller. Run under Node on test/fixtures/phone/tc-term-fakes.js; nothing is drawn.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crop = require('../web/phone-term-crop.js');

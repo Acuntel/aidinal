@@ -7,8 +7,9 @@
 // test/fixtures/phone/tc-term-fakes.js): no size post for an instant, a sliding, a 55 px or a short keyboard round; one
 // for a room change or a reserve change with the keyboard down; a foot held with the keyboard up claims only once it is
 // down; a turn with it up claims the new columns and the kept rows, then the resting room once it is down; a claim on
-// its way changes nothing locally (no new rows, the font kept at 12 px). A paired computer still claims on the keyboard
-// (test/phone-term.test.js, unchanged).
+// its way changes nothing locally (no new rows, the font kept at 12 px); with the keyboard up a short session keeps its
+// header and last line in view, and a longer one rests its last line at the visible bottom, which a finger never
+// scrolls past. A paired computer still claims on the keyboard (test/phone-term.test.js, unchanged).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const F = require('./fixtures/phone/tc-term-fakes');
