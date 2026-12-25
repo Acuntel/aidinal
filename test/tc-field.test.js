@@ -78,7 +78,7 @@ test('the send arrow is Return: one paste alone, then Enter alone 600 ms after i
   assert.deepEqual(sent(r), [PASTE('price the drying'), '\r']);
 });
 
-test('the send arrow does nothing during a key wait or after the field stopped', async () => {
+test('the send arrow does nothing during a key wait (no Enter queued for when it ends) or after the field stopped', async () => {
   const r = fieldRig({ screen: LINE_SCREEN });
   type(r.field.area, 'words');
   r.field.setWait('picker');
@@ -86,8 +86,15 @@ test('the send arrow does nothing during a key wait or after the field stopped',
   click(r.compose.send);
   await answer(r);
   assert.deepEqual(sent(r), [], 'a press during a wait answers nothing');
+  assert.equal(r.field.busy(), false, 'nothing was queued behind the wait');
   r.field.setWait('');
   assert.equal(r.field.area.value, 'words');
+  r.w.pass(600);
+  await answer(r);
+  r.w.pass(600);
+  await answer(r);
+  assert.deepEqual(sent(r), [], 'no Enter alone after the picker closes: only Sam\'s own press after it sends');
+  assert.equal(r.field.busy(), false);
   r.field.stop();
   click(r.compose.send);
   await answer(r);
@@ -464,6 +471,40 @@ test('a key wait already up when the field is made freezes and dims the box from
   assert.equal(r.compose.attach.disabled, true);
   r.field.setWait('');
   assert.equal(r.compose.el.classList.contains('is-waiting'), false);
+});
+
+test('words typed in the box before the field was made, with a key wait already up, are set aside as the mirror and come back when it ends', () => {
+  const r = fieldRig({ screen: LINE_SCREEN, make: false });
+  r.compose.area.value = 'typed before xterm loaded';
+  const f = r.fieldMod.createTermField({ win: r.w.win, doc: r.doc, compose: r.compose, term: r.term, text: r.layer, keys: r.keys, sender: r.sender, waits: () => 'keys' });
+  try {
+    const held = r.compose.el.querySelector('.term-compose-held');
+    assert.deepEqual([held.hidden, held.textContent, r.compose.area.value], [false, 'typed before xterm loaded', '']);
+    assert.equal(f.words(), 'typed before xterm loaded', 'kept if the view stops now');
+    f.setWait('');
+    assert.equal(r.compose.area.value, 'typed before xterm loaded');
+  } finally { f.stop(); }
+});
+
+test('the mic\'s words never move the terminal, even when they start a slash command and the box goes live', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  Array.from({ length: 30 }, (_, i) => `old ${i}`).forEach(l => r.term.print(l, { quiet: true }));
+  r.layer.update();
+  r.w.frame();
+  r.layer.scrollToLine(2);
+  r.w.frame();
+  const top = r.layer.scrollTop();
+  r.field.insert('/model');
+  r.w.frame();
+  await answer(r);
+  assert.equal(sent(r).join(''), '/model', 'live: mirrored into Claude Code\'s line');
+  assert.equal(r.layer.scrollTop(), top, 'the terminal stays where Sam was reading');
+  type(r.field.area, '', { inputType: 'deleteContentBackward' });
+  await answer(r);
+  type(r.field.area, '/mo');
+  r.w.frame();
+  assert.equal(r.layer.scrollTop(), r.term.buffer.active.baseY * 15, 'his own typing into live mode still brings it back to the newest line');
+  await answer(r);
 });
 
 test('a row taken from outside the screen (a negative row) never picks, even against an item read with no rows', () => {

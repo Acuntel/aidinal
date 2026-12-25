@@ -254,15 +254,15 @@ test('growth: one line, three, then ten capped at six lines and scrolling inside
   assert.equal(s.height, `${6 * LINE + PAD}px`, 'frozen in the wait');
 });
 
-test('the cap follows the frame: a 380 px frame holds fewer lines than a 640 px one, and Claude Code\'s own line takes its share', () => {
+test('the cap follows the frame: a 380 px frame holds fewer lines than a 640 px one, and Claude Code\'s own line takes its share with its 7 px inset', () => {
   const small = rig({ frame: 380 });
   type(small.area, Array(10).fill('line').join('\n'));
   assert.deepEqual([small.area.style.height, small.area.style.overflowY], [`${Math.floor(0.4 * 380) - 48}px`, 'auto']);
   const own = rig({ frame: 380 });
-  own.q('.term-compose-own').rect = { height: 29 };
+  own.q('.term-compose-own').rect = { height: 22 };
   own.box.setOwn('"D:/a.jpg" ');
   type(own.area, Array(10).fill('line').join('\n'));
-  assert.equal(own.area.style.height, `${Math.floor(0.4 * 380) - 48 - 29}px`);
+  assert.equal(own.area.style.height, `${Math.floor(0.4 * 380) - 48 - 22 - 7}px`, 'the inset above the line is a margin now, outside its rect');
 });
 
 test('the frame\'s height changing refits the words (a ResizeObserver on the frame), and stop() lets it go', () => {
@@ -383,6 +383,35 @@ test('a key wait: the box freezes its shape and height, dims its edge, shows the
   assert.equal(r.box.el.getAttribute('data-shape'), 'stack');
 });
 
+test('a key wait never grows the box: the set-aside copy takes the words\' frozen height and shows the part they showed, and lets it go when the wait ends', () => {
+  const r = rig({ frame: 640 });
+  const ten = Array.from({ length: 10 }, (_, i) => `line ${i + 1} of the note`).join('\n');
+  type(r.area, ten);
+  r.area.scrollTop = 80;
+  const held = r.q('.term-compose-held');
+  Object.defineProperty(held, 'scrollHeight', { get: () => 10 * LINE + PAD });
+  assert.equal(r.area.style.height, `${6 * LINE + PAD}px`);
+  r.box.setWait(true, ten);
+  assert.equal(held.style.height, `${6 * LINE + PAD}px`, 'the copy is as tall as the words were, so the grid row cannot grow');
+  assert.equal(held.scrollTop, 80, 'the copy shows what the words showed');
+  r.area.value = '';
+  r.box.setWait(true, `${ten} more`);
+  assert.equal(held.style.height, `${6 * LINE + PAD}px`, 'words put back during the wait keep the frozen height');
+  assert.equal(held.scrollTop, 10 * LINE + PAD, 'and show their end');
+  r.area.value = ten;
+  r.box.setWait(false);
+  assert.equal(held.style.height, '', 'thawed: the copy has no height of its own');
+});
+
+test('the commands list and the voice note lie above the transcript\'s text layer (6), xterm\'s helpers (7), the crop (8) and Jump and the corner (9); the box itself takes no z-index, so PY\'s pick row (8) still lies over it', () => {
+  const menu = rules().find(x => x.startsWith('.term-compose-menu{'));
+  const note = rules().find(x => x.startsWith('.term-compose>.voice-note{'));
+  assert.ok(menu.includes('z-index:10'), menu);
+  assert.ok(note.includes('z-index:10'), note);
+  const box = rules().find(x => x.startsWith('.term-compose{'));
+  assert.equal(/z-index|isolation|transform|filter|opacity|contain:/.test(box), false, 'the box makes no stacking context of its own');
+});
+
 // ---------- recording ----------
 
 test('recording: in the row shape the microphone\'s part spans the whole row with the words hidden in place; in the stack shape it takes the controls row; the + hides in both', () => {
@@ -405,8 +434,9 @@ test('the voice error note sits above the box at its left in a card, leaving Jum
 
 test('Claude Code\'s own line: the soft colour, 16 px on 22 px, at most two lines cut at the top so the end near its caret shows', () => {
   const own = rules().find(x => x.startsWith('.term-compose-own{'));
-  for (const part of ['grid-area:own', 'color:var(--soft)', 'font-size:16px', 'line-height:22px', 'max-height:51px', 'overflow:hidden', 'justify-content:flex-end',
-    'flex-direction:column']) assert.ok(own.includes(part), part);
+  for (const part of ['grid-area:own', 'color:var(--soft)', 'font-size:16px', 'line-height:22px', 'max-height:44px', 'overflow:hidden', 'justify-content:flex-end',
+    'flex-direction:column', 'margin:7px 8px 0', 'padding:0']) assert.ok(own.includes(part), part);
+  assert.equal(/padding:(?!0[;}]|0$)/.test(own), false, 'no padding: the clip edge is the text\'s own edge, so a third line never shows cut above it');
 });
 
 // ---------- the page's own modules on it ----------

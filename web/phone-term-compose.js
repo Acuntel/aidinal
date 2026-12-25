@@ -32,6 +32,8 @@
   const SHARE = 0.4;                  // the box at most 40 percent of the terminal's frame
   const CHROME_PX = 48;               // the box's own parts around the words: its controls row, padding and edge
   const ROUNDING = 2;                 // px a whole-pixel scrollHeight may read over one line's height
+  const OWN_INSET_PX = 7;             // Claude Code's own line sits this far under the box's top padding (a margin, outside its clip)
+  const ABOVE_Z = 10;                 // the list and the note: over the text layer (6), xterm's helpers (7), the crop (8), Jump and the corner (9)
   const MENU_MOST = 6;                // commands shown at once
   const OWN_MOST = 2000;              // characters of Claude Code's own words kept, from their end
   const NAME = /^\/[A-Za-z][A-Za-z0-9_:-]{0,39}$/;
@@ -74,8 +76,10 @@
     '.term-compose-box::placeholder{color:var(--muted);opacity:1}',
     '.term-compose-box::selection{background-color:Highlight}',
     '.term-compose[data-shape="stack"] .term-compose-box{padding:7px 8px}',
-    // Claude Code's own words: one read-only grey line above the words, two at most, the end near its caret in view
-    `.term-compose-own{grid-area:own;display:flex;flex-direction:column;justify-content:flex-end;max-height:51px;overflow:hidden;margin:0;padding:7px 8px 0;`,
+    // Claude Code's own words: one read-only grey line above the words, two at most, the end near its caret in view; no
+    // padding, so the clip edge is the text's own edge and a third line pushed out at the top never shows cut
+    `.term-compose-own{grid-area:own;display:flex;flex-direction:column;justify-content:flex-end;max-height:${2 * LINE_PX}px;overflow:hidden;`,
+    `margin:${OWN_INSET_PX}px 8px 0;padding:0;`,
     `color:var(--soft);font-family:${TEXT_FONT};font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none}`,
     // the words set aside in a key wait, at half strength in the words' own place
     `.term-compose-held{grid-area:words;align-self:stretch;margin:0;padding:7px 4px;overflow:hidden;color:var(--text);opacity:.5;font-family:${TEXT_FONT};`,
@@ -97,15 +101,17 @@
     `.term-compose${REC} .term-compose-voice{grid-column:1/-1}`,
     `.term-compose${REC} .attach{visibility:hidden}`,
     `.term-compose[data-shape="row"]${REC} .term-compose-box{opacity:0}`,
-    // what went wrong with a recording: a card above the box at its left, clear of Jump's corner
-    '.term-compose>.voice-note{position:absolute;left:0;bottom:calc(100% + 8px);z-index:2;max-width:min(calc(100% - 52px),330px);margin:0;padding:8px 12px;',
+    // what went wrong with a recording: a card above the box at its left, clear of Jump's corner. It and the commands list
+    // lie over the transcript's bottom rows, so they rise above everything the frame stacks there; the box itself takes
+    // no z-index (it would make its own stacking context and cover PY's pick row, z 8, that lies over it)
+    `.term-compose>.voice-note{position:absolute;left:0;bottom:calc(100% + 8px);z-index:${ABOVE_Z};max-width:min(calc(100% - 52px),330px);margin:0;padding:8px 12px;`,
     'border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 8px 20px -10px #000}',
     // a key wait: the box stays where it is, dimmed; the words keep the focus unseen; the controls hide in place
     '.term-compose.is-waiting{border-color:var(--line)}',
     '.term-compose.is-waiting .term-compose-box{opacity:0}',
     '.term-compose.is-waiting :is(.attach,.send,.voice-mic){visibility:hidden}',
     // the older shape's commands list, just above the box
-    '.term-compose-menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:3;display:flex;flex-direction:column;gap:2px;padding:4px;',
+    `.term-compose-menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:${ABOVE_Z};display:flex;flex-direction:column;gap:2px;padding:4px;`,
     'border:1px solid var(--edge);border-radius:16px;background:var(--panel);box-shadow:inset 0 1px 0 #ffffff08,0 8px 20px -10px #000}',
     '.term-compose-cmd{display:flex;align-items:center;gap:10px;min-width:0;min-height:44px;margin:0;padding:0 12px;border:0;border-radius:12px;background:none;',
     'color:var(--text);text-align:left;cursor:pointer;touch-action:manipulation;transition:background-color .15s ease}',
@@ -248,7 +254,7 @@
       const frame = frameOf();
       watchFrame(frame);
       st.frameHeight = heightOf(frame);
-      const most = capOf({ frame: st.frameHeight, own: st.own ? heightOf(p.own) : 0 });
+      const most = capOf({ frame: st.frameHeight, own: st.own ? heightOf(p.own) + OWN_INSET_PX : 0 });
       p.area.style.height = 'auto';
       const content = Number(p.area.scrollHeight) || 0;
       const size = grow.heightFor({ content: content - LEAST_PX < ROUNDING ? LEAST_PX : content, least: LEAST_PX, most });
@@ -284,6 +290,14 @@
       fill(p.menu, shown.map(i => commandButton(doc, i)));
       p.menu.hidden = !shown.length;
     }
+    // The set-aside copy as tall as the words were, so the grid row never grows past them (nothing shifts), showing the
+    // part the words showed (their end, for words put back during the wait); thawed, it has no height of its own.
+    function freezeHeld(words) {
+      if (!words) { p.held.style.height = ''; return; }
+      const tall = heightOf(p.area);
+      p.held.style.height = str(p.area.style.height) || (tall ? `${tall}px` : '');
+      p.held.scrollTop = p.area.value === words ? Number(p.area.scrollTop) || 0 : Number(p.held.scrollHeight) || 0;
+    }
     function setWait(on, saved) {
       if (st.stopped) return;
       const next = on === true, words = next ? str(saved) : '';
@@ -292,6 +306,7 @@
       p.attach.disabled = next;
       if (p.held.textContent !== words) p.held.textContent = words;
       p.held.hidden = !/\S/.test(words);
+      freezeHeld(p.held.hidden ? '' : words);
       if (!next) relayout();
     }
 

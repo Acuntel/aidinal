@@ -144,7 +144,7 @@
     const known = typeof o.known === 'function' ? o.known : () => true;
     const orb = str(o.orb), area = compose.area;
     const f = { wait: '', waitAt: 0, saved: '', live: '', read: null, quietUntil: 0, jobs: [], running: false, held: false, sendTimer: 0, capTimer: 0, ownTimer: 0,
-      quietTimer: 0, ownShown: '', ownSince: null, composing: false, liveLater: false, said: false, detached: false, dead: false, finished: null, unhear: [] };
+      quietTimer: 0, ownShown: '', ownSince: null, composing: false, mic: false, liveLater: false, said: false, detached: false, dead: false, finished: null, unhear: [] };
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const clear = k => { if (f[k]) { win.clearTimeout(f[k]); f[k] = 0; } };
     const focused = () => doc.activeElement === area;
@@ -154,7 +154,8 @@
     const sendKey = data => { if (data) sender.send(data); };
     const follow = () => { if (text && has(text, 'scrollToBottom')) text.scrollToBottom(); };
     f.wait = B.KEY_WAITS.includes(typeof o.waits === 'function' ? o.waits() : '') ? o.waits() : '';
-    if (f.wait) compose.setWait(true, '');
+    // A wait already up: words typed into the box before the field was made are set aside as its mirror, as any draft is.
+    if (f.wait) { f.saved = area.value; compose.setWait(true, f.saved); area.value = ''; }
 
     // ---------- Claude Code's own words and its menu, from the view's reads ----------
 
@@ -212,7 +213,7 @@
       if (next !== area.value) setValue(next);
       f.live = next;
       sendLive(keys.editKeys('', next));
-      follow();
+      if (!f.mic) follow();   // the person's own typing brings the terminal to its newest line; the mic's words never move it
     }
     // An edit that leaves no slash command or bash mode (the / or ! deleted, or the command turned into a path) empties
     // Claude Code's line and leaves the words as they are, a draft.
@@ -427,8 +428,11 @@
         const next = inserted(v, s, e, w);
         area.value = next.value;
         if (on && has(area, 'setSelectionRange')) area.setSelectionRange(next.caret, next.caret);
-        if (typeof win.Event === 'function' && has(area, 'dispatchEvent')) area.dispatchEvent(new win.Event('input', { bubbles: true }));
-        else if (!f.composing) edited();
+        f.mic = true;
+        try {
+          if (typeof win.Event === 'function' && has(area, 'dispatchEvent')) area.dispatchEvent(new win.Event('input', { bubbles: true }));
+          else if (!f.composing) edited();
+        } finally { f.mic = false; }
       },
       setWait(w) {
         const next = B.KEY_WAITS.includes(w) ? w : '';

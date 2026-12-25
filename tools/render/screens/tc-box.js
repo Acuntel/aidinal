@@ -2,8 +2,9 @@
 // Covort's own box at the foot of the phone terminal (TC decisions 6 to 10, web/phone-term-compose.js with
 // web/phone-term-field.js typing into it), rendered hidden (tools/render/harness.js) at 390, 320 and 430 by 844. The page
 // is made up here: phone.html's own styles, an orb's sheet on Terminal with a static terminal frame in its touch-screen
-// look (close to TCV's, which this package does not have) holding a made-up transcript down to Claude Code's "Worked for"
-// line, then Covort's box, then a stand-in of the status line. The real web/phone-keys.js, web/grow.js,
+// look (close to TCV's, which this package does not have: the frame its own stacking context, and a clear stand-in of
+// the transcript's text layer at z-index 6 over the rows, as on the real page) holding a made-up transcript down to
+// Claude Code's "Worked for" line, then Covort's box, then a stand-in of the status line. The real web/phone-keys.js, web/grow.js,
 // web/phone-term-box.js, the box, the field, web/phone-voice.js and web/phone-attach.js are loaded by the page, each read
 // from web/ here and served beside it; the terminal, its text layer and the key sender are stand-ins (the sender keeps what it would post). No
 // microphone is asked for: a recording's look is set as web/phone-voice.js sets it. For each width W:
@@ -11,18 +12,23 @@
 //   tc-box-word-W.png         one word: the words on their own line at the top, the + and the mic under them, send shown
 //   tc-box-lines3-W.png       three lines: the box grown
 //   tc-box-lines6-W.png       ten lines: capped at six, scrolling inside
+//   tc-box-wait-lines-W.png   a key wait over the ten lines: the half-strength copy as tall as the words were, the rect unchanged
 //   tc-box-keyboard-W.png     the same with the keyboard open: a shorter frame, so fewer lines
+//   tc-box-wait-keyboard-W.png a key wait over them with the keyboard open: the rect unchanged
 //   tc-box-own-W.png          Claude Code's own words (a + path) as the grey line, the draft empty, send shown
 //   tc-box-own-draft-W.png    the grey line with a draft under it
 //   tc-box-wait-W.png         a key wait: the box dimmed in place, the draft a half-strength mirror, its rect unchanged
+//   tc-box-own-long-W.png     a long + path (three lines and more) as the grey line over ten lines: two whole lines, none cut
 //   tc-box-rec-row-W.png      recording from the empty box: the pill across the row
 //   tc-box-rec-stack-W.png    recording with words: the words at the top, the pill in the controls row
 //   tc-box-writing-W.png      "Writing it down." in the controls row
-//   tc-box-note-W.png         the microphone's error note above the box at its left
+//   tc-box-note-W.png         the microphone's error note above the box at its left, with Try again
 //   tc-box-commands-W.png     the older shape's commands list above the box, live /m
 // and tc-box.json with every check's numbers: no field under 16 px, nothing marked data-zoom-held, no mark in the box,
 // the +, mic and send inside the box, the mic drawn at 36 px, every button's hit area at least 44 px, the focus kept
-// through the shape change, the box's rect unchanged by a key wait, and no page errors. Every word, path and number is
+// through the shape change, the box's rect unchanged by a key wait (a one-line draft and a ten-line one, with the keyboard
+// closed and open), the grey line at most two whole lines with no padding to show a cut one in, every command and Try
+// again taking a tap at its centre over the text layer's stand-in, and no page errors. Every word, path and number is
 // made up; nothing leaves this computer.
 const fs = require('fs');
 const path = require('path');
@@ -37,6 +43,10 @@ const MIC_PX = 36;
 const SLACK_PX = 0.5;
 const MODULES = Object.freeze(['phone-keys.js', 'grow.js', 'phone-term-box.js', 'phone-term-compose.js', 'phone-term-field.js', 'phone-voice.js', 'phone-attach.js']);
 const PATH_WORDS = '"D:\\work\\restomo\\photos\\kitchen-ceiling.jpg" ';
+const LONG_PATH = '"D:\\work\\restomo\\jobs\\lincoln-park\\kitchen\\photos\\ceiling-water-stain-north-corner-before-the-drying-was-set.jpg" ';
+const TEN_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1} of the note`).join('\n');
+const OWN_MOST_PX = 2 * 22;   // the grey line: two lines at most
+const OWN_TOP_PX = 1 + 5 + 7; // the box's edge, its padding, then the grey line's own inset
 
 // phone.html's own policy and styles, so the made-up page looks and loads as the phone's does.
 function phoneParts() {
@@ -58,10 +68,12 @@ body { overflow:hidden; }
 .tcb-tabs { display:grid; grid-template-columns:1fr 1fr; padding:3px; border:1px solid var(--line); border-radius:13px; background:var(--panel); margin:0 0 14px; }
 .tcb-tabs span { display:grid; place-items:center; min-height:40px; border-radius:10px; color:var(--muted); font:600 14px/1 "Segoe UI", system-ui, sans-serif; }
 .tcb-tabs .on { background:#1b2923; color:var(--text); box-shadow:0 2px 6px -1px #00000099, inset 0 0 0 1px #34493f; }
-.term-view.has-compose .term-frame { padding:0 8px 8px; border:1px solid var(--line); border-radius:14px; background:#060a09; box-shadow:inset 0 1px 0 #ffffff08, 0 10px 24px -18px #000; }
+.term-view.has-compose .term-frame { isolation:isolate; padding:0 8px 8px; border:1px solid var(--line); border-radius:14px; background:#060a09; box-shadow:inset 0 1px 0 #ffffff08, 0 10px 24px -18px #000; }
 .term-view.has-compose .term-frame:focus-within { border-color:var(--edge); }
 .term-view.has-compose .term-box { padding:10px 1px 6px; border:0; border-radius:0; background:none; box-shadow:none; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; }
 .term-view.has-compose .term-frame:focus-within .term-box { border-color:transparent; }
+.term-view.has-compose .term-box { position:relative; }
+.tcb-layer { position:absolute; inset:0; z-index:6; background:transparent; }
 .tcb-lines { flex:none; margin:0; padding:0 8px; font:12px/13.44px Consolas, "SF Mono", Menlo, monospace; color:#e6ece8; white-space:pre-wrap; overflow-wrap:anywhere; }
 .tcb-lines .dim { color:#7f9389; } .tcb-lines .ok { color:#5fd38d; } .tcb-lines .warm { color:#d7875f; } .tcb-lines .b { font-weight:700; }
 .term-status { display:flex; gap:0; height:16px; margin:6px 0 0; padding:0 8px; overflow:hidden; white-space:nowrap; font:11.5px/16px "Segoe UI", system-ui, sans-serif; color:var(--muted); }
@@ -89,7 +101,7 @@ function pageHtml() {
     + '<div class="tcb"><div class="tcb-bar"><h2 class="tcb-title">Estimates: room quantities</h2><button type="button" class="tcb-close" aria-label="Close"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>'
     + '<div class="tcb-tabs"><span>Plain</span><span class="on">Terminal</span></div>'
     + '<div class="term-panel"><div class="term-slot"><div class="term-view has-compose"><div class="term-frame"><div class="term-box">'
-    + `<pre class="tcb-lines">${TRANSCRIPT.join('\n')}</pre></div>`
+    + `<pre class="tcb-lines">${TRANSCRIPT.join('\n')}</pre><div class="tcb-layer" aria-hidden="true"></div></div>`
     + '<p class="term-status" aria-hidden="true"><span>Opus 5.6</span>&nbsp;\u00b7&nbsp;<span class="num">151.3k</span>&nbsp;tokens&nbsp;\u00b7&nbsp;xhigh<span class="tcb-word">&nbsp;effort</span>&nbsp;\u00b7&nbsp;'
     + '<span class="num">15%</span>&nbsp;context</p></div><p class="term-note" role="status" hidden></p></div></div></div></div></body></html>';
 }
@@ -125,10 +137,10 @@ function setup() {
       part('.voice-time').textContent = '0:07';
       [...compose.el.querySelectorAll('.voice-bar')].forEach((b, i) => { b.style.transform = `scaleY(${live ? (0.15 + 0.7 * Math.abs(Math.sin(i * 0.9))).toFixed(2) : 0.08})`; });
     };
-    const note = text => {
+    const note = (text, retry) => {
       const n = compose.el.querySelector('.voice-note');
       n.hidden = !text;
-      if (text) { n.setAttribute('role', 'alert'); n.querySelector('.voice-note-text').textContent = text; n.querySelector('.voice-retry').hidden = true; }
+      if (text) { n.setAttribute('role', 'alert'); n.querySelector('.voice-note-text').textContent = text; n.querySelector('.voice-retry').hidden = retry !== true; }
     };
     window.__tc = { compose, field, log, read, type, voice, note };
   });
@@ -148,15 +160,23 @@ function look() {
   };
   const mic = box.querySelector('.voice-mic'), send = box.querySelector('.send'), plus = box.querySelector('.attach');
   const own = box.querySelector('.term-compose-own'), menu = box.querySelector('.term-compose-menu'), note = box.querySelector('.voice-note');
+  // Whether a tap at an element's centre reaches it (and not the text layer's stand-in or anything else over it).
+  const takes = el => { const b = el.getBoundingClientRect(); const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(at) && el.contains(at); };
+  const tb = document.querySelector('.term-box').getBoundingClientRect();
+  const under = document.elementFromPoint(tb.left + tb.width / 2, tb.top + tb.height / 2);
+  const retry = note && !note.hidden ? note.querySelector('.voice-retry') : null, held2 = box.querySelector('.term-compose-held');
   return {
     shape: box.getAttribute('data-shape'), waiting: box.classList.contains('is-waiting'), box: r(box), frame: r(frame), area: r(area),
     areaSize: getComputedStyle(area).fontSize, overflowY: area.style.overflowY, focus: document.activeElement === area,
     small: small.map(e => e.className), held: document.querySelectorAll('[data-zoom-held]').length, mark: box.textContent.includes('\u276f'),
     plus: shown(plus) ? r(plus) : null, mic: shown(mic) ? r(mic) : null, send: shown(send) ? r(send) : null,
     buttons: [...box.querySelectorAll('button')].filter(shown).map(b => ({ cls: b.className, hit: hit(b) })),
-    own: own && !own.hidden ? { text: own.querySelector('.term-compose-own-words').textContent, rect: r(own) } : null,
-    menu: menu && !menu.hidden ? { names: [...menu.querySelectorAll('.term-compose-cmd-name')].map(n => n.textContent), rect: r(menu) } : null,
-    note: note && !note.hidden ? { text: note.textContent, rect: r(note) } : null,
+    own: own && !own.hidden ? { text: own.querySelector('.term-compose-own-words').textContent, rect: r(own), pad: getComputedStyle(own).paddingTop,
+      words: r(own.querySelector('.term-compose-own-words')) } : null,
+    menu: menu && !menu.hidden ? { names: [...menu.querySelectorAll('.term-compose-cmd-name')].map(n => n.textContent), rect: r(menu),
+      taps: [...menu.querySelectorAll('.term-compose-cmd')].map(takes) } : null,
+    note: note && !note.hidden ? { text: note.textContent, rect: r(note), retry: shown(retry) ? takes(retry) : null } : null,
+    layer: Boolean(under) && under.classList.contains('tcb-layer'), heldRect: shown(held2) && !held2.hidden ? r(held2) : null,
     pill: shown(box.querySelector('.voice-pill')) ? r(box.querySelector('.voice-pill')) : null,
     sent: window.__tc.log.slice(),
   };
@@ -186,6 +206,17 @@ async function shot(kit, page, file, out) {
   return seen;
 }
 
+// A key wait over the draft now: the box keeps exactly its rect (the copy as tall as the words were), then thaws.
+async function waitShot(kit, page, file, out, before) {
+  await page.js('window.__tc.field.setWait(\'keys\')');
+  const seen = await shot(kit, page, file, out);
+  if (!seen.waiting || !same(seen.box, before.box) || !seen.focus) kit.fail(`${file}: the box moved or lost the focus in a key wait: ${JSON.stringify([before.box, seen.box, seen.focus])}.`);
+  if (!seen.heldRect || Math.abs(seen.heldRect.h - before.area.h) > SLACK_PX) kit.fail(`${file}: the copy is ${seen.heldRect && seen.heldRect.h} px, the words were ${before.area.h}.`);
+  await page.js('window.__tc.field.setWait(\'\')');
+  await page.wait(SETTLE_MS);
+  return seen;
+}
+
 // One width: every state in turn on one page.
 async function widthRun(kit, width, out) {
   const page = await kit.open({ path: '/tc-box', width, height: HEIGHT, background: '#0a0f0e' });
@@ -206,10 +237,12 @@ async function widthRun(kit, width, out) {
   await page.js(`window.__tc.type(${JSON.stringify(Array.from({ length: 10 }, (_, i) => `line ${i + 1} of the note`).join('\n'))})`);
   const six = await shot(kit, page, name('lines6'), out);
   if (Math.round(six.area.h) !== 6 * 22 + 14 || six.overflowY !== 'auto') kit.fail(`${name('lines6')}: ten lines are not capped at six and scrolling: ${six.area.h} px (${six.overflowY}).`);
+  await waitShot(kit, page, name('wait-lines'), out, six);
   await page.js(`document.documentElement.style.setProperty('--vvh', '${HEIGHT - KEYBOARD_PX}px')`);
   const kb = await shot(kit, page, name('keyboard'), out);
   const capKb = Math.max(36, Math.min(146, Math.floor(0.4 * kb.frame.h) - 48));
   if (Math.abs(kb.area.h - capKb) > 1 || kb.area.h >= six.area.h) kit.fail(`${name('keyboard')}: with the keyboard up the words are ${kb.area.h} px, not ${capKb}.`);
+  await waitShot(kit, page, name('wait-keyboard'), out, kb);
   await page.js('document.documentElement.style.removeProperty(\'--vvh\')');
   await page.js(`window.__tc.type(''); window.__tc.field.refresh(window.__tc.read(${JSON.stringify(PATH_WORDS)}))`);
   const own = await shot(kit, page, name('own'), out);
@@ -221,6 +254,12 @@ async function widthRun(kit, width, out) {
   await page.js('window.__tc.field.setWait(\'keys\')');
   const wait = await shot(kit, page, name('wait'), out);
   if (!wait.waiting || !same(wait.box, before) || !wait.focus || wait.plus || wait.send) kit.fail(`${name('wait')}: the box moved, lost the focus or kept its controls: ${JSON.stringify([before, wait.box, wait.focus])}.`);
+  await page.js(`window.__tc.field.setWait(''); window.__tc.field.refresh(window.__tc.read(${JSON.stringify(LONG_PATH)})); window.__tc.type(${JSON.stringify(TEN_LINES)})`);
+  const long = await shot(kit, page, name('own-long'), out);
+  if (!long.own || long.own.words.h <= OWN_MOST_PX + 1) kit.fail(`${name('own-long')}: the long path does not take three lines or more: ${JSON.stringify(long.own)}.`);
+  else if (long.own.pad !== '0px' || long.own.rect.h > OWN_MOST_PX + SLACK_PX || long.own.rect.y - long.box.y < OWN_TOP_PX - 1) {
+    kit.fail(`${name('own-long')}: the grey line shows more than two whole lines or a cut one: ${JSON.stringify([long.own, long.box])}.`);
+  }
   await page.js('window.__tc.field.setWait(\'\'); window.__tc.type(\'\'); window.__tc.field.refresh(window.__tc.read(\'\'))');
   await page.wait(SETTLE_MS);
   await page.js('window.__tc.voice(\'recording\')');
@@ -231,9 +270,11 @@ async function widthRun(kit, width, out) {
   if (recStack.shape !== 'stack' || !recStack.pill || recStack.pill.y <= recStack.area.y || !recStack.focus) kit.fail(`${name('rec-stack')}: the pill is not in the controls row under the words: ${JSON.stringify(recStack)}.`);
   await page.js('window.__tc.voice(\'writing\')');
   await shot(kit, page, name('writing'), out);
-  await page.js('window.__tc.voice(\'off\'); window.__tc.type(\'\'); window.__tc.note(window.AidinalPhoneVoice.WORDS.permission)');
+  await page.js('window.__tc.voice(\'off\'); window.__tc.type(\'\'); window.__tc.note(window.AidinalPhoneVoice.WORDS.offline, true)');
   const note = await shot(kit, page, name('note'), out);
   if (!note.note || note.note.rect.y + note.note.rect.h > note.box.y || note.note.rect.x < note.box.x - SLACK_PX) kit.fail(`${name('note')}: the note is not above the box at its left: ${JSON.stringify(note.note)}.`);
+  if (!note.layer) kit.fail(`${name('note')}: the text layer's stand-in does not lie over the transcript, so the tap check proves nothing.`);
+  if (!note.note || note.note.retry !== true) kit.fail(`${name('note')}: a tap on Try again does not reach it over the text layer: ${JSON.stringify(note.note)}.`);
   await page.js('window.__tc.note(\'\'); window.__tc.type(\'/m\')');
   const menu = { where: 'below', items: [{ name: '/model', first: 32, last: 32, selected: true, say: 'Switch model (currently Opus 5.6)' },
     { name: '/mcp', first: 33, last: 33, selected: false, say: 'Manage MCP servers' }, { name: '/memory', first: 34, last: 34, selected: false, say: 'Edit Claude memory files' }] };
@@ -241,6 +282,7 @@ async function widthRun(kit, width, out) {
   const cmds = await shot(kit, page, name('commands'), out);
   if (!cmds.menu || cmds.menu.names.join() !== '/model,/mcp,/memory' || cmds.menu.rect.y + cmds.menu.rect.h > cmds.box.y) kit.fail(`${name('commands')}: the commands list is not above the box: ${JSON.stringify(cmds.menu)}.`);
   if (cmds.sent.join('') !== '/m') kit.fail(`${name('commands')}: the live mirror sent ${JSON.stringify(cmds.sent)}.`);
+  if (!cmds.menu || cmds.menu.taps.length !== 3 || !cmds.menu.taps.every(Boolean)) kit.fail(`${name('commands')}: a command does not take a tap at its centre over the text layer: ${JSON.stringify(cmds.menu)}.`);
   const errors = page.logs.filter(l => l.level === 'error').map(l => l.message);
   if (errors.length) kit.fail(`tc-box at ${width}: the page logged errors: ${errors.join(' ')}`);
   page.close();
