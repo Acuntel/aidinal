@@ -32,8 +32,9 @@
 // so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js
 // SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings
 // it. Words kept from an older page's terminal box (line) go back into Claude Code's input line, as a paste with no
-// Enter, once it runs. Each PY module is optional: without one the terminal works as PX left it. In a page this is
-// window.AidinalPhoneTerm.
+// Enter, once it runs and the computer has said no key wait is up (words are never put in on a replay or a start, as
+// the computer says the wait again only after them). Each PY module is optional: without one the terminal works as PX
+// left it. In a page this is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -73,6 +74,8 @@
   const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', cursorAccent: '#060a09', selectionBackground: '#3b5346' });
   const CURSOR = Object.freeze({ cursorStyle: 'bar', cursorWidth: 2, cursorBlink: true, cursorInactiveStyle: 'none' });
   const PICK_GRACE_MS = 300;               // a key wait whose picker is not on screen this long after it began shows the keys
+  const WAIT_TOLD_MS = 300;                // after a replay or a start the computer says a key wait at once, and nothing
+                                           // when none is up: held words go in this long after one with no wait said
   const ANSWERED_MS = 2000;                // a choice or Esc sent waits this long at most for its picker to change before
                                            // the next tap or swipe counts
   const COPIED_MS = 2000;                  // how long "Copied the whole terminal." stays
@@ -323,25 +326,27 @@
   /**
    * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
    * @param {{win: Window, doc: Document, orb: string, main?: boolean, line?: string}} o orb is the orb's id, or 'main';
-   *   line: words an older page's terminal box held, put into Claude Code's input line once it runs
+   *   line: words an older page's terminal box held, put into Claude Code's input line once it runs and no key wait is up
    * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, words: () => string,
-   *   busy: () => boolean, waits: () => string, stop: () => void}} words: words said during a key wait that have not gone
-   *   in yet ('' otherwise, as what is typed is in Claude Code's own line already); busy: keys are still on their way;
-   *   waits: what the orb waits for that only a key answers, or ''
+   *   busy: () => boolean, waits: () => string, stop: () => void}} words: words held that have not gone in yet (said during
+   *   a key wait, or kept from an older page; '' otherwise, as what is typed is in Claude Code's own line already); busy:
+   *   keys are still on their way; waits: what the orb waits for that only a key answers, or ''
    */
   function createTermView(o) {
     if (!isObj(o) || !isObj(o.win) || !isObj(o.doc) || typeof o.doc.createElement !== 'function') throw new Error('The terminal view needs the page it is drawn in.');
     const { win, doc } = o;
     const main = o.main === true;
     // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its
-    // way; wait: what the orb waits for that only a key answers; line: words to put back once Claude Code runs; text: the
-    // text layer over xterm's rows; selecting: a selection is open in it; graced: a key wait has had time to draw its picker;
-    // answered: the face of the picker a choice or Esc was sent to, until it changes; held: words said during a key wait;
-    // linkAt: when a link in the output last opened, so the tap that opened it opens no keyboard
+    // way; wait: what the orb waits for that only a key answers; told: the computer has said what the terminal waits for
+    // since it last emptied (a wait event, or WAIT_TOLD_MS with none); text: the text layer over xterm's rows; selecting: a
+    // selection is open in it; graced: a key wait has had time to draw its picker; answered: the face of the picker a choice
+    // or Esc was sent to, until it changes; held: words not yet in Claude Code's line (said during a key wait or before the
+    // computer said, or kept from an older page's box); linkAt: when a link in the output last opened, so the tap that
+    // opened it opens no keyboard
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
-      typing: null, wait: '', line: str(o.line), text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
-      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: '', linkAt: 0 };
+      typing: null, wait: '', told: false, toldTimer: 0, text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
+      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0 };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
     const p = parts(doc, o, pick);
@@ -366,12 +371,22 @@
     const press = data => { if (v.typing) v.typing.reset(); type(data); };
     // The microphone's words, and a paste offered on a second tap: one paste with no Enter.
     const paste = words => { const d = keys.pasteOf(words); if (d) press(d); };
-    // Said during a key wait, they wait for it to end, so they never land in the picker.
+    // Held words go into Claude Code's line only while it runs, nothing waits for a key and the computer has said so.
+    function flush() {
+      if (!v.told || !v.wants || v.wait || !v.held) return;
+      const words = v.held;
+      v.held = '';
+      paste(words);
+    }
+    // Said during a key wait, or before the computer said whether one is up, they wait their turn behind any words held
+    // already, so they never land in a picker.
     const onVoice = () => {
       const words = str(p.voice.value);
       p.voice.value = '';
-      if (v.wait && words.trim()) { v.held = v.held ? `${v.held} ${words}` : words; return; }
-      paste(words);
+      if (!words.trim()) return;
+      if (v.told && !v.wait && !v.held) { paste(words); return; }
+      v.held = v.held ? `${v.held} ${words}` : words;
+      flush();
     };
     const textArea = () => (has(p.screen, 'querySelector') ? p.screen.querySelector('textarea') : null);
     // xterm's text box has the focus (on a phone: its keyboard is up). Read from the page, as a page without the focus
@@ -419,8 +434,14 @@
       else { v.hinted = false; if (py.pick) unsay(py.pick.WORDS.hint); }
       judgeWait();
       caret();
-      // Words said during the wait go into Claude Code's line once it ends, while it still runs; else the view keeps them.
-      if (!next && v.held && v.wants) { const words = v.held; v.held = ''; paste(words); }
+    }
+    // The computer said what the terminal waits for: words said during a wait go in once it ends, while Claude Code still
+    // runs; else the view keeps them.
+    function told(w) {
+      clear('toldTimer');
+      v.told = true;
+      setWait(w);
+      flush();
     }
 
     // A tap on the terminal: nothing when it ended a selection or landed on a link or a button; a choice or the Esc line while a key
@@ -562,8 +583,18 @@
     }
     // Claude Code runs (or not) from now: running, the phone asks for the size afresh, as it does when it opens.
     const runs = on => { v.wants = on; v.claim = null; };
-    // The terminal emptied (a replay or a start): the typing mirror and the text layer start afresh.
-    const fresh = () => { v.term.reset(); if (v.text) v.text.reset(); if (v.typing) v.typing.reset(); setWait(''); };
+    // The terminal emptied (a replay or a start): the typing mirror and the text layer start afresh, and its wait is
+    // unknown, so nothing held goes in: the computer says a wait right after (held words then wait for it to end), and
+    // nothing when none is up (they go in WAIT_TOLD_MS later).
+    function fresh() {
+      v.term.reset();
+      if (v.text) v.text.reset();
+      if (v.typing) v.typing.reset();
+      clear('toldTimer');
+      v.told = false;
+      v.toldTimer = win.setTimeout(() => { v.toldTimer = 0; v.told = true; flush(); }, WAIT_TOLD_MS);
+      setWait('');
+    }
 
     const HANDLERS = {
       replay: x => {
@@ -573,19 +604,21 @@
         if (str(x.data)) v.term.write(x.data);
         keepUp();
         say(x.running === true ? '' : main ? WORDS.mainNotRunning : WORDS.notRunning);
-        if (x.running === true && v.line) { paste(v.line); v.line = ''; }
       },
       data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
       started: () => { fresh(); say(''); runs(true); fit(); },
       exit: () => { runs(false); setWait(''); if (v.typing) v.typing.reset(); say(main ? WORDS.mainEnded : WORDS.ended); },
       resize: x => { if (cell(x.cols) && cell(x.rows)) setGrid(x.cols, x.rows); },
       gone: () => { runs(false); setWait(''); say(WORDS.gone); if (v.events) v.events.close(); },
-      wait: x => setWait(str(x.wait)),
+      wait: x => told(str(x.wait)),
     };
 
-    // A stream the browser gave up on (refused, or Covort away) is opened again later, a little later each time.
+    // A stream the browser gave up on (refused, or Covort away) is opened again later, a little later each time. Until
+    // its replay, what the terminal waits for is unknown, so held words stay held.
     function broke() {
       if (v.stopped || !v.events || v.events.readyState !== CLOSED) return;
+      clear('toldTimer');
+      v.told = false;
       v.events.close();
       v.fails += 1;
       say(WORDS.cannot);
@@ -681,7 +714,7 @@
       stop() {
         if (v.stopped) return;
         v.stopped = true;
-        ['timer', 'askTimer', 'renewTimer', 'waitTimer', 'unselect', 'noteTimer', 'answerTimer'].forEach(clear);
+        ['timer', 'askTimer', 'renewTimer', 'waitTimer', 'unselect', 'noteTimer', 'answerTimer', 'toldTimer'].forEach(clear);
         if (v.judging && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(v.judging);
         if (v.events) v.events.close();
         if (sender) sender.stop();

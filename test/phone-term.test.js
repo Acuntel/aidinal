@@ -489,7 +489,8 @@ test('no key bar outside a key wait; a wait whose picker cannot be read shows up
 });
 
 test('the microphone sits at the end of the terminal\'s room, marked for web/phone-voice.js; its words go in as one paste with no Enter', async () => {
-  const { v, posts } = await running();
+  const { b, v, posts } = await running();
+  b.run(300);   // the replay a moment ago, and no key wait said after it
   assert.deepEqual(dockOf(v).children.map(c => c.className), ['term-attach', 'term-copy', 'term-voice'], 'the +, Copy all (shown only while a selection is open), then the microphone');
   const voice = dockOf(v).children[2];
   assert.equal(voice.className, 'term-voice');
@@ -667,25 +668,33 @@ test('a slash command sent from Plain brings that orb\'s view into sight and fit
 });
 
 // PT-INT fix 6, after PX decision 4: there is no box to keep, as what is typed is in Claude Code's own line; words an
-// older page's box held come back into that line once, as a paste with no Enter, when Claude Code runs.
-test('words: nothing is held by the view; words kept from an older page go into Claude Code\'s line once it runs; busy while keys are on their way', async () => {
+// older page's box held come back into that line once, as a paste with no Enter, when Claude Code runs. PYX review fix 1:
+// they go in only once the computer has said nothing waits for a key, which it says by sending no wait event after the
+// replay, so a moment later; until then the view holds them, so a page that stops it keeps them.
+test('words: words kept from an older page are held until they go into Claude Code\'s line, a moment after a replay with it running and no wait; busy while keys are on their way', async () => {
   const posts = [];
   const b = fakeBrowser({ posts });
   const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'pc1_x', line: 'git log --oneline' });
-  assert.equal(v.words(), '');
+  assert.equal(v.words(), 'git log --oneline', 'held from the start, so a view stopped before its replay keeps them');
   assert.equal(v.busy(), false);
   await b.load();
   b.sources[0].fire('replay', { data: '', running: false, cols: 0, rows: 0 });
+  b.run(300);
   await settle();
   assert.equal(posts.length, 0, 'not while Claude Code is not running');
   b.sources[0].fire('replay', { data: '> ', running: true, cols: 80, rows: 24 });
   await settle();
-  assert.deepEqual(posts.map(p => p.body.d), ['\x1b[200~git log --oneline\x1b[201~']);
+  assert.equal(posts.length, 0, 'not at once: the computer says right after the replay whether a key wait is up');
+  b.run(300);
+  await settle();
+  assert.deepEqual(posts.map(p => p.body.d), ['\x1b[200~git log --oneline\x1b[201~'], 'no wait was said: they go in');
+  assert.equal(v.words(), '');
   assert.equal(v.busy(), true, 'a key on its way');
   posts[0].answer(200, { ok: true });
   await settle();
   assert.equal(v.busy(), false);
   b.sources[0].fire('replay', { data: '> ', running: true, cols: 80, rows: 24 });
+  b.run(300);
   await settle();
   assert.equal(posts.length, 1, 'once');
 });
@@ -693,6 +702,7 @@ test('words: nothing is held by the view; words kept from an older page go into 
 // Security review fix 2: the computer's hold for a phone is a lease of a minute, so the phone renews it.
 test('while the phone holds the size it asks for it again every 20 s; once the computer took it back, or the view stops, it does not', async () => {
   const { b, v, posts } = await running();
+  b.run(300);   // the replay's moment for a key wait to be said passes
   b.run(150);
   await settle();
   sizePosts(posts)[0].answer(200, { ok: true, cols: 50, rows: 37 });
@@ -1153,6 +1163,98 @@ test('words said while a key wait is up wait for it to end, then go into Claude 
   await settle();
   assert.equal(keyPosts().length, 1, 'Claude Code ended during the wait: the words are kept, not sent to nothing');
   assert.equal(v.words(), 'later');
+});
+
+// PYX review fix 1: a replay (the stream resyncing after backpressure, or opened again) empties the terminal and its
+// wait, and the computer says the wait again only after the replay; held words never go in on the replay itself.
+test('a replay while a picker waits keeps the words held: the wait said again after it holds them, and only a wait event that ends it lets them in', async () => {
+  const { b, v, t, q, keyPosts } = await pyRunning();
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  const box = q('.term-voice-box');
+  box.value = 'the tax rate';
+  box.fire('input');
+  await settle();
+  b.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  await settle();
+  assert.equal(keyPosts().length, 0, 'the replay does not let them into the picker');
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  b.pass(1000);
+  b.frame();
+  await settle();
+  assert.equal(keyPosts().length, 0, 'the picker still waits');
+  assert.equal(v.words(), 'the tax rate', 'held, so a new page keeps them');
+  b.sources[0].fire('wait', { wait: '' });
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~the tax rate\x1b[201~'], 'the wait ended: one paste with no Enter');
+  assert.equal(v.words(), '');
+});
+
+test('a stream opened again while words are held: they wait for the computer to say whether a key wait is up, and go in a moment later when it says none', async () => {
+  const { b, v, t, q, keyPosts } = await pyRunning();
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'keys' });
+  const box = q('.term-voice-box');
+  box.value = 'for Chicago';
+  box.fire('input');
+  b.sources[0].readyState = 2;
+  b.sources[0].fire('error', {});
+  b.pass(5000);
+  assert.equal(b.sources.length, 2, 'opened again');
+  b.sources[1].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  await settle();
+  assert.equal(keyPosts().length, 0, 'not on the replay itself');
+  box.value = 'please';
+  box.fire('input');
+  await settle();
+  assert.equal(keyPosts().length, 0, 'words said meanwhile take their turn after the held ones');
+  b.pass(299);
+  await settle();
+  assert.equal(keyPosts().length, 0);
+  b.pass(1);
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~for Chicago please\x1b[201~'], 'no wait was said after the replay: they go in, in order');
+  assert.equal(v.words(), '');
+});
+
+test('a view made with words an older page held types nothing while a picker waits after its replay, and puts them in once the wait ends', async () => {
+  const b = pyBrowser();
+  const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'o1', line: 'git log --oneline' });
+  await settle();
+  const t = b.terms[0], keyPosts = () => b.posts.filter(p => p.url.endsWith('/keys'));
+  b.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  b.frame();
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  b.pass(1000);
+  b.frame();
+  await settle();
+  assert.equal(keyPosts().length, 0, 'the kept words never land in the picker');
+  assert.equal(v.words(), 'git log --oneline');
+  b.sources[0].fire('wait', { wait: '' });
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~git log --oneline\x1b[201~']);
+  v.stop();
+});
+
+test('a start while words are held waits for the computer to say whether a key wait is up before they go in', async () => {
+  const { b, t, q, keyPosts } = await pyRunning();
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  const box = q('.term-voice-box');
+  box.value = 'continue';
+  box.fire('input');
+  b.sources[0].fire('started', { startedAt: 2 });
+  await settle();
+  assert.equal(keyPosts().length, 0, 'not on the start itself');
+  b.sources[0].fire('wait', { wait: 'auth' });
+  b.pass(1000);
+  await settle();
+  assert.equal(keyPosts().length, 0, 'the new Claude Code asks to sign in: they wait');
+  b.sources[0].fire('wait', { wait: '' });
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~continue\x1b[201~']);
 });
 
 test('a key wait or a selection that comes while the microphone records keeps its pill and Stop in sight; only an idle microphone goes', () => {
