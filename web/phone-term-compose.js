@@ -111,7 +111,7 @@
     'color:var(--text);text-align:left;cursor:pointer;touch-action:manipulation;transition:background-color .15s ease}',
     '.term-compose-cmd[aria-current="true"]{background:#1b2923}',
     '.term-compose-cmd:active{background:#1b2923}',
-    '.term-compose-cmd-name{flex:none;font:14px/1.2 Consolas,monospace;color:var(--text)}',
+    '.term-compose-cmd-name{flex:none;min-width:9ch;font:14px/1.2 Consolas,monospace;color:var(--text)}',
     '.term-compose-cmd-say{flex:1;min-width:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '@media (prefers-reduced-motion:reduce){.term-compose,.term-compose *{transition:none}}',
   ].join('');
