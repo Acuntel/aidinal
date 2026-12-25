@@ -1,8 +1,12 @@
 'use strict';
-// The phone's microphone (TB decision 4), rendered hidden (see tools/render/harness.js) at 390 by 844:
-//   phone-voice-mic.png        the home's box for the main orb with the mic beside send, both inside its field (PY decision 8)
-//   phone-voice-recording.png  recording: Cancel, the red dot, the live level and the timer inside the field in the words'
-//                              place, the + hidden, Stop in send's place
+// The phone's microphone (TB decision 4), rendered hidden (see tools/render/harness.js) at 390 by 844. Since TD
+// (decision 14) the box is the terminal's box (web/phone-compose.js, loaded through tools/render/phone-with-compose.js
+// until phone.html carries it): the mic records into the box's hidden voice box, the words keep the focus and their
+// place while it records, and what it hears is moved into the words at the caret. Focus is emulated through CDP.
+//   phone-voice-mic.png        the home's box for the main orb, empty: the mic inside its voice part, before send (hidden
+//                              while there is nothing to send)
+//   phone-voice-recording.png  recording: Cancel, the red dot, the live level and the timer across the box's row over the
+//                              words (kept, focused, in view), the + hidden in place, Stop at the right
 //   phone-voice-writing.png    Stop pressed: "Writing it down." in the box while the computer writes it down
 //   phone-voice-words.png      the words put in at the cursor, after what was typed, not sent, the box grown to show them
 //   phone-voice-denied.png     the microphone refused: the sentence under the box that says how to allow it
@@ -18,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
+const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;
@@ -122,7 +127,9 @@ const look = sel => `(() => {
     retry: Boolean(note && seen(note.querySelector('.voice-retry'))), noteRole: note ? note.getAttribute('role') : '',
     sendHeld: send ? send.classList.contains('voice-hold') : false, pillHeight: pill && seen(pill) ? Math.round(r(pill).height) : 0,
     boxHeight: box && seen(box) ? Math.round(r(box).height) : 0, boxScrolls: Boolean(box && box.scrollHeight > box.clientHeight + 1),
-    attach: seen(q('[data-attach]')), inField: Boolean(box && box.parentElement.classList.contains('composer-field') && [mic, pill, stop].filter(Boolean).every(e => e.parentElement === box.parentElement)) };
+    attach: seen(q('[data-attach]')), focus: document.activeElement === box,
+    inView: Boolean(box) && r(box).top >= 0 && r(box).bottom <= innerHeight,
+    inField: Boolean(box && box.closest('.msg-box') && [mic, pill, stop].filter(Boolean).every(e => e.parentElement === box.closest('.msg-box').querySelector('.msg-voice'))) };
 })()`;
 
 async function shot(kit, page, file, sel) {
@@ -136,21 +143,32 @@ async function shot(kit, page, file, sel) {
 
 const tap = sel => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el || el.disabled) return false; el.click(); return true; })()`;
 
+// The page through the helper that adds the one box's script, with focus emulated, so a focus is real in the hidden window.
+async function openPage(kit) {
+  const page = await openWithCompose(kit, { width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
+  const dbg = page.win.webContents.debugger;
+  dbg.attach('1.3');
+  await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  return page;
+}
+
 async function home(kit, how) {
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
-  await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('#say-text[data-voice] ~ .voice-mic')`);
+  const page = await openPage(kit);
+  await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-part="composer"] form.composer .msg-voice .voice-mic')`);
+  await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
   const out = [];
   const mic = await shot(kit, page, 'phone-voice-mic.png', '#say-text');
-  if (!mic.seen.mic || !mic.seen.micBeforeSend || !mic.seen.send || mic.seen.micBox.join() !== `${BUTTON},${BUTTON}` || !mic.seen.inField) kit.fail(`phone-voice-mic.png: the mic is not a ${BUTTON} px button before send inside the field: ${JSON.stringify(mic.seen)}.`);
+  if (!mic.seen.mic || !mic.seen.micBeforeSend || mic.seen.send || mic.seen.micBox.join() !== `${BUTTON},${BUTTON}` || !mic.seen.inField) kit.fail(`phone-voice-mic.png: the mic is not a ${BUTTON} px button inside the box's voice part, before a hidden send: ${JSON.stringify(mic.seen)}.`);
   out.push(mic);
 
+  await page.js("document.querySelector('#say-text').focus({ preventScroll: true }); true");
   if (!(await page.js(tap('.voice-mic')))) kit.fail('The mic could not be tapped.');
   await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'recording'`);
   const began = await page.js('performance.now()');
   await page.wait(RECORD_MS);
   const rec = await shot(kit, page, 'phone-voice-recording.png', '#say-text');
   const r = rec.seen;
-  if (r.box || !r.pill || !r.stop || r.send || r.mic || r.pillHeight !== BUTTON || r.attach || !r.inField) kit.fail(`phone-voice-recording.png: the field does not show the recording in the words' place with the + hidden: ${JSON.stringify(r)}.`);
+  if (!r.box || !r.focus || !r.inView || !r.pill || !r.stop || r.send || r.mic || r.pillHeight !== BUTTON || r.attach || !r.inField) kit.fail(`phone-voice-recording.png: the box does not show the recording over the words (kept, focused, in view) with the + hidden: ${JSON.stringify(r)}.`);
   if (!/^0:0[4-8]$/.test(r.time)) kit.fail(`phone-voice-recording.png: the timer reads ${JSON.stringify(r.time)}, not about four seconds.`);
   if (!(r.barTop > 0.3) || r.bars < 20) kit.fail(`phone-voice-recording.png: the level does not move with the voice: ${r.barTop} across ${r.bars} bars.`);
   out.push(rec);
@@ -160,7 +178,7 @@ async function home(kit, how) {
   await page.js(tap('.voice-stop'));
   await page.until(`(document.querySelector('.voice-pill') || {}).dataset.phase === 'writing'`);
   const writing = await shot(kit, page, 'phone-voice-writing.png', '#say-text');
-  if (writing.seen.writing !== 'Writing it down.' || !writing.seen.sendHeld || writing.seen.box) kit.fail(`phone-voice-writing.png: ${JSON.stringify(writing.seen)}.`);
+  if (writing.seen.writing !== 'Writing it down.' || !writing.seen.sendHeld || !writing.seen.focus) kit.fail(`phone-voice-writing.png: ${JSON.stringify(writing.seen)}.`);
   out.push(writing);
   await page.until(`window.__voice.asked === 1`);
 
@@ -175,7 +193,7 @@ async function home(kit, how) {
   await page.until(`document.querySelector('#say-text').value.includes(${JSON.stringify(HEARD)})`, 10000);
   const words = await shot(kit, page, 'phone-voice-words.png', '#say-text');
   if (words.seen.value !== `${TYPED} ${HEARD}` || !words.seen.box || words.seen.pill || !words.seen.mic || !words.seen.send) kit.fail(`phone-voice-words.png: ${JSON.stringify(words.seen)}.`);
-  // TB decision 1: the words written down grow the box as typed words do (web/grow.js hears the input), so all show.
+  // TB decision 1: the words written down grow the box as typed words do (web/phone-compose.js hears the input), so all show.
   if (!(words.seen.boxHeight > ONE_LINE) || words.seen.boxScrolls) kit.fail(`phone-voice-words.png: the box did not grow with the words: ${JSON.stringify(words.seen)}.`);
   out.push(words);
 
@@ -198,12 +216,12 @@ async function home(kit, how) {
 
 // An orb's sheet: its box gets the mic too.
 async function sheet(kit) {
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
+  const page = await openPage(kit);
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"]')`);
   await page.js(tap('[data-act="orb"]'));
-  await page.until(`!!document.querySelector('#tell-text[data-voice] ~ .voice-mic')`);
+  await page.until(`!!document.querySelector('.sheet form.composer .msg-voice .voice-mic')`);
   const taken = await shot(kit, page, 'phone-voice-sheet.png', '#tell-text');
-  if (!taken.seen.mic || !taken.seen.micBeforeSend || !taken.seen.send) kit.fail(`phone-voice-sheet.png: ${JSON.stringify(taken.seen)}.`);
+  if (!taken.seen.mic || !taken.seen.micBeforeSend || taken.seen.send || !taken.seen.inField) kit.fail(`phone-voice-sheet.png: ${JSON.stringify(taken.seen)}.`);
   await page.close();
   return taken;
 }
@@ -211,7 +229,7 @@ async function sheet(kit) {
 // New orb: the first message's box grows with its lines, with the mic at the end of its row (it has no send of its own;
 // Start is at the sheet's foot).
 async function newOrb(kit) {
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
+  const page = await openPage(kit);
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="rm-new"]')`);
   await page.js(tap('[data-act="rm-new"]'));
   await page.until(`!!document.querySelector('#rmn-text[data-voice] ~ .voice-mic')`);

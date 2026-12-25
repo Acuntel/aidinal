@@ -1,37 +1,33 @@
 // Covort's own box at the foot of the phone terminal on a touch screen (TC decisions 6 to 10), in place of Claude
-// Code's own input box, which the crop hides: one rounded box in the PY composer's family, inside the terminal's frame
-// under the transcript, with the + inside it at the left and the microphone (and send, while there are words) inside it
-// at the right. Empty, it is one row: + | words | mic. From the first non-space character typed, pasted or spoken (set
-// in the box's own input handler, never a frame later), the words take their own full-width line at its top and the +
-// and the mic sit in a row under them, still inside the box. The words grow with web/grow.js heightFor to six lines, or
-// what 40 percent of the frame leaves, then scroll inside; their caret, selection and handles are iOS's own blue. Words
-// Claude Code already holds in its line (a photo's path from the +, words typed on the computer) show as a read-only
-// grey line above them; the older shape's commands list (drawn under Claude Code's box, so hidden by the crop) shows
-// just above the box. During a key wait the box stays exactly where it is, dimmed, its set-aside words a half-strength
-// mirror. web/phone-voice.js puts its mic, Stop and pill in the box's microphone part (the hidden voice box marked
-// data-voice) and its note inside the box; web/phone-attach.js owns the +. A press anywhere in the box but the words
-// never moves the focus. Everything is made with createElement and set as properties, never markup, except the two
-// constant icons. web/phone-term-field.js types into it. In a page this is window.AidinalPhoneTermCompose.
+// Code's own input box, which the crop hides. It is the one message box of web/phone-compose.js (TD decision 13): one
+// rounded box inside the terminal's frame under the transcript, with the + inside it at the left and the microphone (and
+// send, while there are words) inside it at the right. Empty, it is one row: + | words | mic. From the first non-space
+// character typed, pasted or spoken (set in the box's own input handler, never a frame later), the words take their own
+// full-width line at its top and the + and the mic sit in a row under them, still inside the box. The words grow to six
+// lines, or what 40 percent of the terminal's frame leaves, then scroll inside; their caret, selection and handles are
+// iOS's own blue, and the focus look is drawn on the box's own edge. Words Claude Code already holds in its line (a
+// photo's path from the +, words typed on the computer) show as a read-only grey line above them; the older shape's
+// commands list (drawn under Claude Code's box, so hidden by the crop) shows just above the box. During a key wait the
+// box stays exactly where it is, dimmed, its set-aside words a half-strength mirror. web/phone-voice.js puts its mic,
+// Stop and pill in the box's microphone part (the hidden voice box marked data-voice) and its note inside the box;
+// web/phone-attach.js owns the +. Presses go through the shared rule: a press anywhere in the box but the words never
+// moves the focus, and a first touch on the words focuses them without scrolling. Everything is made with createElement
+// and set as properties, never markup, except the two constant icons. web/phone-term-field.js types into it. In a page
+// this is window.AidinalPhoneTermCompose.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
-  const grow = need('AidinalGrow', './grow.js');
-  if (!grow) throw new Error('Covort\'s box in the terminal needs /web/grow.js, so load it first.');
-  const api = build(grow);
+  const compose = need('AidinalPhoneCompose', './phone-compose.js');
+  if (!compose) throw new Error('Covort\'s box in the terminal needs /web/phone-compose.js, so load it first.');
+  const api = build(compose);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneTermCompose = api;
-}(typeof globalThis === 'object' ? globalThis : this, function build(grow) {
+}(typeof globalThis === 'object' ? globalThis : this, function build(compose) {
   'use strict';
 
   const STYLE_ID = 'aidinal-phone-term-compose';
-  const LINE_PX = 22;                 // the words' line
-  const LEAST_PX = 36;                // one line with its padding: the words' least height
-  const ROWS_MOST = 6;                // the words grow to six lines, then scroll inside
-  const MOST_PX = ROWS_MOST * LINE_PX + (LEAST_PX - LINE_PX);
-  const SHARE = 0.4;                  // the box at most 40 percent of the terminal's frame
-  const CHROME_PX = 48;               // the box's own parts around the words: its controls row, padding and edge
-  const ROUNDING = 2;                 // px a whole-pixel scrollHeight may read over one line's height
+  const { LINE_PX, LEAST_PX, MOST_PX, shapeOf, capOf } = compose;   // the shared box's line, heights, shape and cap
   const OWN_INSET_PX = 7;             // Claude Code's own line sits this far under the box's top padding (a margin, outside its clip)
   const ABOVE_Z = 10;                 // the list and the note: over the text layer (6), xterm's helpers (7), the crop (8), Jump and the corner (9)
   const MENU_MOST = 6;                // commands shown at once
@@ -59,23 +55,10 @@
     send: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   });
   const TEXT_FONT = '"Segoe UI",system-ui,sans-serif';
-  const REC = ':has(.voice-pill:not([hidden]))';   // the microphone records or writes it down (web/phone-voice.js)
-  const STYLE = [
-    // the box: the PY composer's field (phone.html .composer-field) as a grid, 48 px at rest, 2 px under the transcript
-    '.term-compose{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"plus words voice";column-gap:4px;row-gap:0;',
-    'align-items:end;min-height:48px;margin:2px 0 0;padding:5px;border:1px solid var(--edge);border-radius:24px;background:var(--panel);',
-    'box-shadow:inset 0 1px 0 #ffffff08;cursor:text;transition:border-color .15s ease}',
-    '.term-compose[data-shape="stack"]{grid-template-areas:"own own own" "words words words" "plus . voice"}',
-    '.term-compose:has(> .term-compose-box:focus-visible){outline:2px solid var(--focus);outline-offset:2px}',
-    // the words: 16 px on 22 px lines in the page's text font, iOS's own caret and selection
-    `.term-compose-box{grid-area:words;display:block;width:100%;min-width:0;min-height:36px;height:36px;margin:0;padding:7px 4px;border:0;border-radius:0;background:transparent;`,
-    `color:var(--text);font-family:${TEXT_FONT};font-size:16px;line-height:22px;caret-color:auto;resize:none;overflow-y:hidden;outline:none;box-shadow:none;`,
-    '-webkit-appearance:none;appearance:none;scrollbar-width:none;cursor:text}',
-    '.term-compose-box::-webkit-scrollbar{display:none;width:0;height:0}',
-    '.term-compose-box:focus-visible{outline:none}',
-    '.term-compose-box::placeholder{color:var(--muted);opacity:1}',
-    '.term-compose-box::selection{background-color:Highlight}',
-    '.term-compose[data-shape="stack"] .term-compose-box{padding:7px 8px}',
+  // Its look: the shared rules for its names (web/phone-compose.js TEMPLATE), then what only the terminal's box has.
+  const STYLE = compose.cssFor(compose.TERM) + [
+    // 2 px under the transcript (with the .term-box's 6 px bottom padding, 8 px under its last row)
+    '.term-compose{margin:2px 0 0}',
     // Claude Code's own words: one read-only grey line above the words, two at most, the end near its caret in view; no
     // padding, so the clip edge is the text's own edge and a third line pushed out at the top never shows cut
     `.term-compose-own{grid-area:own;display:flex;flex-direction:column;justify-content:flex-end;max-height:${2 * LINE_PX}px;overflow:hidden;`,
@@ -85,29 +68,15 @@
     `.term-compose-held{grid-area:words;align-self:stretch;margin:0;padding:7px 4px;overflow:hidden;color:var(--text);opacity:.5;font-family:${TEXT_FONT};`,
     'font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;-webkit-user-select:none;user-select:none}',
     '.term-compose[data-shape="stack"] .term-compose-held{padding:7px 8px}',
-    // the + at the left and the microphone's part (the mic, Stop, send) at the right; their 44 px hit areas come from phone.html
-    '.term-compose>.attach{grid-area:plus}',
-    '.term-compose-voice{grid-area:voice;display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}',
-    // phone.html makes the voice controls quiet only in .composer-field and .rmn-row: re-declared here
-    '.term-compose .voice-mic{position:relative;width:36px;height:36px;border:0;background:transparent;box-shadow:none;color:var(--soft)}',
-    '.term-compose .voice-mic:active{background:#1b2923;color:var(--text)}',
-    '.term-compose .voice-stop{position:relative;width:36px;height:36px;box-shadow:0 0 0 3px #c2efd01f}',
-    '.term-compose .voice-stop .icon{width:16px;height:16px}',
-    '.term-compose .voice-pill{height:36px;gap:10px;padding:0 8px 0 0;border:0;border-radius:18px;background:none;box-shadow:none}',
-    '.term-compose .voice-cancel{position:relative;width:36px;height:36px}',
-    ':is(.term-compose .voice-mic,.term-compose .voice-stop,.term-compose .voice-cancel)::before{content:"";position:absolute;inset:-4px;border-radius:50%}',
-    '.term-compose .voice-mic:active,.term-compose .voice-stop:active{transform:none}',
-    // recording: the pill spans the row over the words (row shape) or takes the controls row (stack shape); the + hides in place
-    `.term-compose${REC} .term-compose-voice{grid-column:1/-1}`,
-    `.term-compose${REC} .attach{visibility:hidden}`,
-    `.term-compose[data-shape="row"]${REC} .term-compose-box{opacity:0}`,
     // what went wrong with a recording: a card above the box at its left, clear of Jump's corner. It and the commands list
     // lie over the transcript's bottom rows, so they rise above everything the frame stacks there; the box itself takes
     // no z-index (it would make its own stacking context and cover PY's pick row, z 8, that lies over it)
     `.term-compose>.voice-note{position:absolute;left:0;bottom:calc(100% + 8px);z-index:${ABOVE_Z};max-width:min(calc(100% - 52px),330px);margin:0;padding:8px 12px;`,
     'border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 8px 20px -10px #000}',
-    // a key wait: the box stays where it is, dimmed; the words keep the focus unseen; the controls hide in place
+    // a key wait: the box stays where it is, dimmed (its dim edge wins over the focus look: the words keep the focus
+    // unseen); the controls hide in place
     '.term-compose.is-waiting{border-color:var(--line)}',
+    '.term-compose.is-waiting:has(> .term-compose-box:focus-visible){border-color:var(--line);box-shadow:inset 0 1px 0 #ffffff08}',
     '.term-compose.is-waiting .term-compose-box{opacity:0}',
     '.term-compose.is-waiting :is(.attach,.send,.voice-mic){visibility:hidden}',
     // the older shape's commands list, just above the box
@@ -119,6 +88,7 @@
     '.term-compose-cmd:active{background:#1b2923}',
     '.term-compose-cmd-name{flex:none;min-width:9ch;font:14px/1.2 Consolas,monospace;color:var(--text)}',
     '.term-compose-cmd-say{flex:1;min-width:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    // the reduced-motion rule stays the last word, as before, so it stills the commands list above too
     '@media (prefers-reduced-motion:reduce){.term-compose,.term-compose *{transition:none}}',
   ].join('');
 
@@ -142,31 +112,6 @@
     el.textContent = STYLE;
     doc.head.append(el);
     return true;
-  }
-
-  /**
-   * The box's shape: one row while the draft holds no non-space character and Claude Code's own words do not show,
-   * else the words on their own line at the top; frozen (a key wait), what it was.
-   * @param {{draft?: string, own?: string, frozen?: boolean, was?: string}} o
-   * @returns {'row'|'stack'}
-   */
-  function shapeOf(o) {
-    const x = isObj(o) ? o : {};
-    if (x.frozen === true && (x.was === 'row' || x.was === 'stack')) return x.was;
-    return /\S/.test(str(x.draft)) || Boolean(str(x.own)) ? 'stack' : 'row';
-  }
-
-  /**
-   * The words' most height: six lines, or what 40 percent of the terminal's frame leaves after the box's own parts and
-   * Claude Code's own line, never under one line; six lines while the frame is not known.
-   * @param {{frame?: number, own?: number}} o frame: the frame's height in px; own: Claude Code's own line's height
-   * @returns {number}
-   */
-  function capOf(o) {
-    const x = isObj(o) ? o : {};
-    const frame = num(x.frame);
-    if (!frame) return MOST_PX;
-    return Math.max(LEAST_PX, Math.min(MOST_PX, Math.floor(SHARE * frame) - CHROME_PX - num(x.own)));
   }
 
   // A command a tap may type: a slash, a letter, then letters, digits, -, _ and : (40 at most after the slash); else ''.
@@ -254,12 +199,7 @@
       const frame = frameOf();
       watchFrame(frame);
       st.frameHeight = heightOf(frame);
-      const most = capOf({ frame: st.frameHeight, own: st.own ? heightOf(p.own) + OWN_INSET_PX : 0 });
-      p.area.style.height = 'auto';
-      const content = Number(p.area.scrollHeight) || 0;
-      const size = grow.heightFor({ content: content - LEAST_PX < ROUNDING ? LEAST_PX : content, least: LEAST_PX, most });
-      p.area.style.height = `${size.height}px`;
-      p.area.style.overflowY = size.scrolls ? 'auto' : 'hidden';
+      compose.fitWords(p.area, { frame: st.frameHeight, own: st.own ? heightOf(p.own) + OWN_INSET_PX : 0 });
     }
     // The shape, send and the words' height for the words now; nothing moves during a key wait.
     function relayout() {
@@ -310,12 +250,10 @@
       if (!next) relayout();
     }
 
-    // A press anywhere but in the words never moves the focus (clicks still come); a click that is not on a button puts
-    // the focus in the words without scrolling.
-    const inWords = t => t === p.area || (has(p.area, 'contains') && p.area.contains(t));
-    const onButton = t => Boolean(has(t, 'closest') && t.closest('button'));
-    const hold = e => { if (isObj(e) && !inWords(e.target) && has(e, 'preventDefault')) e.preventDefault(); };
-    const onClick = e => { if (isObj(e) && !inWords(e.target) && !onButton(e.target) && has(p.area, 'focus')) p.area.focus({ preventScroll: true }); };
+    // The shared press rule (web/phone-compose.js pressGuard): a press anywhere but in the words never moves the focus
+    // (clicks still come), a click that is not on a button puts the focus in the words without scrolling, and a first
+    // touch on the words focuses them without scrolling, the caret at the end.
+    const guard = compose.pressGuard({ doc, areaOf: () => p.area });
     const onSendPress = () => { if (typeof o.onSend === 'function') o.onSend(); };
     const onMenuPress = e => {
       const b = isObj(e) && has(e.target, 'closest') ? e.target.closest('button') : null;
@@ -324,8 +262,8 @@
     };
     const hear = (t, n, fn) => { t.addEventListener(n, fn); st.unhear.push(() => t.removeEventListener(n, fn)); };
     hear(p.area, 'input', relayout);
-    ['pointerdown', 'mousedown'].forEach(n => hear(p.el, n, hold));
-    hear(p.el, 'click', onClick);
+    ['pointerdown', 'mousedown'].forEach(n => hear(p.el, n, guard.down));
+    hear(p.el, 'click', guard.click);
     hear(p.send, 'click', onSendPress);
     hear(p.menu, 'click', onMenuPress);
 

@@ -4,7 +4,8 @@
 // when empty, the words on their own full-width line at its top from the first letter (set in the same input handler,
 // never a frame later); growing with its words to six lines, then scrolling inside; iOS's own blue caret and selection;
 // Claude Code's own words as a read-only grey line; Claude Code's commands list for the older shape; dimmed in place
-// during a key wait; recording in both shapes. Run under Node on the made-up documents of test/fixtures/phone (the
+// during a key wait; recording in both shapes. Since TD its look, shape, growth and presses are the one shared box's
+// (web/phone-compose.js, pinned in test/td-compose.test.js), its focus look on its own edge. Run under Node on the made-up documents of test/fixtures/phone (the
 // PZ fakes, and test/fixtures/phone/voice-dom.js where web/phone-voice.js and web/phone-attach.js boot on it); nothing is
 // drawn, recorded or sent.
 const test = require('node:test');
@@ -122,18 +123,23 @@ test('Claude Code\'s own words and a command\'s description are drawn as text: m
 
 // ---------- its look ----------
 
-test('its look: the PY composer\'s family exactly (phone.html .composer-field and .composer textarea), 48 px at rest, 2 px under the transcript', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
-  assert.match(html, /\.composer-field \{[^}]*min-height:48px; padding:5px; border:1px solid var\(--edge\); border-radius:24px; background:var\(--panel\);\s*box-shadow:inset 0 1px 0 #ffffff08;/);
-  assert.match(html, /\.composer textarea \{[^}]*padding:7px 4px;[^}]*font-size:16px; line-height:22px;/);
+test('its look: the shared box of web/phone-compose.js for the terminal\'s names (the PY composer\'s family), 48 px at rest, 2 px under the transcript', () => {
+  const shared = require('../web/phone-compose.js');
+  assert.ok(C.STYLE.startsWith(shared.cssFor(shared.TERM)), 'the shared rules first, filled with the terminal\'s names');
   const box = rules().find(r => r.startsWith('.term-compose{'));
   for (const part of ['min-height:48px', 'padding:5px', 'border:1px solid var(--edge)', 'border-radius:24px', 'background:var(--panel)', 'box-shadow:inset 0 1px 0 #ffffff08',
-    'margin:2px 0 0', 'display:grid', 'grid-template-columns:36px minmax(0,1fr) auto', 'column-gap:4px', 'row-gap:0']) assert.ok(box.includes(part), part);
+    'display:grid', 'grid-template-columns:36px minmax(0,1fr) auto', 'column-gap:4px', 'row-gap:0', 'transition:border-color .15s ease,box-shadow .15s ease']) assert.ok(box.includes(part), part);
+  assert.ok(rules().includes('.term-compose{margin:2px 0 0'), 'its margin is the terminal\'s own rule');
   const words = rules().find(r => r.startsWith('.term-compose-box{'));
   for (const part of ['font-size:16px', 'line-height:22px', 'padding:7px 4px', 'color:var(--text)', 'caret-color:auto', 'min-height:36px']) assert.ok(words.includes(part), part);
   assert.ok(rules().includes('.term-compose[data-shape="stack"] .term-compose-box{padding:7px 8px'), 'the stack shape\'s words 8 px in');
-  assert.ok(rules().includes('.term-compose-box::placeholder{color:var(--muted);opacity:1'));
-  assert.ok(rules().some(r => /^\.term-compose:has\(> \.term-compose-box:focus-visible\)\{outline:2px solid var\(--focus\);outline-offset:2px/.test(r)), 'the focus ring on the box, as the composer\'s');
+  assert.ok(rules().includes('.term-compose-box::placeholder{color:var(--muted);opacity:1;white-space:nowrap;overflow:hidden'), 'a placeholder never wraps');
+  assert.ok(rules().includes('.term-compose:has(> .term-compose-box:focus-visible){outline:none;border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus),inset 0 1px 0 #ffffff08'),
+    'the focus look on the box\'s own edge (TD decision 3), never an outside ring');
+  assert.equal(/outline:2px solid|outline-offset:2px/.test(C.STYLE), false);
+  assert.ok(rules().includes('.term-compose.is-waiting:has(> .term-compose-box:focus-visible){border-color:var(--line);box-shadow:inset 0 1px 0 #ffffff08'), 'a key wait\'s dim edge wins over it');
+  assert.ok(rules().includes('.term-compose[data-shape="row"] .send{display:none'), 'send only in the stack shape');
+  assert.ok(rules().includes('.term-voice-box{font-size:16px'), 'the hidden voice box a 16 px field');
 });
 
 test('iOS\'s own blue caret and selection: caret-color auto on the words, and its only selection rule the system highlight', () => {
@@ -276,6 +282,7 @@ test('the frame\'s height changing refits the words (a ResizeObserver on the fra
   const box = C.createTermCompose({ win: w.win, doc, orb: 'o1' });
   frame.append(box.el);
   Object.defineProperty(box.area, 'scrollHeight', { get: () => 10 * LINE + PAD });
+  box.area.value = Array(10).fill('line').join('\n');   // an empty box is one line, never measured (TD decision 14)
   box.relayout();
   assert.equal(box.area.style.height, `${6 * LINE + PAD}px`);
   assert.equal(seen[0].el, frame);

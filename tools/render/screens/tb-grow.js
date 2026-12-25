@@ -2,6 +2,8 @@
 // TB decisions 1 to 3 rendered hidden (see tools/render/harness.js): message boxes that grow with their words, and
 // Jump to the newest line, on the phone (390 by 844) and on the computer's main orb (580 by 580).
 //   tb-phone-home-box.png   the home's main orb box with four lines: one line taller each, the mic and send at its bottom right
+//                           (since TD the terminal's box, web/phone-compose.js, loaded through tools/render/phone-with-compose.js
+//                           until phone.html carries it: the words on their own lines above the +, the mic and send)
 //   tb-phone-feed-jump.png  the home's Plain scrolled up after new lines came: the round button with its dot, above the box
 //   tb-phone-sheet-box.png  an orb's sheet with three lines in its box
 //   tb-phone-term-jump.png  the same orb's Terminal (typed straight into, no box since PX decision 4) scrolled up: the
@@ -17,6 +19,7 @@ const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const HT = require('../../../web/hub-term.js');
+const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -74,14 +77,17 @@ function phoneRoutes(kit, feeds) {
   kit.route('GET /api/phone/orb/o1/account', () => ({ current: '', items: [], usage: {} }));
 }
 
-// Runs in the page: a box's height and lines, its send button's place, and a jump button's place and look.
+// Runs in the page: a box's height and lines, its send button's place, and a jump button's place and look. On a phone
+// box (the shared box, TD) send and the mic sit at the bottom of the box (.msg-box), inside its 1 px edge and 5 px padding,
+// and the microphone records into the box's hidden voice box (data-voice), not the words.
 const boxScript = sel => `(() => {
-  const box = document.querySelector(${JSON.stringify(sel)}), send = box.form ? box.form.querySelector('[data-send]') : null, r = box.getBoundingClientRect();
+  const box = document.querySelector(${JSON.stringify(sel)}), send = box.form ? box.form.querySelector('[data-send]') : null, field = box.closest('.msg-box');
+  const r = (field || box).getBoundingClientRect(), inset = field ? 6 : 0, foot = r.bottom - inset;
   const m = box.form ? box.form.querySelector('.voice-mic') : null;
   const s = send ? send.getBoundingClientRect() : null, cs = getComputedStyle(box);
-  return { height: Math.round(r.height), lines: box.value.split('\\n').length, lineHeight: parseFloat(cs.lineHeight), scrolls: box.scrollHeight > box.clientHeight + 1,
-    sendBottomGap: s ? Math.round(r.bottom - s.bottom) : null, sendRight: s ? s.left >= r.right - 2 : null, voice: box.hasAttribute('data-voice'), sendMark: Boolean(send),
-    mic: Boolean(m && m.offsetParent !== null && send && m.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING && Math.abs(m.getBoundingClientRect().bottom - r.bottom) <= 2) };
+  return { height: Math.round(box.getBoundingClientRect().height), lines: box.value.split('\\n').length, lineHeight: parseFloat(cs.lineHeight), scrolls: box.scrollHeight > box.clientHeight + 1,
+    sendBottomGap: s ? Math.round(foot - s.bottom) : null, sendRight: s ? s.right >= r.right - inset - 2 : null, voice: Boolean(box.form && box.form.querySelector('.msg-voice-box[data-voice]')),
+    sendMark: Boolean(send), mic: Boolean(m && m.offsetParent !== null && send && m.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING && Math.abs(m.getBoundingClientRect().bottom - foot) <= 2) };
 })()`;
 const jumpScript = (scope, under) => `(() => {
   const root = document.querySelector(${JSON.stringify(scope)}), b = root && root.querySelector('.jump'), bar = b && b.closest('.jump-bar'), prev = bar && bar.previousElementSibling;
@@ -115,7 +121,7 @@ function noErrors(kit, file, page) {
 }
 
 async function phoneHome(kit, feeds) {
-  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
+  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
   await page.until("document.getElementById('app').dataset.mode === 'online' && document.querySelectorAll('[data-part=\"chat\"] .fd-end').length > 3");
   await page.js(typeInto('#say-text', LINES.phone));
   await page.js(footScroll);
@@ -150,7 +156,7 @@ function keepTerms() {
 }
 
 async function phoneSheet(kit) {
-  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: [`(${keepTerms.toString()})();`] });
+  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: [`(${keepTerms.toString()})();`] });
   await page.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]')");
   await page.js("document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]').click(); true");
   await page.until("!!document.querySelector('.sheet #tell-text') && document.querySelectorAll('.sheet .fd-end').length > 0");

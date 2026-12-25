@@ -1,7 +1,8 @@
 'use strict';
 // PY decision 8 and contracts C1, C4 and C5 on the phone (web/phone.js, web/phone-sheet.js, phone.html): the message box
-// runs across the bottom of the screen and grows. One field is the visible box, the + at its left, the words, then the
-// microphone (web/phone-voice.js puts it before send) and send at its right; the bar is dark glass from edge to edge.
+// runs across the bottom of the screen and grows; the bar is dark glass from edge to edge. Since TD (decisions 13 to 15,
+// contract C8) the box is the terminal's box exactly (web/phone-compose.js): the words, the + at its left, the microphone
+// (web/phone-voice.js puts it before send in the voice part) and send at its right, one row when empty.
 // With web/phone-attach.js on the page (here a stand-in), a message waits for its files, says so, carries their ids, and
 // its line says how many files go with it; without it everything is as before. Every word and id here is made up.
 const test = require('node:test');
@@ -10,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const page = require('../web/phone.js');
 const sheet = require('../web/phone-sheet.js');
+const compose = require('../web/phone-compose.js');
 const newOrb = require('../web/phone-new.js');
 const navLook = require('../web/phone-nav-look.js');
 const { onlineUi, madeUpState, deepFreeze } = require('./fixtures/phone/stand-ins');
@@ -24,30 +26,33 @@ const flushAll = async b => { for (let i = 0; i < 4; i++) await b.flush(); };
 const says = b => b.fetches.filter(c => c.url === '/api/phone/say');
 const bodyOf = call => JSON.parse(call.init.body);
 
-// The field: the + first, then the words, then send last, all inside .composer-field, in the form whose opening tag stays.
-const FIELD = (act, id, open) => new RegExp(`^${open.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}<label class="vh" for="${id}">[^<]+</label><div class="composer-field">`
-  + `<button type="button" class="attach" data-attach aria-label="Add a photo or file"( disabled)?><svg class="icon"[^]*?</svg></button>`
-  + `<textarea id="${id}" name="text" rows="1" data-grow data-voice [^>]*></textarea>`
-  + `<button type="submit" class="send" data-send aria-label="Send"[^>]*><svg class="icon"[^]*?</svg></button></div></form>`);
+// The box (TD contract C8): the words first, then the +, then the voice part holding the hidden voice box and send, all
+// inside .msg-box, one row when drawn, in the form whose opening tag stays.
+const FIELD = (act, id, open) => new RegExp(`^${open.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}<label class="vh" for="${id}">[^<]+</label><div class="msg-box" data-shape="row">`
+  + `<textarea class="msg-words" id="${id}" name="text" rows="1" placeholder="[^"]+" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" maxlength="2000"( disabled)?></textarea>`
+  + `<button type="button" class="attach" data-attach aria-label="Add a photo or file"( disabled)?><svg class="icon"[^]*?</svg></button><div class="msg-voice">`
+  + `<textarea class="msg-voice-box vh" id="${act}-voice" data-voice="plain" tabindex="-1" aria-hidden="true" rows="1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Words for the message"( disabled)?></textarea>`
+  + `<button type="submit" class="send" data-send aria-label="Send"[^>]*><svg class="icon"[^]*?</svg></button></div></div></form>`);
 
 // ---------- C1: the markup ----------
 
-test('the home\'s box is one field: the +, the words, then send as its last child, in the form whose opening tag stays', () => {
+test('the home\'s box is the shared box: the words, the +, then the voice part with send, in the form whose opening tag stays', () => {
   const out = page.render(onlineUi(madeUpState()));
   assert.match(out.composer, FIELD('say', 'say-text', '<form class="composer" data-act="say">'));
   assert.doesNotMatch(out.composer, / disabled/, 'online and running: nothing is off');
   const off = page.render({ ...onlineUi(madeUpState()), mode: 'offline' }).composer;
   assert.match(off, /class="attach" data-attach aria-label="Add a photo or file" disabled>/, 'offline the + is off with the box');
-  assert.match(off, /<textarea id="say-text"[^>]* disabled><\/textarea>/);
+  assert.match(off, /<textarea class="msg-words" id="say-text"[^>]* disabled><\/textarea>/);
+  assert.match(off, /<textarea class="msg-voice-box vh" id="say-voice"[^>]* disabled><\/textarea>/, 'the microphone is off with the box');
 });
 
-test('an own orb\'s sheet and the main orb\'s sheet have the same field, with their orb on the form', () => {
+test('an own orb\'s sheet and the main orb\'s sheet have the same box, with their orb on the form', () => {
   const s = madeUpState(), orb = s.orbs.find(o => o.own === true);
   const own = sheet.sheetHtml(s, { sheet: { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name } }, true, () => '#2563eb');
   const box = own.slice(own.indexOf('<form'), own.indexOf('</form>') + 7);
   assert.match(box, FIELD('tell', 'tell-text', `<form class="composer" data-act="tell" data-orb="${orb.id}">`));
   const main = sheet.sheetHtml({ ...s, main: { running: true, say: '' } }, { sheet: { kind: 'main', id: 'main', title: 'Main orb' } }, true, () => '#2563eb');
-  assert.match(main.slice(main.indexOf('<form')), /^<form class="composer" data-act="tell" data-orb="main"><label class="vh" for="tell-text">Message the main orb<\/label><div class="composer-field"><button type="button" class="attach" data-attach/);
+  assert.match(main.slice(main.indexOf('<form')), /^<form class="composer" data-act="tell" data-orb="main"><label class="vh" for="tell-text">Message the main orb<\/label><div class="msg-box" data-shape="row"><textarea class="msg-words" id="tell-text"/);
   const theirs = s.orbs.find(o => o.own !== true);
   assert.doesNotMatch(sheet.sheetHtml(s, { sheet: { kind: 'orb', id: theirs.id, owner: theirs.owner, title: theirs.name } }, true, () => '#2563eb'), /data-attach|composer/, 'a teammate\'s orb has no box');
 });
@@ -55,10 +60,10 @@ test('an own orb\'s sheet and the main orb\'s sheet have the same field, with th
 test('a waiting orb shows its line note instead of a box, and the New orb row keeps its markup with no +', () => {
   const waits = page.render(onlineUi(madeUpState({ hub: { busy: true, chat: [], waiting: 'keys' } }))).composer;
   assert.match(waits, /^<p class="line-note say-wait">/);
-  assert.doesNotMatch(waits, /composer-field|data-attach/);
+  assert.doesNotMatch(waits, /msg-box|data-attach/);
   const html = newOrb.html({ v: 1, items: [], spaces: [], space: '', accounts: [] }, { rm: { newOrb: { text: '' } } });
   assert.match(html, /<div class="composer rmn-row"><textarea id="rmn-text" name="text" rows="1" data-grow data-voice/);
-  assert.doesNotMatch(html, /data-attach|composer-field/, 'no + there: the orb has no folder until it starts');
+  assert.doesNotMatch(html, /data-attach|msg-box/, 'no + there: the orb has no folder until it starts');
 });
 
 test('a box whose files go first holds its send button with data-hold, which looks and acts as voice-hold', () => {
@@ -91,35 +96,42 @@ test('an orb sheet\'s bar is the same glass across the sheet and to its bottom, 
   assert.match(CSS, /\.sheet:has\(> \.tell-bar\):not\(:has\(> \.term-panel\)\) \{ padding-bottom:0; \}/, 'the sheet gives its bottom padding to the bar, never on Terminal');
 });
 
-test('the field is the visible box: the edge, a 24 px radius, the panel, 48 px at least; the words are a bare textarea with no fixed height', () => {
-  const field = rule('.composer-field');
-  for (const want of ['display:flex', 'align-items:flex-end', 'min-height:48px', 'border:1px solid var(--edge)', 'border-radius:24px', 'background:var(--panel)']) assert.ok(field.includes(want), want);
-  const words = rule('.composer textarea');
-  for (const want of ['font-size:16px', 'line-height:22px', 'min-height:36px', 'border:0', 'background:transparent', 'resize:none']) assert.ok(words.includes(want), want);
-  assert.doesNotMatch(words, /(?:^|;)\s*height:/, 'no fixed height: web/grow.js sizes it');
-  assert.doesNotMatch(CSS, /\.composer textarea \{[^}]*[^-]height:48px/);
-  assert.match(CSS, /form\.composer \{ display:flex; flex-direction:column; gap:8px; \}/, 'chips (web/phone-attach.js) sit above the field');
-  assert.match(CSS, /\.composer-field:has\(> textarea:focus-visible\) \{ outline:2px solid var\(--focus\); outline-offset:2px; \}/, 'the focus ring moves to the field');
-  assert.match(CSS, /\.composer textarea:focus-visible \{ outline:none; \}/);
+const shared = compose.STYLE.split('}').map(r => r.trim()).filter(Boolean);
+const plainRule = sel => { const at = shared.find(r => r.startsWith(`${sel}{`)); return at ? at.slice(sel.length + 1) : null; };
+
+test('the box is the visible box: the edge, a 24 px radius, the panel, 48 px at least; the words a bare textarea one line high that the module sizes', () => {
+  const box = plainRule('form.composer .msg-box');
+  for (const want of ['display:grid', 'align-items:end', 'min-height:48px', 'border:1px solid var(--edge)', 'border-radius:24px', 'background:var(--panel)']) assert.ok(box.includes(want), want);
+  const words = plainRule('form.composer .msg-words');
+  for (const want of ['font-size:16px', 'line-height:22px', 'min-height:36px', 'height:36px', 'border:0', 'background:transparent', 'resize:none']) assert.ok(words.includes(want), want);
+  assert.match(CSS, /form\.composer \{ display:flex; flex-direction:column; gap:8px; \}/, 'chips (web/phone-attach.js) sit above the box');
+  assert.equal(plainRule('form.composer .msg-box:has(> .msg-words:focus-visible)'), 'outline:none;border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus),inset 0 1px 0 #ffffff08',
+    'the focus look on the box\'s own edge (TD decision 3)');
+  assert.equal(plainRule('form.composer .msg-words:focus-visible'), 'outline:none');
 });
 
-test('the buttons are 36 px drawn with 44 px to tap; send stays the mint circle and dims while the box is empty and nothing is attached', () => {
+test('the buttons are 36 px drawn with 44 px to tap; send stays the mint circle, shown only while there is something to send (TD decision 14)', () => {
   for (const sel of ['.attach', '.send']) {
     const r = rule(sel);
     assert.ok(r && /width:36px/.test(r) && /height:36px/.test(r), `${sel} is 36 px`);
   }
   assert.match(rule('.send'), /background:var\(--mint\)/);
   assert.match(rule('.attach'), /background:transparent/, 'the + is quieter than send');
-  assert.match(CSS, /:is\(\.attach, \.send, \.composer-field \.voice-mic, \.composer-field \.voice-stop, \.composer-field \.voice-cancel, \.rmn-row \.voice-mic, \.rmn-row \.voice-stop, \.rmn-row \.voice-cancel\)::before \{ content:""; position:absolute; inset:-4px; border-radius:50%; \}/);
-  assert.match(CSS, /\.composer:not\(:has\(\.attach-chip\)\) \.composer-field:has\(> textarea:placeholder-shown\) > \.send:not\(:disabled\) \{ opacity:\.5; \}/);
+  assert.match(CSS, /:is\(\.attach, \.send,[^)]*\)::before \{ content:""; position:absolute; inset:-4px; border-radius:50%; \}/, 'the + and send: 44 px to tap');
+  assert.ok(shared.includes(':is(form.composer .msg-box .voice-mic,form.composer .msg-box .voice-stop,form.composer .msg-box .voice-cancel)::before{content:"";position:absolute;inset:-4px;border-radius:50%'));
+  assert.equal(plainRule('form.composer .msg-box[data-shape="row"] .send'), 'display:none', 'nothing to send: no arrow');
+  assert.equal(plainRule('form.composer:has(.attach-chip) .msg-box[data-shape="row"] .send'), 'display:grid', 'a photo or file attached: the arrow');
   assert.doesNotMatch(rule('.send'), /pointer-events/, 'it stays pressable');
+  assert.equal(/opacity:\.5[;}]/.test(compose.STYLE), false, 'never drawn dimmed');
 });
 
-test('recording takes the words\' place inside the field: the pill has no border or ground of its own, the + hides, the mic sits inside', () => {
-  const pill = rule('.composer-field .voice-pill, .rmn-row .voice-pill');
+test('recording takes the words\' place inside the box: the pill has no border or ground of its own, the + hides in place, the mic sits inside', () => {
+  const pill = plainRule('form.composer .msg-box .voice-pill');
   for (const want of ['height:36px', 'border:0', 'background:none', 'box-shadow:none']) assert.ok(pill && pill.includes(want), want);
-  assert.match(CSS, /\.composer-field:has\(> \.voice-pill:not\(\[hidden\]\)\) > \.attach \{ display:none; \}/);
-  const mic = rule('.composer-field .voice-mic, .rmn-row .voice-mic');
+  assert.equal(plainRule('form.composer .msg-box:has(.voice-pill:not([hidden])) .attach'), 'visibility:hidden');
+  assert.equal(plainRule('form.composer .msg-box:has(.voice-pill:not([hidden])) .msg-voice'), 'grid-column:1/-1');
+  assert.equal(plainRule('form.composer .msg-box[data-shape="row"]:has(.voice-pill:not([hidden])) .msg-words'), 'opacity:0', 'in the row the words stay focused under the pill');
+  const mic = plainRule('form.composer .msg-box .voice-mic');
   for (const want of ['width:36px', 'height:36px', 'border:0', 'background:transparent']) assert.ok(mic && mic.includes(want), want);
 });
 
@@ -128,8 +140,6 @@ test('with the keyboard up the home bar sits on it by transform only, a Plain sh
   assert.doesNotMatch(CSS, /\.bottom \{[^}]*\b(?:top|bottom):var\(--kb/, 'never moved by layout');
   assert.match(CSS, /html\[data-keyboard="open"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) \{ top:var\(--vvtop, 0px\); bottom:auto; height:var\(--vvh, 100dvh\); \}/);
   assert.match(CSS, /html\[data-keyboard="open"\] \.tell-bar \{ padding-bottom:8px; \}/);
-  assert.match(CSS, /html\[data-glide="start"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) > \.tell-bar \{ transform:translate3d\(0, var\(--kb, 0px\), 0\); \}/, 'a frame where it was');
-  assert.match(CSS, /html\[data-glide="on"\] \.sheet:has\(> \.tell-bar \.composer:focus-within\) > \.tell-bar \{ transition:transform \.25s cubic-bezier\(\.2,\.9,\.25,1\); \}/, 'then it glides');
   assert.doesNotMatch(CSS, /@keyframes|animation\s*:/, 'nothing loops');
 });
 
@@ -146,7 +156,8 @@ test('the New orb first message has the field look with the mic inside at its ri
   const css = added[0].textContent;
   assert.match(css, /\.rmn \.rmn-row\{display:flex;flex-direction:row;align-items:flex-end;gap:4px;min-height:48px;padding:5px 5px 5px 14px;border:1px solid var\(--edge,#3b5346\);border-radius:24px;background:var\(--panel,#0d1413\)/);
   assert.match(css, /\.rmn textarea\{[^}]*min-height:36px;[^}]*border:0;[^}]*background:transparent;[^}]*font:16px\/22px/);
-  assert.match(css, /\.rmn \.rmn-row:has\(textarea:focus-visible\)\{outline:2px solid var\(--focus,#b9f4cf\);outline-offset:2px\}/);
+  assert.match(css, /\.rmn \.rmn-row:has\(textarea:focus-visible\)\{outline:none;border-color:var\(--focus,#b9f4cf\);box-shadow:inset 0 0 0 1px var\(--focus,#b9f4cf\),inset 0 1px 0 #ffffff08\}/,
+    'the focus look on the row\'s own edge (TD decision 3)');
   assert.ok(fs.readFileSync(path.join(ROOT, 'web', 'phone-new.js'), 'utf8').split('\n').length <= 400);
 });
 
@@ -494,33 +505,7 @@ test('a message that waits for its files goes to its own orb with its own words,
   assert.equal(bodyOf(says(b2)[0]).to, 'o1');
 });
 
-test('a press on a button in the field keeps the focus in the words: its mousedown is cancelled, and its click still comes', async () => {
-  const b = await onlineWith(attachStandIn({ count: 0 }));
-  const asked = [];
-  const press = hit => { let cancelled = false; b.docFire('mousedown', { target: { closest: sel => { asked.push(sel); return sel === '.composer-field button' ? hit : null; } }, preventDefault() { cancelled = true; } }); return cancelled; };
-  assert.equal(press({ tagName: 'BUTTON' }), true, 'send, the +, the mic, Stop or Cancel in the field');
-  assert.ok(asked.includes('.composer-field button'));
-  assert.equal(press(null), false, 'the words themselves, or a button outside the field');
-  b.docFire('mousedown', { target: null, preventDefault() { throw new Error('nothing to cancel'); } });
-  b.docFire('mousedown', { target: {}, preventDefault() { throw new Error('nothing to cancel'); } });
-  b.say('Still sends.');
-  await flushAll(b);
-  assert.equal(bodyOf(says(b)[0]).text, 'Still sends.', 'the press still sends');
-});
-
-test('a tap on the field\'s own padding puts the caret in its words; a tap on a button in it does not', async () => {
-  const b = await onlineWith(attachStandIn({ count: 0 }));
-  const focused = [];
-  const words = { disabled: false, focus: () => focused.push('words') };
-  const fieldEl = { classList: { contains: c => c === 'composer-field' }, querySelector: sel => (sel === 'textarea' ? words : null), closest: () => null };
-  b.click(fieldEl);
-  assert.deepEqual(focused, ['words']);
-  b.click({ classList: { contains: () => false }, closest: () => null });
-  assert.deepEqual(focused, ['words']);
-  words.disabled = true;
-  b.click(fieldEl);
-  assert.deepEqual(focused, ['words'], 'not while the box is off');
-});
+// A press in the box and a tap on its padding: the shared press rule (TD decision 4), in test/td-compose.test.js.
 
 test('onSubmit takes the form\'s words box, textarea[name="text"], never another field in the form', async () => {
   const b = await onlineWith(attachStandIn({ count: 0 }));

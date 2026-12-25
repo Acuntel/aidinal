@@ -2,7 +2,9 @@
 // TB decisions 1 to 3 on the phone and any paired device. Every message box (the home's main orb box, an orb sheet's
 // box, the New orb first message) is a textarea that starts one line high and grows (web/grow.js), with data-voice on
 // it and data-send on its send button, so the microphone (web/phone-voice.js) can sit beside send without changing this
-// markup; since PY decision 8 the textarea, its + and send share one field, the visible box. Return makes a new line on a touch device. The terminal has no box since PX decision 4 (it is typed straight
+// markup; since PY decision 8 the textarea, its + and send share one field, the visible box, and since TD (decision 13,
+// contract C8) that box is the terminal's own (web/phone-compose.js sizes the words; the microphone writes into a hidden
+// voice box beside send). Return makes a new line on a touch device. The terminal has no box since PX decision 4 (it is typed straight
 // into); its microphone's words keep a new line inside their one paste, with no Enter, and every other control
 // character and paste mark is taken out. A multi-line message
 // shows whole in Plain, its line breaks kept. Every Plain feed carries the Jump to the newest line button, and the page
@@ -22,28 +24,37 @@ const { bootPage } = require('./fixtures/phone/fake-page');
 const ROOT = path.join(__dirname, '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
 const ESC = String.fromCharCode(27);
-// A growing box: a textarea one row high that grows, takes a microphone, never sends on Return by itself.
-const GROWING = id => new RegExp(`<textarea id="${id}"[^>]*\\brows="1"[^>]*\\bdata-grow\\b[^>]*\\bdata-voice\\b[^>]*>`);
+// A growing box (TD contract C8): the words a textarea one row high that web/phone-compose.js grows, with no grow or
+// voice mark of their own, and in the same form the hidden voice box the microphone writes into.
+const WORDS_BOX = id => new RegExp(`<textarea class="msg-words" id="${id}"[^>]*\\brows="1"[^>]*>`);
+const VOICE_BOX = act => new RegExp(`<textarea class="msg-voice-box vh" id="${act}-voice" data-voice="plain"`);
+function growing(html, act) {
+  const id = `${act}-text`, words = WORDS_BOX(id).exec(html);
+  assert.ok(words, `${id}: the words, one row high`);
+  assert.doesNotMatch(words[0], /\bdata-grow\b|\bdata-voice\b/, `${id}: no grow or voice mark on the words`);
+  const form = html.slice(html.lastIndexOf('<form', words.index), html.indexOf('</form>', words.index));
+  assert.match(form, VOICE_BOX(act), `${id}: the hidden voice box in the same form`);
+}
 
-test('the home\'s main orb box is a growing textarea with data-voice, its send button carries data-send', () => {
+test('the home\'s main orb box is a growing textarea with the hidden voice box beside it, its send button carries data-send', () => {
   const out = page.render(onlineUi(madeUpState()));
-  assert.match(out.composer, GROWING('say-text'));
-  assert.match(out.composer, /<textarea id="say-text"[^>]*maxlength="2000"/);
-  assert.match(out.composer, /<textarea id="say-text"[^>]*enterkeyhint="enter"/, 'Return makes a new line on a phone');
+  growing(out.composer, 'say');
+  assert.match(out.composer, /<textarea class="msg-words" id="say-text"[^>]*maxlength="2000"/);
+  assert.match(out.composer, /<textarea class="msg-words" id="say-text"[^>]*enterkeyhint="enter"/, 'Return makes a new line on a phone');
   assert.match(out.composer, /<button type="submit" class="send" data-send aria-label="Send"/);
   assert.doesNotMatch(out.composer, /<input id="say-text"/);
   const off = page.render({ ...onlineUi(madeUpState()), mode: 'offline' });
-  assert.match(off.composer, /<textarea id="say-text"[^>]* disabled><\/textarea>/, 'offline the box is still there, but off');
+  assert.match(off.composer, /<textarea class="msg-words" id="say-text"[^>]* disabled><\/textarea>/, 'offline the box is still there, but off');
 });
 
-test('an orb sheet\'s box and the main orb sheet\'s box grow, with data-voice, and send by data-send', () => {
+test('an orb sheet\'s box and the main orb sheet\'s box grow, with the hidden voice box, and send by data-send', () => {
   const s = madeUpState();
   const orb = s.orbs.find(o => o.own === true);
   const own = sheet.sheetHtml(s, { sheet: { kind: 'orb', id: orb.id, owner: orb.owner, title: orb.name } }, true, () => '#2563eb');
-  assert.match(own, GROWING('tell-text'));
+  growing(own, 'tell');
   assert.match(own, /<button type="submit" class="send" data-send aria-label="Send"/);
   const main = sheet.sheetHtml({ ...s, main: { running: true, say: '' } }, { sheet: { kind: 'main', id: 'main', title: 'Main orb' } }, true, () => '#2563eb');
-  assert.match(main, GROWING('tell-text'));
+  growing(main, 'tell');
 });
 
 test('every Plain feed on the phone carries the Jump to the newest line button at its foot, hidden until it is scrolled up', () => {
@@ -102,10 +113,11 @@ test('the page loads the box and the jump button before what uses them, and the 
   assert.match(sw, /'\/web\/jump\.js'/);
 });
 
-test('the boxes keep the approved look in one field (PY decision 8): the same radius, colours and type, send at the bottom right as a box grows', () => {
-  assert.match(HTML, /\.composer-field \{ position:relative; display:flex; align-items:flex-end;/);
-  assert.match(HTML, /\.composer-field \{[^}]*min-height:48px;[^}]*border:1px solid var\(--edge\); border-radius:24px; background:var\(--panel\);/);
-  assert.match(HTML, /\.composer textarea \{[^}]*min-height:36px;[^}]*background:transparent;[^}]*font-size:16px; line-height:22px; resize:none/);
+test('the boxes keep the approved look in one box (PY decision 8, TD decision 13): the same radius, colours and type, send at the bottom right as a box grows', () => {
+  const rules = require('../web/phone-compose.js').STYLE.split('}').map(r => r.trim());
+  const box = rules.find(r => r.startsWith('form.composer .msg-box{')), words = rules.find(r => r.startsWith('form.composer .msg-words{'));
+  for (const want of ['border-radius:24px', 'border:1px solid var(--edge)', 'background:var(--panel)', 'min-height:48px', 'align-items:end']) assert.ok(box.includes(want), want);
+  for (const want of ['font-size:16px', 'line-height:22px', 'background:transparent', 'resize:none']) assert.ok(words.includes(want), want);
   assert.match(HTML, /button, input, select, textarea \{ font:inherit; color:inherit; \}/);
   assert.match(HTML, /textarea::placeholder/);
 });

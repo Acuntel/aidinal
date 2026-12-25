@@ -25,7 +25,11 @@
 //   tc-box-writing-W.png      "Writing it down." in the controls row
 //   tc-box-note-W.png         the microphone's error note above the box at its left, with Try again
 //   tc-box-commands-W.png     the older shape's commands list above the box, live /m
-// and tc-box.json with every check's numbers: no field under 16 px, nothing marked data-zoom-held, no mark in the box,
+// Since TD the box is web/phone-compose.js's one box, loaded here before it, and focus is emulated through CDP, so
+// :focus-visible matches as on a phone: the focused shots show the focus look on the box's own edge (its four 2 px bands
+// measured in the picture, tc-box-bands in the JSON), and each width starts with the first tap (a touch on the words
+// not focused yet: its pointerdown cancelled, its click focusing them with the caret at the end, nothing scrolled).
+// And tc-box.json with every check's numbers: no field under 16 px, nothing marked data-zoom-held, no mark in the box,
 // the +, mic and send inside the box, the mic drawn at 36 px, every button's hit area at least 44 px, the focus kept
 // through the shape change, the box's rect unchanged by a key wait (a one-line draft and a ten-line one, with the keyboard
 // closed and open), the grey line at most two whole lines with no padding to show a cut one in, every command and Try
@@ -42,7 +46,8 @@ const SETTLE_MS = 400;
 const TAP_MIN_PX = 44;
 const MIC_PX = 36;
 const SLACK_PX = 0.5;
-const MODULES = Object.freeze(['phone-keys.js', 'grow.js', 'phone-term-box.js', 'phone-term-compose.js', 'phone-term-field.js', 'phone-voice.js', 'phone-attach.js']);
+const MODULES = Object.freeze(['phone-keys.js', 'grow.js', 'phone-compose.js', 'phone-term-box.js', 'phone-term-compose.js', 'phone-term-field.js', 'phone-voice.js', 'phone-attach.js']);
+const { bandsOf, FOCUS } = require('./td-plain');
 const PATH_WORDS = '"D:\\work\\restomo\\photos\\kitchen-ceiling.jpg" ';
 const LONG_PATH = '"D:\\work\\restomo\\jobs\\lincoln-park\\kitchen\\photos\\ceiling-water-stain-north-corner-before-the-drying-was-set.jpg" ';
 const TEN_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1} of the note`).join('\n');
@@ -219,13 +224,49 @@ async function waitShot(kit, page, file, out, before) {
 }
 
 // One width: every state in turn on one page.
+// In the page: the first tap as iOS orders it (a touch pointerdown, then mousedown and click) on words not focused yet.
+function firstTap() {
+  const words = document.querySelector('.term-compose-box');
+  words.value = 'git status';
+  if (document.activeElement) document.activeElement.blur();
+  const tops = () => [...document.querySelectorAll('*')].map(e => e.scrollTop).join(',') + `|${window.scrollY}`;
+  const before = tops();
+  const down = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true });
+  words.dispatchEvent(down);
+  const mouse = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  words.dispatchEvent(mouse);
+  words.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const got = { downCancelled: down.defaultPrevented, mouseCancelled: mouse.defaultPrevented, focus: document.activeElement === words, caret: [words.selectionStart, words.selectionEnd], still: tops() === before };
+  words.value = '';
+  words.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  return got;
+}
+
+// The focus look on the box's own edge: no outline, the border and a 1 px line inside it in the focus colour, and each
+// of its four 2 px bands in the picture mostly that colour.
+async function focusLook(kit, page, file, seen, out) {
+  const look = await page.js("(() => { const cs = getComputedStyle(document.querySelector('.term-compose')); return { outline: cs.outlineStyle, border: cs.borderTopColor, shadow: cs.boxShadow }; })()");
+  const bands = bandsOf(path.join(kit.out, file), seen.box, kit.scale);
+  out[`tc-box-bands-${file}`] = { look, bands };
+  if (look.outline !== 'none' || look.border !== 'rgb(185, 244, 207)' || !look.shadow.includes('rgb(185, 244, 207) 0px 0px 0px 1px inset') || !Object.values(bands).every(v => v >= FOCUS.share)) {
+    kit.fail(`${file}: the focus look is not on the box's own edge: ${JSON.stringify({ look, bands })}.`);
+  }
+}
+
 async function widthRun(kit, width, out) {
   const page = await kit.open({ path: '/tc-box', width, height: HEIGHT, background: '#0a0f0e' });
+  const dbg = page.win.webContents.debugger;
+  dbg.attach('1.3');
+  await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   await page.until('window.__tc && document.querySelector(".term-compose .voice-mic")', 15000);
   const name = s => `tc-box-${s}-${width}.png`;
+  const tap = await page.js(`(${firstTap.toString()})()`);
+  out[`tc-box-tap-${width}`] = tap;
+  if (!tap.downCancelled || !tap.mouseCancelled || !tap.focus || tap.caret.join() !== '10,10' || !tap.still) kit.fail(`tc-box at ${width}: the first tap: ${JSON.stringify(tap)}.`);
   await page.js('window.__tc.compose.area.focus({ preventScroll: true })');
   const empty = await shot(kit, page, name('empty'), out);
   if (empty.shape !== 'row' || empty.send || !empty.plus || !empty.mic || Math.abs(empty.box.h - 48) > 1) kit.fail(`${name('empty')}: not one 48 px row with the + and the mic: ${JSON.stringify(empty)}.`);
+  await focusLook(kit, page, name('empty'), empty, out);
   await page.js('window.__tc.type("Fix")');
   const word = await shot(kit, page, name('word'), out);
   if (word.shape !== 'stack' || !word.send || !word.focus) kit.fail(`${name('word')}: not stacked with send shown and the focus kept: ${JSON.stringify(word)}.`);
