@@ -48,17 +48,18 @@ function emitter() {
 /**
  * A made-up xterm with a normal and an alternate buffer the test fills whole with show(), resized for real by resize().
  * @param {{cols?: number, rows?: number}} [o]
+ * @param {object} [into] the object to make it on (a made-up Terminal's own instance)
  */
-function screenTerm(o = {}) {
+function screenTerm(o = {}, into = {}) {
   const make = type => ({ type, lines: [], baseY: 0, viewportY: 0, cursorX: 0, cursorY: 0, get length() { return this.lines.length; }, getLine(i) { return this.lines[i]; } });
   const normal = make('normal'), alternate = make('alternate');
   let active = normal;
-  const t = {
+  const t = Object.assign(into, {
     cols: o.cols || 46, rows: o.rows || 34, options: { fontSize: 12, fontFamily: 'Consolas, monospace', scrollback: 2000 }, modes: { applicationCursorKeysMode: false },
     onRender: emitter(), onWriteParsed: emitter(), onScroll: emitter(), onResize: emitter(),
     buffer: { get active() { return active; }, normal, alternate, onBufferChange: emitter() },
     scrollToLine(n) { active.viewportY = Math.max(0, Math.min(n, active.baseY)); },
-  };
+  });
   const fill = b => { while (b.lines.length < t.rows) b.lines.push(bufferLine('', [], t.cols)); b.baseY = Math.max(0, b.lines.length - t.rows); b.viewportY = b.baseY; };
   [normal, alternate].forEach(fill);
   /**
@@ -205,10 +206,11 @@ const resetStandIns = () => { [StandInCompose, StandInField, StandInStatus].forE
  * A whole terminal view (web/phone-term.js) on the made-up page with a touch screen (coarse: false for a paired
  * computer): the real text layer, crop, readers and sizes, the stand-ins for Covort's box, typing line and status line,
  * a made-up xterm the test shows screens on, the stream a stand-in the test fires, and a page laid out in px.
- * @param {{coarse?: boolean, viewHeight?: number, width?: number, line?: string, orb?: string, noBuffer?: boolean}} [o]
+ * @param {{coarse?: boolean, viewHeight?: number, width?: number, line?: string, orb?: string, noBuffer?: boolean, termMod?: object}} [o] termMod: the view
+ *   module to use (a copy loaded on its own), else web/phone-term.js
  */
 async function tcViewRig(o = {}) {
-  const termMod = require('../../../web/phone-term.js');
+  const termMod = o.termMod || require('../../../web/phone-term.js');
   const doc = pzDoc(), w = pzWin(), sources = [], terms = [];
   class Source {
     constructor(url) { this.url = url; this.readyState = 0; this.handlers = {}; this.closed = false; sources.push(this); }
@@ -219,14 +221,14 @@ async function tcViewRig(o = {}) {
   const lay = { viewHeight: o.viewHeight || 612.4, width: o.width || 360, compose: 48, note: 0 };
   class Terminal {
     constructor(opts) {
-      Object.assign(this, screenTerm({ cols: opts.cols, rows: opts.rows }));
+      screenTerm({ cols: opts.cols, rows: opts.rows }, this);
       this.opts = opts;
       this.options = { ...this.options, fontSize: opts.fontSize };
-      if (o.noBuffer) delete this.buffer;
       terms.push(this);
     }
     open(el) {
       const x = doc.createElement('div'), shown = doc.createElement('div'), area = doc.createElement('textarea');
+      if (o.noBuffer) delete this.buffer;
       x.className = 'xterm'; shown.className = 'xterm-screen';
       Object.defineProperty(shown, 'rect', { get: () => ({ left: 0, top: 0, width: this.cols * CELL, height: this.rows * ROWPX, right: this.cols * CELL, bottom: this.rows * ROWPX }) });
       x.append(shown, area);
