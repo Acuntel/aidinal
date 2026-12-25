@@ -43,7 +43,9 @@
     // every part keeps its spaces and is never cut, but the model's name
     '.term-status-line>span{flex:none;white-space:pre}',
     '.term-status-line>.term-status-model{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-    `.term-status-num{font-family:${NUMBERS};font-variant-numeric:tabular-nums;color:var(--soft)}`,
+    // numbers on one baseline with the words: on the words' 16 px lines a monospace face would hang below the line, so
+    // their own line is the font's size
+    `.term-status-num{font-family:${NUMBERS};font-variant-numeric:tabular-nums;color:var(--soft);line-height:1}`,
     '@container (max-width:319.98px){.term-status-drop{display:none}}',
     '@media (prefers-reduced-motion:reduce){.term-status{transition:none}}',
   ].join('');
