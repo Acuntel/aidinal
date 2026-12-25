@@ -487,7 +487,7 @@ async function rerender(kit, page, sw) {
   const plain = s.frames.map(f => f.plain).filter(Boolean), ids = [...new Set(plain.map(p => p.id))];
   const row = plain.filter(p => p.shape !== 'stack' || p.value !== 'Fix');
   const r = { first: first.plain, frames: plain.length, dropped: s.dropped, boxes: ids.length, row: row.length, off: plain.some(p => p.off) };
-  if (ids.length < 2 || !r.off || row.length || !first.plain || first.plain.shape !== 'stack') kit.fail(`tdi-rerender.png: (e) the bar drawn again was not stacked with "Fix" in every painted frame: ${q({ ...r, sample: row.slice(0, 3) })}.`);
+  if (ids.length < 2 || !r.off || row.length || !first.plain || first.plain.shape !== 'stack' || !(first.plain.words > 0)) kit.fail(`tdi-rerender.png: (e) the bar drawn again was not stacked with "Fix" in every painted frame: ${q({ ...r, sample: row.slice(0, 3) })}.`);
   return r;
 }
 
@@ -545,6 +545,9 @@ async function stepPlain(kit, out) {
   const e = {};
   const page = await openPage(kit);
   try {
+    // the home on Plain (the tab used last is kept for the page, and an earlier page of this run left it on Terminal)
+    await page.js(`document.querySelector('[data-act="main-tab"][data-tab="plain"]').click(); true`);
+    await page.until("document.querySelector('#say-text') && document.querySelector('#say-text').getClientRects().length > 0", 8000);
     await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
     e.rerender = await rerender(kit, page, out.sw);
     e.touchReturn = await touchReturn(kit, page, out.sw);
