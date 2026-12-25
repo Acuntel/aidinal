@@ -12,19 +12,18 @@
 //                             offers Try again
 //   py-int-sent.png           the failed chip removed, words typed and sent: the message goes with the two ids, its line
 //                             says 2 files are attached, and the orb gets the words, the lead and each file's path
-//   py-int-term.png           the same orb's Terminal: its + tapped, a text file picked and still going: the + ring and
-//                             "Sending the text file." under the terminal
+//   py-int-term.png           the same orb's Terminal: the + inside Covort's own box tapped, a text file picked and still
+//                             going: the + ring and "Sending the text file." under the terminal
 //   py-int-term-done.png      the file is in: the computer typed its path into Claude Code's line as one paste with no
 //                             Enter, and the line under the terminal is clear
 //   py-int-copy-no-max-scale.png  a copy of the page whose viewport tag lacks maximum-scale=1, on the same orb's Terminal:
-//                             the zoom check fails Covort's 12 px typing line there (PZ contract C6)
+//                             the zoom check passes there too, as Covort's own box writes at 16 px (TC decision 14)
 // The page runs with a coarse pointer (matchMedia('(pointer: coarse)') answers true, as on an iPhone; nothing else is
-// changed, the viewport tag least of all), so Covort's own typing line is on in the terminal, loaded by the page itself.
-// In the terminal shots it sits docked in the dock's strip: this stream is a sample drawn once and never redrawn at the
-// phone's grid, so its input box lies more than 12 rows above the foot and is not read as Claude Code's line.
+// changed, the viewport tag least of all), so Covort's own box is at the terminal's foot, loaded by the page itself, and
+// a tap on the terminal puts the focus in it, never in xterm's text box.
 // Checks: a press on either + is cancelled (the keyboard stays) and its tap reaches the file picker, one hidden file
-// input at 16 px and every field at 16 px or more (the typing line, marked data-zoom-held, let off only while the
-// page's own viewport tag holds maximum-scale=1, and failed on the copy without it), the say body's ids are the ones the uploads answered, the listener
+// input at 16 px and every field at 16 px or more (on the real page and on the copy without maximum-scale=1, so pinch
+// zoom could come back safely), the say body's ids are the ones the uploads answered, the listener
 // took the message and typed it once with paths into the orb's own inbox (the files there under their final names), and
 // the terminal's paste is the path alone with a space and no Enter. Nothing is sent anywhere else and no real terminal
 // runs; every name and number is made up.
@@ -206,12 +205,8 @@ function coarsePointer() {
 
 // ---------- in the page ----------
 
-// Every text box an iPhone would zoom into: under 16 px, unless it is marked data-zoom-held while the page's viewport tag
-// holds maximum-scale=1 (PZ contract C6).
-const SMALL_FIELDS = `(() => {
-  const held = ((document.querySelector('meta[name=viewport]') || {}).content || '').includes('maximum-scale=1');
-  return [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX} && !(held && e.hasAttribute('data-zoom-held'))).map(e => e.id || e.className || e.tagName);
-})()`;
+// Every text box an iPhone would zoom into: under 16 px, with no exception (nothing is marked data-zoom-held any more).
+const SMALL_FIELDS = `(() => [...document.querySelectorAll('input, select, textarea')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX}).map(e => e.id || e.className || e.tagName))()`;
 
 // A press on a + and its tap, as a finger gives them: whether the press was cancelled, then the tap.
 const pressAndTap = sel => `(() => {
@@ -341,16 +336,16 @@ function judgeSent(kit, pc, seen) {
 async function terminal(kit, page, pc, relay) {
   await page.js(`document.querySelector('.sheet [role="tab"][data-tab="term"]').click(); true`);
   await page.until("(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Welcome to Claude Code')); })()", 20000);
-  await page.until(`(() => { const b = document.querySelector('.sheet .term-attach'); return Boolean(b && b.getClientRects().length); })()`);
-  const field = await fieldOn(kit, page, 'py-int-term.png');
-  const plus = await page.js(pressAndTap('.sheet .term-attach'));
+  await page.until(`(() => { const b = document.querySelector('.sheet .term-compose .attach'); return Boolean(b && b.getClientRects().length); })()`);
+  const field = await composeOn(kit, page, 'py-int-term.png');
+  const plus = await page.js(pressAndTap('.sheet .term-compose .attach'));
   checkPlus(kit, 'py-int-term.png', plus);
   tookPicker(kit, 'py-int-term.png');
   relay.held = what => /into=term$/.test(what.url);
   await page.js(pickFiles([{ name: 'room-notes.md', type: '', text: '# Kitchen\n12 by 14 feet, 8 foot ceiling.\n' }]));
   await page.until(`(() => { const n = document.querySelector('.sheet .term-note'); return Boolean(n && !n.hidden && n.textContent === ${JSON.stringify(TERM_LINE)}); })()`, 20000);
   await page.wait(SETTLE_MS);
-  const going = await page.js(`(() => { const b = document.querySelector('.sheet .term-attach'), n = document.querySelector('.sheet .term-note');
+  const going = await page.js(`(() => { const b = document.querySelector('.sheet .term-compose .attach'), n = document.querySelector('.sheet .term-note');
     return { state: b.getAttribute('data-attach-state') || '', progress: getComputedStyle(b).getPropertyValue('--attach-progress').trim(), line: n.hidden ? '' : n.textContent,
       chips: document.querySelectorAll('.sheet .term-view .attach-chip').length }; })()`);
   await page.shot('py-int-term.png');
@@ -373,24 +368,30 @@ async function terminal(kit, page, pc, relay) {
   return { going, field, upload: upload.map(u => ({ ...u, body: undefined })), paste: pc.pastes.map(p => ({ ...p, data: p.data.replace(pc.ctx.dataDir, '<data>') })) };
 }
 
-// ---------- Covort's typing line and the zoom checks (PZ contract C6) ----------
+// ---------- Covort's own box and the zoom checks (TC decisions 6 and 14) ----------
 
-// The coarse pointer put Covort's own 12 px typing line in the terminal, marked data-zoom-held; xterm's box is not
-// focused, and under the page's real viewport tag no field fails the zoom check.
-const FIELD_SEEN = `(() => {
-  const a = document.querySelector('.sheet .term-field .term-field-box'), at = document.activeElement;
-  return a ? { px: parseFloat(getComputedStyle(a).fontSize), held: a.hasAttribute('data-zoom-held'), tag: (document.querySelector('meta[name=viewport]') || {}).content || '',
-    on: document.querySelector('.sheet .term-view').classList.contains('has-field'), xterm: Boolean(at && at.classList.contains('xterm-helper-textarea')), small: ${SMALL_FIELDS} } : null;
+// The coarse pointer put Covort's own box at the terminal's foot, its words at 16 px (no data-zoom-held), the view
+// marked has-compose; a tap on the terminal's rows puts the focus in it and never in xterm's text box, and under the
+// page's viewport tag no field fails the zoom check.
+const COMPOSE_SEEN = `(() => {
+  const a = document.querySelector('.sheet .term-compose .term-compose-box'), view = document.querySelector('.sheet .term-view');
+  if (!a || !view) return null;
+  const box = view.querySelector('.term-box'), r = box.getBoundingClientRect();
+  box.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 40 }));
+  const at = document.activeElement;
+  return { px: parseFloat(getComputedStyle(a).fontSize), held: a.hasAttribute('data-zoom-held'), tag: (document.querySelector('meta[name=viewport]') || {}).content || '',
+    on: view.classList.contains('has-compose'), focused: at === a, xterm: Boolean(at && at.classList.contains('xterm-helper-textarea')), small: ${SMALL_FIELDS} };
 })()`;
-async function fieldOn(kit, page, file) {
-  await page.until(`!!document.querySelector('.sheet .term-field .term-field-box')`, 20000);
-  const seen = await page.js(FIELD_SEEN);
-  if (!seen || !seen.on || !(seen.px < FIELD_MIN_PX) || !seen.held || seen.xterm) kit.fail(`${file}: Covort's typing line is not on the real page as a 12 px field marked data-zoom-held: ${JSON.stringify(seen)}.`);
+async function composeOn(kit, page, file) {
+  await page.until(`!!document.querySelector('.sheet .term-compose .term-compose-box')`, 20000);
+  const seen = await page.js(COMPOSE_SEEN);
+  if (!seen || !seen.on || seen.px < FIELD_MIN_PX || seen.held || !seen.focused || seen.xterm) kit.fail(`${file}: Covort's own box is not on the real page at 16 px with the focus after a tap: ${JSON.stringify(seen)}.`);
   if (seen && (!seen.tag.includes('maximum-scale=1') || seen.small.length)) kit.fail(`${file}: under the page's own viewport tag the zoom check must pass: ${JSON.stringify(seen)}.`);
+  await page.js('document.activeElement && document.activeElement.blur(); true');
   return seen;
 }
 
-// The copy whose tag lacks maximum-scale=1: the same check fails the typing line there.
+// The copy whose tag lacks maximum-scale=1: the same check passes there too, so no field leans on the tag.
 async function copyWithoutMaxScale(kit) {
   const file = 'py-int-copy-no-max-scale.png';
   const page = await kit.open({ path: '/phone-copy', width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
@@ -400,12 +401,12 @@ async function copyWithoutMaxScale(kit) {
     await page.until(`!!document.querySelector('.sheet [role="tab"][data-tab="term"]')`);
     await page.js(`document.querySelector('.sheet [role="tab"][data-tab="term"]').click(); true`);
     await page.until("(() => { const r = document.querySelector('.sheet .xterm-rows'); return Boolean(r && r.textContent.includes('Welcome to Claude Code')); })()", 20000);
-    await page.until(`!!document.querySelector('.sheet .term-field .term-field-box')`, 20000);
+    await page.until(`!!document.querySelector('.sheet .term-compose .term-compose-box')`, 20000);
     await page.wait(SETTLE_MS);
-    const seen = await page.js(FIELD_SEEN);
+    const seen = await page.js(COMPOSE_SEEN);
     await page.shot(file);
     pageErrors(kit, page, file);
-    if (!seen || seen.tag !== NO_MAX_SCALE || !seen.small.some(s => /term-field-box/.test(s))) kit.fail(`${file}: without maximum-scale=1 the zoom check must fail the 12 px typing line: ${JSON.stringify(seen)}.`);
+    if (!seen || seen.tag !== NO_MAX_SCALE || seen.small.length || seen.px < FIELD_MIN_PX || !seen.on) kit.fail(`${file}: without maximum-scale=1 the zoom check must pass too, with Covort's own box at 16 px: ${JSON.stringify(seen)}.`);
     return seen;
   } finally { page.close(); }
 }

@@ -1,17 +1,17 @@
 'use strict';
-// The Terminal tab on a touch screen (TC decisions 3 to 6, 9, 11 and 13; TCV), rendered hidden (see tools/render/harness.js)
-// at 390 by 844: a copy of the real phone page (phone.html with every script it loads, web/phone-term-size.js and
-// web/phone-term-crop.js added before the view, and the old typing line's script left out) with an iPhone's coarse
-// pointer first in its head, Claude Code 2.1.358's screens (tools/render/term-sample.js ccScreen) drawn at whatever grid
-// the page claims, and plain stand-ins for Covort's own box, its typing line and its status line (TC contracts C7, C8 and
-// C13 are other lanes'): a 48 px box with the + and the microphone's place, recording what it is told.
+// The Terminal tab on a touch screen (TC decisions 3 to 6, 9, 11 and 13; TCV, joined by TC-INT), rendered hidden (see
+// tools/render/harness.js) at 390 by 844: the real phone page (phone.html with every script it loads: the crop, Covort's
+// own box, its typing line and the status line among them) with an iPhone's coarse pointer first in its head, and
+// Claude Code 2.1.358's screens (tools/render/term-sample.js ccScreen) drawn at whatever grid the page claims. One thing
+// is added between the typing line and the view: window.__tcSteady = false holds the typing line unsteady, so the foot
+// shots keep the reserve still while they are taken.
 //   tc-idle.png           a fresh session: the header's rows, blank ground under them, nothing of Claude Code's box,
 //                         its rules, its status row or its mode line
 //   tc-worked.png         a turn done, the transcript reaching the line: "Worked for 2m 13s" on the last row above Covort's box
 //   tc-working.png        working: Claude Code's spinner and its todo list on the last rows
 //   tc-slash.png          live /mo: Claude Code's own menu right above Covort's box
-//   tc-bash.png           bash mode: Claude Code's own "!" line is hidden, so what shows is the command in Covort's box
-//                         (the stand-in holds "!git status"; the real box's stacked shape is another lane's render)
+//   tc-bash.png           bash mode: Claude Code's own "!" line is hidden, so what shows is "!git status" typed in
+//                         Covort's box, on its own line at the box's top with the + and the microphone under it
 //   tc-question.png       the ? panel: no box read, the whole terminal from its first row
 //   tc-keys-wait.png      a permission dialog (a keys wait): the whole terminal, the dialog at the foot whole, the box
 //                         dimmed in place, the hint on answering it as a card over the terminal's top
@@ -63,11 +63,13 @@ function coarse() {
 }
 
 // The terminal stream as a stand-in: the replay at the computer's grid, the phone's size taken with a redraw at it,
-// window.__tc.set to change what Claude Code shows, window.__tc.wait for a key wait, and a keyboard of px.
+// window.__tc.set to change what Claude Code shows, window.__tc.wait for a key wait, window.__tc.emit for any other
+// event, and a keyboard of px. Each stream's address and the events the page listens for, and each size and keys post
+// (with when its answer came), are logged in window.__render.
 function standIns(computer) {
   const grids = {}, live = new Map(), realFetch = window.fetch.bind(window);
   const st = { o1: { kind: 'idle', fresh: true }, main: { kind: 'idle' } };
-  window.__render = Object.assign(window.__render || {}, { sizes: [], keys: [] });
+  window.__render = Object.assign(window.__render || {}, { sizes: [], keys: [], streams: [] });
   const gridOf = orb => grids[orb] || computer[orb];
   const draw = async orb => (await realFetch(`/__tc/screen?${new URLSearchParams({ ...gridOf(orb), o: JSON.stringify(st[orb]) })}`)).text();
   async function redraw(orb) { const src = live.get(orb); if (src) src.emit('data', { d: await draw(orb) }); }
@@ -76,6 +78,8 @@ function standIns(computer) {
       super();
       this.url = url; this.readyState = 0;
       this.orb = decodeURIComponent((/\/api\/phone\/orb\/([^/]+)\/term/.exec(url) || [])[1] || '');
+      this.heard = [];
+      window.__render.streams.push({ orb: this.orb, url, heard: this.heard });
       live.set(this.orb, this);
       setTimeout(async () => {
         this.readyState = 1;
@@ -84,6 +88,7 @@ function standIns(computer) {
         this.emit('meter', { v: 1, live: true, model: 'Opus 5.6', tokens: 151348, effort: 'xhigh', context: 15 });
       }, 30);
     }
+    addEventListener(name, fn, opts) { if (!this.heard.includes(name)) this.heard.push(name); super.addEventListener(name, fn, opts); }
     emit(name, data) { this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) })); }
     close() { this.readyState = 2; if (live.get(this.orb) === this) live.delete(this.orb); }
   }
@@ -94,7 +99,7 @@ function standIns(computer) {
     const m = /\/api\/phone\/orb\/([^/]+)\/(size|keys)$/.exec(String(url));
     if (!m || !init || !init.body) return res;
     const orb = decodeURIComponent(m[1]), body = JSON.parse(init.body);
-    if (m[2] === 'keys') { window.__render.keys.push({ orb, d: body.d }); return res; }
+    if (m[2] === 'keys') { window.__render.keys.push({ orb, d: body.d, at: performance.now() }); return res; }
     window.__render.sizes.push({ orb, ...body });
     if (!body.cols) return res;
     grids[orb] = { cols: body.cols, rows: body.rows };
@@ -105,6 +110,7 @@ function standIns(computer) {
   window.__tc = {
     set: (orb, next) => { st[orb] = { ...next }; return redraw(orb).then(() => true); },
     wait: (orb, w) => { const s = live.get(orb); if (s) s.emit('wait', { wait: w }); return true; },
+    emit: (orb, name, data) => { const s = live.get(orb); if (s) s.emit(name, data); return Boolean(s); },
     grid: orb => ({ ...gridOf(orb) }),
   };
   const vv = new EventTarget();
@@ -121,67 +127,10 @@ function standIns(computer) {
   };
 }
 
-// Plain stand-ins for Covort's own box, its typing line and its status line (other lanes build the real ones): the
-// markup of C7 in a 48 px box, a typing line that only takes the focus, and a status line that prints what it is set.
-function tcStandIns() {
-  const made = window.__tcMade = { compose: [], field: [], status: [] };
-  const css = document.createElement('style');
-  css.textContent = '.term-compose{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:end;gap:0 4px;min-height:48px;margin:2px 0 0;padding:5px;'
-    + 'border:1px solid var(--edge);border-radius:24px;background:var(--panel);box-shadow:inset 0 1px 0 #ffffff08}'
-    + '.term-compose-box{grid-column:2;grid-row:1;display:block;width:100%;height:36px;margin:0;padding:7px 4px;border:0;outline:none;resize:none;background:none;color:var(--text);'
-    + 'font:16px/22px "Segoe UI",system-ui,sans-serif;caret-color:auto}.term-compose-box::placeholder{color:var(--muted)}'
-    + '.term-compose>.attach{grid-column:1;grid-row:1}.term-compose-voice{grid-column:3;grid-row:1;display:flex;align-items:center;gap:4px}'
-    + '.term-compose .voice-mic{position:relative;width:36px;height:36px;border:0;background:transparent;box-shadow:none;color:var(--soft)}'
-    + '.term-status{margin:6px 0 0;height:16px;padding:0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font:11.5px/16px "Segoe UI",system-ui,sans-serif}'
-    + '.term-status b{font:inherit;font-family:Consolas,monospace;color:var(--soft);font-variant-numeric:tabular-nums}';
-  document.head.append(css);
-  const plus = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  window.AidinalPhoneTermCompose = {
-    createTermCompose(o) {
-      const el = document.createElement('div'), area = document.createElement('textarea'), attach = document.createElement('button'), voiceWrap = document.createElement('div');
-      const voice = document.createElement('textarea'), send = document.createElement('button');
-      el.className = 'term-compose'; el.dataset.shape = 'row'; area.className = 'term-compose-box'; voiceWrap.className = 'term-compose-voice';
-      area.rows = 1; area.placeholder = 'Message Claude Code'; area.setAttribute('aria-label', 'Your message to Claude Code. Return sends it.');
-      attach.type = 'button'; attach.className = 'attach'; attach.innerHTML = plus; attach.setAttribute('aria-label', 'Add a photo or file to the terminal');
-      Object.entries({ 'data-attach': '', 'data-attach-into': 'term', 'data-orb': o.orb }).forEach(([k, v]) => attach.setAttribute(k, v));
-      voice.className = 'term-voice-box vh'; voice.id = `term-voice-${o.orb}`; voice.tabIndex = -1;
-      Object.entries({ 'data-voice': 'term', 'aria-hidden': 'true', 'aria-label': 'Words for the terminal' }).forEach(([k, v]) => voice.setAttribute(k, v));
-      send.type = 'button'; send.className = 'send'; send.hidden = true; send.setAttribute('data-send', ''); send.setAttribute('aria-label', 'Send');
-      voiceWrap.append(voice, send);
-      el.append(area, attach, voiceWrap);
-      const hold = e => { if (e.target !== area) e.preventDefault(); };
-      el.addEventListener('pointerdown', hold); el.addEventListener('mousedown', hold);
-      const c = { el, area, attach, voice, send, calls: [], setOwn: t => c.calls.push(['own', t]), setMenu: i => c.calls.push(['menu', i.length]),
-        setWait: on => { c.calls.push(['wait', on]); el.style.borderColor = on ? 'var(--line)' : ''; area.style.opacity = on ? '0' : ''; attach.style.visibility = on ? 'hidden' : ''; },
-        relayout: () => {}, stop: () => {} };
-      made.compose.push(c);
-      return c;
-    },
-  };
-  window.AidinalPhoneTermField = {
-    createTermField(o) {
-      const f = { el: o.compose.el, area: o.compose.area, reads: 0, waits: [], focus: opts => o.compose.area.focus(opts), focused: () => document.activeElement === o.compose.area,
-        words: () => o.compose.area.value, put: w => { o.compose.area.value = w; }, insert: w => { o.compose.area.value = [o.compose.area.value, w].filter(Boolean).join(' '); },
-        setWait: w => { f.waits.push(w); o.compose.setWait(Boolean(w)); }, told: () => {}, refresh: () => { f.reads += 1; }, tapRow: () => {}, tapName: () => {}, sendNow: () => {},
-        steady: () => window.__tcSteady !== false, busy: () => false, finish: () => Promise.resolve(), stop: () => {} };
-      made.field.push(f);
-      return f;
-    },
-    busy: () => false,
-    keepDock(el) { const hold = e => e.preventDefault(); el.addEventListener('pointerdown', hold); el.addEventListener('mousedown', hold); return () => {}; },
-    watchVoice: () => () => {},
-  };
-  window.AidinalPhoneTermStatus = {
-    createTermStatus() {
-      const el = document.createElement('p');
-      el.className = 'term-status';
-      const s = { el, set(x) { el.textContent = ''; if (!x || !x.live) return; [x.model, `<b>${(x.tokens / 1000).toFixed(1)}k</b> tokens`, `${x.effort} effort`, `<b>${x.context}%</b> context`]
-        .forEach((part, i) => { if (i) el.append(' \u00b7 '); const m = /^<b>(.*)<\/b>(.*)$/.exec(part); if (m) { const b = document.createElement('b'); b.textContent = m[1]; el.append(b, m[2]); } else el.append(part); }); },
-        stale: on => { el.style.opacity = on ? '.55' : ''; }, stop: () => {} };
-      made.status.push(s);
-      return s;
-    },
-  };
+// Between the typing line and the view: the typing line as it is, held unsteady while window.__tcSteady is false.
+function unsteady() {
+  const real = window.AidinalPhoneTermField;
+  window.AidinalPhoneTermField = Object.freeze({ ...real, createTermField(o) { const f = real.createTermField(o); return { ...f, steady: () => window.__tcSteady !== false && f.steady() }; } });
 }
 
 // ---------- the harness's side ----------
@@ -196,14 +145,14 @@ function state(now) {
   });
 }
 
-// The real page with the coarse pointer and the stand-ins first in its head, the two new modules before the view, and
-// the old typing line's script left out (its new contract is another lane's).
+// The real page with the coarse pointer and the stream's stand-ins first in its head, and the hold on the typing line's
+// steadiness between it and the view (the page itself loads every terminal module, once).
 function pageCopy() {
   const page = fs.readFileSync(path.join(ROOT, 'phone.html'), 'utf8');
-  const view = '<script src="/web/phone-term.js"></script>', old = /<script src="\/web\/phone-term-field\.js"><\/script>\r?\n?/;
-  if (!page.includes(view) || !old.test(page)) return { status: 500, type: 'text/plain', body: 'phone.html no longer loads the terminal as this screen expects.' };
-  const head = [coarse, standIns, tcStandIns].map(fn => `<script>(${fn.toString()})(${fn === standIns ? JSON.stringify(COMPUTER) : ''});</script>`).join('');
-  return page.replace(old, '').replace(view, `<script src="/web/phone-term-size.js"></script><script src="/web/phone-term-crop.js"></script>${view}`).replace(/<head>/i, m => m + head);
+  const join = /(<script src="\/web\/phone-term-field\.js"><\/script>)(\r?\n<script src="\/web\/phone-term\.js"><\/script>)/;
+  if (!join.test(page)) return { status: 500, type: 'text/plain', body: 'phone.html no longer loads the typing line right before the view, as this screen expects.' };
+  const head = [coarse, standIns].map(fn => `<script>(${fn.toString()})(${fn === standIns ? JSON.stringify(COMPUTER) : ''});</script>`).join('');
+  return page.replace(join, (m, field, view) => `${field}<script src="/__tc/unsteady.js"></script>${view}`).replace(/<head>/i, m => m + head);
 }
 
 function routes(kit) {
@@ -212,6 +161,8 @@ function routes(kit) {
   kit.route('GET /phone.webmanifest', () => ({ type: 'application/manifest+json', body: file('web/phone.webmanifest') }));
   kit.route('GET /x/xterm-links.js', () => ({ type: 'text/javascript', body: file('node_modules/@xterm/addon-web-links/lib/addon-web-links.js') }));
   kit.route(`GET ${PAGE}`, () => pageCopy());
+  // the page's own script rule lets only files of its own origin run after its head, so the hold is served as one
+  kit.route('GET /__tc/unsteady.js', () => ({ type: 'text/javascript', body: `(${unsteady.toString()})();` }));
   kit.route('GET /api/phone/events', () => ({ sse: true }));
   kit.route('GET /api/phone/state', () => state(Date.now()));
   kit.route('GET /__tc/screen', url => {
@@ -256,12 +207,12 @@ const measure = (part, orb) => `(() => {
   return { cropped, top, rows: rows.length, boxTop: box.scrollTop, screenTop: Math.round(at(screen).top - b.top), pitch: Math.round(pitch * 100) / 100, ruleTop: Math.round(ruleTop * 10) / 10, visibleBottom: Math.round(visibleBottom * 10) / 10,
     reached, dollar: (layer.querySelector('.tt-lines') || layer).textContent.includes('$'), small, held,
     composeInFrame: inside(compose, frame), plusIn: inside(compose && compose.querySelector('.attach'), c), micIn: inside(compose && compose.querySelector('.voice-mic'), c),
-    composeBottom: c ? Math.round(c.bottom) : null, composeTop: c ? Math.round(c.top * 10) / 10 : null, grid: window.__tc.grid(${JSON.stringify(orb)}), view: window.visualViewport.height,
+    composeBottom: c ? Math.round(c.bottom) : null, shape: compose ? compose.dataset.shape : '', composeTop: c ? Math.round(c.top * 10) / 10 : null, grid: window.__tc.grid(${JSON.stringify(orb)}), view: window.visualViewport.height,
     note: (() => { const n = view.querySelector('.term-note'); return n && !n.hidden && n.textContent ? { text: n.textContent, top: Math.round(at(n).top - at(view.querySelector('.term-frame')).top) } : null; })(), focused: document.activeElement === (compose && compose.querySelector('.term-compose-box')),
     status: status ? { text: status.textContent, height: Math.round(at(status).height) } : null, waits: view.classList.contains('waits'),
     copy: (() => { const k = view.querySelector('.term-corner .term-copy'); return k && !k.hidden ? { left: Math.round(at(k).left - b.left), bottom: Math.round(b.bottom - at(k).bottom) } : null; })(),
     jump: (() => { const j = view.querySelector('.jump-bar .jump'); return j && at(j).width > 0 && getComputedStyle(j).opacity !== '0' ? { right: Math.round(b.right - at(j).right) } : null; })(),
-    sizes: window.__render.sizes.filter(s => s.orb === ${JSON.stringify(orb)}).length, lastSize: window.__render.sizes.filter(s => s.orb === ${JSON.stringify(orb)}).slice(-1)[0] || null };
+    sizes: window.__render.sizes.filter(s => s.orb === ${JSON.stringify(orb)}).filter((s, i, all) => !i || s.cols !== all[i - 1].cols || s.rows !== all[i - 1].rows).length, lastSize: window.__render.sizes.filter(s => s.orb === ${JSON.stringify(orb)}).slice(-1)[0] || null };
 })()`;
 
 function pageErrors(kit, page, file) {
@@ -330,6 +281,9 @@ function told(page) {
 }
 
 const set = (orb, o) => `window.__tc.set(${JSON.stringify(orb)}, ${JSON.stringify(o)})`;
+// Words put in Covort's box as typing puts them: the value, then an input event (the box and the typing line hear it).
+const typeIn = (part, words) => `(() => { const a = document.querySelector(${JSON.stringify(part + ' .term-compose-box')}); a.value = ${JSON.stringify(words)};
+  a.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); return a.closest('.term-compose').dataset.shape; })()`;
 
 async function openSheet(kit) {
   const page = told(await kit.open({ path: PAGE, width: WIDTH, height: HEIGHT, background: '#0a0f0e' }));
@@ -348,30 +302,36 @@ const CROPPED = Object.freeze([['tc-idle.png', { kind: 'idle', fresh: true }], [
 async function croppedShots(kit, page) {
   const out = [];
   for (const [file, o] of CROPPED) {
+    // typed first (live /mo and bash mode mirror it into Claude Code's line), then Claude Code draws it: its own "!" or
+    // "/mo" line is hidden, so what shows is the command in Covort's box, never as Claude Code's own words
+    await page.js(typeIn('.sheet', o.words || ''));
     await page.js(set('o1', o));
-    // bash mode: Claude Code's own "!" line is hidden, so what shows is the command in Covort's box (the stand-in holds it)
-    await page.js(`document.querySelector('.sheet .term-compose-box').value = ${JSON.stringify(o.kind === 'bash' ? o.words : '')}; true`);
     const m = await shot(kit, page, file, { screen: o });
     judgeCrop(kit, m);
     out.push(m);
   }
-  await page.js("document.querySelector('.sheet .term-compose-box').value = ''; true");
+  await page.js(typeIn('.sheet', ''));
+  await page.js(set('o1', { kind: 'idle', history: LONG }));
+  await drawn(kit, page, 'after the cropped shots', '.sheet', 'o1', { kind: 'idle', history: LONG });
+  await page.wait(1500);
   return out;
 }
 
 // The size log: none when a note shows (and Covort's box stays where it was), nor when Covort's box grows.
 async function sizeLog(kit, page) {
-  const count = () => page.js("window.__render.sizes.filter(s => s.orb === 'o1').length");
+  // posts asking for a new grid: the phone asks for the grid it holds again every 20 s, which is no new claim
+  const count = () => page.js("window.__render.sizes.filter(s => s.orb === 'o1').filter((s, i, all) => !i || s.cols !== all[i - 1].cols || s.rows !== all[i - 1].rows).length");
   const top = () => page.js("Math.round(document.querySelector('.sheet .term-compose').getBoundingClientRect().top * 10) / 10");
   const before = await count(), restTop = await top();
   await page.js(`(() => { const n = document.querySelector('.sheet .term-note'); n.hidden = false; n.textContent = 'Copied the whole terminal.'; return true; })()`);
   await page.wait(400);
   const noteTop = await top();
   if (noteTop !== restTop) kit.fail(`a note moved Covort's box from ${restTop} to ${noteTop}.`);
-  await page.js("(() => { document.querySelector('.sheet .term-compose-box').style.height = '120px'; return true; })()");
+  await page.js(typeIn('.sheet', 'one\ntwo\nthree\nfour\nfive\nsix\nseven'));
   await page.wait(1500);
   const grown = await count();
-  await page.js(`(() => { document.querySelector('.sheet .term-compose-box').style.height = ''; const n = document.querySelector('.sheet .term-note'); n.textContent = ''; n.hidden = true; return true; })()`);
+  await page.js(`(() => { const n = document.querySelector('.sheet .term-note'); n.textContent = ''; n.hidden = true; return true; })()`);
+  await page.js(typeIn('.sheet', ''));
   await page.wait(1500);
   const back = await count();
   if (grown !== before || back !== before) kit.fail(`the size log moved when Covort's box grew or a note showed: ${before}, ${grown}, ${back}.`);
@@ -489,7 +449,7 @@ async function homeShots(kit) {
   } finally { page.close(); }
 }
 
-module.exports = async function tcTerm(kit) {
+async function tcTerm(kit) {
   routes(kit);
   const page = await openSheet(kit);
   await page.wait(1500);
@@ -510,12 +470,20 @@ module.exports = async function tcTerm(kit) {
   page.close();
   const home = await homeShots(kit);
   const shots = [...cropped, ...whole, ...normal, sheetKeyboard, ...foot, ...home];
-  // Covort's box never moves on the sheet with the keyboard closed: not for the crop, a wait, its hint, a note or a dialog.
-  const tops = [...cropped, ...whole, ...normal, ...foot].map(m => m.composeTop);
-  if (Math.max(...tops) - Math.min(...tops) > 0.5) kit.fail(`Covort's box moved between shots on the sheet: ${JSON.stringify([...cropped, ...whole, ...normal, ...foot].map(m => [m.file, m.composeTop, m.note && m.note.text]))}.`);
+  // Covort's box never moves on the sheet with the keyboard closed: not for the crop, a wait, its hint, a note or a dialog
+  // (its foot in every shot; its top in every shot where it is empty, as words grow it upward by design).
+  const sheet = [...cropped, ...whole, ...normal, ...foot], spread = list => Math.max(...list) - Math.min(...list);
+  if (spread(sheet.map(m => m.composeBottom)) > 0.5 || spread(sheet.filter(m => m.shape === 'row').map(m => m.composeTop)) > 0.5) {
+    kit.fail(`Covort's box moved between shots on the sheet: ${JSON.stringify(sheet.map(m => [m.file, m.shape, m.composeTop, m.composeBottom, m.note && m.note.text]))}.`);
+  }
   const summary = { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, reserveStart: RESERVE_START, claims, room, sizeLog: log,
     shots: shots.map(s => ({ file: s.file, cropped: s.cropped, top: s.top, want: s.want, rows: s.rows, boxTop: s.boxTop, ruleTop: s.ruleTop, visibleBottom: s.visibleBottom, composeTop: s.composeTop,
       note: s.note, reached: s.reached, dollar: s.dollar, status: s.status, sizes: s.sizes })) };
   kit.write('tc-term.json', summary);
   return { shots: shots.map(s => s.file) };
-};
+}
+
+module.exports = tcTerm;
+// What tools/render/screens/tc-int.js builds on: the page, the stream's stand-ins and the checks.
+module.exports.parts = Object.freeze({ coarse, standIns, unsteady, routes, state, measure, shot, drawn, told, set, typeIn, judgeCrop, judgeWhole, judgeAlways, pageErrors, openSheet, keyboardShot,
+  PAGE, COMPUTER, WIDTH, HEIGHT, KEYBOARD_PX, SETTLE_MS, RESERVE_START, ROW_SLACK, LONG });
