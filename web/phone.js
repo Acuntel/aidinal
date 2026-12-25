@@ -54,7 +54,6 @@
     pairCode: 'Pairing code', pair: 'Pair', sixDigits: 'Type the six digits of the code.',
   });
   const ICON = Object.freeze({
-    send: '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.8M5.2 9.4L10 4.6l4.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     chevron: '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.6l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   });
 
@@ -121,17 +120,15 @@
       + `<p id="pair-say" class="bad" role="alert">${esc(x.error)}</p><button type="submit" class="btn primary"${disabled(x.busy)}>${WORDS.pair}</button></form>`;
   }
 
-  // The box at the foot of the page texts the main orb; while the main orb waits for a key, a menu or a sign-in on the
-  // computer it says so instead, and a start that was refused is said under it.
+  // The bar at the foot of the page texts the main orb (the field web/phone-sheet.js boxHtml draws, PY decision 8); while
+  // the main orb waits for a key, a menu or a sign-in on the computer it says so instead, and a start that was refused
+  // is said under it.
   function composerHtml(s, u, live) {
     const say = isObj(u.say) ? u.say : {};
     const waits = s && sheetPage.mainRuns(s) ? sheetPage.mainWaits(s.main) : '';
     if (waits) return `<p class="line-note say-wait">${waits}</p>`;
     const off = !live || !s || !isObj(s.main) || s.main.running !== true || say.busy === true;
-    const told = str(say.error) ? `<p class="say-error bad" role="alert">${esc(say.error)}</p>` : str(say.said) ? `<p class="say-error muted" role="status">${esc(say.said)}</p>` : '';
-    return `<form class="composer" data-act="say"><label class="vh" for="say-text">${WORDS.composer}</label>`
-      + `<textarea id="say-text" name="text" rows="1" data-grow data-voice placeholder="${WORDS.composer}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" `
-      + `maxlength="2000"${disabled(off)}></textarea><button type="submit" class="send" data-send aria-label="${WORDS.send}"${disabled(off)}>${ICON.send}</button></form>${told}`;
+    return sheetPage.boxHtml({ act: 'say', id: 'say-text', hint: WORDS.composer, off, hold: say.hold === true }) + sheetPage.toldHtml(say);
   }
 
   /**
@@ -234,7 +231,7 @@
       timer: 0, ticker: 0, opener: '', seenAsks: new Set(), keptSay: kept ? kept.say : '', keptLines: kept && isObj(kept.lines) ? kept.lines : {},
       ui: { mode: 'loading', state: null, lastSeen: '', open: null, drafts: kept ? kept.drafts : {}, busy: {}, errors: {}, pair: { error: '', busy: false },
         say: { error: '', busy: false, said: '' }, sheet: kept ? kept.sheet : null, waking: {}, tell: null, feed: null, mainFeed: null, tab, pending: [] },
-      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0, pendingSeq: 0, chain: Promise.resolve(),
+      space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0,
     };
     if (growPage) growPage.wire(win);
     p.jumps = feedJumps(p);
@@ -244,6 +241,7 @@
     p.drops = dropsPage.createDrops({ win, doc, reduced, parts: () => p.el, orbs: () => list(p.ui.state && p.ui.state.orbs), live: () => p.ui.mode === 'online' });
     p.peek = mainPage.createPeek({ win });
     p.page = pageOf(p);
+    p.sender = senderOf(p);
     wire(p);
     if (feedPage) feedPage.style(doc);
     if (jumpPage) jumpPage.style(doc);
@@ -295,13 +293,14 @@
   // What a reload for a new shell would lose: a message, a code, a tap or a terminal's keys still on its way (its
   // answer would never be read, and the main orb's words, kept for after the reload, would go twice), a message that was
   // not sent and cannot be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in
-  // marks its own with data-keep), or the microphone recording or writing down (web/phone-voice.js). One message from
-  // the home's box that was not sent is kept in that box when it is empty (keptOf), and so are a terminal box's words.
+  // marks its own with data-keep), the microphone recording or writing down (web/phone-voice.js), or a photo or file
+  // staged or going up (web/phone-attach.js). One message from the home's box that was not sent, with no files, is kept
+  // in that box when it is empty (keptOf), and so are a terminal box's words.
   function heldWords(p) {
     const unsent = list(p.ui.pending).filter(l => l.state === 'failed');
-    const kept = unsent.length === 1 && unsent[0].box === 'say' && !draftIn(p, BOXES.composer).trim();
-    const mic = p.win.AidinalPhoneVoice, hearing = Boolean(isObj(mic) && typeof mic.busy === 'function' && mic.busy());
-    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy()) || hearing) return true;
+    const kept = unsent.length === 1 && unsent[0].box === 'say' && !list(unsent[0].files).length && !draftIn(p, BOXES.composer).trim();
+    const busy = m => Boolean(isObj(m) && typeof m.busy === 'function' && m.busy());
+    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy()) || busy(p.win.AidinalPhoneVoice) || busy(p.win.AidinalPhoneAttach)) return true;
     const at = p.doc.activeElement;
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());
@@ -547,79 +546,16 @@
   // ---------- what the person does ----------
 
   // A message shows the instant it is sent (PT decision 4): its line goes in its orb's Plain at once, marked while it is
-  // on its way, with the drop under it, and the box clears. The home's box texts the main orb (say), a sheet's box its
-  // orb (tell). A shell command (!) is refused here with the computer's own sentence, its words left in the box.
-  const say = (p, input) => send(p, sheetPage.MAIN, 'say', input);
-  const tell = (p, orb, input) => send(p, str(orb), 'tell', input);
-
-  // The line under a box: the computer's reason a message did not go, or what a message that went says.
-  const toldPatch = (line, patch) => (line.box === 'say' ? { say: { error: '', busy: false, said: '', ...patch } }
-    : { tell: { orb: line.key, busy: false, error: '', said: '', ...patch } });
-
-  function send(p, key, box, input) {
-    const text = input.value.trim();
-    if (!text) return Promise.resolve();
-    if (sheetPage.commandOf(text) === 'shell') { setUi(p, toldPatch({ key, box }, { error: SHEET.shell })); return Promise.resolve(); }
-    p.pendingSeq += 1;
-    const line = sheetPage.pendingLine({ id: `p${p.pendingSeq}`, key, text, box, seen: sheetPage.youIdsOf(p.ui.state, p.ui, key), cid: messageId(p.win) });
-    // The box empties and is one line high again (web/grow.js).
-    [input, boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet)].forEach(el => { if (el && growPage) growPage.set(el, '', p.win); else if (el) el.value = ''; });
-    setUi(p, { pending: sheetPage.addPending(p.ui.pending, line), ...toldPatch(line, {}) });
-    return inTurn(p, () => deliver(p, line));
-  }
-
-  // A message's own id (crypto.randomUUID where the page has it), sent with it and again on Try again, so a message the
-  // computer took just as the phone gave up waiting is typed once (lib/phone-server.js createSayMemory).
-  const MESSAGE_ID_BYTES = 16;
-  function messageId(win) {
-    const c = isObj(win) ? win.crypto : null;
-    if (c && typeof c.randomUUID === 'function') return c.randomUUID();
-    const bytes = c && typeof c.getRandomValues === 'function' ? c.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES))
-      : Array.from({ length: MESSAGE_ID_BYTES }, () => Math.floor(Math.random() * 256));
-    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  }
+  // on its way, with the drop under it, and the box clears (web/phone-sheet.js createSender, which also waits for its
+  // files, PY contract C4). The home's box texts the main orb (say), a sheet's box its orb (tell).
+  const say = (p, input) => p.sender.send(sheetPage.MAIN, 'say', input);
+  const tell = (p, orb, input) => p.sender.send(str(orb), 'tell', input);
+  const senderOf = p => sheetPage.createSender({ win: p.win, post: (url, body) => post(p.win, url, body), ui: () => p.ui, setUi: patch => setUi(p, patch),
+    boxOf: box => boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet), grow: growPage, onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null),
+    onSlash: key => toTerminal(p, key), onSent: () => { load(p); p.feeds.refresh(); } });
 
   // A failed line tapped: the same words go again, from the same box, to the same orb, with the same id.
-  function resend(p, id) {
-    const line = list(p.ui.pending).find(l => l.id === id && l.state === 'failed');
-    if (!line) return;
-    setUi(p, { pending: sheetPage.markPending(p.ui.pending, id, 'sending') });
-    sending(p, () => inTurn(p, () => deliver(p, line)));
-  }
-
-  // Messages go to the computer one at a time, in the order they were sent, so two quick ones never cross.
-  function inTurn(p, run) {
-    const turn = p.chain.then(run);
-    p.chain = turn.catch(() => {});
-    return turn;
-  }
-
-  // What a sent message says: a message kept because the main orb's Claude Code did not start says why, and one that
-  // waits for its orb to be ready says so. A message that went says nothing: its line in Plain shows it.
-  function saidOf(line, json) {
-    const refused = line.key === sheetPage.MAIN ? str(json.refused) : '';
-    if (refused) return `${refused} ${SHEET.keptMain}`;
-    if (line.box === 'say' || json.queued !== true) return '';
-    return line.key === sheetPage.MAIN ? SHEET.queued : SHEET.toldLater;
-  }
-
-  // One line to the computer. Taken: its mark goes, or for a slash command its line goes and its orb's Terminal shows.
-  // Not taken: the line stays with its words and Not sent, and the computer's reason, when it gave one, is said.
-  async function deliver(p, line) {
-    const got = await post(p.win, '/api/phone/say', { text: line.text, ...(line.box === 'say' ? {} : { to: line.key }), ...(line.cid ? { id: line.cid } : {}) });
-    const ok = got.status === 200 && isObj(got.json) && got.json.ok === true;
-    if (!ok) {
-      const error = isObj(got.json) && str(got.json.error) ? got.json.error : '';
-      setUi(p, { pending: sheetPage.markPending(p.ui.pending, line.id, 'failed'), ...toldPatch(line, { error }) });
-      if (got.status === 401) settle(p, phoneView.decide({ httpStatus: 401 }), null);
-      return;
-    }
-    const pending = line.slash ? sheetPage.dropPending(p.ui.pending, line.id) : sheetPage.markPending(p.ui.pending, line.id, 'sent', Date.now());
-    setUi(p, { pending, ...toldPatch(line, { said: saidOf(line, got.json) }) });
-    if (line.slash) toTerminal(p, line.key);
-    load(p);
-    p.feeds.refresh();
-  }
+  const resend = (p, id) => sending(p, () => p.sender.resend(id));
 
   // A slash command's picker or panel answers in the terminal, so the orb's Terminal tab shows, when that orb still
   // shows. The terminal code hears it as SLASH_EVENT on the document, with the orb, and the plug-in as 'slash'.
@@ -699,6 +635,9 @@
   function onClick(p, e) {
     const link = e.target.closest ? e.target.closest('[data-link]') : null;
     if (link && link.dataset && typeof link.dataset.link === 'string') { openLink(p, link.dataset.link); return; }
+    // A tap on a box's field around its words (its padding) puts the caret in them.
+    const words = e.target.classList && e.target.classList.contains('composer-field') ? e.target.querySelector('textarea') : null;
+    if (words) { if (!words.disabled) words.focus(); return; }
     const t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t || t.tagName === 'FORM' || t.tagName === 'SELECT' || t.disabled) return;
     if (ownsIt(t)) { call('onClick', p.page, t, e); return; }
@@ -742,7 +681,7 @@
     const form = e.target;
     if (!form || !form.dataset) return;
     e.preventDefault();
-    const input = form.querySelector('textarea, input');
+    const input = form.querySelector(form.dataset.act === 'say' || form.dataset.act === 'tell' ? 'textarea[name="text"]' : 'textarea, input');
     if (input) input.blur();
     if (ownsIt(form)) call('onSubmit', p.page, form, e);
     else if (form.dataset.act === 'reply') sending(p, () => needsPage.press(p.page, form.dataset.id, form.dataset.button, input ? input.value : ''));
@@ -768,6 +707,15 @@
     load(p);
   }
 
+  // A press on a button in a box's field (send, the +, the mic, Stop, Cancel) leaves the focus in the words: iOS does not
+  // focus a tapped button, so the words would blur, the keyboard's sheet rules drop and the bar moves under the finger
+  // before the click. The click still comes; onSubmit's blur lets the keyboard go once the message is sent.
+  const FIELD_BUTTON = '.composer-field button';
+  function keepWordsFocus(e) {
+    const t = e && e.target;
+    if (t && typeof t.closest === 'function' && t.closest(FIELD_BUTTON)) e.preventDefault();
+  }
+
   function wire(p) {
     p.app.addEventListener('click', e => onClick(p, e));
     p.app.addEventListener('submit', e => onSubmit(p, e));
@@ -780,6 +728,7 @@
       if (p.jumps) p.jumps.scrolled(e.target);
     }, { capture: true, passive: true });
     p.doc.addEventListener('keydown', e => onKey(p, e));
+    p.doc.addEventListener('mousedown', keepWordsFocus);
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else { p.drops.loop(); sync(p); } });
     p.win.addEventListener('online', () => load(p));
     // Back (or an iPhone's edge swipe) and a new window size, for the plug-in's sheets and its layout.

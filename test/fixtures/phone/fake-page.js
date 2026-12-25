@@ -9,18 +9,21 @@ const STREAM_CLOSED = 2;
 
 // A part of the page whose only children are the ones its HTML names: its message boxes (the main orb's, a sheet's, an
 // open reply's), the drops' canvases and a sheet's frame, which keeps where it is scrolled to until it is made again.
-// The main orb's and a sheet's boxes are textareas that grow (TB decision 1); a reply's is still an input.
+// The main orb's and a sheet's boxes are textareas that grow (TB decision 1); a reply's is still an input. A box's
+// closest('[data-orb]') is its form when the form names its orb, as a browser's would be.
 const BOXES = Object.freeze({ '#say-text': /<textarea id="say-text"[^>]*>/, '#tell-text': /<textarea id="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
+const formOrb = (html, at) => { const forms = [...html.slice(0, at).matchAll(/<form\b[^>]*>/g)]; const last = forms.length ? forms[forms.length - 1][0] : ''; return (/\sdata-orb="([^"]*)"/.exec(last) || [])[1]; };
 function element() {
   const handlers = {};
   let html = '', boxes = {}, canvases = [], frame = null;
-  const boxOf = tag => ({ value: (/\svalue="([^"]*)"/.exec(tag) || ['', ''])[1], disabled: /\sdisabled(?=[\s>])/.test(tag), blur() {}, focus() {}, matches: sel => /input/.test(sel) });
+  const boxOf = (tag, orb) => ({ value: (/\svalue="([^"]*)"/.exec(tag) || ['', ''])[1], disabled: /\sdisabled(?=[\s>])/.test(tag), blur() {}, focus() {}, matches: sel => /input/.test(sel),
+    closest: sel => (sel === '[data-orb]' && orb !== undefined ? { getAttribute: k => (k === 'data-orb' ? orb : null) } : null) });
   return {
     dataset: {},
     get innerHTML() { return html; },
     set innerHTML(next) {
       html = String(next);
-      boxes = Object.fromEntries(Object.entries(BOXES).map(([sel, re]) => { const tag = re.exec(html); return [sel, tag ? boxOf(tag[0]) : null]; }));
+      boxes = Object.fromEntries(Object.entries(BOXES).map(([sel, re]) => { const tag = re.exec(html); return [sel, tag ? boxOf(tag[0], formOrb(html, tag.index)) : null]; }));
       canvases = [...html.matchAll(/<canvas data-drop="(\d+)"/g)].map(m => ({ dataset: { drop: m[1] }, getContext: () => ({}) }));
       frame = /<div class="sheet[ "]/.test(html) ? { scrollTop: 0 } : null;   // a sheet's frame scrolls itself, from the top when made again
     },
@@ -104,6 +107,8 @@ function bootPage(opts = {}) {
     p, parts, fetches, streams, flush, doc,
     advance: ms => time.advance(ms),
     fire: (type, more = {}) => (handlers[type] || []).forEach(fn => fn({ type, ...more })),
+    // An event on the document, as its listeners hear it (a press, a key).
+    docFire: (type, more = {}) => (docHandlers[type] || []).forEach(fn => fn({ type, ...more })),
     // The page goes to the background, or is seen again.
     hide: () => seen(true),
     show: () => seen(false),

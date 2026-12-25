@@ -35,7 +35,7 @@ test('a slash command and a shell command are told apart; words with a slash or 
 test('a pending line is made, marked, dropped and capped without changing the list it came from', () => {
   const cid = '00000000-0000-4000-8000-000000000001';
   const one = sheetPage.pendingLine({ id: 'p1', key: 'o1', text: '  /compact  ', box: 'tell', seen: ['y1', 7, 'y2'], cid });
-  assert.deepEqual(one, { id: 'p1', key: 'o1', text: '/compact', box: 'tell', slash: true, seen: ['y1', 'y2'], cid, state: 'sending' });
+  assert.deepEqual(one, { id: 'p1', key: 'o1', text: '/compact', box: 'tell', slash: true, seen: ['y1', 'y2'], cid, files: [], state: 'sending' });
   for (const bad of ['short', '../../x', 'x'.repeat(65), 7]) assert.equal(sheetPage.pendingLine({ id: 'p1', text: 'Go.', cid: bad }).cid, '', String(bad));
   const held = deepFreeze([one]);
   const two = sheetPage.addPending(held, line({ id: 'p2' }));

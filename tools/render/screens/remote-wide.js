@@ -5,7 +5,8 @@
 //                          orbs are open
 //   remote-empty.png       390 by 844 with no orb open: the empty line and its Start a new orb button
 //   remote-settings-narrow.png  390 by 844: Settings open full screen on Devices, its groups in a row
-//   remote-wide-home.png   1024 by 768: two panes, the orbs as a list, Needs you, and the main orb's Plain docked right
+//   remote-wide-home.png   1024 by 768: two panes, the orbs as a list, Needs you, and the main orb's Plain docked right,
+//                          its message bar spanning the right pane at its foot (PY decision 8)
 //   remote-wide-orb.png    1024 by 768: an orb's sheet docked on the right, the main orb a card on the left
 //   remote-wide-settings.png  1440 by 900: Settings open on the right pane at Preferences
 //   remote-wide-new.png    1024 by 768: New orb docked on the right, its models in their colours
@@ -172,12 +173,24 @@ function judgePanes(kit, r, right) {
   if (pane.x < left.x + left.w) kit.fail(`${r.file}: the right pane starts at ${pane.x}, inside the left one, which ends at ${left.x + left.w}.`);
 }
 
+// Runs in the page: the main orb's bar and its field against the right pane they sit in.
+const BAR = `(() => { const at = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]; };
+  return { pane: at('[data-part="chat"]'), bar: at('[data-part="composer"]'), field: at('[data-part="composer"] .composer-field'), panel: at('[data-part="chat"] .main-panel') }; })()`;
+
+// The bar spans the pane inside its 1 px edge, at its foot, its field 8 px in, and the main orb's panel ends above it.
+function judgeBar(kit, file, b) {
+  const ok = b.pane && b.bar && b.field && b.panel && Math.abs(b.bar[0] - b.pane[0] - 1) <= 1 && Math.abs(b.pane[1] - b.bar[1] - 1) <= 1 && Math.abs(b.pane[3] - b.bar[3] - 1) <= 1
+    && Math.abs(b.field[0] - b.bar[0] - 8) <= 1 && Math.abs(b.bar[1] - b.field[1] - 8) <= 1 && b.panel[3] <= b.bar[2] + 1;
+  if (!ok) kit.fail(`${file}: the main orb's bar does not span the right pane at its foot, its field 8 px in: ${JSON.stringify(b)}.`);
+}
+
 async function wideShots(kit, how) {
   how.empty = false; how.mineOnly = false;
   const page = await open(kit, TABLET, how);
   await page.until("(() => { const p = document.querySelector('[data-part=\"chat\"] .plain'); return Boolean(p && p.textContent.trim()); })()");
   const home = await shoot(kit, page, 'remote-wide-home.png', ['Updates', 'Estimates', 'Owner report', 'Needs you', 'Main orb', 'Plain', 'Terminal', 'Message the main orb']);
   judgePanes(kit, home, 'chat');
+  judgeBar(kit, home.file, await page.js(BAR));
   await page.js(`document.querySelector('[data-act="orb"][data-orb="0"]').click(); true`);
   await page.until("(() => { const p = document.querySelector('.sheet .plain'); return location.hash === '#orb/o1' && Boolean(p && p.textContent.trim()); })()", 20000);
   const orb = await shoot(kit, page, 'remote-wide-orb.png', ['Estimates: room quantities', 'Close', 'Plain', 'Terminal', 'Message Estimates', 'Main orb']);

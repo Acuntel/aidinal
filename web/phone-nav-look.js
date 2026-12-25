@@ -37,9 +37,13 @@
     `${W} .sheet, ${OPEN} > [data-part="chat"] { position:fixed; z-index:20; top:16px; bottom:16px; left:var(--rm-pane); right:calc(var(--rm-edge) + 16px); border:1px solid var(--line);
       border-radius:22px; background:linear-gradient(180deg, #101a17, #0b1110 42%); box-shadow:0 28px 60px -34px #000, 0 10px 24px -18px #000c, inset 0 1px 0 #ffffff0c; }
       ${W} .sheet { --sheet-pt:6px; --sheet-px:24px; --sheet-cover:#0f1816; padding:var(--sheet-pt) var(--sheet-px) 18px; overflow-y:auto; } ${W} .rm-groups { margin:0 -24px 14px; padding:3px 24px 10px; background:linear-gradient(#0f1816 80%, #0f181600); }`,
-    `${OPEN} > [data-part="chat"] { display:flex; flex-direction:column; padding:6px 24px 96px; overflow:hidden; } ${OPEN} .main-card { flex:1 1 auto; min-height:0; }
+    // the main orb's bar (PY decision 8) spans the right pane at its foot, in the pane's own glass; the pane keeps room for it
+    `${OPEN} > [data-part="chat"] { display:flex; flex-direction:column; padding:6px 24px calc(var(--bar-h, 72px) + 12px); overflow:hidden; } ${OPEN} .main-card { flex:1 1 auto; min-height:0; }
       ${OPEN} .main-panel { flex:1 1 0; min-height:0; } ${OPEN} > [data-part="composer"] { position:fixed; z-index:21; left:calc(var(--rm-pane) + 1px); right:calc(var(--rm-edge) + 17px);
-      bottom:17px; margin:0; padding:14px 24px 18px; border-radius:0 0 21px 21px; background:linear-gradient(to bottom, #0b111000, #0b1110 22px); }`,
+      bottom:17px; margin:0; padding:8px; border-radius:0 0 21px 21px; background:rgb(11 17 16 / .88); }`,
+    // an orb sheet's bar reaches the pane's rounded foot; with its box focused and the keyboard up the pane holds the visible part
+    `${W} .sheet:has(> .tell-bar):not(:has(> .term-panel)) { padding-bottom:0; }
+      html[data-keyboard="open"] ${W} .sheet:has(> .tell-bar .composer:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
     `${SHUT} > [data-part="composer"], ${SHUT} [data-part="chat"] :is(.tabs, .main-panel, .main-note) { display:none; } ${SHUT} > [data-part="chat"] { flex:none; }`,
     // the orbs as a list down the left: drop, name, count; the one docked on the right marked
     `${W} .orbs-wrap { --side-l:0px; --side-r:0px; margin:12px 0 0; } ${W} .orbs { flex-direction:column; gap:2px; padding:6px 0 12px; overflow:visible; scroll-snap-type:none; }

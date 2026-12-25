@@ -20,7 +20,7 @@
      Fonts are named where they are used: Georgia for names and headings, Segoe UI for text, Consolas for numbers only.
      A phone has neither Segoe UI nor Consolas, so it uses its own system face and its monospace there. */
   :root { color-scheme:dark; --bg:#0a0f0e; --panel:#0d1413; --line:#24322c; --edge:#3b5346; --text:#eef2ed; --muted:#8fa59a; --soft:#b4c9bc;
-          --mint:#c2efd0; --mint-hi:#defde7; --ink:#13221a; --orange:#ff8a1f; --bad:#ffa9a0; --focus:#b9f4cf; }
+          --mint:#c2efd0; --mint-hi:#defde7; --ink:#13221a; --orange:#ff8a1f; --bad:#ffa9a0; --focus:#b9f4cf; --bar-ground:rgb(10 15 14 / .88); }
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--bg); color:var(--text); }
   html { scrollbar-width:thin; scrollbar-color:var(--edge) transparent; }
@@ -166,22 +166,45 @@
   .main-model .rmt-held { margin:9px 2px 0; }
   .main-card .tabs { margin-bottom:12px; }
   .main-note { margin:10px 4px 0; color:var(--muted); font-size:13px; }
-  .say-wait { margin:0 4px; }
 
-  /* the box for the main orb, kept at the bottom */
-  .bottom { position:sticky; bottom:0; z-index:5; margin:auto -4px 0; padding:14px 0 max(16px, env(safe-area-inset-bottom)); background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
+  /* the box for the main orb (PY decision 8): a bar of dark glass across the whole bottom of the screen, from edge to edge
+     (the margins the orbs row bleeds by) and down over the home indicator. It stays at the visible bottom, stuck there in
+     the page's flow, so the page always keeps its room; with the keyboard up it sits right on the keyboard, moved by
+     transform only (--kb, web/phone-viewport.js), and on a box's focus it glides there from the keyboard's last height. */
+  .bottom { --side-l:max(20px, env(safe-area-inset-left)); --side-r:max(20px, env(safe-area-inset-right)); position:sticky; bottom:0; z-index:5;
+            margin:auto calc(-1 * var(--side-r)) 0 calc(-1 * var(--side-l)); padding:8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+            background:var(--bar-ground); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-top:1px solid #ffffff0a; }
   .bottom:empty { display:none; }
-  /* a message box grows with its words from one line (web/grow.js sets its height, up to 40 percent of the visible
-     height, then it scrolls inside); the send button, and the microphone beside it, stay at its bottom right */
-  .composer { display:flex; align-items:flex-end; gap:10px; }
-  .composer textarea { display:block; flex:1; min-width:0; min-height:48px; height:48px; padding:12px 20px; border-radius:24px; border:1px solid var(--edge); background:var(--panel);
+  html[data-keyboard="open"] .app > .bottom { transform:translate3d(0, calc(-1 * var(--kb, 0px)), 0); padding-bottom:8px; }
+  html[data-glide] .app > .bottom { transition:transform .25s cubic-bezier(.2,.9,.25,1); }
+  /* a message box is one field, the visible box: the + at its left, the words, then the microphone and send at its right,
+     every button 36px drawn with 44px to tap, all held to the field's bottom as the words grow (web/grow.js sets the
+     words' height from one line up to 40 percent of the visible height, then they scroll inside). Chips for photos and
+     files (web/phone-attach.js) sit above the field, inside the bar. */
+  form.composer { display:flex; flex-direction:column; gap:8px; }
+  .composer-field { position:relative; display:flex; align-items:flex-end; gap:4px; min-height:48px; padding:5px; border:1px solid var(--edge); border-radius:24px; background:var(--panel);
+                    box-shadow:inset 0 1px 0 #ffffff08; cursor:text; }
+  .composer-field:has(> textarea:focus-visible) { outline:2px solid var(--focus); outline-offset:2px; }
+  .composer textarea { display:block; flex:1; min-width:0; min-height:36px; margin:0; padding:7px 4px; border:0; border-radius:0; background:transparent;
                        color:var(--text); font-size:16px; line-height:22px; resize:none; overflow-y:hidden; scrollbar-color:auto; }
+  .composer textarea:focus-visible { outline:none; }
   .composer textarea:disabled { opacity:.6; }
   .composer textarea::-webkit-scrollbar { width:4px; } .composer textarea::-webkit-scrollbar-button { display:none; height:0; }
   .composer textarea::-webkit-scrollbar-thumb { border-radius:2px; background:#2f4239; }
-  .send { flex:none; display:grid; place-items:center; width:48px; height:48px; padding:0; border:0; border-radius:50%; background:var(--mint); color:var(--ink); }
-  .send .icon { width:20px; height:20px; }
-  .say-error { margin:8px 4px 0; font-size:13.5px; }
+  /* the + for photos and files: round and quieter than send, no ground until it is pressed */
+  .attach { flex:none; position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--soft);
+            transition:background-color .15s ease, color .15s ease; }
+  .attach .icon { width:20px; height:20px; }
+  .attach:active { background:#1b2923; color:var(--text); }
+  .attach:disabled { opacity:.45; cursor:default; }
+  .send { flex:none; position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:50%; background:var(--mint); color:var(--ink);
+          transition:opacity .15s ease, background-color .15s ease; }
+  .send .icon { width:18px; height:18px; }
+  .send:active { background:var(--mint-hi); }
+  :is(.attach, .send, .composer-field .voice-mic, .composer-field .voice-stop, .composer-field .voice-cancel, .rmn-row .voice-mic, .rmn-row .voice-stop, .rmn-row .voice-cancel)::before { content:""; position:absolute; inset:-4px; border-radius:50%; }
+  /* send dims while the box is empty and nothing is attached, and stays pressable */
+  .composer:not(:has(.attach-chips > *)) .composer-field:has(> textarea:placeholder-shown) > .send:not(:disabled) { opacity:.5; }
+  .say-error { margin:2px 12px 0; font-size:13.5px; }
 
   /* the microphone in every phone and remote message box (web/phone-voice.js): a quiet round button before send; while
      it records, a pill of the box's own shape in its place holds Cancel, a still red dot, the live level and the timer,
@@ -197,7 +220,8 @@
   .voice-stop .icon { width:18px; height:18px; }
   .voice-mic:disabled, .voice-stop:disabled { opacity:.45; cursor:default; transform:none; }
   .voice-away { display:none !important; }
-  .voice-hold { opacity:.45; pointer-events:none; }
+  /* the voice module owns voice-hold on send; a box whose files go first marks send with data-hold, which looks and acts the same */
+  .voice-hold, .send[data-hold] { opacity:.45; pointer-events:none; }
   .voice-pill { flex:1; min-width:0; display:flex; align-items:center; gap:10px; height:48px; padding:0 16px 0 2px; border-radius:24px; border:1px solid var(--edge);
                 background:var(--panel); box-shadow:inset 0 1px 0 #ffffff08; }
   .voice-cancel { flex:none; display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--muted); }
@@ -210,10 +234,20 @@
   .voice-time { flex:none; min-width:4ch; color:var(--soft); font-size:14px; font-variant-numeric:tabular-nums; text-align:right; }
   .voice-pill[data-phase="starting"] :is(.voice-meter, .voice-time, .voice-dot) { opacity:.5; }
   .voice-writing { flex:1; min-width:0; color:var(--soft); font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .voice-note { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; margin:8px 4px 0; font-size:13.5px; color:var(--muted); }
+  .voice-note { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; margin:2px 12px 0; font-size:13.5px; color:var(--muted); }
   .voice-note[role="alert"] .voice-note-text { color:var(--bad); }
   .voice-retry { min-height:44px; margin:-12px 0; padding:0 10px; border:0; background:none; color:var(--mint); font-weight:600; }
-  @media (prefers-reduced-motion: reduce) { .voice-mic, .voice-stop { transition:none; } .voice-mic:active, .voice-stop:active { transform:none; } }
+  /* inside a box's field (and the New orb's row, web/phone-new.js): the mic as quiet as the +, Stop the mint circle in
+     send's place, and while it records the pill takes the words' place with no border or ground of its own, Cancel where
+     the + was */
+  .composer-field .voice-mic, .rmn-row .voice-mic { position:relative; width:36px; height:36px; border:0; background:transparent; box-shadow:none; color:var(--soft); }
+  .composer-field .voice-mic:active, .rmn-row .voice-mic:active { background:#1b2923; color:var(--text); }
+  .composer-field .voice-stop, .rmn-row .voice-stop { position:relative; width:36px; height:36px; box-shadow:0 0 0 3px #c2efd01f; }
+  .composer-field .voice-stop .icon, .rmn-row .voice-stop .icon { width:16px; height:16px; }
+  .composer-field .voice-pill, .rmn-row .voice-pill { height:36px; gap:10px; padding:0 8px 0 0; border:0; border-radius:18px; background:none; box-shadow:none; }
+  .composer-field .voice-cancel, .rmn-row .voice-cancel { position:relative; width:36px; height:36px; }
+  .composer-field:has(> .voice-pill:not([hidden])) > .attach { display:none; }
+  @media (prefers-reduced-motion: reduce) { .voice-mic, .voice-stop, .attach, .send { transition:none; } .voice-mic:active, .voice-stop:active { transform:none; } }
 
   /* the connection: Offline, with when Covort was last seen */
   .net { margin:12px 0 0; font-size:13.5px; }
@@ -266,9 +300,24 @@
   .term-box .jump { right:0; bottom:2px; }   /* the box's foot keeps the dock's room, so this stands just above the microphone, on its line */
   .jump-bar.is-after .jump svg, .term-box .jump svg { width:18px; height:18px; } .jump-bar.is-after .jump::before, .term-box .jump::before { inset:-3px; }
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
-  /* a message to one of your orbs, kept at the bottom of its sheet as the main orb's box is on the page */
-  .tell-bar { position:sticky; bottom:0; margin:auto -4px 0; padding:16px 4px 0; background:linear-gradient(to bottom, #0a0f0e00, var(--bg) 22px); }
-  .tell-bar .line-note { margin:0 0 4px; }
+  /* a message to one of your orbs: the same bar of glass across the sheet and down to its bottom edge, in the sheet's own
+     ground (--sheet-cover), so the sheet gives its bottom padding to the bar (never on Terminal, which has no bar). With
+     its box focused and the keyboard up, the sheet holds the visible part of the screen, as on Terminal, and the bar
+     rises into place from the keyboard's last height. */
+  .tell-bar { position:sticky; bottom:0; z-index:2; margin:auto calc(-1 * var(--sheet-px)) 0;
+              padding:8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+              background:color-mix(in srgb, var(--sheet-cover) 88%, transparent); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-top:1px solid #ffffff0a; }
+  .sheet:has(> .tell-bar):not(:has(> .term-panel)) { padding-bottom:0; }
+  .tell-bar .line-note, .say-wait { margin:6px 12px; }
+  html[data-keyboard="open"] .sheet:has(> .tell-bar .composer:focus-within) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); }
+  html[data-keyboard="open"] .tell-bar { padding-bottom:8px; }
+  /* the bar's glide on a focus (web/phone-viewport.js): for one frame it stays where it was over the keyboard's room
+     (start), then it is let go to glide up into place (on); a transition, nothing that loops */
+  html[data-glide="start"] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transform:translate3d(0, var(--kb, 0px), 0); }
+  html[data-glide="on"] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transition:transform .25s cubic-bezier(.2,.9,.25,1); }
+  @media (prefers-reduced-motion: reduce) { html[data-glide] .app > .bottom { transition:none; } html[data-glide] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transform:none; transition:none; } }
+  /* a message with files says how many under its words, while it is on its way */
+  .plain .fd-attached { display:block; margin-top:2px; color:var(--muted); font-size:13.5px; font-weight:400; }
   .sheet-bar h2 .main-ring { margin:0 10px 0 1px; vertical-align:1px; }
   /* Plain and Terminal: one segmented control, the open tab raised on a thumb that slides between the two */
   .tabs { position:relative; display:grid; grid-template-columns:1fr 1fr; flex:none; margin:0 0 14px; padding:3px; border:1px solid var(--line); border-radius:13px; background:var(--panel); }
