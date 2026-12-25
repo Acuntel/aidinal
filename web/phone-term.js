@@ -1,75 +1,73 @@
-// The phone's Terminal tab: an orb's real terminal (MT.md MO7, PT decisions 1 to 3, PX decision 4, PY decisions 2 to 7),
-// for your own orbs and the main orb (a teammate's shows Plain only and never gets here). xterm is the computer's own copy,
-// served at /x/xterm.js and /x/xterm.css with its links addon at /x/xterm-links.js, loaded only when a terminal first
-// opens, since it is large. The view takes the orb's terminal stream (/api/phone/orb/<id or main>/term): the replay of its
-// last output, then each piece, a start that empties it, an exit, a new size and an orb that closed.
-// You see the whole terminal: while the view is on screen and Claude Code runs, the phone takes the terminal's size, the
-// columns and rows that fit its box at 12 px (POST .../size, lib/term-size.js), so Claude Code draws at the phone's own
-// width and its prompt and status line are always in view; the computer takes its size back when it is used again, and
-// gets it back when the view stops (the tab changes, the page hides) or its stream closes. The computer's hold for a
-// phone is a lease of a minute (lib/term-size.js), so while the phone holds the size its view asks for it again every
-// 20 s. While the computer holds another size, that grid is drawn fitted to the width by font size, down to 9 px, with
-// sideways scroll only past that, and as many rows as the room holds. It fits again when the phone turns, the keyboard
-// opens (the visual viewport, whose height and top go to the page as --vvh and --vvtop, through web/phone-viewport.js
-// when the page has it) or its box changes size.
-// The Terminal tab is only the terminal (PY decision 2): nothing over or under it but its own frame; inside the frame, on
-// its bottom line at the right, a + for photos and files (web/phone-attach.js owns its taps and tells the view what to
-// say under the terminal with the aidinal-attach event) and the round microphone (web/phone-voice.js draws and records it
-// on the hidden box marked data-voice; its words go in as one bracketed paste with no Enter). Over xterm's rows lies the
-// terminal's own text (web/phone-term-text.js): highlighted and copied like normal, with Copy all in the dock while a
-// selection is open, scrolled by finger with Jump to the newest line (web/jump.js) at the box's bottom right, its links
-// opened in a page of their own (web addresses only). On a touch screen (PZ) a tap puts the focus in Covort's own typing
-// line (web/phone-term-field.js), laid over Claude Code's input line with iOS's own caret and selection; its words stay
-// on the phone until Return. A paired computer types straight into xterm's own text box (PX decision 4), mirrored into
-// Claude Code's line by web/phone-keys.js createTyping, with a blinking mint caret and Paste offered on a second tap.
-// While the orb waits for a key, a picker or a sign-in (the stream's wait event), the answer is a tap in the terminal
-// itself (PY decision 3, web/phone-term-pick.js): a tap on a choice picks it, a tap on its Esc line or a swipe right
-// closes it (one answer a picker: a second tap before Claude Code draws the next screen sends nothing), and the first
-// three waits say so under the terminal; only a wait whose picker cannot be read from the screen shows the row of up,
-// down, Enter and Esc at the terminal's foot, for that wait alone. Words said during a wait go in once it ends.
-// Everything typed goes to POST .../keys in order, with the grid this phone asked for, so typing takes the size again
-// and follows the newest line. A terminal's own answers to Claude Code are never sent. A stream that cannot open says
-// so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js
-// SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings
-// it. Words kept from an older page's terminal box (line) and the microphone's words go into Covort's own line on a
-// touch screen; else into Claude Code's input line, as a paste with no Enter, once it runs and the computer has said
-// no key wait is up. A press in the dock never moves the focus (PZ decision 14). Each PY and PZ module is optional:
-// without one the terminal works as before. In a page this is window.AidinalPhoneTerm.
+// The phone's Terminal tab: an orb's real terminal (MT.md MO7, PT decisions 1 to 3, PX decision 4, PY, PZ, TC) for your
+// own orbs and the main orb (a teammate's shows Plain only). xterm is the computer's own copy (/x/xterm.js, /x/xterm.css,
+// its links addon /x/xterm-links.js), loaded when a terminal first opens. The view takes the orb's terminal stream
+// (/api/phone/orb/<id or main>/term): a replay, each piece, a start, an exit, a new size, an orb closed, what it waits for
+// and, on a touch screen, the status line's facts (?meter=1, the meter event).
+// The room: while the view is on screen and Claude Code runs, the phone takes the terminal's size (the columns and rows
+// its box holds at 12 px, POST .../size, a lease of a minute asked again every 20 s); while the computer holds another
+// size, that grid is fitted to the width by font size (web/phone-term-size.js). On a touch screen (TC) the terminal shows
+// Claude Code's transcript down to its last line and hides Claude Code's own box and all under it (web/phone-term-crop.js
+// reads the screen with web/phone-term-box.js): the phone claims the room's rows plus those hidden rows (the reserve,
+// following the foot Claude Code draws), the room measured as if Covort's box were at rest and no note showed and kept
+// while it moves by 2 px or less, so the box growing never makes Claude Code draw again. In their place, inside the same
+// dark frame, sit Covort's own box (web/phone-term-compose.js, the + and the mic inside it; web/phone-term-field.js types
+// into it, words staying on the phone until Return or send) and one line of the status line's true facts
+// (web/phone-term-status.js). During a key wait, or a picker on screen nobody reported, the whole terminal shows (a dialog
+// at the foot whole, one from the top from its first row) and Covort's box stays where it is, dimmed. A paired computer
+// keeps the dock (the +, Copy all, the round mic) and types straight into xterm (web/phone-keys.js createTyping) with a
+// mint caret and Paste on a second tap, as before.
+// Over xterm's rows lies the terminal's own text (web/phone-term-text.js): selected and copied like normal (Copy all in
+// the dock, or at the box's bottom left on a touch screen, never the rows Covort's box hides), scrolled by finger with
+// Jump to the newest line (web/jump.js) at its bottom right, links opened in a page of their own. During a key wait a tap
+// on a choice picks it, on its Esc line or a swipe right closes it (web/phone-term-pick.js); only a picker that cannot be
+// read shows the keys row. Words said during a wait go in after it. Keys go to POST .../keys in order with the grid this
+// phone asked for. A stream that cannot open is tried again, later each time. A slash command sent from Plain brings its
+// orb's view into sight. A press on the dock, the corner or the status line never moves the focus. web/phone-keys.js and
+// web/phone-term-size.js are needed; every other module is optional (optional()). In a page this is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
-  const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
+  const req = hasModule && typeof require === 'function' ? require : null;
+  /**
+   * A module the view can do without: the page's global when it is there; else, with require, the file, giving null
+   * only when that file itself is missing (one that is there but broken, or misses one of its own, throws).
+   * @param {string} name @param {string} file @param {{root?: object, req?: Function|null}} o @returns {object|null}
+   */
+  function optional(name, file, o) {
+    const x = o && typeof o === 'object' ? o : {};
+    if (x.root && x.root[name] && typeof x.root[name] === 'object') return x.root[name];
+    if (typeof x.req !== 'function') return null;
+    try { return x.req(file); } catch (err) {
+      const first = String(err && err.message).split('\n')[0], base = String(file).split('/').pop();
+      if (err && err.code === 'MODULE_NOT_FOUND' && base && first.includes(base)) return null;
+      throw err;
+    }
+  }
+  const need = (name, file) => optional(name, file, { root, req });
   const keys = need('AidinalPhoneKeys', './phone-keys.js');
   if (!keys) throw new Error('The phone\'s terminal needs /web/phone-keys.js, so load it first.');
-  // Jump to the newest line (TB decision 3, web/jump.js) and the PY modules (the text layer, the picker read from the
-  // screen, the look): without one the terminal works as before.
-  const api = build(keys, need('AidinalJump', './jump.js'), { text: need('AidinalPhoneTermText', './phone-term-text.js'),
-    pick: need('AidinalPhoneTermPick', './phone-term-pick.js'), look: need('AidinalPhoneTermLook', './phone-term-look.js'),
-    field: need('AidinalPhoneTermField', './phone-term-field.js') });
+  const size = need('AidinalPhoneTermSize', './phone-term-size.js');
+  if (!size) throw new Error('The phone\'s terminal needs /web/phone-term-size.js, so load it first.');
+  // Jump to the newest line (TB decision 3) and the PY, PZ and TC modules: without one the terminal works as before.
+  const api = build(keys, size, need('AidinalJump', './jump.js'), { text: need('AidinalPhoneTermText', './phone-term-text.js'),
+    pick: need('AidinalPhoneTermPick', './phone-term-pick.js'), look: need('AidinalPhoneTermLook', './phone-term-look.js'), box: need('AidinalPhoneTermBox', './phone-term-box.js'),
+    crop: need('AidinalPhoneTermCrop', './phone-term-crop.js'), compose: need('AidinalPhoneTermCompose', './phone-term-compose.js'),
+    status: need('AidinalPhoneTermStatus', './phone-term-status.js'), field: need('AidinalPhoneTermField', './phone-term-field.js') }, optional);
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneTerm = api;
-}(typeof globalThis === 'object' ? globalThis : this, function build(keys, jump, py) {
+}(typeof globalThis === 'object' ? globalThis : this, function build(keys, size, jump, py, optional) {
   'use strict';
 
   const XTERM = Object.freeze({ js: '/x/xterm.js', css: '/x/xterm.css', links: '/x/xterm-links.js' });
-  const FONT = 'Consolas, monospace';
-  // px; min is the smallest that still reads on a phone; room keeps a little off the edge; phone is the size the
-  // terminal is drawn at while this phone holds its size
-  const SIZE = Object.freeze({ min: 9, max: 13, start: 9, step: 0.25, room: 0.98, phone: 12 });
-  const GRID = Object.freeze({ cols: 80, rows: 24, most: 1000 });
-  const HOLD = Object.freeze({ minCols: 20, maxCols: 400, minRows: 6, maxRows: 200 });   // lib/term-size.js GRID
-  const ROW_GUESS = 1.35;                  // a row's height for each px of font size, until xterm's screen can be measured (a
-                                           // little over, so a first guess never asks for a row the room cannot hold)
+  const { FONT, SIZE, GRID, ROW_GUESS } = size;
   const BAR_PX = 6;                        // the sideways bar's room, when the terminal scrolls sideways
-  const FOLLOW_PX = 12;                    // this close to the foot still follows the newest line
+  const FOLLOW_PX = 12, ROW_DRIFT_PX = 0.1;   // this close to the foot still follows; a row measured from xterm's whole-px screen drifts less
   const ASK_MS = 150;                      // a new room is asked for once it settles (the keyboard sliding up)
   const ASK_AGAIN = Object.freeze({ ms: 1000, most: 15000 });   // a size post not heard is asked again, later each time
   const RENEW_MS = 20000;                  // the size held is asked for again this often, well inside its 60 s lease
-  const KEYBOARD = 0.8;                    // a visual viewport this much of the window or less: the keyboard is open
   const SCROLLBACK = 2000;
   const RETRY_MS = 5000, RETRY_MOST_MS = 30000;
   const CLOSED = 2;                        // EventSource.CLOSED: the browser will not try again by itself
-  const RATIO = Object.freeze({ low: 0.3, high: 1, guess: 0.6, sample: 'MMMMMMMMMM' });
   // A program that shows its cursor gets xterm's own blinking mint bar (PY decision 4); Claude Code hides it, and the
   // text layer draws the caret instead.
   const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', cursorAccent: '#060a09', selectionBackground: '#3b5346' });
@@ -87,7 +85,7 @@
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const SLASH_EVENT = 'aidinal-phone-slash';   // web/phone.js SLASH_EVENT
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);   // what the stream says an orb waits for that only a key answers
-  const CONTROLS = 'button, a, .jump-bar, .term-field';   // a tap on one of these in the terminal's box is its own, never the keyboard's
+  const CONTROLS = 'button, a, .jump-bar, .term-corner';   // a tap on one of these in the terminal's box is its own, never the keyboard's
   const LINK_TAP_MS = 800;                   // a tap this soon after a link in the output opened was that link's
   // xterm's text box takes the phone's keyboard as a terminal does: no autocorrect, capitals or spelling marks; Return sends.
   const AS_TERMINAL = Object.freeze({ autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'send' });
@@ -109,49 +107,8 @@
   const has = (o, k) => isObj(o) && typeof o[k] === 'function';
   // The person asked for reduced motion: the jump to the newest line goes there at once.
   const stillOf = win => { try { return has(win, 'matchMedia') && win.matchMedia('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; } };
-  // A touch screen (PZ decision 11): typing goes into Covort's own line; a paired computer's mouse keeps xterm's.
+  // A touch screen (PZ decision 11, TC decision 2): typing goes into Covort's own box; a paired computer's mouse keeps xterm's.
   const coarseOf = win => { try { return has(win, 'matchMedia') && win.matchMedia('(pointer: coarse)').matches === true; } catch { return false; } };
-
-  /**
-   * The font size that fits cols columns into width px, in quarter pixels between 9 and 13, and whether even 9 px is
-   * too wide, so the terminal scrolls sideways.
-   * @param {{width?: number, cols?: number, ratio?: number}} o ratio: a character's width for each px of font size
-   * @returns {{size: number, scroll: boolean}}
-   */
-  function fontFor(o) {
-    const x = isObj(o) ? o : {};
-    const ok = isNum(x.width) && x.width > 0 && cell(x.cols) && isNum(x.ratio) && x.ratio > RATIO.low && x.ratio < RATIO.high;
-    if (!ok) return { size: SIZE.start, scroll: false };
-    const fits = Math.floor((x.width * SIZE.room) / x.cols / x.ratio / SIZE.step) * SIZE.step;
-    const size = Math.min(SIZE.max, Math.max(SIZE.min, fits));
-    return { size, scroll: x.cols * x.ratio * size > x.width };
-  }
-
-  /**
-   * The rows drawn for a grid the computer holds: its own at least, so Claude Code's screen lands where it should, and
-   * more when the room is taller, so the terminal fills it.
-   * @param {{height?: number, rowPx?: number, rows?: number}} o height: the room in px; rowPx: one row's height
-   * @returns {number}
-   */
-  function rowsFor(o) {
-    const x = isObj(o) ? o : {};
-    const rows = cell(x.rows) || GRID.rows;
-    if (!(isNum(x.height) && x.height > 0 && isNum(x.rowPx) && x.rowPx > 0)) return rows;
-    return Math.min(GRID.most, Math.max(rows, Math.floor(x.height / x.rowPx)));
-  }
-
-  /**
-   * The grid a phone takes: the columns and rows its room holds at 12 px, within what a terminal may be; null while the
-   * room is not known.
-   * @param {{width?: number, height?: number, ratio?: number, rowPx?: number}} o
-   * @returns {{cols: number, rows: number}|null}
-   */
-  function gridFor(o) {
-    const x = isObj(o) ? o : {};
-    if (![x.width, x.height, x.ratio, x.rowPx].every(v => isNum(v) && v > 0) || x.ratio <= RATIO.low || x.ratio >= RATIO.high) return null;
-    const cols = Math.floor((x.width * SIZE.room) / (x.ratio * SIZE.phone)), rows = Math.floor(x.height / x.rowPx);
-    return { cols: clamp(cols, HOLD.minCols, HOLD.maxCols), rows: clamp(rows, HOLD.minRows, HOLD.maxRows) };
-  }
 
   /** An orb's terminal route, or the main orb's: term (its stream), keys or size. */
   const routeOf = (key, what) => `/api/phone/orb/${encodeURIComponent(str(key))}/${what}`;
@@ -173,16 +130,6 @@
     });
     loads.set(win, loading);
     return loading;
-  }
-
-  // The width of a character of the terminal's font, for each px of its size.
-  function ratioOf(doc) {
-    const canvas = doc.createElement('canvas');
-    const g = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-    if (!g) return RATIO.guess;
-    g.font = `100px ${FONT}`;
-    const r = g.measureText(RATIO.sample).width / (100 * RATIO.sample.length);
-    return r > RATIO.low && r < RATIO.high ? r : RATIO.guess;
   }
 
   // The microphone's box: hidden, never focused, marked data-voice, so web/phone-voice.js puts its mic, Stop and
@@ -209,29 +156,48 @@
     return b;
   }
 
-  // The view: the terminal's frame holding its box (which scrolls) and, in the room the box keeps clear at its foot, the
-  // dock at its right: the +, Copy all and the microphone; the picker keys, kept for a wait whose picker cannot be read,
-  // over the same line. Its note goes under the frame.
-  function parts(doc, o, pick) {
+  // The view's own parts: its frame holding its box (which scrolls, the screen in it), Copy all (shown only while a
+  // selection is open), and its note under the frame.
+  function shell(doc, o) {
     const el = doc.createElement('div'), frame = doc.createElement('div'), box = doc.createElement('div'), screen = doc.createElement('div');
-    const dock = doc.createElement('div'), note = doc.createElement('p'), voice = voiceBox(doc, o.orb);
-    const attach = dockButton(doc, 'term-attach', WORDS.attach), copy = dockButton(doc, 'term-copy', '');
-    el.className = 'term-view'; frame.className = 'term-frame'; box.className = 'term-box'; screen.className = 'term-screen'; dock.className = 'term-dock'; note.className = 'term-note';
-    Object.entries({ 'data-attach': '', 'data-attach-into': 'term', 'data-orb': str(o.orb) }).forEach(([k, v]) => attach.setAttribute(k, v));
-    attach.innerHTML = PLUS;
+    const note = doc.createElement('p'), copy = dockButton(doc, 'term-copy', '');
+    el.className = 'term-view'; frame.className = 'term-frame'; box.className = 'term-box'; screen.className = 'term-screen'; note.className = 'term-note';
     copy.textContent = WORDS.copyAll;
-    copy.hidden = true;                    // shown only while a selection is open
-    if (!py.look) attach.hidden = true;    // a page without the terminal's look keeps the + out of sight, unstyled
+    copy.hidden = true;
     box.setAttribute('role', 'region');
     box.setAttribute('aria-label', o.main === true ? WORDS.mainLabel : WORDS.label);
     box.tabIndex = 0;
     note.setAttribute('role', 'status');
     note.textContent = WORDS.opening;
     box.append(screen);
-    dock.append(attach, copy, voice.wrap);
-    frame.append(box, dock, pick.el);
     el.append(frame, note);
-    return { el, frame, box, screen, dock, note, attach, copy, voice: voice.box };
+    return { el, frame, box, screen, note, copy };
+  }
+
+  // A paired computer's view: in the room the box keeps clear at its foot, the dock at its right: the +, Copy all and the
+  // microphone; the picker keys, kept for a wait whose picker cannot be read, over the same line.
+  function parts(doc, o, pick) {
+    const s = shell(doc, o), dock = doc.createElement('div'), voice = voiceBox(doc, o.orb), attach = dockButton(doc, 'term-attach', WORDS.attach);
+    dock.className = 'term-dock';
+    Object.entries({ 'data-attach': '', 'data-attach-into': 'term', 'data-orb': str(o.orb) }).forEach(([k, v]) => attach.setAttribute(k, v));
+    attach.innerHTML = PLUS;
+    if (!py.look) attach.hidden = true;    // a page without the terminal's look keeps the + out of sight, unstyled
+    dock.append(attach, s.copy, voice.wrap);
+    s.frame.append(s.box, dock, pick.el);
+    return { ...s, dock, attach, voice: voice.box };
+  }
+
+  // A touch screen's view (TC decision 6): the box holds the screen, then the corner bar with Copy all at its bottom
+  // left; under the box, inside the frame, Covort's own box, the status line when there is one, then the picker keys; no
+  // dock. It carries has-compose from the start, so web/phone-voice.js's first look already sees the final markup.
+  function touchParts(doc, o, pick, compose, status) {
+    const s = shell(doc, o), corner = doc.createElement('div');
+    corner.className = 'term-corner';
+    s.el.classList.add('has-compose');
+    corner.append(s.copy);
+    s.box.append(corner);
+    s.frame.append(s.box, compose.el, ...(status ? [status.el] : []), pick.el);
+    return { ...s, dock: null, corner, compose, status, attach: compose.attach, voice: compose.voice };
   }
 
   function asTerminal(area) {
@@ -247,7 +213,7 @@
     view.textContent = text;
     view.classList.toggle('active', Boolean(text));
     if (!text || !area || !isObj(area.style)) return;
-    const row = drawnRow(screenEl, term);
+    const row = size.drawnRow(screenEl, term);
     Object.assign(view.style, { left: area.style.left, top: area.style.top, fontFamily: FONT, fontSize: `${term.options.fontSize}px`,
       ...(row ? { height: `${row}px`, lineHeight: `${row}px` } : {}) });
   }
@@ -265,49 +231,6 @@
     if (!WEB.test(str(uri)) || !/^https?:$/.test(u.protocol) || u.username || u.password || !has(win, 'open')) return false;
     win.open(uri, '_blank', 'noopener,noreferrer');
     return true;
-  }
-
-  // The box's room inside its padding, in CSS px.
-  function roomOf(win, box) {
-    const cs = typeof win.getComputedStyle === 'function' ? win.getComputedStyle(box) : null;
-    const px = k => (cs ? parseFloat(cs[k]) || 0 : 0);
-    return { width: (Number(box.clientWidth) || 0) - px('paddingLeft') - px('paddingRight'), height: (Number(box.clientHeight) || 0) - px('paddingTop') - px('paddingBottom') };
-  }
-
-  // One row's height as drawn: xterm's screen over its rows; 0 until it is drawn.
-  function drawnRow(screenEl, term) {
-    const shown = has(screenEl, 'querySelector') ? screenEl.querySelector('.xterm-screen') : null;
-    const h = has(shown, 'getBoundingClientRect') ? shown.getBoundingClientRect().height : 0;
-    return h > 0 && cell(term.rows) ? h / term.rows : 0;
-  }
-
-  // The visual viewport for the page's layout: its height and top as --vvh and --vvtop, and whether the keyboard is open.
-  // web/phone-viewport.js is the page's one writer when it is there (PY decision 10); without it the view writes them.
-  function viewportVars(win, doc) {
-    const shared = isObj(win.AidinalPhoneViewport) && has(win.AidinalPhoneViewport, 'update') ? win.AidinalPhoneViewport : null;
-    if (shared) { shared.update(); return; }
-    const vv = isObj(win.visualViewport) ? win.visualViewport : null, root = isObj(doc.documentElement) ? doc.documentElement : null;
-    if (!vv || !root || !has(root.style, 'setProperty') || !isNum(vv.height)) return;
-    root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-    root.style.setProperty('--vvtop', `${Math.round(Number(vv.offsetTop) || 0)}px`);
-    if (isObj(root.dataset)) root.dataset.keyboard = isNum(win.innerHeight) && vv.height < win.innerHeight * KEYBOARD ? 'open' : '';
-  }
-
-  // Calls fit when the room may have changed: the phone turned, the keyboard opened (the visual viewport) or the box
-  // changed size. Gives the function that stops listening.
-  function watchRoom(win, doc, box, fit) {
-    const vv = has(win.visualViewport, 'addEventListener') ? win.visualViewport : null;
-    const seen = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => fit()) : null;
-    const onViewport = () => { viewportVars(win, doc); fit(); };
-    win.addEventListener('resize', fit);
-    if (vv) { vv.addEventListener('resize', onViewport); vv.addEventListener('scroll', onViewport); }
-    if (seen) seen.observe(box);
-    viewportVars(win, doc);
-    return () => {
-      win.removeEventListener('resize', fit);
-      if (vv) { vv.removeEventListener('resize', onViewport); vv.removeEventListener('scroll', onViewport); }
-      if (seen) seen.disconnect();
-    };
   }
 
   // Brought on screen by a tap (Terminal chosen on the home) or by a slash command sent from Plain (asked), the main
@@ -345,21 +268,25 @@
     // selection is open in it; graced: a key wait has had time to draw its picker; answered: the face of the picker a choice
     // or Esc was sent to, until it changes; held: words not yet in Claude Code's line (said during a key wait or before the
     // computer said, or kept from an older page's box); linkAt: when a link in the output last opened, so the tap that
-    // opened it opens no keyboard
-    const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
+    // opened it opens no keyboard; streamWait and screenWait: the stream's key wait and the one read from the screen,
+    // which together are wait; crop: what hides Claude Code's own box on a touch screen; steady: the resting room's rows
+    const v = { streamWait: '', screenWait: '', crop: null, steady: null, term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
       typing: null, wait: '', told: false, toldTimer: 0, text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
       unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0, field: null, fieldLine: '', sent: null };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
-    const p = parts(doc, o, pick);
+    const canPost = has(win, 'fetch');
+    // A touch screen with Covort's box, its typing line, the crop and the reader there, and keys that can go (TC C9).
+    const coarse = coarseOf(win) && Boolean(py.compose && py.field && py.crop && py.box) && canPost;
+    // The typing line hears Covort's box's send arrow and commands list itself, so the box gets no callbacks of the view's.
+    const p = coarse ? touchParts(doc, o, pick, py.compose.createTermCompose({ win, doc, orb: o.orb }), py.status ? py.status.createTermStatus({ doc }) : null) : parts(doc, o, pick);
     if (py.look) py.look.style(doc);
     const clear = k => { if (v[k]) { win.clearTimeout(v[k]); v[k] = 0; } };
     const say = text => { clear('noteTimer'); p.note.textContent = text; p.note.hidden = !text; };
     const unsay = text => { if (text && p.note.textContent === text) say(''); };
     const sayFor = (text, ms) => { say(text); v.noteTimer = win.setTimeout(() => { v.noteTimer = 0; unsay(text); }, ms); };
     const holds = () => sameGrid(v.claim, v.grid);
-    const canPost = has(win, 'fetch');
     const sender = canPost ? keys.createSender({ win, url: () => routeOf(o.orb, 'keys'), grid: () => (v.wants && v.claim ? { ...v.claim } : null),
       onError: text => { v.keyError = true; say(text); if (v.typing) v.typing.reset(); }, onSent: () => { if (v.keyError) { v.keyError = false; say(''); } } }) : null;
     // Keys typed go to Claude Code, and the view follows the newest line again, so its input line is in sight; quiet
@@ -430,8 +357,10 @@
       if (read && !v.hinted) { v.hinted = true; if (py.pick.hint(storageOf(win))) say(py.pick.WORDS.hint); }
       pick.show(Boolean(v.wait) && !read && v.graced);
     }
-    function setWait(w) {
-      const next = KEY_WAITS.includes(w) ? w : '';
+    // The stream's key wait and one read from the screen are one wait; the stream's takes the crop off in the same call.
+    function setWait(w) { v.streamWait = KEY_WAITS.includes(w) ? w : ''; applyWait(false); }
+    function applyWait(fromCrop) {
+      const next = v.streamWait || v.screenWait;
       if (next === v.wait) return;
       v.wait = next;
       p.el.classList.toggle('waits', Boolean(next));
@@ -443,6 +372,7 @@
       if (v.field) { v.field.setWait(next); flush(); }
       judgeWait();
       caret();
+      if (v.crop && !fromCrop) v.crop.refresh();
     }
     // The computer said what the terminal waits for: words said during a wait go in once it ends, while Claude Code still
     // runs; else the view keeps them. Covort's own line hears it too, so an Enter it held goes once no wait is up; a view
@@ -471,7 +401,12 @@
       if (ended || onControl(e) || linkTapped()) return;
       if (v.wait && answer(e)) return;
       // Covort's own line takes the focus in the same tap, so iOS keeps the keyboard; a tap on a slash menu row picks it.
-      if (v.field) { if (v.text && isObj(e)) v.field.tapRow(v.text.lineAt(e.clientY) - v.term.buffer.active.baseY); v.field.focus({ preventScroll: true }); return; }
+      if (v.field) {
+        const covered = isObj(e) && has(e.target, 'closest') && e.target.closest('.term-crop');
+        if (v.text && isObj(e) && !covered) v.field.tapRow(v.text.lineAt(e.clientY) - v.term.buffer.active.baseY);
+        v.field.focus({ preventScroll: true });
+        return;
+      }
       if (secondTap(e)) { offerPaste(); return; }
       v.term.focus();
       caret();
@@ -526,14 +461,33 @@
       v.text.copyAll().then(r => (r === 'copied' ? sayFor(WORDS.copied, COPIED_MS) : say(WORDS.tapCopy)));
     }
 
-    function size(rows) {
+    function drawRows(rows) {
       if (v.shown.cols === v.grid.cols && v.shown.rows === rows) return;
       v.shown = { cols: v.grid.cols, rows };
       v.term.resize(v.grid.cols, rows);
     }
 
-    // A room that holds fewer rows than drawn scrolls: it follows the newest line unless the person scrolled up.
-    const keepUp = () => { if (v.follow && p.box.scrollHeight > p.box.clientHeight) p.box.scrollTop = p.box.scrollHeight; };
+    // A room that holds fewer rows than drawn scrolls: it follows the newest line unless the person scrolled up; on a
+    // touch screen the crop says where the box rests (its hidden rows under the room, or the last row with words).
+    function keepUp() {
+      if (!v.follow) return;
+      if (v.crop) v.crop.align(); else if (p.box.scrollHeight > p.box.clientHeight) p.box.scrollTop = p.box.scrollHeight;
+    }
+    // The box scrolled: on a touch screen never down into the rows the crop hides; it follows again near its rest.
+    function onBoxScroll() {
+      if (!v.crop) { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; return; }
+      const t = v.crop.target();
+      if (v.crop.on() && p.box.scrollTop > t) p.box.scrollTop = t;
+      v.follow = p.box.scrollTop >= t - FOLLOW_PX;
+    }
+    // On a touch screen the rows are claimed from the room as if Covort's box were at rest and no note showed (TC 5).
+    const resting = () => (coarse ? size.restingOf(win, { view: p.el, frame: p.frame, box: p.box, compose: p.compose.el, status: p.status ? p.status.el : null }) : 0);
+    function steadyHeight(rowPx) {
+      const height = resting();
+      if (!(height > 0)) return 0;
+      v.steady = { ...size.steadyRows({ height, rowPx, prev: v.steady && v.steady.rowPx === rowPx ? v.steady : null }), rowPx };
+      return v.steady.height;
+    }
 
     // The terminal's size for this phone, posted once the room settles; the stream's resize says when it took. A post
     // not heard (no answer, busy, or Covort's own failure) is asked again later; one refused waits for a new room.
@@ -563,10 +517,12 @@
     }
     // The grid the room holds now: asked for when the phone holds the size or is asking for it (or never asked yet);
     // while the computer holds it, kept to send with the next keys. While a selection is open or a touch is held still,
-    // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again).
+    // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again). A touch
+    // screen asks only by a row measured at 12 px, so opening the view is one claim and one redraw (TC decision 5).
     function want(room) {
-      if (!v.wants || (v.text && v.text.holds()) || p.voice.classList.contains('voice-away')) return;
-      const next = gridFor({ width: room.width, height: room.height, ratio: v.ratio, rowPx: v.rowPx || SIZE.phone * ROW_GUESS });
+      if (!v.wants || (v.text && v.text.holds()) || p.voice.classList.contains('voice-away') || (coarse && !v.rowPx)) return;
+      const rowPx = v.rowPx || SIZE.phone * ROW_GUESS;
+      const next = size.gridFor({ width: room.width, height: steadyHeight(rowPx) || room.height, ratio: v.ratio, rowPx, reserve: v.crop ? v.crop.reserve() : 0 });
       if (!next || sameGrid(next, v.claim)) return;
       const post = !v.claim || holds() || v.asked;
       v.claim = next;
@@ -578,19 +534,21 @@
     // again a frame later, once xterm has drawn it.
     function fit() {
       if (!v.term || v.stopped) return false;
-      const room = roomOf(win, p.box);
+      const room = size.roomOf(win, p.box);
       if (room.width <= 0) return false;
-      v.ratio = v.ratio || ratioOf(doc);
-      const was = drawnRow(p.screen, v.term);
-      if (was && v.term.options.fontSize === SIZE.phone) v.rowPx = was;   // a row as drawn at 12 px: the room is asked for by it
+      v.ratio = v.ratio || size.ratioOf(doc);
+      const was = size.drawnRow(p.screen, v.term);
+      // a row as drawn at 12 px: the room is asked for by it, kept through the drift of xterm's whole-px screen (one claim)
+      if (was && v.term.options.fontSize === SIZE.phone && !(Math.abs(was - v.rowPx) <= ROW_DRIFT_PX)) v.rowPx = was;
       want(room);
-      const mine = holds();
-      const f = mine ? { size: SIZE.phone, scroll: false } : fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
+      const mine = holds(), measuring = coarse && v.wants && !v.rowPx;   // drawn at 12 px for a frame, to measure its row
+      const f = mine || measuring ? { size: SIZE.phone, scroll: false } : size.fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
       const changed = v.term.options.fontSize !== f.size;
       if (changed) v.term.options.fontSize = f.size;
       p.el.classList.toggle('scrolls', f.scroll);
       const drawn = changed ? 0 : was;
-      size(mine ? v.grid.rows : rowsFor({ height: room.height - (f.scroll ? BAR_PX : 0), rowPx: drawn || f.size * ROW_GUESS, rows: v.grid.rows }));
+      drawRows(mine ? v.grid.rows : size.rowsFor({ height: (resting() || room.height) - (f.scroll ? BAR_PX : 0), rowPx: drawn || f.size * ROW_GUESS, rows: v.grid.rows }));
+      if (v.crop) v.crop.refresh();
       keepUp();
       if (v.text) { v.text.update(); caret(); }
       if (changed && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => fit());
@@ -602,7 +560,7 @@
     function setGrid(cols, rows) {
       v.grid = cell(cols) && cell(rows) ? { cols, rows } : { cols: GRID.cols, rows: GRID.rows };
       if (v.wants && sameGrid(v.sent, v.grid) && v.claim && !holds() && !v.asked && !v.askTimer) v.askTimer = win.setTimeout(ask, ASK_MS);
-      if (!fit()) size(v.grid.rows);
+      if (!fit()) drawRows(v.grid.rows);
     }
     // Claude Code runs (or not) from now: running, the phone asks for the size afresh, as it does when it opens.
     const runs = on => { v.wants = on; v.claim = null; };
@@ -620,6 +578,7 @@
     const HANDLERS = {
       replay: x => {
         v.fails = 0; fresh(); v.shown = { cols: 0, rows: 0 };
+        if (p.status) p.status.stale(false);
         runs(x.running === true);
         setGrid(x.cols, x.rows);
         if (str(x.data)) v.term.write(x.data);
@@ -640,6 +599,7 @@
     function broke() {
       if (!v.events) return;
       unknown(false);
+      if (p.status) p.status.stale(true);
       if (v.stopped || v.events.readyState !== CLOSED) return;
       v.events.close();
       v.fails += 1;
@@ -650,8 +610,10 @@
     function connect() {
       v.timer = 0;
       if (v.stopped) return;
-      const events = new win.EventSource(termUrl(o.orb));
+      // On a touch screen with a status line the stream also says the status line's facts (TC decision 12).
+      const events = new win.EventSource(termUrl(o.orb) + (p.status ? '?meter=1' : ''));
       v.events = events;
+      if (p.status) events.addEventListener('meter', e => { const x = parse(e && e.data); if (x && v.events === events && !v.stopped) p.status.set(x); });
       // A view stopped while its line's send goes on hears only what the terminal waits for (PZ decision 5).
       Object.entries(HANDLERS).forEach(([name, fn]) => events.addEventListener(name, e => {
         const x = parse(e && e.data);
@@ -679,15 +641,23 @@
       return jump.mountTermJump({ term: t, host: p.box, box: v.text ? v.text.el : p.box, doc, win, where: 'in', still: () => stillOf(win), onJump: () => { v.follow = true; } });
     }
 
-    // Covort's own typing line (web/phone-term-field.js) on a touch screen with the text layer; words kept from an older
-    // page, or given back by a send refused after this orb's last view stopped, go into it, never into Claude Code.
+    // Covort's typing line (web/phone-term-field.js) types into Covort's own box on a touch screen, with or without the
+    // text layer; words kept from an older page, or given back by a send refused after this orb's last view stopped, go
+    // into it, never into Claude Code.
     function makeField() {
-      if (!coarse || !v.text || !sender) return null;
-      const f = py.field.createTermField({ win, doc, frame: p.frame, box: p.box, dock: p.dock, term: v.term, text: v.text, keys, sender, waits: () => v.wait, orb: o.orb,
+      if (!coarse || !sender) return null;
+      const f = py.field.createTermField({ win, doc, compose: p.compose, term: v.term, text: v.text, keys, sender, waits: () => v.wait, orb: o.orb,
         known: () => v.told, onLine: line => { if (line) { v.fieldLine = line; say(line); } else { unsay(v.fieldLine); v.fieldLine = ''; } } });
-      p.el.classList.add('has-field');
       if (v.held) { f.put(v.held); v.held = ''; }
       return f;
+    }
+    // The crop (web/phone-term-crop.js), only with the text layer: what it reads goes to the typing line, a screen wait
+    // joins the stream's, and a new reserve claims the grid once.
+    function makeCrop() {
+      if (!coarse || !v.text) return null;
+      return py.crop.createCrop({ win, doc, term: v.term, text: v.text, boxEl: p.box, screen: p.screen, view: p.el, orb: o.orb, reader: py.box, picker: py.pick,
+        wait: () => v.streamWait, steady: () => (v.field ? v.field.steady() : true), holds, recording: () => p.voice.classList.contains('voice-away'),
+        onRead: read => { if (v.field) v.field.refresh(read); keepUp(); }, onTarget: keepUp, onScreenWait: w => { v.screenWait = w; applyWait(true); }, onReserve: () => fit() });
     }
 
     function start(ok) {
@@ -698,8 +668,9 @@
       v.shown = { ...v.grid };
       v.term.open(p.screen);
       v.text = textLayer();
-      v.jump = mountJump();
       v.field = makeField();
+      v.crop = makeCrop();
+      v.jump = mountJump();
       const area = textArea();
       asTerminal(area);
       // With Covort's own line on, xterm's text box never keeps the focus and types nothing.
@@ -717,7 +688,7 @@
     }
 
     const hear = (el, name, fn, opts) => { if (has(el, 'addEventListener')) el.addEventListener(name, fn, opts); };
-    hear(p.box, 'scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
+    hear(p.box, 'scroll', onBoxScroll, { passive: true });
     hear(p.box, 'click', onTap);
     hear(p.box, 'touchstart', onTouchStart, { capture: true, passive: true });
     hear(p.box, 'touchmove', onTouchMove, { capture: true, passive: true });
@@ -734,10 +705,11 @@
       fit();
     };
     hear(doc, SLASH_EVENT, onSlash);
-    const unwatch = watchRoom(win, doc, p.box, fit);
-    // A press in the dock never moves the focus, and a recording's end lets the grid change again (PZ decision 14).
-    const coarse = Boolean(py.field) && coarseOf(win);
-    const undock = py.field ? py.field.keepDock(p.dock) : () => {};
+    const unwatch = size.watchRoom(win, doc, p.box, fit);
+    // A press in the dock (or on a touch screen the corner and the status line) never moves the focus, and a recording's
+    // end lets the grid change again (PZ decision 14).
+    const kept = (p.dock ? [p.dock] : [p.corner, p.status && p.status.el]).filter(Boolean).map(el => (py.field ? py.field.keepDock(el) : () => {}));
+    const undock = () => kept.forEach(stop => stop());
     const unvoice = py.field ? py.field.watchVoice(p.voice, () => fit(), win) : () => {};
     loadXterm(win, doc).then(start, () => start(false));
     return {
@@ -772,6 +744,9 @@
         unvoice();
         if (v.typing) v.typing.stop();
         if (v.jump) v.jump.stop();
+        if (v.crop) v.crop.stop();
+        if (p.compose) p.compose.stop();
+        if (p.status) p.status.stop();
         if (v.text) v.text.stop();
         if (v.claim && canPost) keys.leave(win, routeOf(o.orb, 'size'));
         if (v.term) v.term.dispose();
@@ -781,5 +756,5 @@
       },
     };
   }
-  return Object.freeze({ fontFor, rowsFor, gridFor, termUrl, routeOf, openLink, createTermView, WORDS, SIZE, SLASH_EVENT });
+  return Object.freeze({ fontFor: size.fontFor, rowsFor: size.rowsFor, gridFor: size.gridFor, termUrl, routeOf, openLink, createTermView, optional, WORDS, SIZE, SLASH_EVENT });
 }));

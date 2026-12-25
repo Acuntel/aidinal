@@ -545,3 +545,64 @@ test('restore after a remount: following, back to the newest line; else to the l
   l.t.restore();
   assert.equal(l.t.el.scrollTop, l.term.buffer.active.baseY * ROW, 'following: the newest line');
 });
+
+// ---------- TC contract C5: the cut (the rows Covort's own box hides) ----------
+
+test('cut: every line from the cut on is drawn as an empty row of the same height; changing it redraws the rows between, cut(-1) brings them back', () => {
+  const l = layer({ lines: ['out 0', 'out 1', 'out 2', 'rule', 'prompt', 'rule', 'status $0.42', 'mode'] });
+  const before = l.rowsOf().slice();
+  l.t.cut(3);
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 8), ['out 0', 'out 1', 'out 2', '', '', '', '', '']);
+  assert.equal(l.rowsOf().length, l.term.buffer.active.length, 'every line still has its row, so the pitch never changes');
+  assert.ok(l.rowsOf().slice(0, 3).every((d, i) => d === before[i]), 'the rows before the cut are not drawn again');
+  assert.equal(l.rowsOf()[3].className, 'tt-row');
+  l.t.cut(6);
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 8), ['out 0', 'out 1', 'out 2', 'rule', 'prompt', 'rule', '', '']);
+  l.t.cut(-1);
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 8), ['out 0', 'out 1', 'out 2', 'rule', 'prompt', 'rule', 'status $0.42', 'mode']);
+});
+
+test('cut: new output under the cut stays empty, a rebuild keeps it, and a frozen layer holds until the selection ends', () => {
+  const l = layer({ lines: ['out 0', 'out 1'] });
+  l.t.cut(1);
+  l.w.frame();
+  l.term.set(1, 'status $0.42');
+  l.term.onRender.fire({ start: 1, end: 1 });
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 2), ['out 0', ''], 'drawn again, still empty');
+  l.term.onResize.fire({ cols: 40, rows: 10 });
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 2), ['out 0', ''], 'a rebuild keeps the cut');
+  l.w.selection.addRange({ node: l.rowsOf()[0] });
+  l.doc.fire('selectionchange');
+  l.t.cut(-1);
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 2), ['out 0', ''], 'frozen while the selection is open');
+  l.w.selection.removeAllRanges();
+  l.doc.fire('selectionchange');
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 2), ['out 0', 'status $0.42'], 'caught up once it ends');
+  l.t.cut('x');
+  l.w.frame();
+  assert.deepEqual(l.texts().slice(0, 2), ['out 0', 'status $0.42'], 'anything but a whole number is no cut');
+});
+
+test('allText(buffer, until) stops before line until; Copy all leaves out the lines from the cut on', async () => {
+  const lines = [lineOf('first', 10), lineOf('second', 10), lineOf('$0.42', 10), lineOf('mode', 10)];
+  const buffer = { length: lines.length, getLine: i => lines[i] };
+  assert.equal(text.allText(buffer, 2), 'first\nsecond');
+  assert.equal(text.allText(buffer, 0), '');
+  assert.equal(text.allText(buffer, 1.5), 'first\nsecond\n$0.42\nmode', 'not a whole number: every line');
+  assert.equal(text.allText(buffer, -1), 'first\nsecond\n$0.42\nmode');
+  const l = layer({ lines: ['alpha', 'beta', 'status $0.42', 'mode line'] });
+  const copied = [];
+  l.w.win.navigator.clipboard = { writeText: t => { copied.push(t); return Promise.resolve(); } };
+  l.t.cut(2);
+  await l.t.copyAll();
+  l.t.cut(-1);
+  await l.t.copyAll();
+  assert.deepEqual(copied, ['alpha\nbeta', 'alpha\nbeta\nstatus $0.42\nmode line']);
+});

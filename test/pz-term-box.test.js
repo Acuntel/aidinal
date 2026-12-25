@@ -23,12 +23,12 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
 test('inputBoxOf: the old rounded box two rows above the foot, its mark, where its words start and end, and no words of its own', () => {
   const rows = screen([...filler(8), ...rounded(' > '), '  ? for shortcuts']);
   const b = box.inputBoxOf(rows);
-  assert.deepEqual(b, { top: 8, bottom: 10, prompt: 9, mark: '>', textCol: 4, rightCol: COLS - 2, contentRows: [9], words: '' });
+  assert.deepEqual(b, { top: 8, bottom: 10, prompt: 9, mark: '>', textCol: 4, rightCol: COLS - 2, contentRows: [9], words: '', lines: [''], shape: 'round' });
 });
 
 test('inputBoxOf: the 2.x rules above and below a pointer row, with a footer under them', () => {
   const rows = screen([...filler(10), RULE, '\u276f ', RULE, '  ? for shortcuts']);
-  assert.deepEqual(box.inputBoxOf(rows), { top: 10, bottom: 12, prompt: 11, mark: '\u276f', textCol: 2, rightCol: COLS - 1, contentRows: [11], words: '' });
+  assert.deepEqual(box.inputBoxOf(rows), { top: 10, bottom: 12, prompt: 11, mark: '\u276f', textCol: 2, rightCol: COLS - 1, contentRows: [11], words: '', lines: [''], shape: 'rules' });
   const quote = screen([...filler(10), RULE, '> ', RULE, '  ? for shortcuts']);
   assert.equal(box.inputBoxOf(quote).mark, '>', 'a > row between rules');
 });
@@ -86,9 +86,10 @@ test('inputBoxOf: a quoted "> " line in the output above the real box is not the
   assert.deepEqual([b.prompt, b.mark], [9, '\u276f']);
 });
 
-test('inputBoxOf: a box higher than 12 rows from the foot is none; rows of \u2500 too short to be a rule are not rules', () => {
+test('inputBoxOf: a box within 12 rows of the last row with words reads, however high on the screen (TC decision 3); rows of \u2500 too short to be a rule are not rules', () => {
   const high = screen([RULE, '\u276f ', RULE, ...filler(12)]);
-  assert.equal(box.inputBoxOf(high), null, 'its bottom edge is 13 rows up');
+  assert.deepEqual([box.inputBoxOf(high).top, box.inputBoxOf(high).bottom], [0, 2], 'its bottom edge is 10 rows above the last row with words (flipped on purpose)');
+  assert.equal(box.inputBoxOf(screen([RULE, '\u276f ', RULE, ...filler(13), 'last words'])), null, 'its bottom edge 14 rows above the last row with words');
   const short = '\u2500'.repeat(9);
   assert.equal(box.inputBoxOf(screen([...filler(6), short, '\u276f ', short, ''])), null, 'nine cells is no rule');
   const narrow = '\u2500'.repeat(20);

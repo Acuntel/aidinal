@@ -9,8 +9,12 @@
 // hit area) then the microphone, 8 px apart, both gone while a key wait is up (a microphone that records stays, with
 // its Stop), the + gone while the microphone records, and Copy all, one quiet pill, in their place while a selection is
 // open; and the picker row of up, down, Enter and Esc, kept only for a key wait whose picker cannot be read from the
-// screen, and out of the way while the microphone records; and Covort's own typing line (PZ), which looks like the
-// terminal's own line, with iOS's own blue caret and selection. All of it lies inside the terminal's frame, a stacking
+// screen, and out of the way while the microphone records. On a touch screen (TC decisions 4, 6 and 11) the frame
+// takes the terminal's look, so Claude Code's transcript, Covort's own box and the status line read as one terminal;
+// the box inside it has no edge of its own and no drawn scroll bar; a cover of terminal ground lies over the rows
+// Covort's box hides while the view is cropped; Copy all sits at the terminal's bottom left, in a bar of no height that
+// never meets Jump at its right; the picker keys lie over Covort's box; and the view's note is a card over the
+// terminal's top that takes no room. All of it lies inside the terminal's frame (the note just after it), a stacking
 // context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
@@ -94,24 +98,34 @@
     '.term-key .icon{width:17px;height:17px}',
     '.term-key:active{background:#1b2923;border-color:var(--edge);color:var(--text);transform:translateY(1px)}',
     '.term-key-enter{color:var(--mint)}',
-    // Covort's own typing line (PZ decisions 2 and 3): over Claude Code's line in the terminal's own font, size, row and
-    // colours (set on it as the terminal is drawn), on the box's ground, with no border, shadow, placeholder or resize
-    // handle; iOS draws its own caret, selection, handles and loupe, so it sets no caret colour and no selection colour.
-    // Docked, it sits in the dock's strip with an edge, the box's corner and a mint mark. Veiled, it keeps the focus.
-    // The dock comes after it in the page at the same layer, so the dock wins any overlap.
-    '.term-field{position:absolute;left:0;top:0;z-index:8;display:flex;align-items:flex-end;box-sizing:border-box;margin:0;padding:0;border:0;background:#060a09}',
-    '.term-field::before{content:"";position:absolute;right:100%;top:0;width:var(--lead,0px);height:calc(100% - var(--row,0px));background:#060a09;pointer-events:none}',
-    '.term-field.is-veiled{opacity:0;pointer-events:none}',
-    '.term-field-mark{display:none;flex:none;color:var(--mint);white-space:pre;-webkit-user-select:none;user-select:none;pointer-events:none}',
-    '.term-field-box{display:block;flex:1 1 auto;min-width:0;margin:0;padding:0;border:0;border-radius:0;outline:none;box-shadow:none;resize:none;background:transparent;',
-    'color:#e6ece8;white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:hidden;overflow-y:hidden;scrollbar-width:none;font-kerning:none;font-variant-ligatures:none;',
-    '-webkit-appearance:none;appearance:none;touch-action:manipulation}',
-    '.term-field-box::-webkit-scrollbar{display:none;width:0;height:0}',
-    '.term-field[data-place="dock"]{border:1px solid var(--line);border-radius:14px;padding-left:12px;padding-right:12px}',
-    '.term-field[data-place="dock"] .term-field-mark{display:block}',
-    '.term-field[data-place="dock"]::before{display:none}',
+    // a paired computer's dock above the text layer (6) and xterm's helpers (7), which reach the box's bottom strip when
+    // the layer scrolls, so its +, microphone and Copy all keep their taps (its only z-index)
     '.term-frame>.term-dock{z-index:8}',
-    '@media (prefers-reduced-motion:reduce){.term-caret{animation:none}.term-attach,.term-attach::before,.term-copy,.term-pick,.term-key{transition:none}',
+    // a touch screen: the frame is the terminal (its edge, corner, ground and shadow), its edge lit while anything in it
+    // has the focus; the box inside it keeps the text's 9 px inset and draws no scroll bar, so the columns never depend
+    // on whether it scrolls
+    '.term-view.has-compose .term-frame{border:1px solid var(--line);border-radius:14px;background:#060a09;box-shadow:inset 0 1px 0 #ffffff08,0 10px 24px -18px #000;',
+    'padding:0 8px 8px;transition:border-color .15s ease}',
+    '.term-view.has-compose .term-frame:focus-within{border-color:var(--edge)}',
+    '.term-view.has-compose .term-box{border:0;border-radius:0;background:none;box-shadow:none;padding:10px 1px 6px;scrollbar-width:none}',
+    '.term-view.has-compose .term-box::-webkit-scrollbar{display:none;width:0;height:0}',
+    // the cover over Claude Code's own box and footer: terminal ground over the text layer and xterm's helpers, under
+    // Jump and the corner; a tap on it reaches the box, which puts the focus in Covort's box
+    '.term-crop{position:absolute;left:0;right:0;bottom:0;z-index:8;display:none;background:#060a09;-webkit-user-select:none;user-select:none}',
+    '.term-view.is-cropped .term-crop{display:block}',
+    // Copy all at the terminal's bottom left while a selection is open, just above Covort's box
+    '.term-corner{position:sticky;bottom:0;height:0;z-index:9;pointer-events:none}',
+    '.term-corner>.term-copy{position:absolute;left:0;bottom:6px;margin:0;pointer-events:auto}',
+    // the picker keys, for a wait whose picker cannot be read, over Covort's box (the status line and the frame's
+    // padding under it)
+    '.term-view.has-compose .term-frame>.term-pick{left:8px;right:8px;bottom:30px;height:48px}',
+    // the view's note (how to answer a wait, Copied, the +'s progress, words given back) as a card over the terminal's
+    // top, out of the flow, so it never changes the frame's height and Covort's box stays exactly where it is (TC 9); away
+    // from a dialog's choices at the foot, Copy all and Jump; a tap goes through it to the terminal
+    '.term-view.has-compose{position:relative}',
+    '.term-view.has-compose>.term-note{position:absolute;left:9px;top:8px;max-width:calc(100% - 18px);margin:0;padding:8px 12px;border:1px solid var(--line);',
+    'border-radius:12px;background:var(--panel);box-shadow:0 8px 20px -10px #000;pointer-events:none}',
+    '@media (prefers-reduced-motion:reduce){.term-caret{animation:none}.term-view.has-compose .term-frame,.term-attach,.term-attach::before,.term-copy,.term-pick,.term-key{transition:none}',
     '.term-attach:active::before{transform:none}.term-key:active{transform:none}}',
   ].join('');
 
