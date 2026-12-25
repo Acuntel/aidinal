@@ -181,6 +181,27 @@ test('the reader reads an orb\'s meter.json again only when its modified time or
   assert.deepEqual(reader.look(ctx, 'sampc1_estimates', run), { v: 1, live: false, why: 'none' }, 'a meter that went is none');
 });
 
+test('a failed read is never kept, so the next look at the same stamp reads the meter again', () => {
+  const dir = path.join(DATA, 'orbs', 'sampc1_estimates');
+  const file = path.join(dir, 'meter.json');
+  const stamp = { mtimeMs: T0 + 5000, size: 300 };
+  const reads = [];
+  // the first read fails as a sharing violation or a read racing the status line's rename would, the second does not
+  const answers = [null, METER];
+  const reader = pm.createMeterReader({
+    statSync: f => { if (f !== file) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return { ...stamp }; },
+    readJson: (f, fallback) => { reads.push(f); return reads.length <= answers.length && answers[reads.length - 1] !== null ? answers[reads.length - 1] : fallback; },
+  });
+  const ctx = ctxWith([{ key: 'fable#1', orbId: 'sampc1_estimates', dir }]);
+  const run = { running: true, startedAt: T0 };
+  assert.deepEqual(reader.look(ctx, 'sampc1_estimates', run), { v: 1, live: false, why: 'none' }, 'nothing true to say while the read fails');
+  assert.deepEqual(reader.look(ctx, 'sampc1_estimates', run), { v: 1, live: true, model: 'Opus 5.6', tokens: 151348, effort: 'xhigh', context: 15 },
+    'the same stamp is read again, and the meter on disk shows');
+  assert.equal(reads.length, 2);
+  reader.look(ctx, 'sampc1_estimates', run);
+  assert.equal(reads.length, 2, 'a read that worked is kept for its stamp');
+});
+
 test('the reader works on the real disk with its defaults', t => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'aidinal-tc-meter-'));
   t.after(() => fs.rmSync(data, { recursive: true, force: true }));
