@@ -1,8 +1,9 @@
 'use strict';
 // Where TBG's growing boxes (web/grow.js) and TBV's microphone (web/phone-voice.js) meet, and what TBG left. TBG's own
 // markup, drawn by the phone's real renders and parsed into the made-up browser of test/fixtures/phone/voice-dom.js,
-// takes TBV's mic before its send button in the same form; the words a recording puts in grow the box as typed words
-// do; a recording or its writing down holds a new shell's reload back; the main orb's "you" line keeps its line breaks
+// takes TBV's mic before its send button in the same form (since TD on the box's hidden voice box, whose words
+// web/phone-compose.js moves into the box's words at the caret); the words a recording puts in grow the box as typed
+// words do; a recording or its writing down holds a new shell's reload back; the main orb's "you" line keeps its line breaks
 // from a real message to the phone's Plain, judged for secrets as on one line; and a helper's feed loads the jump
 // button. Made-up pages, sound and answers only: no microphone, no network, nothing on screen.
 const test = require('node:test');
@@ -10,7 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const voice = require('../web/phone-voice.js');
-const grow = require('../web/grow.js');
+const compose = require('../web/phone-compose.js');
 const page = require('../web/phone.js');
 const sheet = require('../web/phone-sheet.js');
 const keys = require('../web/phone-keys.js');
@@ -77,7 +78,7 @@ function placeOf(box) {
     afterBox: Boolean(mic && kids.indexOf(mic) > kids.indexOf(box) && mic.parentNode === box.parentNode) };
 }
 
-test('every phone and remote box TBG draws has data-voice and data-send in one form, and TBV\'s mic goes just before its send', t => {
+test('every phone and remote box TBG draws has data-voice and data-send in one form, and TBV\'s mic goes just before its send (TD: on the hidden voice box, inside the voice part)', t => {
   const w = fakeWindow();
   const s = madeUpState();
   const orb = s.orbs.find(o => o.own === true);
@@ -91,8 +92,11 @@ test('every phone and remote box TBG draws has data-voice and data-send in one f
   voiceOn(t, w);
   const boxes = Object.fromEntries(Object.entries(roots).map(([k, r]) => [k, r.querySelector('textarea[data-voice]')]));
   for (const [name, box] of Object.entries(boxes)) {
-    assert.ok(box && box.hasAttribute('data-grow'), `${name}: a growing box with data-voice`);
-    assert.deepEqual(placeOf(box), { form: true, send: true, mic: true, same: true, before: true, afterBox: true }, `${name}: the mic sits before send in the box's form`);
+    assert.ok(box && box.matches('.msg-voice-box') && box.getAttribute('data-voice') === 'plain' && !box.hasAttribute('data-grow'), `${name}: the hidden voice box carries data-voice`);
+    assert.ok(box.parentNode.classList.contains('msg-voice'), `${name}: inside the voice part`);
+    const words = roots[name].querySelector('.msg-words');
+    assert.ok(words && !words.hasAttribute('data-grow') && !words.hasAttribute('data-voice'), `${name}: the words carry no grow or voice mark (web/phone-compose.js sizes them)`);
+    assert.deepEqual(placeOf(box), { form: true, send: true, mic: true, same: true, before: true, afterBox: true }, `${name}: the mic sits after the hidden box and before send in the voice part`);
   }
   assert.equal(w.doc.querySelectorAll('.voice-mic').length, 3, 'one mic a box (the terminal has no box of its own: PX decision 4)');
 });
@@ -111,23 +115,16 @@ test('the New orb first message has its mic at the end of its own row: it has no
 
 // ---------- the words written down grow the box ----------
 
-const LINE = 22, PAD = 12, BORDER = 1, CHARS = 30;
+const LINE = 22, CHARS = 30;
 const rowsOf = text => String(text).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / CHARS)), 0);
-const heightOf = text => `${rowsOf(text) * LINE + 2 * PAD + 2 * BORDER}px`;
 
-// The made-up browser with what web/grow.js reads: a box's own style, its words' height (CHARS a line), no client
-// rects while it is not shown (as a browser gives none under display:none), and events that bubble on to the document.
+// The made-up browser with what a page gives: no client rects while a box is not shown (as a browser gives none under
+// display:none), the window's height, and events that bubble on to the document.
 function growWindow() {
   const w = fakeWindow();
   w.doc.root.listeners = w.doc.listeners;
   w.win.innerHeight = 844;
-  w.win.getComputedStyle = () => ({ lineHeight: `${LINE}px`, paddingTop: `${PAD}px`, paddingBottom: `${PAD}px`, borderTopWidth: `${BORDER}px`, borderBottomWidth: `${BORDER}px` });
   return w;
-}
-function sized(box) {
-  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => rowsOf(box.value) * LINE + 2 * PAD });
-  box.getClientRects = () => (box.shown ? [{}] : []);
-  return box;
 }
 
 async function dictate(w, scope, words) {
@@ -142,23 +139,37 @@ async function dictate(w, scope, words) {
   await flush();
 }
 
-test('words written down go in at the cursor and the box grows with them, as it does with typed words, and stays unsent', async t => {
+// The shared box's words as a browser lays them out (TD decision 14): 22 px lines, 7 px of padding above and below.
+function sizedWords(box) {
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => rowsOf(box.value) * LINE + 14 });
+  box.getClientRects = () => (box.shown ? [{}] : []);
+  return box;
+}
+
+test('words written down go in at the cursor of the box\'s words (moved from the hidden voice box), and the box grows with them as with typed words, and stays unsent', async t => {
   const w = growWindow();
-  assert.equal(grow.wire(w.win), true);
+  w.win.AidinalPhoneVoice = voice;
+  assert.equal(compose.wire(w.win), true);
   const root = mount(w, page.render(onlineUi(madeUpState())).composer);
-  const box = sized(root.querySelector('#say-text'));
-  const form = box.closest('form'), sent = [];
+  const words = sizedWords(root.querySelector('#say-text')), hidden = root.querySelector('#say-voice');
+  const form = words.closest('form'), sent = [];
   form.addEventListener('submit', e => sent.push(e));
   voiceOn(t, w);
-  box.value = 'Check the tax table,';
-  box.setSelectionRange(box.value.length, box.value.length);
-  box.dispatchEvent(new FakeEvent('input', { bubbles: true }));
-  assert.equal(box.style.height, heightOf(box.value), 'typed words fit it');
+  words.value = 'the tax table,';
+  words.setSelectionRange(0, 0);
+  words.dispatchEvent(new FakeEvent('input', { bubbles: true }));
+  await dictate(w, form, 'Check');
+  assert.equal(words.value, 'Check the tax table,', 'at the cursor, one space between');
+  assert.deepEqual([words.style.height, words.closest('.msg-box').getAttribute('data-shape')], ['36px', 'stack']);
+  assert.equal(hidden.value, '', 'the hidden box is empty again');
+  words.setSelectionRange(words.value.length, words.value.length);
+  await dictate(w, form, 'then move overhead and profit above tax please');
+  assert.equal(words.value, 'Check the tax table, then move overhead and profit above tax please');
+  assert.deepEqual([words.style.height, words.style.overflowY], ['80px', 'hidden'], 'three lines: the box grew to show every line');
   await dictate(w, form, HEARD);
-  assert.equal(box.value, `Check the tax table, ${HEARD}`);
-  assert.ok(rowsOf(box.value) >= 3, 'the words take more than one line');
-  assert.equal(box.style.height, heightOf(box.value), 'the box grew to show every line');
-  assert.equal(box.style.overflowY, 'hidden', 'and nothing scrolls inside it');
+  await dictate(w, form, HEARD);
+  assert.equal(words.value.split(HEARD).length, 3, 'each recording\'s words once');
+  assert.deepEqual([words.style.height, words.style.overflowY], ['146px', 'auto'], 'past six lines: capped, scrolling inside');
   assert.equal(sent.length, 0, 'never sent');
 });
 
@@ -251,7 +262,7 @@ test('words written down for a box that went away keep the mic busy until they a
   assert.equal(v.busy(), true, 'the words wait for their box');
   root.append(form);
   v.scan();
-  assert.equal(form.querySelector('textarea').value, HEARD);
+  assert.equal(form.querySelector('textarea[data-voice]').value, HEARD, 'in the box the microphone writes into (web/phone-compose.js moves them on in a page)');
   assert.equal(v.busy(), false, 'in the box, nothing is held');
 });
 

@@ -82,11 +82,12 @@ test('phone.html keeps no picker keys, no rule for xterm\'s own scroll bar and n
   assert.match(look.STYLE, /prefers-reduced-motion:reduce\)\{.*\.term-pick,\.term-key\{transition:none\}/, 'the keys still keep still under reduced motion');
 });
 
-test('send dims while the box is empty and holds no chip: a refusal line with no chip leaves it dimmed', () => {
-  const css = phoneCss();
-  assert.match(css, /\.composer:not\(:has\(\.attach-chip\)\) \.composer-field:has\(> textarea:placeholder-shown\) > \.send:not\(:disabled\) \{ opacity:\.5; \}/);
-  assert.doesNotMatch(css, /attach-chips > \*/, 'the chips box holds a hidden refusal row even with no chip');
-  assert.match(read('web/phone-attach.js'), /make\(doc, 'div', 'attach-chip', /, 'the attach module draws each chip as .attach-chip');
+test('send shows only with something to send: hidden in the row shape, shown with a chip (a refusal line with no chip leaves it hidden), never dimmed', () => {
+  const rules = require('../web/phone-compose.js').STYLE.split('}').map(r => r.trim());
+  assert.ok(rules.includes('form.composer .msg-box[data-shape="row"] .send{display:none'), 'empty: no arrow');
+  assert.ok(rules.includes('form.composer:has(.attach-chip) .msg-box[data-shape="row"] .send{display:grid'), 'a photo or file attached: the arrow');
+  assert.doesNotMatch(phoneCss(), /attach-chips > \*/, 'the chips box holds a hidden refusal row even with no chip');
+  assert.match(read('web/phone-attach.js'), /make\(doc, 'div', 'attach-chip', /, 'the attach module draws each chip as .attach-chip, so a refusal row is no chip');
 });
 
 // ---------- LEAD ----------

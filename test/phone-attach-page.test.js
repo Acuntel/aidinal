@@ -91,13 +91,17 @@ function fakeXhr() {
 
 // ---------- a page with the C1 box, a sheet's box and the C2 dock ----------
 
+// The box as web/phone-sheet.js draws it (TD contract C8): the words, the +, then the voice part with the hidden voice
+// box and send, inside .msg-box.
 function boxForm(w, act, orb) {
   return w.build(['form', { class: 'composer', 'data-act': act, ...(orb ? { 'data-orb': orb } : {}) },
     ['label', { class: 'vh', for: `${act}-text` }],
-    ['div', { class: 'composer-field' },
+    ['div', { class: 'msg-box', 'data-shape': 'row' },
+      ['textarea', { class: 'msg-words', id: `${act}-text`, name: 'text' }],
       ['button', { type: 'button', class: 'attach', 'data-attach': '', 'aria-label': WORDS.add }],
-      ['textarea', { id: `${act}-text`, name: 'text', 'data-voice': '' }],
-      ['button', { type: 'submit', class: 'send', 'data-send': '' }]]]);
+      ['div', { class: 'msg-voice' },
+        ['textarea', { class: 'msg-voice-box vh', id: `${act}-voice`, 'data-voice': 'plain' }],
+        ['button', { type: 'submit', class: 'send', 'data-send': '' }]]]]);
 }
 
 function page(t, o = {}) {

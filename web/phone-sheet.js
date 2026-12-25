@@ -55,7 +55,7 @@
     mainKeys: 'The main orb is waiting for a key, so answer it in its Terminal.', mainPick: 'The main orb is waiting for a choice in a menu, so pick it in its Terminal.',
     mainAuth: 'The main orb needs you to sign in again on the computer.', keptMain: 'Your message goes in once the main orb starts.',
     notSent: 'Not sent. Tap to try again.', shell: 'Words that start with ! run as a shell command, so type them in the Terminal.',
-    attach: 'Add a photo or file', filesFirst: 'Sending the files first.', fileFailed: 'A file did not reach the computer, so try it again or remove it.',
+    attach: 'Add a photo or file', voice: 'Words for the message', filesFirst: 'Sending the files first.', fileFailed: 'A file did not reach the computer, so try it again or remove it.',
     slashFiles: 'A slash command cannot carry files, so send the files in a message of their own.',
     attached: n => (n === 1 ? '1 file is attached.' : `${n} files are attached.`),
   });
@@ -302,19 +302,23 @@
   const routed = (u, key) => (isObj(u.feed) && u.feed.key === key ? u.feed : null);
 
   /**
-   * A message box (PY contract C1): one field, the + for photos and files at its left (web/phone-attach.js owns its
-   * taps), the words that grow (web/grow.js), and send as the field's last child, so the microphone (web/phone-voice.js)
-   * goes just before it inside the field. A box whose files are still going up holds send (data-hold).
+   * A message box (TD contract C8): the terminal's box exactly (web/phone-compose.js gives its look, shape, growth and
+   * presses), the words first, then the + for photos and files (web/phone-attach.js owns its taps), then the voice part
+   * holding the hidden box the microphone writes into (web/phone-voice.js puts its mic before send there) and send. One
+   * row when empty (data-shape="row"; web/phone-compose.js stacks it from the first letter). A box whose files are still
+   * going up holds send (data-hold).
    * @param {{act: 'say'|'tell', orb?: string, id: string, hint: string, off?: boolean, hold?: boolean}} o hint: plain
-   *   words, escaped here; orb: the tell form's orb
+   *   words, escaped here; orb: the tell form's orb; id: the words' id ('say-text' or 'tell-text')
    * @returns {string}
    */
   function boxHtml(o) {
-    const x = isObj(o) ? o : {}, hint = esc(x.hint), id = esc(x.id), off = disabled(x.off === true);
-    const form = x.act === 'tell' ? `<form class="composer" data-act="tell" data-orb="${esc(x.orb)}">` : '<form class="composer" data-act="say">';
-    return `${form}<label class="vh" for="${id}">${hint}</label><div class="composer-field"><button type="button" class="attach" data-attach aria-label="${WORDS.attach}"${off}>${PLUS_ICON}</button>`
-      + `<textarea id="${id}" name="text" rows="1" data-grow data-voice placeholder="${hint}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" maxlength="2000"${off}></textarea>`
-      + `<button type="submit" class="send" data-send aria-label="${WORDS.send}"${x.hold === true ? ' data-hold aria-disabled="true"' : ''}${off}>${SEND_ICON}</button></div></form>`;
+    const x = isObj(o) ? o : {}, hint = esc(x.hint), id = esc(x.id), off = disabled(x.off === true), act = x.act === 'tell' ? 'tell' : 'say';
+    const form = act === 'tell' ? `<form class="composer" data-act="tell" data-orb="${esc(x.orb)}">` : '<form class="composer" data-act="say">';
+    return `${form}<label class="vh" for="${id}">${hint}</label><div class="msg-box" data-shape="row">`
+      + `<textarea class="msg-words" id="${id}" name="text" rows="1" placeholder="${hint}" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" maxlength="2000"${off}></textarea>`
+      + `<button type="button" class="attach" data-attach aria-label="${WORDS.attach}"${off}>${PLUS_ICON}</button><div class="msg-voice">`
+      + `<textarea class="msg-voice-box vh" id="${act}-voice" data-voice="plain" tabindex="-1" aria-hidden="true" rows="1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="${WORDS.voice}"${off}></textarea>`
+      + `<button type="submit" class="send" data-send aria-label="${WORDS.send}"${x.hold === true ? ' data-hold aria-disabled="true"' : ''}${off}>${SEND_ICON}</button></div></div></form>`;
   }
 
   /**

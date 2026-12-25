@@ -22,8 +22,8 @@
     sheetPage: need('AidinalPhoneSheet', './phone-sheet.js'), termPage: need('AidinalPhoneTerm', './phone-term.js'),
     mainPage: need('AidinalPhoneMain', './phone-main.js'), updatePage: need('AidinalPhoneUpdate', './phone-update.js'),
     needsPage: need('AidinalPhoneNeeds', './phone-needs.js'), dropsPage: need('AidinalPhoneDrops', './phone-drops.js'),
-    // the boxes that grow and the Jump to the newest line (TB): without them the page works as before
-    growPage: need('AidinalGrow', './grow.js'), jumpPage: need('AidinalJump', './jump.js'),
+    // the boxes that grow and the Jump to the newest line (TB), and the one message box (TD): without them the page works as before
+    growPage: need('AidinalGrow', './grow.js'), jumpPage: need('AidinalJump', './jump.js'), composePage: need('AidinalPhoneCompose', './phone-compose.js'),
     // looked for each time, so the plug-in may load before or after this file
     remote: () => (root && root.AidinalPhoneRemote && typeof root.AidinalPhoneRemote === 'object' ? root.AidinalPhoneRemote : null),
     // the remote's model chip (web/phone-model-chip.js), for the home's chips (PX decision 3)
@@ -38,7 +38,7 @@
   if (!hasModule && typeof document === 'object' && document.getElementById('app')) api.boot(root);
 }(typeof globalThis === 'object' ? globalThis : this, function build(deps) {
   'use strict';
-  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, remote, modelChip } = deps;
+  const { view: phoneView, feedPage, sheetPage, termPage, mainPage, updatePage, needsPage, dropsPage, growPage, jumpPage, composePage, remote, modelChip } = deps;
   const SHEET = sheetPage.WORDS;
 
   const MODES = Object.freeze(['loading', 'online', 'offline', 'pair', 'wait', 'error']);
@@ -235,6 +235,7 @@
       space: stored(win, SPACE_KEY, ''), tab, term: null, updater: null, posting: 0,
     };
     if (growPage) growPage.wire(win);
+    if (composePage) composePage.wire(win);   // Plain's boxes: shape, growth, presses, dictated words, Enter (web/phone-compose.js)
     p.jumps = feedJumps(p);
     p.feeds = sheetPage.createFeedLoader({ win, onFeed: feed => setUi(p, feed.key === sheetPage.MAIN ? { feed, mainFeed: feed } : { feed }),
       onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null), limitMs: phoneView.FETCH_LIMIT_MS, headers: phoneView.PAGE_HEADERS });
@@ -454,9 +455,13 @@
   const BOXES = Object.freeze({ composer: ['composer', '#say-text'], sheet: ['sheet', '#tell-text'] });
   const boxOf = (p, [part, sel]) => (p.el[part] ? p.el[part].querySelector(sel) : null);
   const draftIn = (p, box) => { const input = boxOf(p, box); return input ? input.value : ''; };
+  // A box drawn again comes back one row; its words go back and it takes their shape and height in the same task, so no
+  // frame paints it in the wrong shape.
   function restoreDraft(p, box, text) {
     const input = boxOf(p, box);
-    if (input && text) input.value = text;
+    if (!input || !text) return;
+    input.value = text;
+    if (composePage) composePage.sync(input, p.win);
   }
 
   // ---------- the state ----------
@@ -554,7 +559,7 @@
   const say = (p, input) => p.sender.send(sheetPage.MAIN, 'say', input);
   const tell = (p, orb, input) => p.sender.send(str(orb), 'tell', input);
   const senderOf = p => sheetPage.createSender({ win: p.win, post: (url, body) => post(p.win, url, body), ui: () => p.ui, setUi: patch => setUi(p, patch),
-    boxOf: box => boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet), grow: growPage, onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null),
+    boxOf: box => boxOf(p, box === 'say' ? BOXES.composer : BOXES.sheet), grow: composePage || growPage, onPair: () => settle(p, phoneView.decide({ httpStatus: 401 }), null),
     onSlash: key => toTerminal(p, key), onSent: () => { load(p); p.feeds.refresh(); } });
 
   // A failed line tapped: the same words go again, from the same box, to the same orb, with the same id.
@@ -638,9 +643,6 @@
   function onClick(p, e) {
     const link = e.target.closest ? e.target.closest('[data-link]') : null;
     if (link && link.dataset && typeof link.dataset.link === 'string') { openLink(p, link.dataset.link); return; }
-    // A tap on a box's field around its words (its padding) puts the caret in them.
-    const words = e.target.classList && e.target.classList.contains('composer-field') ? e.target.querySelector('textarea') : null;
-    if (words) { if (!words.disabled) words.focus(); return; }
     const t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t || t.tagName === 'FORM' || t.tagName === 'SELECT' || t.disabled) return;
     if (ownsIt(t)) { call('onClick', p.page, t, e); return; }
@@ -710,15 +712,6 @@
     load(p);
   }
 
-  // A press on a button in a box's field (send, the +, the mic, Stop, Cancel) leaves the focus in the words: iOS does not
-  // focus a tapped button, so the words would blur, the keyboard's sheet rules drop and the bar moves under the finger
-  // before the click. The click still comes; onSubmit's blur lets the keyboard go once the message is sent.
-  const FIELD_BUTTON = '.composer-field button';
-  function keepWordsFocus(e) {
-    const t = e && e.target;
-    if (t && typeof t.closest === 'function' && t.closest(FIELD_BUTTON)) e.preventDefault();
-  }
-
   function wire(p) {
     p.app.addEventListener('click', e => onClick(p, e));
     p.app.addEventListener('submit', e => onSubmit(p, e));
@@ -731,7 +724,6 @@
       if (p.jumps) p.jumps.scrolled(e.target);
     }, { capture: true, passive: true });
     p.doc.addEventListener('keydown', e => onKey(p, e));
-    p.doc.addEventListener('mousedown', keepWordsFocus);
     p.doc.addEventListener('visibilitychange', () => { if (!p.doc.hidden) load(p); else { p.drops.loop(); sync(p); } });
     p.win.addEventListener('online', () => load(p));
     // Back (or an iPhone's edge swipe) and a new window size, for the plug-in's sheets and its layout.

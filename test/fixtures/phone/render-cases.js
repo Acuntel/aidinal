@@ -8,6 +8,9 @@
 // added the menu part (the model menu over the home, which comes with the remote), empty in every case here. PY
 // (decision 8, contract C1) changed every message box on purpose: one field holds the + for photos and files, the words
 // and send, so the composer part of 21 cases and the sheet part of 5 (the own orb and main orb sheets) were taken again.
+// TD (decisions 13 and 14, contract C8) made every message box the terminal's box on purpose: the words, the +, then a
+// voice part holding the hidden box the microphone writes into and send, inside .msg-box, so the same 21 composer parts
+// and 5 sheet parts were taken again.
 const { onlineUi, madeUpState, sats } = require('./stand-ins');
 
 const ASK = Object.freeze({

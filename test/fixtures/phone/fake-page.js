@@ -11,7 +11,8 @@ const STREAM_CLOSED = 2;
 // open reply's), the drops' canvases and a sheet's frame, which keeps where it is scrolled to until it is made again.
 // The main orb's and a sheet's boxes are textareas that grow (TB decision 1); a reply's is still an input. A box's
 // closest('[data-orb]') is its form when the form names its orb, as a browser's would be.
-const BOXES = Object.freeze({ '#say-text': /<textarea id="say-text"[^>]*>/, '#tell-text': /<textarea id="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
+// (TD contract C8 draws the words class first: <textarea class="msg-words" id="say-text" ...>.)
+const BOXES = Object.freeze({ '#say-text': /<textarea\b[^>]*\sid="say-text"[^>]*>/, '#tell-text': /<textarea\b[^>]*\sid="tell-text"[^>]*>/, 'form.reply input': /<input id="r-[^"]*"[^>]*>/ });
 const formOrb = (html, at) => { const forms = [...html.slice(0, at).matchAll(/<form\b[^>]*>/g)]; const last = forms.length ? forms[forms.length - 1][0] : ''; return (/\sdata-orb="([^"]*)"/.exec(last) || [])[1]; };
 function element() {
   const handlers = {};
