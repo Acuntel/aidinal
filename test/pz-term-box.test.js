@@ -208,13 +208,13 @@ test('veilOf: veiled during a key wait, out of view, or docked while the mic rec
 // ---------- a fix from the PZ final review: a path is not a slash command ----------
 
 test('modeOf and liveText: only a command name after the / makes a slash command; a path or a file name stays a draft with its case', () => {
-  for (const text of ['/Users/A/b.txt', '/Users/Sam/Notes.md', '/notes.md', '/tmp/x', '//', '/a.b c', '/Users/Sam/My Notes.md']) {
+  for (const text of ['/Work/A/b.txt', '/Projects/Rooms/Notes.md', '/notes.md', '/tmp/x', '//', '/a.b c', '/Volumes/Work/My Notes.md']) {
     assert.equal(box.modeOf({ text, wait: '', ownWords: false }), 'draft', text);
   }
   for (const text of ['/', '/Model x', '/mo', '/model\nopus', '/compact ', '/mcp:tool-x args/with.dots', '/ hi', '!ls /tmp/x.txt']) {
     assert.equal(box.modeOf({ text, wait: '', ownWords: false }), 'live', text);
   }
-  assert.equal(box.liveText('/Users/A/b.txt'), '/Users/A/b.txt', 'never lowercased');
+  assert.equal(box.liveText('/Work/A/b.txt'), '/Work/A/b.txt', 'never lowercased');
   assert.equal(box.liveText('/Notes.md'), '/Notes.md');
   assert.equal(box.liveText('/Model x'), '/model x');
   assert.equal(box.liveText('/Model x/Y.md'), '/model x/Y.md', 'only the command name');

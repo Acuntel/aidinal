@@ -439,7 +439,7 @@ test('while its row is out of view the veiled field is parked inside the box\'s 
 
 test('a path pasted or dictated into an empty field stays a draft: nothing typed, and Return sends it as one paste with its case and new lines', async () => {
   const r = fieldRig({ screen: LINE_SCREEN });
-  const words = '/Users/Sam/Notes.md\nis the file to read';
+  const words = '/Projects/Rooms/Notes.md\nis the file to read';
   type(r.field.area, words, { inputType: 'insertFromPaste' });
   await r.answerAll();
   assert.equal(r.keyPosts().length, 0, 'nothing typed into Claude Code while drafting');
