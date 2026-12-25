@@ -17,7 +17,7 @@
 //                            has fewer rows, Claude Code's input line and the microphone in sight above the keyboard
 //   phone-term-sheet-keyboard.png  the same on the sheet
 //   phone-term-selection.png a selection open in the sheet's terminal: the words frozen as an opaque snapshot under the
-//                            page's green highlight, Copy all in the dock in place of the + and the microphone
+//                            system's own highlight (PZ decision 3), Copy all in the dock in place of the + and the microphone
 //   phone-term-scrolled.png  the sheet's history scrolled up by a finger (a touch scroll gesture in the page): xterm
 //                            follows the text layer on whole rows, and Jump to the newest line shows at the bottom right
 //   phone-term-picker.png    /model's picker open in your own orb (the stream says it waits for a picker): no key at
