@@ -44,6 +44,13 @@
     // an orb sheet's bar reaches the pane's rounded foot; with its box focused and the keyboard up the pane holds the visible part
     `${W} .sheet:has(> .tell-bar):not(:has(> .term-panel)) { padding-bottom:0; }
       html[data-keyboard="open"] ${W} .sheet:has(> .tell-bar .composer:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
+    // a docked Terminal sheet, and the main orb docked with its terminal, never scroll (clip is no scroll container, so no
+    // caret reveal can move them) and hold the visible part while typed in with the keyboard up; the main orb's card stays
+    // in its pane, never fixed, so the terminal's columns never change with the keyboard (TD 8)
+    `${W} .sheet:has(.term-panel) { overflow:hidden; overflow:clip; }
+      html[data-keyboard="open"] ${W} .sheet:has(.term-panel) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }
+      ${OPEN} > [data-part="chat"]:has(.term-panel) { overflow:hidden; overflow:clip; }
+      html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
     `${SHUT} > [data-part="composer"], ${SHUT} [data-part="chat"] :is(.tabs, .main-panel, .main-note) { display:none; } ${SHUT} > [data-part="chat"] { flex:none; }`,
     // the orbs as a list down the left: drop, name, count; the one docked on the right marked
     `${W} .orbs-wrap { --side-l:0px; --side-r:0px; margin:12px 0 0; } ${W} .orbs { flex-direction:column; gap:2px; padding:6px 0 12px; overflow:visible; scroll-snap-type:none; }

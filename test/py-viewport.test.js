@@ -60,7 +60,9 @@ function phone(o = {}) {
   const frame = () => { const due = frames; frames = []; due.forEach(fn => fn()); };
   return { win, doc, vv, root, props, dataset, bar, observers, advance, keyboard, frame, timers: () => timers.size };
 }
-const box = () => ({ matches: sel => sel === 'form.composer textarea' });
+// A message box matches the page's box list (TD C1: Plain's box or the terminal's); a field that is no message box matches nothing.
+const box = () => ({ matches: sel => sel === VP.BOX || sel.split(',').map(s => s.trim()).includes('form.composer textarea') });
+const termBox = () => ({ matches: sel => sel === VP.BOX || sel.split(',').map(s => s.trim()).includes('.term-compose-box') });
 const field = () => ({ matches: () => false });
 
 test('the module says what it is: KEYBOARD 0.8, update, watch, keyboardGuess, and the pure measure', () => {
@@ -231,7 +233,7 @@ test('a placement the keyboard never confirms (a hardware keyboard) goes back af
   vp.stop();
 });
 
-test('only a message box is placed ahead: the terminal\'s own text box, a reply and an open keyboard are not', () => {
+test('only a message box is placed ahead (Plain\'s or, since TD, the terminal\'s, with no glide): a reply, xterm\'s own box and an open keyboard are not', () => {
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
   ph.keyboard(336); ph.keyboard(0);
@@ -239,6 +241,10 @@ test('only a message box is placed ahead: the terminal\'s own text box, a reply 
   assert.equal(ph.dataset.keyboard, '');
   ph.doc.fire('focusin', { target: null });
   assert.equal(ph.dataset.keyboard, '');
+  ph.doc.fire('focusin', { target: termBox() });
+  assert.deepEqual([ph.props['--vvh'], ph.dataset.keyboard, ph.dataset.glide], ['508px', 'open', undefined], 'Covort\'s box in the terminal: placed at once, nothing to glide');
+  ph.doc.fire('focusout', { target: termBox() });
+  ph.advance(300);
   ph.keyboard(300);
   ph.doc.fire('focusin', { target: box() });
   assert.deepEqual([ph.props['--kb'], ph.dataset.glide], ['300px', undefined], 'already open: it stays where the keyboard is');
@@ -249,7 +255,7 @@ test('under reduced motion nothing glides: the glide mark still goes on, and the
   const html = fs.readFileSync(path.join(__dirname, '..', 'phone.html'), 'utf8');
   assert.match(html, /html\[data-glide\] \.app > \.bottom \{ transition:transform \.25s cubic-bezier\(\.2,\.9,\.25,1\); \}/);
   assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^\n]*html\[data-glide\] \.app > \.bottom[^\n]*transition:none/);
-  assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^\n]*\.tell-bar \{ transform:none; transition:none; \}/);
+  assert.doesNotMatch(html, /html\[data-glide[^\n]*\.tell-bar/, 'an orb sheet\'s bar no longer glides (TD 6c): only the home bar does');
 });
 
 test('--bar-h follows the home bar\'s height as it changes, and is measured on each look without a ResizeObserver', () => {
