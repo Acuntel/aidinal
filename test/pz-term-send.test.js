@@ -1,9 +1,10 @@
 'use strict';
 // Words stay on the phone until Return (PZ decisions 4, 5 and 7, web/phone-term-field.js): Return sends the draft as
-// one bracketed paste alone, then Enter alone 600 ms after its answer, held while a key wait is up; an empty Return
-// sends Enter; a second Return waits its turn; a refused paste puts the words back, a refused Enter says so; Backspace
-// in an empty field deletes in Claude Code's line; a send outlives its view for up to 10 s; during a key wait single keys
-// go straight in after its first 800 ms, and several characters with no key are dropped (or, at a sign-in, sent clean).
+// one bracketed paste alone, then Enter alone 600 ms after its answer, held while a key wait is up or unknown; an
+// empty Return sends Enter; a second Return waits its turn; a refused paste puts the words back, a refused Enter says
+// so; Backspace in an empty field deletes in Claude Code's line; a send outlives its view for up to 10 s; during a
+// key wait single keys go straight in after its first 800 ms, and several characters with no key are dropped (or, at
+// a sign-in, sent clean).
 // Run under Node on the made-up frame of test/fixtures/phone/pz-term-fakes.js with a clock moved by hand.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -384,7 +385,7 @@ test('a slash command typed during a send that is then refused stays a draft beh
   assert.deepEqual(sent(r), [PASTE('hello')]);
 });
 
-// ---------- fixes from the PZ final review: an Enter that is not Sam's Return ----------
+// ---------- fixes from the PZ final review: an Enter that is not Sam's Return, and a wait nobody has said ----------
 
 test('a line break with no Return during a keys or picker wait (iOS dictation saying new line) sends no Enter; nor at a sign-in', async () => {
   const r = fieldRig({ screen: LINE_SCREEN });
@@ -404,4 +405,54 @@ test('a line break with no Return during a keys or picker wait (iOS dictation sa
   key(r.field.area, 'Enter');
   await answer(r);
   assert.deepEqual(sent(r), ['\r'], 'the Return key itself still answers it');
+});
+
+test('a wait nobody has said (the stream broke) holds the delayed Enter; it goes 600 ms after the computer says, never before', async () => {
+  const k = { known: true };
+  const r = fieldRig({ screen: LINE_SCREEN, field: { known: () => k.known } });
+  type(r.field.area, 'price the drying');
+  key(r.field.area, 'Enter');
+  await answer(r);
+  k.known = false;
+  r.w.pass(600);
+  await settle();
+  assert.deepEqual(sent(r), [PASTE('price the drying')], 'paste answered, stream error, 600 ms: no Enter');
+  r.w.pass(5000);
+  r.field.setWait('');
+  await settle();
+  assert.equal(sent(r).length, 1, 'a wait ending while still unknown releases nothing');
+  k.known = true;
+  r.field.told();
+  r.w.pass(599);
+  await settle();
+  assert.equal(sent(r).length, 1);
+  r.w.pass(1);
+  await settle();
+  assert.deepEqual(sent(r), [PASTE('price the drying'), '\r'], 'the computer said: Enter alone 600 ms later');
+  await answer(r);
+  assert.equal(r.field.busy(), false);
+});
+
+test('an empty Return while the wait is unknown is held too, and the computer saying a wait keeps it held until that wait ends', async () => {
+  const k = { known: false };
+  const r = fieldRig({ screen: LINE_SCREEN, field: { known: () => k.known } });
+  key(r.field.area, 'Enter');
+  await settle();
+  assert.deepEqual(sent(r), [], 'held: nothing says no dialog is up');
+  assert.equal(r.field.busy(), true);
+  k.known = true;
+  r.field.setWait('picker');
+  r.field.told();
+  r.w.pass(2000);
+  await settle();
+  assert.deepEqual(sent(r), [], 'a picker is up: still held');
+  r.field.setWait('');
+  r.w.pass(600);
+  await answer(r);
+  assert.deepEqual(sent(r), ['\r']);
+  assert.equal(r.field.busy(), false);
+  r.field.told();
+  r.w.pass(2000);
+  await answer(r);
+  assert.deepEqual(sent(r), ['\r'], 'told with nothing held sends nothing');
 });

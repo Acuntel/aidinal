@@ -4,7 +4,8 @@
 // its click still comes; no new grid while a recording is on, and one asked for when it ends with no input event; a view
 // taken out of the page goes back to the line it rested on; the mic's words land at the field's caret without moving
 // anything or opening the keyboard; a tap on the terminal puts the focus in the field, never in xterm's box; a send
-// outlives its view; a fine pointer keeps xterm's own typing. Run under Node on the made-up page of
+// outlives its view; its delayed Enter waits while a broken or emptied stream leaves the wait unknown, a stopped view's
+// too; a fine pointer keeps xterm's own typing. Run under Node on the made-up page of
 // test/fixtures/phone/pz-term-fakes.js; no microphone, nothing drawn or sent anywhere.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -358,4 +359,87 @@ test('a send that outlives its view and is then refused keeps its words for the 
   assert.equal(next.q('.term-note').textContent, '', 'sent: the sentence goes');
   next.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
   assert.equal(next.q('.term-note').textContent, '', 'and stays gone');
+});
+
+// ---------- fixes from the PZ final review: a delayed Enter waits for a wait nobody has said ----------
+
+const keysOf = r => r.keyPosts().map(p => p.body.d);
+// Return with words, the paste answered: the delayed Enter is now armed for 600 ms.
+async function sentWords(r, words) {
+  type(r.field, words);
+  key(r.field, 'Enter');
+  await answer(r);
+  assert.deepEqual(keysOf(r), [PASTE(words)]);
+}
+
+test('paste answered, then the stream breaks: no Enter 600 ms later; it goes 600 ms after the replay\'s quiet says no wait is up', async () => {
+  const r = await viewRig();
+  r.w.pass(400);
+  await sentWords(r, 'price the drying');
+  r.sources[0].fire('error', {});
+  r.w.pass(600);
+  await settle();
+  assert.deepEqual(keysOf(r), [PASTE('price the drying')], 'a dialog may have come up that the phone cannot hear of');
+  r.w.pass(5000);
+  await settle();
+  assert.equal(keysOf(r).length, 1, 'still held while the stream is away');
+  r.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  r.w.pass(299);
+  r.w.pass(600);
+  await settle();
+  assert.equal(keysOf(r).length, 1, 'the replay\'s own setWait(\'\') releases nothing');
+  r.w.pass(1);
+  r.w.pass(600);
+  await settle();
+  assert.deepEqual(keysOf(r), [PASTE('price the drying'), '\r'], 'nothing said within 300 ms of the replay: none is up, so it goes');
+  await answer(r);
+});
+
+test('a wait the computer repeats right after a replay keeps the held Enter until it ends; a wait event after a break is what tells', async () => {
+  const r = await viewRig();
+  r.w.pass(400);
+  await sentWords(r, 'fix the tax');
+  r.sources[0].fire('wait', { wait: 'picker' });
+  r.w.pass(600);
+  await settle();
+  r.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  r.w.pass(100);
+  r.sources[0].fire('wait', { wait: 'picker' });
+  r.w.pass(2000);
+  await settle();
+  assert.equal(keysOf(r).length, 1, 'the picker is still up after the replay: held');
+  r.sources[0].fire('error', {});
+  r.sources[0].fire('wait', { wait: '' });
+  r.w.pass(599);
+  await settle();
+  assert.equal(keysOf(r).length, 1);
+  r.w.pass(1);
+  await settle();
+  assert.deepEqual(keysOf(r), [PASTE('fix the tax'), '\r'], 'the computer said no wait is up: 600 ms later');
+  await answer(r);
+});
+
+test('a stopped view\'s send: a stream error holds its Enter, a replay\'s quiet or a wait event lets it go, and a send right after a start still goes', async () => {
+  const r = await viewRig();
+  r.w.pass(400);
+  await sentWords(r, 'go now');
+  r.v.stop();
+  r.sources[0].fire('error', {});
+  r.w.pass(600);
+  await settle();
+  assert.deepEqual(keysOf(r), [PASTE('go now')], 'held in the stopped view too');
+  r.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  r.w.pass(300);
+  r.w.pass(600);
+  await answer(r);
+  assert.deepEqual(keysOf(r), [PASTE('go now'), '\r']);
+  assert.equal(field.busy(), false);
+  assert.equal(r.sources[0].closed, true);
+  const fresh = await viewRig();
+  await sentWords(fresh, 'right after the start');
+  fresh.v.stop();
+  fresh.w.pass(600);
+  await settle();
+  assert.deepEqual(keysOf(fresh), [PASTE('right after the start'), '\r'], 'the start\'s 300 ms still pass in a stopped view');
+  await answer(fresh);
 });

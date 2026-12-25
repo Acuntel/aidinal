@@ -5,8 +5,9 @@
 // strip at the terminal's foot (an edge, the box's corner and a mint mark) when Claude Code's line cannot be read for
 // 500 ms or holds words of its own for 1500 ms; veiled (never hidden, the focus kept) during a key wait, while its row
 // is scrolled out of view, and docked while the microphone records. Words stay on the phone until Return: then one
-// bracketed paste goes alone and Enter alone 600 ms after its answer, held while a key wait is up; an empty Return sends
-// Enter; a refused paste puts the words back. A slash command or bash mode is mirrored live as one line (never an Enter
+// bracketed paste goes alone and Enter alone 600 ms after its answer, held while a key wait is up or nobody has said
+// whether one is (the stream broke, or the terminal just emptied); an empty Return sends Enter; a refused paste puts the
+// words back. A slash command or bash mode is mirrored live as one line (never an Enter
 // but Return), its command name lowercased and iOS's smart punctuation put back, and a tap on the slash menu's row
 // picks it. During a key wait single keys go straight in after its first 800 ms. Hardware Esc, Tab, Shift+Tab, Ctrl+C
 // and the arrows pass through. A send outlives its view (finish) for up to 10 s; busy() counts every field's sends in
@@ -160,20 +161,22 @@
   /**
    * Covort's own typing line for one terminal view.
    * @param {{win: Window, doc: Document, frame: HTMLElement, box: HTMLElement, dock: HTMLElement, term: object,
-   *   text: object, keys: object, sender: object, waits?: () => string, onLine?: (sentence: string) => void, orb?: string}} o frame:
-   *   the terminal's frame (the field goes in it, before the dock); box: the box that scrolls; text: the text layer
-   *   (web/phone-term-text.js); keys: web/phone-keys.js; sender: the view's key sender; waits: the key wait now;
-   *   onLine: a sentence to say under the terminal ('' takes it away); orb: whose terminal, so words a send refused after
-   *   its view stopped come back in the next field of that orb
+   *   text: object, keys: object, sender: object, waits?: () => string, known?: () => boolean, onLine?: (sentence: string) => void,
+   *   orb?: string}} o frame: the terminal's frame (the field goes in it, before the dock); box: the box that scrolls; text:
+   *   the text layer (web/phone-term-text.js); keys: web/phone-keys.js; sender: the view's key sender; waits: the key wait
+   *   now; known: whether the computer has said what the terminal waits for (false while that is unknown: a delayed Enter
+   *   waits for it, then for told()); onLine: a sentence to say under the terminal ('' takes it away); orb: whose terminal,
+   *   so words a send refused after its view stopped come back in the next field of that orb
    * @returns {{el: HTMLElement, area: HTMLTextAreaElement, focus: (opts?: object) => void, focused: () => boolean,
    *   words: () => string, put: (words: string) => void, insert: (words: string) => void, setWait: (wait: string) => void,
-   *   refresh: () => void, tapRow: (row: number) => boolean, busy: () => boolean, finish: () => Promise<void>, stop: () => void}}
+   *   told: () => void, refresh: () => void, tapRow: (row: number) => boolean, busy: () => boolean, finish: () => Promise<void>, stop: () => void}}
    */
   function createTermField(o) {
     const ok = isObj(o) && isObj(o.win) && has(o.doc, 'createElement') && has(o.frame, 'append') && isObj(o.box) && isObj(o.term) && isObj(o.text) && isObj(o.keys) && isObj(o.sender);
     if (!ok) throw new Error('Covort\'s typing line needs the terminal, its text layer, its sender and the page it is drawn in.');
     const { win, doc, frame, box: boxEl, dock, term, text, keys, sender } = o;
     const onLine = typeof o.onLine === 'function' ? o.onLine : () => {};
+    const known = typeof o.known === 'function' ? o.known : () => true;
     const orb = str(o.orb);
     const p = parts(doc), area = p.area, advance = measurer(doc);
     const f = { wait: '', waitAt: 0, saved: '', live: '', read: null, lostSince: null, ownSince: null, quietUntil: 0, place: null, outOfView: false,
@@ -351,10 +354,11 @@
       if (ms <= 0) { tryEnter(); return; }
       f.sendTimer = win.setTimeout(() => { f.sendTimer = 0; tryEnter(); }, ms);
     }
-    // Held while a key wait is up, so a delayed Enter never answers a dialog; it goes 600 ms after the wait ends.
+    // Held while a key wait is up, or while nobody has said whether one is, so a delayed Enter never answers a dialog the
+    // phone did not hear of; it goes 600 ms after the wait ends or the computer says.
     function tryEnter() {
       if (f.dead) return;
-      if (f.wait) { f.held = true; return; }
+      if (f.wait || !known()) { f.held = true; return; }
       sender.post('\r').then(r => { if (f.dead) return; if (r.ok) sentOne(); else refused(false); });
     }
     function sentOne() {
@@ -534,9 +538,11 @@
         if (next) f.waitAt = now();
         if (next && !was) { f.saved = area.value; area.value = ''; }
         if (!next) { area.value = f.saved; f.saved = ''; if (focused() && has(area, 'setSelectionRange')) area.setSelectionRange(area.value.length, area.value.length); }
-        if (!next && f.held) enterSoon(ENTER_GAP_MS);
+        if (!next && f.held && known()) enterSoon(ENTER_GAP_MS);
         schedule();
       },
+      // The computer has said what the terminal waits for: a held Enter goes 600 ms later unless a key wait is up.
+      told() { if (f.held && !f.wait && !f.dead && known()) enterSoon(ENTER_GAP_MS); },
       refresh: schedule,
       tapRow(row) {
         if (f.detached || !f.live || !f.read) return false;

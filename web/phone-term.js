@@ -445,12 +445,20 @@
       caret();
     }
     // The computer said what the terminal waits for: words said during a wait go in once it ends, while Claude Code still
-    // runs; else the view keeps them.
+    // runs; else the view keeps them. Covort's own line hears it too, so an Enter it held goes once no wait is up; a view
+    // stopped while that line sends tells only the line.
     function told(w) {
       clear('toldTimer');
       v.told = true;
-      setWait(w);
-      flush();
+      if (!v.stopped) { setWait(w); flush(); } else if (v.field) v.field.setWait(w);
+      if (v.field) v.field.told();
+    }
+    // What the terminal waits for is unknown (a stream that broke, or one that emptied) until the computer says; after a
+    // replay or a start (timed) a quiet of WAIT_TOLD_MS says none is up.
+    function unknown(timed) {
+      clear('toldTimer');
+      v.told = false;
+      if (timed) v.toldTimer = win.setTimeout(() => told(''), WAIT_TOLD_MS);
     }
 
     // A tap on the terminal: nothing when it ended a selection or landed on a link or a button; a choice or the Esc line while a key
@@ -599,15 +607,13 @@
     // Claude Code runs (or not) from now: running, the phone asks for the size afresh, as it does when it opens.
     const runs = on => { v.wants = on; v.claim = null; };
     // The terminal emptied (a replay or a start): the typing mirror and the text layer start afresh, and its wait is
-    // unknown, so nothing held goes in: the computer says a wait right after (held words then wait for it to end), and
-    // nothing when none is up (they go in WAIT_TOLD_MS later).
+    // unknown, so nothing held goes in (words, or the line's Enter): the computer says a wait right after (held words
+    // then wait for it to end), and nothing when none is up (they go in WAIT_TOLD_MS later).
     function fresh() {
       v.term.reset();
       if (v.text) v.text.reset();
       if (v.typing) v.typing.reset();
-      clear('toldTimer');
-      v.told = false;
-      v.toldTimer = win.setTimeout(() => { v.toldTimer = 0; v.told = true; flush(); }, WAIT_TOLD_MS);
+      unknown(true);
       setWait('');
     }
 
@@ -628,13 +634,13 @@
       wait: x => told(str(x.wait)),
     };
 
-    // A stream that broke: until its next replay what the terminal waits for is unknown, so words said meanwhile are held.
-    // One the browser gave up on (refused, or Covort away) is opened again later, a little later each time.
+    // A stream that broke: until its next replay what the terminal waits for is unknown, so words said meanwhile and the
+    // line's Enter are held, a stopped view's too. One the browser gave up on (refused, or Covort away) is opened again
+    // later, a little later each time.
     function broke() {
-      if (v.stopped || !v.events) return;
-      clear('toldTimer');
-      v.told = false;
-      if (v.events.readyState !== CLOSED) return;
+      if (!v.events) return;
+      unknown(false);
+      if (v.stopped || v.events.readyState !== CLOSED) return;
       v.events.close();
       v.fails += 1;
       say(WORDS.cannot);
@@ -646,11 +652,11 @@
       if (v.stopped) return;
       const events = new win.EventSource(termUrl(o.orb));
       v.events = events;
-      // A view stopped while its line's send goes on hears only the stream's waits (PZ decision 5).
+      // A view stopped while its line's send goes on hears only what the terminal waits for (PZ decision 5).
       Object.entries(HANDLERS).forEach(([name, fn]) => events.addEventListener(name, e => {
         const x = parse(e && e.data);
         if (!x || v.events !== events) return;
-        if (!v.stopped) fn(x); else if (name === 'wait' && v.field) v.field.setWait(str(x.wait));
+        if (!v.stopped) fn(x); else if (name === 'wait') told(str(x.wait)); else if (name === 'replay' || name === 'started') unknown(true);
       }));
       events.addEventListener('error', broke);
     }
@@ -678,7 +684,7 @@
     function makeField() {
       if (!coarse || !v.text || !sender) return null;
       const f = py.field.createTermField({ win, doc, frame: p.frame, box: p.box, dock: p.dock, term: v.term, text: v.text, keys, sender, waits: () => v.wait, orb: o.orb,
-        onLine: line => { if (line) { v.fieldLine = line; say(line); } else { unsay(v.fieldLine); v.fieldLine = ''; } } });
+        known: () => v.told, onLine: line => { if (line) { v.fieldLine = line; say(line); } else { unsay(v.fieldLine); v.fieldLine = ''; } } });
       p.el.classList.add('has-field');
       if (v.held) { f.put(v.held); v.held = ''; }
       return f;
@@ -758,9 +764,9 @@
       stop() {
         if (v.stopped) return;
         v.stopped = true;
-        ['timer', 'askTimer', 'renewTimer', 'waitTimer', 'unselect', 'noteTimer', 'answerTimer', 'toldTimer'].forEach(clear);
+        ['timer', 'askTimer', 'renewTimer', 'waitTimer', 'unselect', 'noteTimer', 'answerTimer'].forEach(clear);
         if (v.judging && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(v.judging);
-        const close = () => { if (v.events) v.events.close(); if (sender) sender.stop(); };
+        const close = () => { clear('toldTimer'); if (v.events) v.events.close(); if (sender) sender.stop(); };
         if (v.field && v.field.busy()) { if (sender) sender.finish(); v.field.finish().then(close); } else { if (v.field) v.field.stop(); close(); }
         undock();
         unvoice();
