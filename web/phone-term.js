@@ -349,7 +349,7 @@
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
       typing: null, wait: '', told: false, toldTimer: 0, text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
-      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0, field: null, fieldLine: '' };
+      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0, field: null, fieldLine: '', sent: null };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
     const p = parts(doc, o, pick);
@@ -533,11 +533,12 @@
       v.askTimer = 0;
       if (v.stopped || !v.wants || !v.claim || !canPost) return;
       v.asked = true;
-      keys.postTo(win, routeOf(o.orb, 'size'), { ...v.claim }).then(r => {
+      const claim = { ...v.claim };
+      keys.postTo(win, routeOf(o.orb, 'size'), claim).then(r => {
         v.asked = false;
         const unheard = r.status === 0 || r.status === 429 || r.status >= 500;
         v.askFails = unheard ? v.askFails + 1 : 0;
-        if (r.status >= 200 && r.status < 300) renew();
+        if (r.status >= 200 && r.status < 300) { v.sent = claim; renew(); }
         if (!unheard || v.stopped) return;
         v.claim = null;
         v.askTimer = win.setTimeout(() => { v.askTimer = 0; fit(); }, Math.min(ASK_AGAIN.ms * 2 ** (v.askFails - 1), ASK_AGAIN.most));
@@ -588,8 +589,11 @@
       return true;
     }
 
+    // A grid the computer took that this phone asked for, while a newer room waited unsent (the keyboard opened between
+    // the post's answer and this), lets that room be asked now.
     function setGrid(cols, rows) {
       v.grid = cell(cols) && cell(rows) ? { cols, rows } : { cols: GRID.cols, rows: GRID.rows };
+      if (v.wants && sameGrid(v.sent, v.grid) && v.claim && !holds() && !v.asked && !v.askTimer) v.askTimer = win.setTimeout(ask, ASK_MS);
       if (!fit()) size(v.grid.rows);
     }
     // Claude Code runs (or not) from now: running, the phone asks for the size afresh, as it does when it opens.
