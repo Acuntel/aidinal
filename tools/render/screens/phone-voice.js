@@ -1,7 +1,6 @@
 'use strict';
 // The phone's microphone (TB decision 4), rendered hidden (see tools/render/harness.js) at 390 by 844. Since TD
-// (decision 14) the box is the terminal's box (web/phone-compose.js, loaded through tools/render/phone-with-compose.js
-// until phone.html carries it): the mic records into the box's hidden voice box, the words keep the focus and their
+// (decision 14) the box is the terminal's box (phone.html loads web/phone-compose.js): the mic records into the box's hidden voice box, the words keep the focus and their
 // place while it records, and what it hears is moved into the words at the caret. Focus is emulated through CDP.
 //   phone-voice-mic.png        the home's box for the main orb, empty: the mic inside its voice part, before send (hidden
 //                              while there is nothing to send)
@@ -22,7 +21,6 @@ const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
-const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTH = 390;
@@ -145,7 +143,7 @@ const tap = sel => `(() => { const el = document.querySelector(${JSON.stringify(
 
 // The page through the helper that adds the one box's script, with focus emulated, so a focus is real in the hidden window.
 async function openPage(kit) {
-  const page = await openWithCompose(kit, { width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [script(fakeMicrophone)] });
   const dbg = page.win.webContents.debugger;
   dbg.attach('1.3');
   await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });

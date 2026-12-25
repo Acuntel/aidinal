@@ -12,8 +12,7 @@
 //   remote-wide-new.png    1024 by 768: New orb docked on the right, its models in their colours
 //   remote-ipad-orb.png    810 by 1000 (an iPad upright): an orb docked in the narrow right pane, its chip, account
 //                          pill, Stop and More side by side with nothing drawn over another
-// The page is phone.html as it ships (with web/phone-compose.js added through tools/render/phone-with-compose.js until
-// phone.html carries it, TD), with the navigation, Settings, Context, New orb, the orb tools and helpers. Every
+// The page is phone.html as it ships (phone.html loads web/phone-compose.js), with the navigation, Settings, Context, New orb, the orb tools and helpers. Every
 // fact here is made up: the state is lib/phone-state.js phoneState of made-up orbs, and the views are made-up answers of
 // the remote's routes.
 const fs = require('fs');
@@ -22,7 +21,6 @@ const { phoneState } = require('../../../lib/phone-state');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const FEED = require('../feed-sample');
 const TERM = require('../term-sample');
-const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -140,7 +138,7 @@ async function shoot(kit, page, file, words) {
 }
 
 async function open(kit, size, how) {
-  const page = await openWithCompose(kit, { width: size.width, height: size.height, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: size.width, height: size.height, background: '#0a0f0e' });
   await page.until(`${modeIs} && ${how.empty ? "!!document.querySelector('.rm-start')" : "!!document.querySelector('.rm-new-orb')"}`);
   return page;
 }

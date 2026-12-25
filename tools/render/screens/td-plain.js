@@ -1,8 +1,7 @@
 'use strict';
 // Round TD (decisions 3, 4 and 13 to 15): the Plain box is the terminal's box, rendered hidden on the real phone page
-// (tools/render/harness.js), opened through tools/render/phone-with-compose.js, which adds /web/phone-compose.js right
-// after /web/grow.js until phone.html loads it (TD-INT). Only a visual viewport stand-in (the keyboard) and a made-up
-// microphone (a tone from the page's own Web Audio) are injected; focus is emulated through CDP, so :focus-visible
+// (tools/render/harness.js), which loads web/phone-compose.js. Only a visual viewport stand-in (the keyboard) and a
+// made-up microphone (a tone from the page's own Web Audio) are injected; focus is emulated through CDP, so :focus-visible
 // matches in the hidden window. Uploads and the voice route are answered or held open here; nothing leaves this computer.
 // At 390, 320 and 430 by 844, on the home's bar and on an orb's sheet (W the width, L home or sheet):
 //   td-plain-L-tap-W.png        the first tap: a touch on words not focused yet, then its click (nothing scrolls)
@@ -30,7 +29,6 @@ const { nativeImage } = require('electron');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const FEED = require('../feed-sample');
-const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const WIDTHS = Object.freeze([390, 320, 430]);
@@ -230,7 +228,7 @@ async function shoot(kit, page, ctx, name, allowed) {
 const check = (kit, ctx, name, ok, s) => { if (!ok) kit.fail(`td-plain-${ctx.layout}-${name}-${ctx.width}.png: ${JSON.stringify(s)}`); };
 
 async function openPage(kit, width, height) {
-  const page = await openWithCompose(kit, { width, height, background: '#0a0f0e', inject: [`(${keyboardStub.toString()})();`, `(${fakeMicrophone.toString()})();`] });
+  const page = await kit.open({ path: '/phone', width, height, background: '#0a0f0e', inject: [`(${keyboardStub.toString()})();`, `(${fakeMicrophone.toString()})();`] });
   const dbg = page.win.webContents.debugger;
   dbg.attach('1.3');
   await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });

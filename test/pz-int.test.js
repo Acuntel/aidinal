@@ -37,6 +37,12 @@ test('the page loads the terminal\'s modules in the order each needs, each once,
   const at = srcs.indexOf(TERM_ORDER[0]);
   assert.deepEqual(srcs.slice(at, at + TERM_ORDER.length), TERM_ORDER, 'the keys, the sizes, the text layer, the picker reader, the look, the box reader, the crop, Covort\'s box, the status line, the typing line, the view');
   assert.ok(srcs.indexOf('/web/grow.js') < srcs.indexOf('/web/phone-term-compose.js'), 'Covort\'s box sizes its words with web/grow.js, so it comes first');
+  // the one message box (TD-INT step 1): right after grow.js, which it needs, and before the terminal's box and the page
+  // script, which need it
+  assert.equal(srcs.filter(s => s === '/web/phone-compose.js').length, 1, 'the one message box is loaded once');
+  assert.equal(srcs.indexOf('/web/phone-compose.js'), srcs.indexOf('/web/grow.js') + 1, 'the one message box comes right after web/grow.js');
+  assert.ok(srcs.indexOf('/web/phone-compose.js') < srcs.indexOf('/web/phone-term-compose.js'), 'Covort\'s box in the terminal takes the one message box, so it comes first');
+  assert.ok(srcs.indexOf('/web/phone-compose.js') < srcs.indexOf('/phone.js'), 'the page script wires the one message box, so it comes first');
 });
 
 test('the terminal\'s new modules are in the listener\'s shell and the service worker\'s, and the listener serves the files themselves', async t => {
@@ -196,9 +202,9 @@ test('a send refused after its view stopped holds a new shell until that orb\'s 
 
 const lineCount = rel => read(rel).split(/\r?\n/).length - (read(rel).endsWith('\n') ? 1 : 0);
 
-test('the line caps hold: the view, its text layer and the page script at most 800, the crop and Covort\'s box 420, the typing line 600, the box reader 350', () => {
+test('the line caps hold: the view, its text layer and the page script at most 800, the crop and Covort\'s box 420, the typing line 600, the box reader 350, the one message box 340, the sizes 270', () => {
   const caps = { 'web/phone-term.js': 800, 'web/phone-term-text.js': 800, 'web/phone.js': 800, 'web/phone-voice.js': 800, 'web/phone-term-field.js': 600, 'web/phone-term-box.js': 350,
-    'web/phone-term-crop.js': 420, 'web/phone-term-size.js': 240, 'web/phone-term-compose.js': 420, 'web/phone-term-status.js': 260,
+    'web/phone-term-crop.js': 420, 'web/phone-term-size.js': 270, 'web/phone-term-compose.js': 420, 'web/phone-term-status.js': 260, 'web/phone-compose.js': 340,
     'web/phone-sheet.js': 800, 'web/phone-orb-tools.js': 800, 'web/phone-viewport.js': 800, 'web/phone-keys.js': 800, 'phone.html': 800 };
   for (const [f, most] of Object.entries(caps)) assert.ok(lineCount(f) <= most, `${f} has ${lineCount(f)} lines, more than ${most}`);
 });

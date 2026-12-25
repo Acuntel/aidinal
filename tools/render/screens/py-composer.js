@@ -1,8 +1,7 @@
 'use strict';
 // PY decisions 8 and 10 rendered hidden (see tools/render/harness.js): the message box runs across the bottom of the
 // screen as one field, grows with its words and sits right on the keyboard. Since TD (decisions 13 and 14) the field is
-// the terminal's box (web/phone-compose.js, loaded through tools/render/phone-with-compose.js until phone.html carries
-// it): one row when empty with no send, the words on their own line above the +, the mic and send from the first
+// the terminal's box (phone.html loads web/phone-compose.js): one row when empty with no send, the words on their own line above the +, the mic and send from the first
 // letter, six lines at most. 390 by 844 unless said:
 //   py-home-empty.png      the home bar, empty: dark glass from edge to edge and to the bottom, the field 8 px in, the + at
 //                          its left, the mic at its right, no send (nothing to send)
@@ -25,7 +24,6 @@ const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const FEED = require('../feed-sample');
-const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -186,7 +184,7 @@ const FEED_AT_END = "(() => { const p = document.querySelector('.sheet .plain');
 const WITH_MIC = "!!document.querySelector('.msg-box .voice-mic')";
 
 async function home(kit) {
-  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
+  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && ${WITH_MIC} && document.querySelectorAll('[data-part="chat"] .plain > *').length > 2`);
   await page.js(toFoot);
   const out = [];
@@ -244,7 +242,7 @@ async function keyboardHome(kit, page) {
 }
 
 async function sheets(kit) {
-  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
+  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="orb"][data-orb="0"]')`);
   await page.js("localStorage.setItem('aidinal-phone-tab', 'plain'); document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]').click(); true");
   await page.until(`!!document.querySelector('.sheet #tell-text') && ${WITH_MIC} && document.querySelectorAll('.sheet .plain > *').length > 2`);
@@ -270,7 +268,7 @@ async function sheets(kit) {
 
 // Two panes: the main orb's bar spans the right pane at its foot, and the pane keeps room for it (--bar-h).
 async function wide(kit) {
-  const page = await openWithCompose(kit, { width: WIDE.width, height: WIDE.height, background: '#0a0f0e', inject: injections() });
+  const page = await kit.open({ path: '/phone', width: WIDE.width, height: WIDE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && document.getElementById('app').dataset.layout === 'wide' && ${WITH_MIC}`);
   await page.until("(() => { const p = document.querySelector('[data-part=\"chat\"] .plain'); return Boolean(p && p.textContent.trim()); })()");
   const shot = await shoot(kit, page, 'py-wide.png', HOME_BAR);
@@ -286,7 +284,7 @@ async function wide(kit) {
 }
 
 async function newOrb(kit) {
-  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
+  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: injections() });
   await page.until(`document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act="rm-new"]')`);
   await page.js("document.querySelector('[data-act=\"rm-new\"]').click(); true");
   await page.until("!!document.querySelector('#rmn-text[data-voice] ~ .voice-mic')");

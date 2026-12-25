@@ -2,8 +2,8 @@
 // TB decisions 1 to 3 rendered hidden (see tools/render/harness.js): message boxes that grow with their words, and
 // Jump to the newest line, on the phone (390 by 844) and on the computer's main orb (580 by 580).
 //   tb-phone-home-box.png   the home's main orb box with four lines: one line taller each, the mic and send at its bottom right
-//                           (since TD the terminal's box, web/phone-compose.js, loaded through tools/render/phone-with-compose.js
-//                           until phone.html carries it: the words on their own lines above the +, the mic and send)
+//                           (since TD the terminal's box, phone.html loads web/phone-compose.js: the words on their own
+//                           lines above the +, the mic and send)
 //   tb-phone-feed-jump.png  the home's Plain scrolled up after new lines came: the round button with its dot, above the box
 //   tb-phone-sheet-box.png  an orb's sheet with three lines in its box
 //   tb-phone-term-jump.png  the same orb's Terminal (typed straight into, no box since PX decision 4) scrolled up: the
@@ -19,7 +19,6 @@ const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
 const { PALETTE } = require('../../../lib/orb-identity.js');
 const HT = require('../../../web/hub-term.js');
-const { openWithCompose } = require('../phone-with-compose');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const PHONE = Object.freeze({ width: 390, height: 844 });
@@ -121,7 +120,7 @@ function noErrors(kit, file, page) {
 }
 
 async function phoneHome(kit, feeds) {
-  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e' });
   await page.until("document.getElementById('app').dataset.mode === 'online' && document.querySelectorAll('[data-part=\"chat\"] .fd-end').length > 3");
   await page.js(typeInto('#say-text', LINES.phone));
   await page.js(footScroll);
@@ -156,7 +155,7 @@ function keepTerms() {
 }
 
 async function phoneSheet(kit) {
-  const page = await openWithCompose(kit, { width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: [`(${keepTerms.toString()})();`] });
+  const page = await kit.open({ path: '/phone', width: PHONE.width, height: PHONE.height, background: '#0a0f0e', inject: [`(${keepTerms.toString()})();`] });
   await page.until("document.getElementById('app').dataset.mode === 'online' && !!document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]')");
   await page.js("document.querySelector('[data-act=\"orb\"][data-orb=\"0\"]').click(); true");
   await page.until("!!document.querySelector('.sheet #tell-text') && document.querySelectorAll('.sheet .fd-end').length > 0");

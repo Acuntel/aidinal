@@ -191,20 +191,17 @@
   .bottom:empty { display:none; }
   html[data-keyboard="open"] .app > .bottom { transform:translate3d(0, calc(-1 * var(--kb, 0px)), 0); padding-bottom:8px; }
   html[data-glide] .app > .bottom { transition:transform .25s cubic-bezier(.2,.9,.25,1); }
-  /* a message box is one field, the visible box: the + at its left, the words, then the microphone and send at its right,
-     every button 36px drawn with 44px to tap, all held to the field's bottom as the words grow (web/grow.js sets the
-     words' height from one line up to 40 percent of the visible height, then they scroll inside). Chips for photos and
-     files (web/phone-attach.js) sit above the field, inside the bar. */
+  /* a message box is the terminal's box, drawn by web/phone-compose.js from one rule list with Covort's box in the
+     terminal: the + inside at its left and the microphone (and send) inside at its right, every button 36px drawn with
+     44px to tap; empty it is one row, and from the first letter the words take their own line at the top, up to six
+     lines, then they scroll inside. Chips for photos and files (web/phone-attach.js) sit above the box, inside the bar. */
   form.composer { display:flex; flex-direction:column; gap:8px; }
-  .composer-field { position:relative; display:flex; align-items:flex-end; gap:4px; min-height:48px; padding:5px; border:1px solid var(--edge); border-radius:24px; background:var(--panel);
-                    box-shadow:inset 0 1px 0 #ffffff08; cursor:text; }
-  .composer-field:has(> textarea:focus-visible) { outline:2px solid var(--focus); outline-offset:2px; }
-  .composer textarea { display:block; flex:1; min-width:0; min-height:36px; margin:0; padding:7px 4px; border:0; border-radius:0; background:transparent;
-                       color:var(--text); font-size:16px; line-height:22px; resize:none; overflow-y:hidden; scrollbar-color:auto; }
+  .composer textarea { font-size:16px; line-height:22px; }
   .composer textarea:focus-visible { outline:none; }
   .composer textarea:disabled { opacity:.6; }
-  .composer textarea::-webkit-scrollbar { width:4px; } .composer textarea::-webkit-scrollbar-button { display:none; height:0; }
-  .composer textarea::-webkit-scrollbar-thumb { border-radius:2px; background:#2f4239; }
+  .rmn-row textarea { scrollbar-color:auto; }
+  .rmn-row textarea::-webkit-scrollbar { width:4px; } .rmn-row textarea::-webkit-scrollbar-button { display:none; height:0; }
+  .rmn-row textarea::-webkit-scrollbar-thumb { border-radius:2px; background:#2f4239; }
   /* the + for photos and files: round and quieter than send, no ground until it is pressed */
   .attach { flex:none; position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--soft);
             transition:background-color .15s ease, color .15s ease; }
@@ -215,9 +212,7 @@
           transition:opacity .15s ease, background-color .15s ease; }
   .send .icon { width:18px; height:18px; }
   .send:active { background:var(--mint-hi); }
-  :is(.attach, .send, .composer-field .voice-mic, .composer-field .voice-stop, .composer-field .voice-cancel, .rmn-row .voice-mic, .rmn-row .voice-stop, .rmn-row .voice-cancel)::before { content:""; position:absolute; inset:-4px; border-radius:50%; }
-  /* send dims while the box is empty and nothing is attached, and stays pressable */
-  .composer:not(:has(.attach-chip)) .composer-field:has(> textarea:placeholder-shown) > .send:not(:disabled) { opacity:.5; }
+  :is(.attach, .send, .rmn-row .voice-mic, .rmn-row .voice-stop, .rmn-row .voice-cancel)::before { content:""; position:absolute; inset:-4px; border-radius:50%; }
   .say-error { margin:2px 12px 0; font-size:13.5px; }
 
   /* the microphone in every phone and remote message box (web/phone-voice.js): a quiet round button before send; while
@@ -251,16 +246,15 @@
   .voice-note { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; margin:2px 12px 0; font-size:13.5px; color:var(--muted); }
   .voice-note[role="alert"] .voice-note-text { color:var(--bad); }
   .voice-retry { min-height:44px; margin:-12px 0; padding:0 10px; border:0; background:none; color:var(--mint); font-weight:600; }
-  /* inside a box's field (and the New orb's row, web/phone-new.js): the mic as quiet as the +, Stop the mint circle in
-     send's place, and while it records the pill takes the words' place with no border or ground of its own, Cancel where
-     the + was */
-  .composer-field .voice-mic, .rmn-row .voice-mic { position:relative; width:36px; height:36px; border:0; background:transparent; box-shadow:none; color:var(--soft); }
-  .composer-field .voice-mic:active, .rmn-row .voice-mic:active { background:#1b2923; color:var(--text); }
-  .composer-field .voice-stop, .rmn-row .voice-stop { position:relative; width:36px; height:36px; box-shadow:0 0 0 3px #c2efd01f; }
-  .composer-field .voice-stop .icon, .rmn-row .voice-stop .icon { width:16px; height:16px; }
-  .composer-field .voice-pill, .rmn-row .voice-pill { height:36px; gap:10px; padding:0 8px 0 0; border:0; border-radius:18px; background:none; box-shadow:none; }
-  .composer-field .voice-cancel, .rmn-row .voice-cancel { position:relative; width:36px; height:36px; }
-  .composer-field:has(> .voice-pill:not([hidden])) > .attach { display:none; }
+  /* inside the New orb's row (web/phone-new.js): the mic as quiet as the +, Stop the mint circle in send's place, and
+     while it records the pill takes the words' place with no border or ground of its own, Cancel where the + was. The
+     message boxes take the same from web/phone-compose.js. */
+  .rmn-row .voice-mic { position:relative; width:36px; height:36px; border:0; background:transparent; box-shadow:none; color:var(--soft); }
+  .rmn-row .voice-mic:active { background:#1b2923; color:var(--text); }
+  .rmn-row .voice-stop { position:relative; width:36px; height:36px; box-shadow:0 0 0 3px #c2efd01f; }
+  .rmn-row .voice-stop .icon { width:16px; height:16px; }
+  .rmn-row .voice-pill { height:36px; gap:10px; padding:0 8px 0 0; border:0; border-radius:18px; background:none; box-shadow:none; }
+  .rmn-row .voice-cancel { position:relative; width:36px; height:36px; }
   @media (prefers-reduced-motion: reduce) { .voice-mic, .voice-stop, .attach, .send { transition:none; } .voice-mic:active, .voice-stop:active { transform:none; } }
 
   /* the connection: Offline, with when Covort was last seen */
@@ -452,6 +446,7 @@
 <script src="/web/plain-feed.js"></script>
 <script src="/web/jump.js"></script>
 <script src="/web/grow.js"></script>
+<script src="/web/phone-compose.js"></script>
 <script src="/web/phone-viewport.js"></script>
 <script src="/web/phone-sheet.js"></script>
 <script src="/web/phone-keys.js"></script>
