@@ -11,7 +11,8 @@
 //   tci-box-word.png        (b) "fix the tax" typed: the words on their own line at the box's top, the + and the
 //                           microphone under them with send; then Return: one paste, then Enter alone 600 ms after
 //   tci-box-3.png, tci-box-6.png  three lines; ten lines capped at six and scrolling inside; no size post for either
-//   tci-box-6-keyboard.png  the same with the keyboard up: the box right above it, capped lower
+//   tci-box-6-keyboard.png  the same with the keyboard up: the box right above it, capped lower; no size post as the
+//                           keyboard opens or closes (TD 9: the keyboard never makes Claude Code draw again)
 //   tci-slash.png           (c) /mo typed live: Claude Code's own menu right above the box, then its /model row tapped
 //   tci-path.png            (d) a path the + had the computer type: Claude Code's own words as a grey line in the box
 //   tci-path-words.png      the same with "and this" typed under it
@@ -23,7 +24,8 @@
 //                           and with words in it (the pill in the controls row); nothing moved
 //   tci-normal-reserve.png  (k) the normal shape after one reserve change: the cover only over the live box
 //   tci-status-<kind>-<W>.png  the status line full, without context, without effort, off and stale at 320, 390 and 430
-//   tci-home.png, tci-home-keyboard.png  (j) the home's main orb terminal, the keyboard closed and open
+//   tci-home.png, tci-home-keyboard.png  (j) the home's main orb terminal, the keyboard closed and open, with no size
+//                           post for the keyboard
 //   tci-fine.png            (h) a paired computer (a fine pointer): the dock, no Covort box, no status line, no meter
 // and tc-int.json with every check's numbers and the keys log of each step. (g) Copy all while cropped and (h) the
 // meter event are checked without a picture of their own. Every name, path and number is made up; nothing leaves this
@@ -130,11 +132,9 @@ function fail(kit, file, why, seen) { kit.fail(`${file}: ${why}. ${JSON.stringif
 
 async function stepIdle(kit, page) {
   const claims = await page.js("window.__render.sizes.filter(s => s.orb === 'o1').map(s => ({ cols: s.cols, rows: s.rows }))");
-  const room = await page.js(`(() => { const v = document.querySelector('.sheet .term-view'), q = s => v.querySelector(s);
-    const resting = window.AidinalPhoneTermSize.restingOf(window, { view: v, frame: q('.term-frame'), box: q('.term-box'), compose: q('.term-compose'), status: q('.term-status') });
-    const px = q('.xterm-screen').getBoundingClientRect().height / v.querySelectorAll('.xterm-rows > div').length;
-    return { resting, rowPx: px, least: Math.floor(resting / (px + ${P.ROW_SLACK})) + ${P.RESERVE_START}, most: Math.floor(resting / (px - ${P.ROW_SLACK})) + ${P.RESERVE_START} }; })()`);
-  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) fail(kit, 'tci-idle.png', 'opening was not one claim of the resting room plus RESERVE.start', { claims, room });
+  // a part row counts (TD 11): ceil(resting / row - 0.02) + RESERVE.start, as tc-term.js's openRange gives it
+  const room = P.openRange(await page.js(P.restingScript(SHEET)));
+  if (claims.length !== 1 || claims[0].rows < room.least || claims[0].rows > room.most) fail(kit, 'tci-idle.png', 'opening was not one claim of the resting room (a part row counted) plus RESERVE.start', { claims, room });
   await page.js(P.set('o1', IDLE));
   const m = await P.shot(kit, page, 'tci-idle.png', { screen: IDLE });
   P.judgeCrop(kit, m);
@@ -179,15 +179,19 @@ async function stepType(kit, page) {
 }
 
 async function stepGrowKeyboard(kit, page) {
+  const sizes = await sizesOf(page);
   await page.js(`document.querySelector('.sheet .term-compose-box').focus({ preventScroll: true }); window.__keyboard(${P.KEYBOARD_PX}); true`);
   await page.wait(1200);
   const m = await P.shot(kit, page, 'tci-box-6-keyboard.png');
-  const b = await page.js(boxNow(SHEET)), vv = await page.js('window.visualViewport.height');
+  const b = await page.js(boxNow(SHEET)), vv = await page.js('window.visualViewport.height'), up = await sizesOf(page);
   if (!b.focused || b.bottom > vv + 1 || !b.scrolls) fail(kit, 'tci-box-6-keyboard.png', 'the grown box is not right above the keyboard, focused and scrolling', { b, vv });
   await page.js('window.__keyboard(0); document.activeElement && document.activeElement.blur(); true');
   await page.js(P.typeIn(SHEET, ''));
   await page.wait(1200);
-  return { box: b, view: vv, file: m.file };
+  const down = await sizesOf(page);
+  // TD 9: the keyboard never makes Claude Code draw again, opening or closing
+  if (up !== sizes || down !== sizes) fail(kit, 'tci-box-6-keyboard.png', 'the keyboard opening or closing made a size post', { before: sizes, up, down });
+  return { box: b, view: vv, file: m.file, sizes: [sizes, up, down] };
 }
 
 // ---------- (c) live /mo and a tap on the menu ----------
@@ -359,6 +363,7 @@ async function statusAt(kit, width) {
 async function stepMic(kit, page) {
   await page.js(P.set('o1', IDLE));
   await P.drawn(kit, page, 'the microphone', SHEET, 'o1', IDLE);
+  const sizes = await sizesOf(page);
   await page.js(`document.querySelector('.sheet .term-compose-box').focus({ preventScroll: true }); window.__keyboard(${P.KEYBOARD_PX}); true`);
   await page.wait(1200);
   const where = () => page.js("(() => { const v = document.querySelector('.sheet .term-view'); return { layer: v.querySelector('.term-text').scrollTop, box: v.querySelector('.term-box').scrollTop, page: window.scrollY, focus: document.activeElement && document.activeElement.className }; })()");
@@ -394,7 +399,9 @@ async function stepMic(kit, page) {
   await page.js('window.__keyboard(0); document.activeElement && document.activeElement.blur(); true');
   await page.js(P.typeIn(SHEET, ''));
   await page.wait(800);
-  return { before, during, landed, before2, after, value: b2.value, files: [row.file, stack.file] };
+  const posts = (await sizesOf(page)) - sizes;
+  if (posts !== 0) fail(kit, 'tci-rec-row.png', 'the keyboard round around the recording made a size post (TD 9)', { posts });
+  return { before, during, landed, before2, after, value: b2.value, posts, files: [row.file, stack.file] };
 }
 
 // ---------- (k) the normal shape after one reserve change ----------
@@ -430,12 +437,18 @@ async function stepHome(kit) {
     await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
     const home = await P.shot(kit, page, 'tci-home.png', { part: HOME, orb: 'main', screen: IDLE });
     P.judgeCrop(kit, home);
+    const sizes = await sizesOf(page, 'main');
     await page.js(`document.querySelector('[data-part="chat"] .term-compose-box').focus({ preventScroll: true }); window.__keyboard(${P.KEYBOARD_PX}); true`);
     await page.wait(1200);
     const kb = await P.shot(kit, page, 'tci-home-keyboard.png', { part: HOME, orb: 'main' });
     const card = await page.js("(() => { const c = document.querySelector('.main-card'), b = document.querySelector('[data-part=\"chat\"] .term-compose').getBoundingClientRect(); return { position: getComputedStyle(c).position, bottom: Math.round(b.bottom), view: window.visualViewport.height }; })()");
     if (card.position !== 'fixed' || card.bottom > card.view + 1 || !kb.focused) fail(kit, 'tci-home-keyboard.png', 'the card is not fixed to the visible screen with Covort\'s box right above the keyboard', card);
-    return { card, files: [home.file, kb.file] };
+    const up = await sizesOf(page, 'main');
+    await page.js('window.__keyboard(0); document.activeElement && document.activeElement.blur(); true');
+    await page.wait(1200);
+    const down = await sizesOf(page, 'main');
+    if (up !== sizes || down !== sizes) fail(kit, 'tci-home-keyboard.png', 'the keyboard opening or closing on the home made a size post (TD 9)', { before: sizes, up, down });
+    return { card, sizes: [sizes, up, down], files: [home.file, kb.file] };
   } finally { page.close(); }
 }
 
