@@ -7,7 +7,9 @@
 //                            right, 8 px apart, in the room it keeps clear under Claude Code's last line
 //   phone-term-home-caret.png  the home's terminal tapped in: Claude Code's own inverse caret (it parks the cursor below
 //                            its frame) gets the phone's blinking mint bar, and a patch hides its block, so one caret shows
-//   phone-term-sheet.png     your own orb's sheet on Terminal: the whole grid under its tabs, down to the safe area
+//   phone-term-sheet.png     your own orb's sheet on Terminal: the whole grid under its tabs, down to the safe area; in its
+//                            history, a web address wrapped at the phone's width is an anchor on each row opening the
+//                            whole address, and a link marked with OSC 8 is one on its own words
 //   phone-term-caret-on.png, phone-term-caret-off.png  the sheet's terminal after a tap: the caret just after "> " where
 //                            Claude Code parks the hidden cursor, on, then off half a second later (it blinks in steps)
 //   phone-term-keyboard.png  the home's terminal typed in (xterm's own text box focused) with the keyboard open (the
@@ -19,8 +21,10 @@
 //   phone-term-scrolled.png  the sheet's history scrolled up by a finger (a touch scroll gesture in the page): xterm
 //                            follows the text layer on whole rows, and Jump to the newest line shows at the bottom right
 //   phone-term-picker.png    /model's picker open in your own orb (the stream says it waits for a picker): no key at
-//                            all, the + and the microphone gone, and the hint line under the terminal; a tap on a choice
-//                            is then made and the keys it posts are logged in phone-terminal.json
+//                            all, the + and the microphone gone, and the hint line under the terminal; a double tap on a
+//                            choice is then made and the one post it makes is logged in phone-terminal.json
+//   phone-term-picker-recording.png  the picker's wait while the microphone records (its pill and Stop set as
+//                            web/phone-voice.js sets them; no microphone is asked for): the pill and Stop stay in sight
 //   phone-term-picker-done.png  the picker answered: the hint goes, the + and the microphone come back
 //   phone-term-keys-unread.png  the safety net: a key wait whose picker cannot be read from the screen (a sign-in) shows
 //                            up, down, Enter and Esc at the terminal's foot, for that wait alone
@@ -90,11 +94,16 @@ function drawScreen(orb, cols, rows, picker) {
   return `${E}?25l${[...body, ...foot].join('\r\n')}${park}`;
 }
 
-// Earlier output in your orb, above its screen in the replay, so its history can be scrolled by finger.
-function earlier(orb) {
+// Earlier output in your orb, above its screen in the replay, so its history can be scrolled by finger: the test lines,
+// a web address long enough to wrap at the phone's width (xterm wraps it as the phone takes its size), and a link Claude
+// Code marks with OSC 8 whose words are not its address.
+const LINKS = Object.freeze({ wrapped: 'https://example.com/restomo/estimates/rooms/quantities?from=room-size&case=48', osc: 'https://example.com/docs/room-scan',
+  label: 'the room scan guide' });
+function earlier(orb, links) {
   if (orb !== 'o1') return '';
   const lines = Array.from({ length: 48 }, (_, i) => `  \x1b[32m\u2713\x1b[0m rooms \u203a quantity from the room size, case ${i + 1}`);
-  return `${lines.join('\r\n')}\r\n`;
+  const osc = (url, words) => `\x1b]8;;${url}\x1b\\${words}\x1b]8;;\x1b\\`;
+  return `${[...lines, `  Notes: ${links.wrapped}`, `  See ${osc(links.osc, links.label)}.`].join('\r\n')}\r\n`;
 }
 
 // Injected before the page's scripts: the terminal stream and the visual viewport as stand-ins the screen drives.
@@ -403,6 +412,7 @@ async function sheets(kit, inject) {
   await page.js(`document.querySelector('.sheet [data-act="tab"][data-tab="term"]').click(); true`);
   await until(page, '.sheet');
   const whole = await shot(kit, page, 'phone-term-sheet.png', '.sheet');
+  const links = await linked(kit, page);
   const caret = await blink(kit, page);
   if (!await page.js(typeIn('.sheet'))) kit.fail('phone-term-sheet-keyboard.png: xterm\'s own text box did not take the focus.');
   await page.js(`window.__keyboard(${KEYBOARD_PX}); true`);
@@ -426,7 +436,22 @@ async function sheets(kit, inject) {
     + "owner: (document.querySelector('.sheet .sheet-meta .owner') || {}).textContent || '' })");
   if (theirs.parts !== 0 || theirs.owner !== 'Brady') kit.fail(`phone-term-theirs.png: a teammate's orb shows Plain only, with no tabs, terminal, keys, + or box: ${JSON.stringify(theirs)}.`);
   page.close();
-  return [whole, ...caret, typing, selection, scrolled, ...picker, { file: 'phone-term-theirs.png', ...theirs }];
+  return [{ ...whole, links }, ...caret, typing, selection, scrolled, ...picker, { file: 'phone-term-theirs.png', ...theirs }];
+}
+
+// The links in the sheet's history: the long address wrapped at the phone's width is an anchor on each of its rows,
+// each opening the whole address; the OSC 8 link is one on its own words; every one opens in a page of its own.
+async function linked(kit, page) {
+  const got = await page.js(`(() => [...document.querySelectorAll('.sheet .term-text a.tt-link')].map(a => ({ href: a.href, text: a.textContent, target: a.target,
+    row: [...a.closest('.tt-lines').children].indexOf(a.closest('.tt-row')) })))()`);
+  const wrapped = got.filter(a => a.href === LINKS.wrapped), osc = got.filter(a => a.href === LINKS.osc);
+  const rows = new Set(wrapped.map(a => a.row));
+  const why = [];
+  if (wrapped.length < 2 || rows.size !== wrapped.length || wrapped.map(a => a.text).join('') !== LINKS.wrapped) why.push('the wrapped address is not an anchor on each of its rows, each opening the whole address');
+  if (osc.length !== 1 || osc[0].text !== LINKS.label) why.push('the OSC 8 link is not one anchor on its own words');
+  if (got.some(a => a.target !== '_blank') || got.length !== wrapped.length + osc.length) why.push('an anchor does not open in a page of its own, or one is not ours');
+  why.forEach(w => kit.fail(`phone-term-sheet.png: ${w}: ${JSON.stringify(got)}.`));
+  return got;
 }
 
 const HINT = 'Tap a choice to pick it, or swipe right to close it.';
@@ -438,16 +463,39 @@ async function picked(kit, page) {
   const open = await shot(kit, page, 'phone-term-picker.png', '.sheet', { picker: true, note: HINT });
   await page.js('document.activeElement && document.activeElement.blur(); true');
   const before = await page.js('window.__render.keys.length');
+  // a double tap on Sonnet, as a quick finger or a retry on a slow link makes: one answer goes
   await page.js(`(() => { const rows = [...document.querySelectorAll('.sheet .xterm-rows > div')]; const i = rows.findIndex(r => /3\\. Sonnet/.test(r.textContent));
-    const l = document.querySelector('.sheet .term-text'), r = rows[i].getBoundingClientRect(); l.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + 60, clientY: r.top + r.height / 2 })); return i; })()`);
+    const l = document.querySelector('.sheet .term-text'), r = rows[i].getBoundingClientRect(), tap = () => l.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + 60, clientY: r.top + r.height / 2 }));
+    tap(); tap(); return i; })()`);
   await page.until(`window.__render.keys.length > ${before}`, 5000);
+  await page.wait(SETTLE_MS);
   const posted = await page.js(`window.__render.keys.slice(${before})`);
   const focused = await page.js("document.activeElement && document.activeElement.classList.contains('xterm-helper-textarea')");
-  if (JSON.stringify(posted.map(k => k.d)) !== JSON.stringify(['\x1b[B\r']) || focused) kit.fail(`phone-term-picker.png: a tap on Sonnet should post Down then Enter in one post and leave the keyboard down: ${JSON.stringify({ posted, focused })}.`);
+  if (JSON.stringify(posted.map(k => k.d)) !== JSON.stringify(['\x1b[B\r']) || focused) kit.fail(`phone-term-picker.png: a double tap on Sonnet should post Down then Enter once, in one post, and leave the keyboard down: ${JSON.stringify({ posted, focused })}.`);
+  const recording = await recorded(kit, page);
   await page.js("window.__render.picker('o1', false)");
   await page.until("(() => { const v = document.querySelector('.sheet .term-view'); return Boolean(v && !v.classList.contains('waits') && document.querySelector('.sheet .xterm-rows').textContent.includes('for shortcuts')); })()", 20000);
   const done = await shot(kit, page, 'phone-term-picker-done.png', '.sheet', { note: '' });
-  return [{ ...open, tapped: 'Sonnet', posted }, done, await unread(kit, page)];
+  return [{ ...open, tapped: 'Sonnet twice', posted }, recording, done, await unread(kit, page)];
+}
+
+// A key wait that comes while the microphone records: its pill and Stop stay in sight, so it can be seen and stopped.
+// No microphone is asked for: web/phone-voice.js's own pill, Stop and microphone are set as it sets them while it
+// records, and put back after.
+async function recorded(kit, page) {
+  const as = on => `(() => { const v = document.querySelector('.sheet .term-voice'); const pill = v.querySelector('.voice-pill'), stop = v.querySelector('.voice-stop'), mic = v.querySelector('.voice-mic');
+    pill.hidden = ${on ? 'false' : 'true'}; stop.hidden = ${on ? 'false' : 'true'}; mic.hidden = ${on ? 'true' : 'false'}; pill.setAttribute('data-phase', '${on ? 'recording' : 'idle'}'); return true; })()`;
+  await page.js(as(true));
+  await page.wait(SETTLE_MS);
+  await page.shot('phone-term-picker-recording.png');
+  const m = await page.js(`(() => { const shown = el => Boolean(el) && el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
+    const v = document.querySelector('.sheet .term-view'), dock = v.querySelector('.term-dock'), r = el => { const b = el.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+    return { waits: v.classList.contains('waits'), pill: shown(dock.querySelector('.voice-pill')), stop: shown(dock.querySelector('.voice-stop')), plus: shown(dock.querySelector('.term-attach')),
+      keys: [...v.querySelectorAll('.term-key')].filter(shown).length, stopAt: shown(dock.querySelector('.voice-stop')) ? r(dock.querySelector('.voice-stop')) : null, view: window.visualViewport.height }; })()`);
+  if (!m.waits || !m.pill || !m.stop || m.plus || m.keys || (m.stopAt && m.stopAt.bottom > m.view)) kit.fail(`phone-term-picker-recording.png: a recording during a key wait should keep its pill and Stop in sight, with no + and no keys: ${JSON.stringify(m)}.`);
+  await page.js(as(false));
+  pageErrors(kit, page, 'phone-term-picker-recording.png');
+  return { file: 'phone-term-picker-recording.png', ...m };
 }
 
 // The safety net: a key wait whose picker cannot be read from the screen (here a sign-in) shows up, down, Enter and Esc
@@ -495,7 +543,8 @@ const TERM_TOP = 'window.__termTop = (l, h) => Math.round(l.scrollTop / h);';
 
 module.exports = async function phoneTerminal(kit) {
   routes(kit);
-  const inject = [...PY_MODULES, TERM_TOP, `(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()}, ${earlier.toString()});`];
+  const history = `orb => (${earlier.toString()})(orb, ${JSON.stringify(LINKS)})`;
+  const inject = [...PY_MODULES, TERM_TOP, `(${standIns.toString()})(${JSON.stringify(COMPUTER)}, ${drawScreen.toString()}, ${history});`];
   const shots = [...await home(kit, inject), ...await sheets(kit, inject), ...await slashed(kit, inject)];
   kit.write('phone-terminal.json', { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KEYBOARD_PX }, shots });
   return { shots };

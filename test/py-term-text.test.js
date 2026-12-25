@@ -477,3 +477,33 @@ test('a finger on the layer is never pulled back to the newest line by new outpu
   l.t.scrollToBottom();
   assert.equal(l.t.el.scrollTop, foot(), 'Jump to the newest line goes there even with a finger down');
 });
+
+test('a touch whose end is never heard (the row under the finger drawn again, so its touchend goes nowhere) counts as lifted after 1 s of quiet', () => {
+  const l = layer({ lines: Array.from({ length: 40 }, (_, i) => `line ${i}`) });
+  const foot = () => l.term.buffer.active.baseY * ROW;
+  l.t.el.fire('touchstart', { touches: [{ clientX: 100, clientY: 100 }] });
+  l.term.print('more');
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot() - ROW, 'the finger\'s while it is down');
+  l.w.pass(900);
+  l.t.el.fire('touchmove', { touches: [{ clientX: 101, clientY: 101 }] });
+  l.w.pass(900);
+  l.t.el.fire('scroll');
+  l.w.pass(900);
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot() - ROW, 'each move or scroll of the finger keeps it the finger\'s');
+  l.w.pass(100);
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, foot(), 'a second with nothing heard: taken as lifted, it follows the newest line again');
+  l.t.el.fire('touchstart', { touches: [{ clientX: 100, clientY: 100 }] });
+  l.t.el.scrollTop -= 2 * ROW;
+  l.t.el.fire('scroll');
+  const up = l.t.el.scrollTop;
+  l.w.pass(1000);
+  l.term.print('later');
+  l.w.frame();
+  assert.equal(l.t.el.scrollTop, up, 'one that had moved it up leaves it up');
+  l.t.el.fire('touchstart', { touches: [{ clientX: 100, clientY: 100 }] });
+  l.t.stop();
+  assert.equal(l.w.timers.size, 0, 'stopped: no timer left');
+});

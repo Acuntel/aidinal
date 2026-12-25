@@ -28,6 +28,7 @@
   const REBUILD_MS = 1000;        // a layer that drifted from the buffer is rebuilt at most this often
   const HOLD_MS = 800;            // a touch held still holds grid claims this long
   const STILL_PX = 10;            // a touch that moves more than this is a scroll, not a press
+  const TOUCH_QUIET_MS = 1000;    // a finger heard nothing from this long is taken as lifted (its touchend can be lost)
   const SOLID_MS = 500;           // the caret stays solid this long after a key
   const CARET_ROWS = 12;          // Claude Code's own caret is looked for in the screen's last rows
   const TRUST_COLS = 2;           // a parked cursor is trusted with text this close to its left
@@ -275,7 +276,7 @@
     const view = parts(doc);
     screen.append(view.el);
     const s = { rows: [], keys: [], length: term.buffer.active.length, pitch: 1, dirty: new Set(), frame: 0, rebuild: true, trims: 0, own: false, follow: true, geo: null, rebuiltAt: -Infinity, later: 0,
-      frozen: false, open: false, shown: true, caretOn: false, solid: 0, hold: 0, touch: null, touching: false, lastTop: 0, caretLine: -1, stopped: false };
+      frozen: false, open: false, shown: true, caretOn: false, solid: 0, hold: 0, touch: null, touching: false, quiet: 0, lastTop: 0, caretLine: -1, stopped: false };
     const measure = measurer(doc);
     const links = hyperlinks(term);
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
@@ -431,15 +432,16 @@
       if (shown && isObj(shown.style)) shown.style.transform = px > SPACING_EPS ? `translateY(${-round(px)}px)` : '';
     }
 
-    // Within half a row of the foot it follows the newest line; a finger that moves it up at all stops that until it
-    // lifts, so a slow drag is never pulled back.
+    // Within half a row of the foot it follows the newest line; while a finger is down only moving it up at all stops
+    // that (output the layer held back meanwhile does not), so a slow drag is never pulled back.
     const atFoot = () => view.el.scrollTop >= Math.max(0, (s.rows.length - s.geo.rows) * s.pitch) - s.pitch / 2;
     function onLayerScroll() {
       const g = s.geo;
       if (s.frozen || !g) return;
       const el = view.el, up = el.scrollTop < s.lastTop - SPACING_EPS;
       s.lastTop = el.scrollTop;
-      s.follow = s.touching ? s.follow && !up && atFoot() : atFoot();
+      if (s.touching) heardFinger();
+      s.follow = s.touching ? s.follow && !up : atFoot();
       const at = lineOf(el.scrollTop);
       if (at.line !== buf().viewportY) to(at.line);
       shift(at.rest);
@@ -480,6 +482,7 @@
     function touchStart(e) {
       const t = e && e.touches && e.touches[0];
       s.touching = Boolean(t);
+      if (t) heardFinger();
       s.touch = t ? { x: t.clientX, y: t.clientY } : null;
       if (!s.touch) return;
       if (s.hold && has(win, 'clearTimeout')) win.clearTimeout(s.hold);
@@ -487,6 +490,7 @@
     }
     function touchMove(e) {
       const t = e && e.touches && e.touches[0];
+      if (s.touching) heardFinger();
       if (!s.touch || !t || Math.hypot(t.clientX - s.touch.x, t.clientY - s.touch.y) <= STILL_PX) return;
       s.touch = null;
       if (s.hold && has(win, 'clearTimeout')) win.clearTimeout(s.hold);
@@ -495,11 +499,20 @@
     function letGo() { s.hold = 0; if (!s.open) onSelecting(false); }
     // The last finger lifted (or the touch was cancelled): a finger that never moved it up (a tap) leaves it following
     // the newest line, and one that did leaves it where it rests, following only from within half a row of the foot.
-    function touchEnd(e) {
-      s.touching = Boolean(e && e.touches && e.touches.length);
-      if (s.touching || !s.geo || s.frozen) return;
+    function lifted() {
+      if (s.quiet && has(win, 'clearTimeout')) win.clearTimeout(s.quiet);
+      s.quiet = 0;
+      s.touching = false;
+      if (!s.geo || s.frozen) return;
       s.follow = s.follow || atFoot();
       schedule();
+    }
+    function touchEnd(e) { if (e && e.touches && e.touches.length) heardFinger(); else lifted(); }
+    // A touch's end goes to the element it began on, and a row drawn again meanwhile is no longer in the page, so its
+    // touchend never comes: a finger heard nothing from (no move, no scroll) for a second is taken as lifted.
+    function heardFinger() {
+      if (s.quiet && has(win, 'clearTimeout')) win.clearTimeout(s.quiet);
+      s.quiet = has(win, 'setTimeout') ? win.setTimeout(lifted, TOUCH_QUIET_MS) : 0;
     }
 
     // xterm scrolled by itself: at the cap, a scroll that did not make the buffer longer took a line off its top.
@@ -579,7 +592,7 @@
       stop() {
         if (s.stopped) return;
         s.stopped = true;
-        [s.later, s.hold, s.solid].forEach(t => { if (t && has(win, 'clearTimeout')) win.clearTimeout(t); });
+        [s.later, s.hold, s.solid, s.quiet].forEach(t => { if (t && has(win, 'clearTimeout')) win.clearTimeout(t); });
         if (s.frame && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(s.frame);
         heard.forEach(d => { if (has(d, 'dispose')) d.dispose(); });
         links.dispose();
