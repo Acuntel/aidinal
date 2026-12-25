@@ -12,7 +12,11 @@
 // keyboard height and places nothing ahead: with the keyboard down it rests, with it up the last state stays. A Plain
 // feed at its newest line stays at it when the visible part changes. --bar-h is the home bar's height, followed with a
 // ResizeObserver, for the wide layout's reserve. The terminal (web/phone-term.js) asks update() whenever its own room
-// changes. In a page this is window.AidinalPhoneViewport and boots itself; Node loads it with require, for tests.
+// changes. While the home's main orb card is fixed to the visible part (the keyboard up, the focus in its terminal,
+// phone.html), iOS pulls the page under it; the window's scroll seen at the focusin is kept and put back, with no
+// smoothing, the moment the card stops being fixed (a focusout that leaves the terminal, or the keyboard closing by
+// itself) and again 300 ms later (PZ decision 14e). In a page this is window.AidinalPhoneViewport and boots itself; Node
+// loads it with require, for tests.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -32,6 +36,7 @@
   const REFOCUS_MS = 300;       // after a focusout, looked at again this much later: the keyboard has gone, or another box has the focus
   const END_PX = 2;             // a feed scrolled within this of its foot is at its newest line
   const BOX = 'form.composer textarea';                // a message box: the home's, or an orb sheet's
+  const HOME_TERM = '.main-card .term-view';           // the home's terminal, whose card is fixed while it has the focus and the keyboard is up
   const BAR = '#app > [data-part="composer"]';         // the home bar
   const FEEDS = '.plain';
 
@@ -62,20 +67,21 @@
   const atEnd = el => isObj(el) && num(el.scrollTop) + num(el.clientHeight) >= num(el.scrollHeight) - END_PX;
   const feedsAtEnd = doc => (has(doc, 'querySelectorAll') ? [...doc.querySelectorAll(FEEDS)].filter(atEnd) : []);
   const isBox = el => has(el, 'matches') && el.matches(BOX);
+  const inHomeTerm = el => has(el, 'closest') && Boolean(el.closest(HOME_TERM));
 
   /**
    * Follows the visible part of the screen for one page. Listening starts at once; nothing is written until update().
    * @param {{win: Window, doc?: Document}} o
-   * @returns {{update: () => object|null, keyboardGuess: () => number, stop: () => void}} update: measures and writes,
-   *   and gives what it measured (null once stopped); keyboardGuess: the keyboard's last height in this orientation, 0
-   *   when none was seen
+   * @returns {{update: () => object|null, keyboardGuess: () => number, heldScroll: () => number|null, stop: () => void}}
+   *   update: measures and writes, and gives what it measured (null once stopped); keyboardGuess: the keyboard's last
+   *   height in this orientation, 0 when none was seen; heldScroll: the home's scroll kept while its terminal is typed in
    */
   function createViewport(o) {
     const win = isObj(o) ? o.win : null;
     if (!isObj(win)) throw new Error('The visible part of the screen needs a window to follow.');
     const doc = isObj(o.doc) ? o.doc : isObj(win.document) ? win.document : {};
     const root = isObj(doc.documentElement) ? doc.documentElement : null;
-    const st = { guesses: new Map(), held: false, last: null, bar: null, seen: null, timers: { hold: 0, glide: 0, refocus: 0 }, stopped: false, off: [] };
+    const st = { guesses: new Map(), held: false, last: null, bar: null, seen: null, keep: null, timers: { hold: 0, glide: 0, refocus: 0, keep: 0 }, stopped: false, off: [] };
     const set = (k, v) => { if (root && has(root.style, 'setProperty')) root.style.setProperty(k, v); };
     const mark = (k, v) => { if (root && isObj(root.dataset)) { if (v === undefined) delete root.dataset[k]; else root.dataset[k] = v; } };
     const later = (k, fn, ms) => { if (has(win, 'clearTimeout')) win.clearTimeout(st.timers[k]); st.timers[k] = has(win, 'setTimeout') ? win.setTimeout(fn, ms) : 0; };
@@ -93,13 +99,39 @@
       barHeight();   // at once, and on each look where there is no ResizeObserver
     }
 
+    // ---- the home's scroll, while its main orb card is fixed (st.keep: {y, fixed, out}) ----
+    const scrollNow = () => num(win.scrollY) || num(win.pageYOffset);
+    const scrollBack = y => { if (has(win, 'scrollTo')) win.scrollTo(0, y); };
+    const stopTimer = k => { if (has(win, 'clearTimeout')) win.clearTimeout(st.timers[k]); st.timers[k] = 0; };
+    // The focus went into the home's terminal: the scroll it saw is kept (or the one just put back, within its 300 ms).
+    function hold(fixed) {
+      stopTimer('keep');
+      const k = st.keep;
+      st.keep = k && !k.out ? { ...k, fixed: k.fixed || fixed } : { y: k ? k.y : scrollNow(), fixed, out: false };
+    }
+    // The card stopped being fixed: the home goes back at once and again 300 ms later, if the card ever was fixed.
+    function release() {
+      const k = st.keep;
+      if (!k || k.out) return;
+      if (!k.fixed) { st.keep = null; return; }
+      st.keep = { ...k, out: true };
+      scrollBack(k.y);
+      later('keep', () => { st.keep = null; scrollBack(k.y); }, REFOCUS_MS);
+    }
+    function keepScroll(was, open) {
+      if (open && inHomeTerm(doc.activeElement)) hold(true);
+      else if (was && !open) release();
+    }
+
     function write(v) {
       const ends = st.last && st.last.vvh !== v.vvh ? feedsAtEnd(doc) : [];
+      const was = Boolean(st.last && st.last.open);
       set('--vvh', `${v.vvh}px`);
       set('--vvtop', `${v.vvtop}px`);
       set('--kb', `${v.kb}px`);
       mark('keyboard', v.open ? 'open' : '');
       st.last = v;
+      keepScroll(was, v.open);
       if (ends.length) frame(() => ends.forEach(el => { el.scrollTop = num(el.scrollHeight); }));
     }
 
@@ -148,13 +180,23 @@
     listen(vv, 'resize', look);
     listen(vv, 'scroll', look);
     listen(win, 'resize', look);
-    listen(doc, 'focusin', e => { if (!placeAhead(isObj(e) ? e.target : null)) update(); });
-    listen(doc, 'focusout', () => { st.held = false; update(); later('refocus', look, REFOCUS_MS); });
+    listen(doc, 'focusin', e => {
+      const t = isObj(e) ? e.target : null;
+      if (inHomeTerm(t)) hold(false);
+      if (!placeAhead(t)) update();
+    });
+    listen(doc, 'focusout', e => {
+      st.held = false;
+      update();
+      if (!inHomeTerm(isObj(e) ? e.relatedTarget : null)) release();   // the focus left the home's terminal
+      later('refocus', look, REFOCUS_MS);
+    });
     if (doc.readyState === 'loading') listen(doc, 'DOMContentLoaded', look);
 
     return {
       update,
       keyboardGuess: () => st.guesses.get(measure(win).orientation) || 0,
+      heldScroll: () => (st.keep ? st.keep.y : null),
       stop() {
         st.stopped = true;
         st.off.forEach(fn => fn());
@@ -185,6 +227,8 @@
   const update = () => (current ? current.update() : null);
   /** The keyboard's last height in this orientation, in px, or 0. @returns {number} */
   const keyboardGuess = () => (current ? current.keyboardGuess() : 0);
+  /** The home's scroll kept while its terminal is typed in, or null (for tests). @returns {number|null} */
+  const heldScroll = () => (current ? current.heldScroll() : null);
 
   let booted = false;
   /**
@@ -197,5 +241,5 @@
     try { watch(win, win.document); } catch { booted = false; }
   }
 
-  return Object.freeze({ update, watch, keyboardGuess, measure, createViewport, boot, KEYBOARD, OFFSET_BUG, GLIDE_MS, GLIDE_END_MS, HOLD_MS, REFOCUS_MS });
+  return Object.freeze({ update, watch, keyboardGuess, heldScroll, measure, createViewport, boot, KEYBOARD, OFFSET_BUG, GLIDE_MS, GLIDE_END_MS, HOLD_MS, REFOCUS_MS });
 }));
