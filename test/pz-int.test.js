@@ -156,3 +156,47 @@ test('over the line, the field lies on the row xterm draws, even when the layer 
   assert.ok(Math.abs(past.top - (whole.top - 0.4)) < 0.01, `past a whole row xterm is shifted up by the rest, and the field with it: ${past.top} for ${whole.top}`);
   assert.ok(Math.abs(short.top - whole.top) < 0.01, `a hair above the row xterm shows leaves xterm where it is, so the field stays on its row: ${short.top} for ${whole.top}`);
 });
+
+// ---------- PZT's note for C9: refused words a stopped view gave back hold a new shell ----------
+
+test('a send refused after its view stopped holds a new shell until that orb\'s terminal opens again and takes its words', async () => {
+  const F = require('./fixtures/phone/pz-term-fakes');
+  const { bootPage } = require('./fixtures/phone/fake-page');
+  const { madeUpState } = require('./fixtures/phone/stand-ins');
+  try {
+    const r = F.fieldRig({ screen: F.LINE_SCREEN, field: { orb: 'oz' } });
+    F.type(r.field.area, 'price the drying');
+    F.key(r.field.area, 'Enter');
+    const ended = r.field.finish();
+    await r.answerAll(500);
+    await ended;
+    assert.equal(r.fieldMod.busy(), true, 'the refused words wait in the page for that orb\'s next field');
+    let reloads = 0;
+    const listeners = [], store = new Map();
+    const sw = { controller: { state: 'activated' }, addEventListener: (type, fn) => { if (type === 'controllerchange') listeners.push(fn); }, register: () => Promise.resolve({ update: () => Promise.resolve() }) };
+    const win = { navigator: { serviceWorker: sw }, location: { reload: () => { reloads += 1; } }, AidinalPhoneTermField: r.fieldMod,
+      sessionStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) } };
+    const b = bootPage({ win });
+    await b.flush();
+    b.pending('/api/phone/state')[0].answer(200, madeUpState());
+    await b.flush();
+    listeners.forEach(fn => fn({}));
+    b.advance(10 * 60 * 1000);
+    assert.equal(reloads, 0, 'held for as long as the words wait, however long that is');
+    const next = F.fieldRig({ screen: F.LINE_SCREEN, field: { orb: 'oz' } });
+    assert.equal(next.field.area.value, 'price the drying', 'that orb\'s terminal opened again takes them');
+    assert.equal(r.fieldMod.busy(), false);
+    b.advance(1000);
+    assert.equal(reloads, 1, 'in that field, the new shell comes in: the page keeps a terminal line\'s words across a reload');
+  } finally { F.stopAll(); }
+});
+
+// ---------- the caps ----------
+
+const lineCount = rel => read(rel).split(/\r?\n/).length - (read(rel).endsWith('\n') ? 1 : 0);
+
+test('the line caps hold: the terminal\'s view, its text layer and the page script at most 800, the field 700, the box reader 350', () => {
+  const caps = { 'web/phone-term.js': 800, 'web/phone-term-text.js': 800, 'web/phone.js': 800, 'web/phone-voice.js': 800, 'web/phone-term-field.js': 700, 'web/phone-term-box.js': 350,
+    'web/phone-sheet.js': 800, 'web/phone-orb-tools.js': 800, 'web/phone-viewport.js': 800, 'web/phone-keys.js': 800, 'phone.html': 800 };
+  for (const [f, most] of Object.entries(caps)) assert.ok(lineCount(f) <= most, `${f} has ${lineCount(f)} lines, more than ${most}`);
+});
