@@ -99,7 +99,9 @@ test('a paired computer (a fine pointer) gets no Covort box: xterm\'s own typing
 
 test('a tap on a choice during a key wait answers it and opens no keyboard', async () => {
   const r = await running();
-  const lines = F.ccScreen({ cols: r.t.cols, rows: r.t.rows });
+  // the dialog takes the place of Claude Code's box, as 2.1.358's do (with the box still drawn, the rows above it are
+  // transcript and take no tap: test/tc-term-view.test.js)
+  const lines = F.ccScreen({ cols: r.t.cols, rows: r.t.rows }).map((l, i) => (i >= r.t.rows - 5 ? '' : l));
   [' Allow this?', '', '   1. Yes', ' \u276f 2. No', '   3. Never', '', ' Enter to confirm \u00b7 Esc to exit'].forEach((l, i) => { lines[i] = l; });
   r.t.show(lines);
   r.sources[0].fire('wait', { wait: 'keys' });

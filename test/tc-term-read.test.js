@@ -229,10 +229,21 @@ test('pickerOf: nothing on the idle, words and slash screens (the prompt row is 
 
 test('pickerOf: /model\'s real picker (two spaces after the number, wrapped descriptions, the \u25b8 row) and the real trust prompt read', () => {
   const p = pick.pickerOf(texts('picker'));
+  // its "· esc to cancel" is row 33, seven rows under the block, past the three a footer may be under it (swipe right is its Esc)
   assert.deepEqual(p, { pointer: 1, choices: [{ first: 14, last: 15 }, { first: 16, last: 18 }, { first: 19, last: 21 }, { first: 22, last: 24 }, { first: 25, last: 26 }], footer: -1 });
   assert.deepEqual(pick.tapOf(p, 19), { down: 1 });
   const t = pick.pickerOf(texts('trust'));
-  assert.deepEqual(t, { pointer: 0, choices: [{ first: 10, last: 10 }, { first: 11, last: 11 }], footer: -1 });
+  assert.deepEqual(t, { pointer: 0, choices: [{ first: 10, last: 10 }, { first: 11, last: 11 }], footer: 13 }, 'its lowercase "esc to cancel" is the footer');
+  assert.deepEqual(pick.tapOf(t, 13), { esc: true });
+});
+
+test('pickerOf: a footer names Esc in either case, as 2.1.358 writes "esc to cancel", but never inside another word', () => {
+  const block = [' \u276f 1. Yes', '   2. No', ''];
+  assert.equal(pick.pickerOf([...block, ' Esc to cancel']).footer, 3);
+  assert.equal(pick.pickerOf([...block, ' enter to confirm \u00b7 esc to cancel']).footer, 3);
+  assert.equal(pick.pickerOf([...block, ' ESC closes it']).footer, 3);
+  assert.equal(pick.pickerOf([...block, ' Escape the plan']).footer, -1);
+  assert.equal(pick.pickerOf([...block, ' the rescue team']).footer, -1);
 });
 
 test('pickerOf: a numbered picker drawn above a prompt row that is still drawn reads; an unnumbered block or a past message there does not', () => {
@@ -243,6 +254,13 @@ test('pickerOf: a numbered picker drawn above a prompt row that is still drawn r
   assert.equal(pickOf(plain), null, 'not numbered');
   const said = [...Array(24).fill(''), '\u276f fix the tax table', '  and the totals', '', '', '', ...foot];
   assert.equal(pickOf(said), null, 'what was said, wrapped two spaces in');
+  const saidNumbered = [...Array(23).fill(''), '\u276f 1. fix the tax table', '  2. fix the room sizes', '', '', '', '', ...foot];
+  assert.equal(pickOf(saidNumbered), null, 'a numbered past message: its mark at column 0, so never one of the further pointer rows');
+  const realPast = [...Array(23).fill(''), '\u276f 1. fix the tax table', '  2. fix the room sizes', '', ...SCREENS.afterEsc.lines.slice(26)];
+  assert.equal(pickOf(realPast), null, 'nor over the real prompt row after Esc');
   const tooFar = [' \u276f 1. Opus', '   2. Sonnet', '', '\u276f a', '', '\u276f b', '', '\u276f c', '', ...foot];
   assert.equal(pickOf(tooFar), null, 'at most two more pointer rows up are tried');
+  assert.equal(pick.pickerOf(numbered, { lowest: true }), null, 'lowest: only the lowest pointer row, as a tap reads it');
+  assert.equal(pick.faceOf(numbered, { lowest: true }), '');
+  assert.ok(pick.pickerOf(texts('picker'), { lowest: true }), 'a real picker\'s pointer is its lowest');
 });

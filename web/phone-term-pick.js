@@ -1,20 +1,22 @@
 // A key wait answered in the phone's terminal itself, with no keys (PY decision 3). While an orb's terminal stream says
 // it waits for a key, a picker or a sign-in (web/phone-term.js), the view reads the picker from the screen's visible
-// rows with pickerOf: a leading border (│ or |) and its matching trailing one are set aside, columns kept; the pointer row
-// is the lowest whose first character is ❯, or one of the next two ❯ rows up when its block is numbered (a picker drawn
-// above Claude Code's own prompt row, which is one choice between two rules); with no ❯ row giving a picker, > with one
-// space and a word, for a numbered picker only, as Claude Code shows what you said as "> " with its wrapped lines two
-// spaces in. A NO-BREAK SPACE (Claude Code draws one after its live prompt row's mark) is read as a space. Its column is P and
-// its label starts at P+2; a choice row has only spaces before P, a space (or the pointer) at P and a word at P+2, a
-// numbered one when the pointer's label is numbered; a row indented past P+2 continues the choice above it (a wrapped
-// label or a description); the block stops at a blank row, a border row or any other row, and holds two choices at
-// least. Its footer is the first row within three rows under it that names Esc. tapOf turns a tap on a row into what
-// to send: the Up or Down presses from the pointer's choice to the tapped one (then Enter), Enter on the pointer's own,
-// Esc on the footer, nothing anywhere else. faceOf gives a picker's choices without its pointer, so the view can tell
-// the picker it answered (its pointer moved by the arrows sent) from the next one, and sends one answer each. swipeOf says whether a touch was a swipe right, which is also Esc: long,
-// level and quick, one finger, starting clear of the screen's left edge, which belongs to iOS's Back. hint counts the
-// first key waits on a phone, which show one line on how to answer them. All of it is pure, so tests run it under
-// Node. In a page this is window.AidinalPhoneTermPick.
+// rows with pickerOf: a leading border (│ or |) and its matching trailing one are set aside, columns kept; the pointer
+// row is the lowest whose first character is ❯, or (unless only the lowest is asked for, as a tap reads it) one of the
+// next two ❯ rows up when its block is numbered and its ❯ is not at column 0 (a picker drawn above Claude Code's own
+// prompt row, which is one choice between two rules; a ❯ at column 0 is Sam's past message); with no ❯ row giving a
+// picker, > with one space and a word, for a numbered picker only, as Claude Code shows what you said as "> " with its
+// wrapped lines two spaces in. A NO-BREAK SPACE (Claude Code draws one after its live prompt row's mark) is read as a
+// space. Its column is P and its label starts at P+2; a choice row has only spaces before P, a space (or the pointer)
+// at P and a word at P+2, a numbered one when the pointer's label is numbered; a row indented past P+2 continues the
+// choice above it (a wrapped label or a description); the block stops at a blank row, a border row or any other row,
+// and holds two choices at least. Its footer is the first row within three rows under it that names Esc, in either case
+// (2.1.358 writes "esc"). tapOf turns a tap on a row into what to send: the Up or Down presses from the pointer's
+// choice to the tapped one (then Enter), Enter on the pointer's own, Esc on the footer, nothing anywhere else. faceOf
+// gives a picker's choices without its pointer, so the view can tell the picker it answered (its pointer moved by the
+// arrows sent) from the next one, and sends one answer each. swipeOf says whether a touch was a swipe right, which is
+// also Esc: long, level and quick, one finger, starting clear of the screen's left edge, which belongs to iOS's Back.
+// hint counts the first key waits on a phone, which show one line on how to answer them. All of it is pure, so tests
+// run it under Node. In a page this is window.AidinalPhoneTermPick.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -30,7 +32,7 @@
   const WORD = /[\p{L}\p{N}]/u;
   const NUMBERED = /^\d+[.)]/;
   const BORDER_ROW = /^\s*(?:[\u256d\u2570]|\u2500{3,})/;   // ╭, ╰ or a run of ─
-  const NAMES_ESC = /\bEsc\b/;
+  const NAMES_ESC = /\besc\b/i;
   const FOOTER_ROWS = 3;                 // the footer is within this many rows under the block
   const LEAST_CHOICES = 2;
   const ODD = '\ufffd';                  // a cell whose character takes two code units: one column, never a word
@@ -138,15 +140,16 @@
   /**
    * The picker on a screen, read from its visible rows, or null when there is none.
    * @param {string[]} lines the screen's rows, top down, one character a column (rowOf)
+   * @param {{lowest?: boolean}} [o] lowest: only the lowest ❯ row is a pointer (what a tap answers), never a further one
    * @returns {{pointer: number, choices: {first: number, last: number}[], footer: number}|null} pointer: the index of the
    *   pointer's choice; first and last: the rows a choice takes; footer: the row that names Esc, -1 for none
    */
-  function pickerOf(lines) {
+  function pickerOf(lines, o) {
     if (!Array.isArray(lines) || !lines.length) return null;
     const rows = lines.map(l => unboxed(str(l).replace(NBSP, ' ')));
-    const own = pointersOf(rows, POINTER).slice(0, 1 + MORE_POINTERS);
+    const own = pointersOf(rows, POINTER).slice(0, isObj(o) && o.lowest === true ? 1 : 1 + MORE_POINTERS);
     for (let k = 0; k < own.length; k += 1) {
-      const found = blockAt(rows, own[k]);
+      const found = k === 0 || own[k].col > 0 ? blockAt(rows, own[k]) : null;
       if (found && (k === 0 || found.numbered)) return found.picker;
     }
     const quote = pointersOf(rows, QUOTE)[0];
@@ -186,10 +189,11 @@
    * A picker's face: the words of its choices with the pointer taken out, '' when the screen shows none. Claude Code
    * moving the pointer for the arrows a tap sent leaves the face as it was; another picker, or none, changes it.
    * @param {string[]} lines the screen's rows, top down (rowOf)
+   * @param {{lowest?: boolean}} [o] as pickerOf
    * @returns {string}
    */
-  function faceOf(lines) {
-    const picker = pickerOf(lines);
+  function faceOf(lines, o) {
+    const picker = pickerOf(lines, o);
     if (!picker) return '';
     const first = picker.choices[0].first, last = picker.choices[picker.choices.length - 1].last;
     return lines.slice(first, last + 1).map(s => str(s).replace(NBSP, ' ')).map(s => unboxed(s).replace(/\u276f/g, ' ').replace(/^(\s*)>(?= )/, '$1 ')).join('\n');

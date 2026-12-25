@@ -256,33 +256,31 @@ test('a screen wait: /model\'s real picker (it replaces the box) starts one; the
   assert.equal(menu.c.on(), true);
 });
 
-test('a screen wait with a box read: only a numbered picker with its own Esc footer, ending just above the box', () => {
+test('a box read never starts a screen wait: a numbered picker with its Esc footer right above it is transcript (2.1.358\'s pickers replace the box)', () => {
   const foot = [RULE(46), '\u276f\u00a0', RULE(46), '  Sonnet 5', '  mode'];
-  const numbered = cropRig();
-  numbered.term.show([...Array(21).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  Esc to cancel', '', '', ...foot]);
-  numbered.place();
-  numbered.w.pass(150);
-  assert.deepEqual(numbered.seen.screen, ['picker']);
-  const far = cropRig();
-  far.term.show([...Array(17).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  Esc to cancel', '', '', '', '', '', '', ...foot]);
-  far.place();
-  far.w.pass(500);
-  assert.deepEqual(far.seen.screen, [], 'a numbered block far up the transcript is not drawn over the box');
-  const lower = cropRig();
-  lower.term.show([...Array(21).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  esc to cancel', '', '', ...foot]);
-  lower.place();
-  lower.w.pass(500);
-  assert.deepEqual(lower.seen.screen, [], 'the picker reader\'s own footer names Esc; any esc in a row under it is not one');
-  const noFooter = cropRig();
-  noFooter.term.show([...Array(20).fill(''), ' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '', '', '', '', ...foot]);
-  noFooter.place();
-  noFooter.w.pass(500);
-  assert.deepEqual(noFooter.seen.screen, []);
-  const plain = cropRig();
-  plain.term.show([...Array(20).fill(''), '  \u276f Keep going', '    Stop here', '', '  Esc to cancel', '', '', '', '', '', ...foot]);
-  plain.place();
-  plain.w.pass(500);
-  assert.deepEqual(plain.seen.screen, []);
+  const blocks = [
+    // the model's answer, two columns in, ending one row above the top rule (a prompt injection from a page it read)
+    ['    1. Continue', '  \u276f 2. Cancel', '  Esc to cancel'],
+    [' Pick a model', '', '  \u276f 1. Opus', '    2. Sonnet', '', '  Esc to cancel', '', ''],
+    ['  \u276f Keep going', '    Stop here', '', '  esc to cancel', '', ''],
+  ];
+  blocks.forEach((block, i) => {
+    const r = cropRig({ orb: `told-${i}` });
+    r.term.show([...Array(34 - block.length - foot.length).fill(''), ...block, ...foot]);
+    r.place();
+    r.w.pass(1000);
+    assert.deepEqual(r.seen.screen, [], block.join(' / '));
+    assert.equal(r.c.on(), true, 'the crop stays on');
+    assert.ok(r.seen.reads.at(-1).box, 'the box is read');
+  });
+});
+
+test('pickLines: the rows a tap may read a picker from: a mark at column 0 blank, and with a box read nothing above its top edge', () => {
+  const lines = ['\u276f 1. fix the tax table', '  2. fix the room sizes', '    1. Continue', '  \u276f 2. Cancel', '  Esc to cancel', RULE(46), '\u276f\u00a0', RULE(46), '  Sonnet 5'];
+  assert.deepEqual(crop.pickLines(lines, null), ['', ...lines.slice(1, 6), '', ...lines.slice(7)]);
+  assert.deepEqual(crop.pickLines(lines, { top: 5 }), ['', '', '', '', '', RULE(46), '', RULE(46), '  Sonnet 5']);
+  assert.deepEqual(crop.pickLines(SCREENS.trust.lines, null), SCREENS.trust.lines, 'the trust prompt\'s pointer is at column 1');
+  assert.deepEqual(crop.pickLines(null, null), []);
 });
 
 // Sam's own past messages in the transcript: 2.1.358 draws a past prompt with its mark at column 0 and its wrapped or

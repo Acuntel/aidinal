@@ -14,8 +14,8 @@
 // the box inside it has no edge of its own and no drawn scroll bar; a cover of terminal ground lies over the rows
 // Covort's box hides while the view is cropped; Copy all sits at the terminal's bottom left, in a bar of no height that
 // never meets Jump at its right; the picker keys lie over Covort's box; and the view's note is a card over the
-// terminal's top that takes no room. All of it lies inside the terminal's frame (the note just after it), a stacking
-// context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
+// terminal's top that takes no room (the view moves it under a dialog drawn from the top). All of it lies inside the
+// terminal's frame (the note just after it), a stacking context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -121,7 +121,8 @@
     '.term-view.has-compose .term-frame>.term-pick{left:8px;right:8px;bottom:30px;height:48px}',
     // the view's note (how to answer a wait, Copied, the +'s progress, words given back) as a card over the terminal's
     // top, out of the flow, so it never changes the frame's height and Covort's box stays exactly where it is (TC 9); away
-    // from a dialog's choices at the foot, Copy all and Jump; a tap goes through it to the terminal
+    // from a dialog's choices at the foot, Copy all and Jump; a tap goes through it to the terminal. While a dialog drawn
+    // from the top rests there, the view sets its top just under the dialog's last row (web/phone-term.js placeNote)
     '.term-view.has-compose{position:relative}',
     '.term-view.has-compose>.term-note{position:absolute;left:9px;top:8px;max-width:calc(100% - 18px);margin:0;padding:8px 12px;border:1px solid var(--line);',
     'border-radius:12px;background:var(--panel);box-shadow:0 8px 20px -10px #000;pointer-events:none}',

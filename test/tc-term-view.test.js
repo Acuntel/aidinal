@@ -78,6 +78,16 @@ test('one claim at open when xterm draws its screen in whole px, so the row meas
   assert.ok([37, 38].includes(r.sizePosts()[0].body.rows - crop.RESERVE.start));
 });
 
+test('a paired computer takes the row xterm draws on every fit, as at 7561929: the whole-px drift guard is the touch screen\'s alone', async () => {
+  // a room of 511 px: guessed 31 rows, drawn 511 / 31 px a row gives 37, drawn 497 / 37 px a row gives 38
+  const r = await F.tcViewRig({ coarse: false, viewHeight: 511 + 16 + 2, roundScreen: true });
+  r.replay();
+  for (let i = 0; i < 4; i += 1) await r.take();
+  r.w.pass(3000);
+  await r.answerAll();
+  assert.deepEqual(r.sizePosts().map(p => p.body.rows), [31, 37, 38]);
+});
+
 test('no claim for Covort\'s box grown, a note, a send or Claude Code\'s own line growing, nor when the box and the note go back (fractional heights)', async () => {
   const r = await running();
   const before = r.sizePosts().length;
@@ -227,6 +237,75 @@ test('Sam\'s past messages just above the live box (numbered, or wrapped, with E
   }
 });
 
+// Lines put just above the live box of a 2.1.358 screen at the view's grid, at row `at` and on.
+function aboveBox(r, lines) {
+  const rows = r.t.rows, screen = F.ccScreen({ cols: r.t.cols, rows }), at = rows - 5 - lines.length;
+  r.t.show([...screen.slice(0, at), ...lines, ...screen.slice(rows - 5)]);
+  return at;
+}
+const tapRow = (r, row) => r.q('.term-box').fire('click', { target: r.q('.term-text'), clientY: row * F.ROWPX + 2 });
+
+test('a numbered block with an Esc line in the model\'s answer, two columns in, right above the box: no screen wait, and no key from a tap, even in a stream wait', async () => {
+  const r = await running();
+  const at = aboveBox(r, ['    1. Continue', '  \u276f 2. Cancel', '  Esc to cancel']);
+  r.w.frame(4);
+  r.w.pass(1000);
+  await r.answerAll();
+  assert.equal(r.v.waits(), '', 'no screen wait');
+  assert.equal(r.field().waits.includes('picker'), false);
+  assert.equal(r.v.el.classList.contains('is-cropped'), true);
+  const sent = r.keyPosts().length;
+  tapRow(r, at);
+  await r.answerAll();
+  assert.equal(r.keyPosts().length, sent, 'no arrow and no Enter');
+  r.sources[0].fire('wait', { wait: 'keys' });
+  r.w.frame(4);
+  r.w.pass(400);
+  [at, at + 1, at + 2].forEach(row => tapRow(r, row));
+  r.w.pass(2100);
+  await r.answerAll();
+  assert.equal(r.keyPosts().length, sent, 'a stream wait with the box still drawn: the transcript above it takes no tap, nor its Esc line');
+  assert.equal(r.q('.term-pick').hidden, false, 'the picker keys show, as for a wait whose picker cannot be read');
+});
+
+test('a stream wait while the prompt row is still drawn: Sam\'s numbered past message above it takes no tap (a touch screen and a paired computer)', async () => {
+  for (const coarse of [true, false]) {
+    const r = await running({ coarse });
+    const at = aboveBox(r, ['\u276f 1. fix the tax table', '  2. fix the room sizes', '']);
+    r.w.frame(4);
+    r.sources[0].fire('wait', { wait: 'keys' });
+    r.w.frame(4);
+    r.w.pass(400);
+    await r.answerAll();
+    const sent = r.keyPosts().length;
+    tapRow(r, at + 1);
+    tapRow(r, at);
+    r.w.pass(2100);
+    await r.answerAll();
+    assert.equal(r.keyPosts().length, sent, `no key (${coarse ? 'touch' : 'paired computer'})`);
+    assert.equal(r.q('.term-pick').hidden, false, `the picker keys show (${coarse ? 'touch' : 'paired computer'})`);
+    F.stopViews();
+  }
+});
+
+test('a real picker still takes taps in a stream wait: the trust prompt\'s second choice is Down then Enter, its lowercase esc line Esc', async () => {
+  const r = await running();
+  r.sources[0].fire('wait', { wait: 'keys' });
+  r.t.show('trust');
+  r.w.frame(4);
+  r.w.pass(400);
+  await r.answerAll();
+  const sent = r.keyPosts().length, off = r.t.rows - 34;   // the 34 real rows at the foot of the claimed grid
+  tapRow(r, 11 + off);
+  await r.answerAll();
+  assert.deepEqual(r.keyPosts().slice(sent).map(p => p.body.d), ['\x1b[B\r']);
+  r.w.pass(2100);
+  tapRow(r, 13 + off);
+  await r.answerAll();
+  assert.deepEqual(r.keyPosts().slice(sent + 1).map(p => p.body.d), ['\x1b']);
+  assert.equal(r.q('.term-pick').hidden, true, 'read, so no picker keys');
+});
+
 test('a dialog at the foot, then the trust prompt drawn from the top: the box rests at the top again, so the prompt shows from its first row', async () => {
   const r = await running();
   const lines = F.ccScreen({ cols: r.t.cols, rows: r.t.rows }).slice(0, r.t.rows - 12).concat([' Allow this?', '', ' \u276f 1. Yes', '   2. No', '', ...Array(6).fill('  more'), ' Esc to cancel']);
@@ -340,6 +419,34 @@ test('a touch screen: the cover and Copy all\'s corner are inside the isolated f
   assert.match(rule, /pointer-events:none/, 'a tap through it reaches the terminal');
   assert.doesNotMatch(rule, /z-index/, 'it stays under the sheet\'s menus');
   assert.equal(/\.term-note[^{]*\{[^}]*(transition|animation)/.test(css), false, 'it never moves');
+});
+
+test('the note\'s card lies under a dialog drawn from the top (the trust prompt), never over its first rows; over the top for a dialog at the foot and while cropped', async () => {
+  const r = await running();
+  const note = r.q('.term-note');
+  r.t.show('trust');
+  r.w.frame(4);
+  r.w.pass(400);
+  await r.answerAll();
+  assert.equal(r.v.waits(), 'picker');
+  assert.equal(note.hidden, false, 'the hint shows');
+  assert.equal(note.textContent, 'Tap a choice to pick it, or swipe right to close it.');
+  const last = r.t.rows - 34 + 13;   // the trust prompt's "esc to cancel" row on the claimed grid
+  assert.equal(note.style.top, `${Math.round(1 + 10 + (last + 1) * F.ROWPX + 8)}px`, 'just under the prompt\'s last row');
+  r.t.show(F.ccScreen({ cols: r.t.cols, rows: r.t.rows }));
+  r.w.frame(4);
+  r.w.pass(400);
+  await r.answerAll();
+  assert.equal(r.v.el.classList.contains('is-cropped'), true);
+  r.v.fit();
+  assert.equal(note.style.top, '', 'cropped: back over the terminal\'s top (its CSS)');
+  const lines = F.ccScreen({ cols: r.t.cols, rows: r.t.rows }).slice(0, r.t.rows - 12).concat([' Allow this?', '', ' \u276f 1. Yes', '   2. No', '', ...Array(6).fill('  more'), ' Esc to cancel']);
+  r.t.show(lines);
+  r.sources[0].fire('wait', { wait: 'keys' });
+  r.w.frame(4);
+  r.w.pass(400);
+  await r.answerAll();
+  assert.equal(note.style.top, '', 'a dialog at the foot: the card stays over the top, away from its choices');
 });
 
 // The view loaded on its own with a stand-in for Jump to newest (the made-up page takes no markup, so web/jump.js

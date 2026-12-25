@@ -79,6 +79,7 @@
                                            // the next tap or swipe counts
   const COPIED_MS = 2000;                  // how long "Copied the whole terminal." stays
   const SELECT_LINGER_MS = 350;            // Copy all stays this long after a selection closes, so the tap that closed it lands
+  const NOTE_GAP_PX = 8, NOTE_GUESS_PX = 40; // the note's card under a dialog drawn from the top: its gap, its height unmeasured
   const ATTACH_EVENT = 'aidinal-attach';   // web/phone-attach.js tells the view what to say under the terminal
   const PLUS = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" '
     + 'stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -283,7 +284,7 @@
     const p = coarse ? touchParts(doc, o, pick, py.compose.createTermCompose({ win, doc, orb: o.orb }), py.status ? py.status.createTermStatus({ doc }) : null) : parts(doc, o, pick);
     if (py.look) py.look.style(doc);
     const clear = k => { if (v[k]) { win.clearTimeout(v[k]); v[k] = 0; } };
-    const say = text => { clear('noteTimer'); p.note.textContent = text; p.note.hidden = !text; };
+    const say = text => { clear('noteTimer'); p.note.textContent = text; p.note.hidden = !text; placeNote(); };
     const unsay = text => { if (text && p.note.textContent === text) say(''); };
     const sayFor = (text, ms) => { say(text); v.noteTimer = win.setTimeout(() => { v.noteTimer = 0; unsay(text); }, ms); };
     const holds = () => sameGrid(v.claim, v.grid);
@@ -330,13 +331,15 @@
     // Covort's own line, iOS draws the only caret.
     const caret = () => { if (v.text) v.text.caret.show(!v.field && focused() && !v.wait && !v.selecting); };
 
-    // The screen's visible rows, read through web/phone-term-pick.js with fn (pickerOf or faceOf); null with no module,
-    // no terminal, or a read that failed.
+    // The screen's visible rows, read through web/phone-term-pick.js with fn (pickerOf or faceOf) for what a tap answers:
+    // only the lowest pointer row, and on a touch screen never a row whose mark is at column 0 nor, while Claude Code's box
+    // is read, the transcript above it (web/phone-term-crop.js pickLines); null with no module, no terminal, or a read
+    // that failed.
     function readScreen(fn) {
       if (!py.pick || !has(py.pick, fn) || !v.term || !isObj(v.term.buffer) || !isObj(v.term.buffer.active)) return null;
       try {
-        const b = v.term.buffer.active;
-        return py.pick[fn](Array.from({ length: v.term.rows }, (_, r) => py.pick.rowOf(b.getLine(b.baseY + r))));
+        const b = v.term.buffer.active, lines = Array.from({ length: v.term.rows }, (_, r) => py.pick.rowOf(b.getLine(b.baseY + r)));
+        return py.pick[fn](coarse ? py.crop.pickLines(lines, py.box.inputBoxOf(lines.map(text => ({ text })))) : lines, { lowest: true });
       } catch { return null; }
     }
     const readPicker = () => readScreen('pickerOf');
@@ -470,6 +473,7 @@
     // A room that holds fewer rows than drawn scrolls: it follows the newest line unless the person scrolled up; on a
     // touch screen the crop says where the box rests (its hidden rows under the room, or the last row with words).
     function keepUp() {
+      placeNote();
       if (!v.follow) return;
       if (v.crop) v.crop.align(); else if (p.box.scrollHeight > p.box.clientHeight) p.box.scrollTop = p.box.scrollHeight;
     }
@@ -479,6 +483,21 @@
       const t = v.crop.target();
       if (v.crop.on() && p.box.scrollTop > t) p.box.scrollTop = t;
       v.follow = p.box.scrollTop >= t - FOLLOW_PX;
+    }
+    // The note's card lies over the terminal's top; on a touch screen, while the box rests at its top with the crop off (a
+    // dialog drawn from the top, the trust prompt, with blank rows under its last row) it lies just under that row instead,
+    // so the dialog shows whole, when it fits above Covort's box.
+    function placeNote() {
+      if (!coarse || !isObj(p.note.style)) return;
+      const low = !p.note.hidden && v.crop && !v.crop.on() && v.crop.target() === 0 ? noteUnder(v.crop.edge()) : '';
+      if (p.note.style.top !== low) p.note.style.top = low;
+    }
+    function noteUnder(row) {
+      const cs = el => (has(win, 'getComputedStyle') ? win.getComputedStyle(el) : null), px = (st, k) => (st ? parseFloat(st[k]) || 0 : 0);
+      const fs = cs(p.frame), bs = cs(p.box), boxTop = px(fs, 'borderTopWidth') + px(fs, 'paddingTop');
+      const top = boxTop + px(bs, 'paddingTop') + row * (Number(v.text.pitch()) || 0) + NOTE_GAP_PX;
+      const room = boxTop + (Number(p.box.clientHeight) || 0) - px(bs, 'paddingBottom');
+      return top + (Number(p.note.offsetHeight) || NOTE_GUESS_PX) + NOTE_GAP_PX <= room ? `${Math.round(top)}px` : '';
     }
     // On a touch screen the rows are claimed from the room as if Covort's box were at rest and no note showed (TC 5).
     const resting = () => (coarse ? size.restingOf(win, { view: p.el, frame: p.frame, box: p.box, compose: p.compose.el, status: p.status ? p.status.el : null }) : 0);
@@ -538,8 +557,9 @@
       if (room.width <= 0) return false;
       v.ratio = v.ratio || size.ratioOf(doc);
       const was = size.drawnRow(p.screen, v.term);
-      // a row as drawn at 12 px: the room is asked for by it, kept through the drift of xterm's whole-px screen (one claim)
-      if (was && v.term.options.fontSize === SIZE.phone && !(Math.abs(was - v.rowPx) <= ROW_DRIFT_PX)) v.rowPx = was;
+      // a row as drawn at 12 px: the room is asked for by it; on a touch screen kept through the drift of xterm's whole-px
+      // screen (one claim), on a paired computer taken each time as before
+      if (was && v.term.options.fontSize === SIZE.phone && !(coarse && Math.abs(was - v.rowPx) <= ROW_DRIFT_PX)) v.rowPx = was;
       want(room);
       const mine = holds(), measuring = coarse && v.wants && !v.rowPx;   // drawn at 12 px for a frame, to measure its row
       const f = mine || measuring ? { size: SIZE.phone, scroll: false } : size.fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });

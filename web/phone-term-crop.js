@@ -9,8 +9,9 @@
 // off at once for a key wait, and 300 ms after the box was last read (a partial repaint, the ? panel); off, target()
 // puts the last row with words at the visible bottom, so a dialog drawn at the foot shows whole and one drawn from the top
 // shows from its first row. A screen wait starts when for 150 ms no box is read and a picker is on the screen (the trust
-// prompt, /model's picker), or a numbered picker with its Esc footer ends just above a box that is read, and ends 300 ms
-// after neither holds; Sam's past messages (a mark at column 0) never count; the view treats it as a picker wait. The
+// prompt, /model's picker: 2.1.358's pickers replace the box, so with a box read the rows above it are transcript, which
+// outsiders shape, and never one), and ends 300 ms after none is; Sam's past messages (a mark at column 0) never count;
+// the view treats it as a picker wait, and reads a tap's picker only from pickLines' rows. The
 // hidden rows under the room (the reserve, claimed with the grid) follow the foot: it grows to the foot after the foot
 // stood above it for 1500 ms, shrinks after 8000 ms below, changes at most once every 2000 ms and only while the crop is
 // on, the phone holds the size, Covort's box is steady, nothing is selected or held and the mic is not recording; each
@@ -30,12 +31,10 @@
   const KEEP_MS = 300;             // a crop whose box was not read this long goes
   const SCREEN_MS = 150;           // a picker on screen this long with no wait said is a screen wait
   const SCREEN_END_MS = 300;       // and it ends once no picker has been there this long
-  const NEAR_ROWS = 3;             // a picker drawn over Claude Code's box ends (its footer) at most this far above its top edge
   // The hidden rows under the room: the foot Step 0 measured at 46 columns with --dangerously-skip-permissions (5),
   // the least and most, how long a foot must stand above (grow) or below (shrink), and the least time between changes.
   const RESERVE = Object.freeze({ start: 5, least: 3, most: 12, growMs: 1500, shrinkMs: 8000, gapMs: 2000 });
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);
-  const NUMBERED = /^\d+[.)]/;
   const PAST_PROMPT = /^[\u276f>]/; // a mark at column 0: Sam's past message in the transcript (2.1.358's pickers point from column 1 on)
 
   const isObj = v => v !== null && typeof v === 'object';
@@ -101,16 +100,18 @@
     return { reserve, since, changedAt, due: Math.max(need - held, gap, 1) };
   }
 
-  // The rows with a mark at column 0 left blank: 2.1.358 draws Sam's past messages so ("❯ 1. fix the tax table", its
-  // further lines two spaces in), which would read as a list; its pickers put their pointer at column 1 or more.
-  const unprompted = lines => lines.map(l => (PAST_PROMPT.test(str(l)) ? '' : str(l)));
-
-  // A numbered picker with the picker reader's own Esc footer ending just above Claude Code's box (a picker drawn over a
-  // box that is still drawn), read from the rows above the box's top edge.
-  function pickerAbove(pickerOf, lines, top) {
-    const rows = unprompted(lines.slice(0, top)), p = pickerOf(rows);
-    if (!p || p.footer < 0 || top - p.footer > NEAR_ROWS) return false;
-    return NUMBERED.test(rows[p.choices[p.pointer].first].replace(/[\u00a0\u276f>]/g, ' ').trim());
+  /**
+   * The rows a picker may be read from: a row whose mark sits at column 0 blank (2.1.358 draws Sam's past messages so,
+   * "❯ 1. fix the tax table" with its further lines two spaces in, which would read as a list, and its own prompt row; its
+   * pickers put their pointer at column 1 or more), and with Claude Code's box read every row above its top edge blank
+   * too (2.1.358's pickers replace the box, so those rows are transcript, shaped by whatever the model read).
+   * @param {string[]} lines the screen's rows, top down (web/phone-term-pick.js rowOf)
+   * @param {{top: number}|null} box Claude Code's box as web/phone-term-box.js reads it, or null
+   * @returns {string[]}
+   */
+  function pickLines(lines, box) {
+    const top = isObj(box) && Number.isInteger(box.top) ? box.top : 0;
+    return Array.isArray(lines) ? lines.map((l, r) => (r < top || PAST_PROMPT.test(str(l)) ? '' : str(l))) : [];
   }
 
   /**
@@ -122,8 +123,8 @@
    *   web/phone-term-box.js; picker: web/phone-term-pick.js; wait: the stream's wait; steady: Covort's box is steady;
    *   holds: the phone holds the size; recording: the mic records; onTarget: target() changed with the read the same (a
    *   dialog drawn from the top after one at the foot), so a following view rests the box again
-   * @returns {{refresh: () => void, read: () => object|null, on: () => boolean, target: () => number, align: () => void,
-   *   reserve: () => number, stop: () => void}}
+   * @returns {{refresh: () => void, read: () => object|null, on: () => boolean, target: () => number, edge: () => number,
+   *   align: () => void, reserve: () => number, stop: () => void}} edge: the screen row target() rests at the visible bottom
    */
   function createCrop(o) {
     const x = isObj(o) ? o : {};
@@ -161,10 +162,10 @@
     }
     function setScreen(w) { if (w !== s.screen) { s.screen = w; onScreenWait(w); } }
 
-    // A picker on screen with no box read, or a numbered one with its Esc footer just above a box, for 150 ms starts a
-    // screen wait; none for 300 ms ends it. Sam's past messages (a mark at column 0) are never one.
+    // A picker on screen with no box read for 150 ms starts a screen wait; none for 300 ms ends it. Sam's past messages (a
+    // mark at column 0) are never one.
     function judgeScreen(texts, box, t) {
-      const cand = Boolean(pickerOf) && (box ? pickerAbove(pickerOf, texts, box.top) : Boolean(pickerOf(unprompted(texts))));
+      const cand = Boolean(pickerOf) && !box && Boolean(pickerOf(pickLines(texts, null)));
       if (cand) {
         s.goneSince = null;
         if (s.candSince === null) s.candSince = t;
@@ -219,11 +220,12 @@
       arm(t);
     }
 
-    // The box's scroll for the state now: the crop's top edge at the visible bottom, or the last row with words there
-    // (rounded up, so the row above it is always whole in view).
+    // The screen row whose top edge the box rests at the visible bottom: the crop's top edge, or the row under the last
+    // one with words. target() is the box's scroll for it (rounded up, so the row above it is always whole in view).
+    const edge = () => (s.crop ? s.crop.from : s.last + 1);
     function target() {
       const cs = typeof win.getComputedStyle === 'function' ? win.getComputedStyle(boxEl) : null, px = k => (cs ? parseFloat(cs[k]) || 0 : 0);
-      const pitch = Number(text.pitch()) || 0, row = s.crop ? s.crop.from : s.last + 1;
+      const pitch = Number(text.pitch()) || 0, row = edge();
       const v = Math.ceil(px('paddingTop') + row * pitch - ((Number(boxEl.clientHeight) || 0) - px('paddingBottom')));
       return clamp(v, 0, Math.max(0, (Number(boxEl.scrollHeight) || 0) - (Number(boxEl.clientHeight) || 0)));
     }
@@ -238,6 +240,7 @@
       read: () => s.read,
       on: () => Boolean(s.crop),
       target,
+      edge,
       align() { boxEl.scrollTop = target(); },
       reserve: () => s.reserve,
       stop() {
@@ -254,5 +257,5 @@
     };
   }
 
-  return Object.freeze({ createCrop, screenRow, lastRowOf, keepCrop, reserveOf, KEEP_MS, SCREEN_MS, SCREEN_END_MS, RESERVE });
+  return Object.freeze({ createCrop, screenRow, lastRowOf, keepCrop, reserveOf, pickLines, KEEP_MS, SCREEN_MS, SCREEN_END_MS, RESERVE });
 }));
