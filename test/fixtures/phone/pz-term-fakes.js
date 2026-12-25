@@ -1,9 +1,9 @@
 'use strict';
-// Made-up stand-ins for Covort's own typing line (test/pz-term-field.test.js, test/pz-term-send.test.js,
-// test/pz-term-mic.test.js): the document of test/fixtures/phone/py-term-fakes.js with what a text box needs (focus,
-// a value and its selection, events that bubble, insertion before a sibling, isConnected), a MutationObserver the
-// test fires by hand, a fetch the test answers, and a frame of the terminal laid out in px (the frame, the box, the
-// layer, the dock and its buttons) so the line's place can be read. Nothing is drawn, typed or sent.
+// Made-up stand-ins for Covort's typing in the phone terminal (test/pz-term-field.test.js, test/pz-term-send.test.js,
+// test/tc-field.test.js, test/pz-term-mic.test.js): the document of test/fixtures/phone/py-term-fakes.js with what a
+// text box needs (focus, a value and its selection, events that bubble, insertion before a sibling, isConnected), a
+// MutationObserver the test fires by hand, a fetch the test answers, a terminal frame with Covort's own box at its foot
+// (fieldRig), and a whole view (viewRig) laid out in px. Nothing is drawn, typed or sent.
 const fakes = require('./py-term-fakes');
 
 class FakeEvent {
@@ -118,33 +118,35 @@ function dimmed(line, cols) {
 }
 
 /**
- * A terminal frame with a made-up xterm, the real text layer, a sender on a fetch the test answers, and Covort's own
- * typing line made by createTermField (or not, with make: false).
+ * A terminal frame with a made-up xterm, the real text layer, a sender on a fetch the test answers, Covort's own box
+ * (web/phone-term-compose.js) at its foot as the view puts it on a touch screen, and Covort's typing made by
+ * createTermField on that box (or not, with make: false). The field reads no screen of its own: show() hands it what
+ * the view would read from Claude Code's screen (TC contract C3).
  * @param {{screen?: string[], field?: object, make?: boolean, boxHeight?: number}} [o]
  */
 function fieldRig(o = {}) {
   const fieldMod = require('../../../web/phone-term-field.js');
+  const composeMod = require('../../../web/phone-term-compose.js');
   const text = require('../../../web/phone-term-text.js');
   const keys = require('../../../web/phone-keys.js');
   const doc = pzDoc(), w = pzWin(), term = fakes.fakeTerm({ cols: COLS, rows: ROWS });
   const el = n => doc.createElement(n);
-  const view = el('div'), frame = el('div'), box = el('div'), dock = el('div'), attach = el('button'), copy = el('button'), voice = el('div'), voiceBox = el('textarea');
-  view.className = 'term-view'; frame.className = 'term-frame'; box.className = 'term-box'; dock.className = 'term-dock';
-  attach.className = 'term-attach'; copy.className = 'term-copy'; voice.className = 'term-voice'; voiceBox.className = 'term-voice-box vh';
+  const view = el('div'), frame = el('div'), box = el('div'), corner = el('div'), copy = el('button');
+  view.className = 'term-view has-compose'; frame.className = 'term-frame'; box.className = 'term-box'; corner.className = 'term-corner'; copy.className = 'term-copy';
   const { screen } = fakes.fakeScreen(doc, term, { cell: CELL, row: ROW });
-  box.append(screen);
-  voice.append(voiceBox);
-  dock.append(attach, copy, voice);
-  frame.append(box, dock);
+  corner.append(copy);
+  box.append(screen, corner);
+  const orb = (o.field && typeof o.field.orb === 'string' && o.field.orb) || 'o1';
+  const compose = composeMod.createTermCompose({ win: w.win, doc, orb });
+  frame.append(box, compose.el);
   view.append(frame);
   doc.body.append(view);
   const F = LAYOUT.frame;
   frame.rect = rect(F.left, F.top, F.width, F.height);
-  box.rect = rect(F.left, F.top, F.width, F.height);
-  Object.assign(box, { clientTop: 1, clientHeight: o.boxHeight || F.height - 2, clientWidth: F.width - 2 });
-  attach.rect = rect(LAYOUT.attach, 168, 44, 44);
-  copy.rect = rect(0, 0, 0, 0);
-  voice.rect = rect(LAYOUT.mic, 168, 44, 44);
+  box.rect = rect(F.left, F.top, F.width, F.height - 60);
+  Object.assign(box, { clientTop: 1, clientHeight: o.boxHeight || F.height - 62, clientWidth: F.width - 2 });
+  // Each wrapped line of the box's words as the browser lays them out: a new line, or every 30 characters.
+  Object.defineProperty(compose.area, 'scrollHeight', { get: () => compose.area.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 30)), 0) * 22 + 14 });
   (o.screen || []).forEach((line, i) => term.set(i, line));
   const layer = text.createTermText({ term, screen, box, doc, win: w.win });
   layer.el.rect = rect(LAYOUT.layer.left, LAYOUT.layer.top, COLS * CELL, ROWS * ROW);
@@ -152,16 +154,26 @@ function fieldRig(o = {}) {
   const said = [];
   const sender = keys.createSender({ win: w.win, url: () => '/api/phone/orb/o1/keys', grid: () => null });
   const waitNow = { wait: '' };
-  const field = o.make === false ? null : fieldMod.createTermField({ win: w.win, doc, frame, box, dock, term, text: layer, keys, sender, waits: () => waitNow.wait,
+  const field = o.make === false ? null : fieldMod.createTermField({ win: w.win, doc, compose, term, text: layer, keys, sender, waits: () => waitNow.wait,
     onLine: line => said.push(line), ...(o.field || {}) });
-  // Each wrapped row of the field's words as the browser lays them out: a new line, or every width cells.
-  if (field) Object.defineProperty(field.area, 'scrollHeight', { get: () => field.area.value.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 38)), 0) * ROW });
   if (field) made.push(field);
   w.frame();
   const keyPosts = () => w.posts.filter(p => p.url.endsWith('/keys'));
   // Answers every post on its way with status, as often as asked, letting each answer settle.
   const answerAll = async (status = 200) => { for (let i = 0; i < 6; i++) { await settle(); w.posts.filter(p => !p.done).forEach(p => { p.done = true; p.answer(status); }); } await settle(); };
-  return { doc, w, term, layer, sender, field, fieldMod, keys, view, frame, box, dock, attach, copy, voice, voiceBox, said, waitNow, keyPosts, answerAll, screen };
+  // What the view reads from Claude Code's screen, handed to the field: its line's own words (and mark), the gap a
+  // draft pasted after them needs, a slash menu, and whether the crop is on.
+  const show = (words = '', more = {}) => { if (field) field.refresh(readOf(words, more)); };
+  return { doc, w, term, layer, sender, field, fieldMod, composeMod, compose, keys, view, frame, box, dock: corner, corner, attach: compose.attach, copy,
+    voice: compose.voice.parentNode, voiceBox: compose.voice, said, waitNow, keyPosts, answerAll, screen, show };
+}
+
+// A read as the view hands it to the field (TC contract C3), on the ten-row screen of LINE_SCREEN: Claude Code's box
+// from row 6 to row 8, its words on row 7.
+function readOf(words = '', more = {}) {
+  const box = more.box === null ? null : { top: 6, bottom: 8, prompt: 7, mark: more.mark || '\u276f', textCol: 2, rightCol: COLS - 1, contentRows: [7], words,
+    lines: [words], shape: 'rules' };
+  return { box, menu: more.menu || null, gap: more.gap === undefined ? (words && !/\s$/.test(words) ? ' ' : '') : more.gap, cropped: more.cropped !== false };
 }
 
 /**
@@ -241,4 +253,4 @@ const stopAll = () => { made.splice(0).forEach(f => f.stop()); };
 // Claude Code's 2.x line on a ten-row screen: output, a rule, the prompt row, a rule, its footer.
 const LINE_SCREEN = Object.freeze(['  line 0 of the output', '', '\u25cf Done.', '', '', '', RULE, '\u276f ', RULE, '  ? for shortcuts']);
 
-module.exports = { pzDoc, pzWin, key, type, settle, FakeEvent, grow, fieldRig, stopAll, viewRig, stopViews, dimmed, rect, CELL, ROW, COLS, ROWS, RULE, LAYOUT, LINE_SCREEN };
+module.exports = { pzDoc, pzWin, key, type, settle, FakeEvent, grow, fieldRig, readOf, stopAll, viewRig, stopViews, dimmed, rect, CELL, ROW, COLS, ROWS, RULE, LAYOUT, LINE_SCREEN };
