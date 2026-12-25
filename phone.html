@@ -321,8 +321,8 @@
   .plain::-webkit-scrollbar { width:5px; } .plain::-webkit-scrollbar-button { display:none; height:0; } .plain::-webkit-scrollbar-thumb { border-radius:3px; background:#2f4239; }
   /* a message to one of your orbs: the same bar of glass across the sheet and down to its bottom edge, in the sheet's own
      ground (--sheet-cover), so the sheet gives its bottom padding to the bar (never on Terminal, which has no bar). With
-     its box focused and the keyboard up, the sheet holds the visible part of the screen, as on Terminal, and the bar
-     rises into place from the keyboard's last height. */
+     its box focused and the keyboard up, the sheet holds the visible part of the screen at once, as on Terminal: placed
+     at the keyboard's last height on the focus, its bar sticks at its foot and the keyboard slides up under it (TD 6c). */
   .tell-bar { position:sticky; bottom:0; z-index:2; margin:auto calc(-1 * var(--sheet-px)) 0;
               padding:8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
               background:color-mix(in srgb, var(--sheet-cover) 88%, transparent); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-top:1px solid #ffffff0a; }
@@ -330,11 +330,7 @@
   .tell-bar .line-note, .say-wait { margin:6px 12px; }
   html[data-keyboard="open"] .sheet:has(> .tell-bar .composer:focus-within) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); }
   html[data-keyboard="open"] .tell-bar { padding-bottom:8px; }
-  /* the bar's glide on a focus (web/phone-viewport.js): for one frame it stays where it was over the keyboard's room
-     (start), then it is let go to glide up into place (on); a transition, nothing that loops */
-  html[data-glide="start"] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transform:translate3d(0, var(--kb, 0px), 0); }
-  html[data-glide="on"] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transition:transform .25s cubic-bezier(.2,.9,.25,1); }
-  @media (prefers-reduced-motion: reduce) { html[data-glide] .app > .bottom { transition:none; } html[data-glide] .sheet:has(> .tell-bar .composer:focus-within) > .tell-bar { transform:none; transition:none; } }
+  @media (prefers-reduced-motion: reduce) { html[data-glide] .app > .bottom { transition:none; } }
   /* a message with files says how many under its words, while it is on its way */
   .plain .fd-attached { display:block; margin-top:2px; color:var(--muted); font-size:13.5px; font-weight:400; }
   .sheet-bar h2 .main-ring { margin:0 10px 0 1px; vertical-align:1px; }
@@ -396,17 +392,32 @@
   /* a sheet on Terminal is the visible part of the screen exactly, the keyboard's room left out (--vvh and --vvtop from
      the visual viewport), so Claude Code's input line stays above the keyboard, and its message box gives way to the
      terminal, which is typed straight into */
-  .sheet:has(.term-panel) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); overflow:hidden; }
+  .sheet:has(.term-panel) { top:var(--vvtop, 0px); bottom:auto; height:var(--vvh, 100dvh); overflow:hidden; overflow:clip; }
   .sheet:has(.term-panel) .tell-bar { display:none; }
   html[data-keyboard="open"] .sheet:has(.term-panel) { padding-bottom:8px; }
   /* the home's main orb on Terminal: a screen's height of its own, so scrolled to it the whole terminal shows, and the
      page's box gives way to the terminal, which is typed straight into. While it is typed in with the keyboard open it
-     holds the visible part of the screen, as a sheet does. */
+     holds the visible part of the screen, as a sheet does, with the page's sides and the 18 px top it has in the page
+     (.chat), so its title, its tabs and the terminal's top stay where they were. */
   .app:has([data-part="chat"] .term-panel) > [data-part="composer"] { display:none; }
   .main-card:has(.term-panel) { flex:0 0 auto; height:var(--vvh, 100dvh); padding-bottom:max(12px, env(safe-area-inset-bottom)); }
   .main-card:has(.term-panel) .main-panel, .main-card:has(.term-panel) .main-panel.main-peek { min-height:0; opacity:1; }
-  html[data-keyboard="open"] .main-card:has(.term-view:focus-within) { position:fixed; z-index:15; top:var(--vvtop, 0px); left:0; right:0; height:var(--vvh, 100dvh);
-    padding:10px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); background:var(--bg); }
+  html[data-keyboard="open"] .app:not([data-layout="wide"]) .main-card:has(.term-view:focus-within) { position:fixed; z-index:15; top:var(--vvtop, 0px); left:0; right:0; height:var(--vvh, 100dvh);
+    padding:18px max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left)); background:var(--bg); }
+  /* a short visible part (the keyboard up with the phone turned): the orb's or the main orb's own bar and the box stay
+     in sight, the meta line and the tabs step aside, and the terminal or the feed gives up its least height (TD 7) */
+  html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) :is(.sheet-meta, .tabs),
+  html[data-room="short"] .main-card:has(.term-view:focus-within) .tabs { display:none; }
+  html[data-room="short"] :is(.sheet, .main-card) .term-panel, html[data-room="short"] .sheet:has(> .tell-bar .composer:focus-within) .plain { min-height:0; }
+  /* and the orb's tools row (Stop, Start again, More), back with the keyboard down: on a pane docked sideways (158 px) or a
+     small phone turned (175 px), the bar and the box do not fit with it */
+  html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) > .rmt { display:none; }
+  /* the keyboard's room while it is open, in the page's own ground, under a sheet or the home card that holds the visible
+     part: placed ahead at the focus, neither shows the home through the strip the keyboard has not reached yet (TD 5a). It
+     starts where the visible part ends, so no fraction of a px is left between them however the window's height rounds */
+  html[data-keyboard="open"] body:is(.has-sheet, :has(.main-card .term-view:focus-within)):not(:has(> .app[data-layout="wide"]))::after {
+    content:""; position:fixed; left:0; right:0; top:calc(var(--vvtop, 0px) + var(--vvh, 100dvh)); bottom:0; z-index:14; background:var(--bg); }
+  html[data-keyboard="open"] body.has-sheet:not(:has(> .app[data-layout="wide"]))::after { z-index:19; }
   /* the main orb's answers keep their paragraphs; its Earlier messages are drawn by web/plain-feed.js (fd-earlier) */
   .plain .fd-sum { white-space:pre-line; }
   /* the home's panel: a reading's worth at least, more when the page has room. A sliver of it between its tabs and the

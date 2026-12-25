@@ -39,7 +39,7 @@ function phone(o = {}) {
     querySelector: sel => (sel === '#app > [data-part="composer"]' && o.bar !== false ? bar : null),
     querySelectorAll: sel => (sel === '.plain' ? feeds : []) });
   const win = target({
-    innerHeight: 844, innerWidth: 390, visualViewport: o.noVv ? undefined : vv, document: doc,
+    innerHeight: 844, innerWidth: 390, visualViewport: o.noVv ? undefined : vv, document: doc, performance: { now: () => now },
     setTimeout: (fn, ms) => { const id = next++; timers = new Map([...timers, [id, { fn, at: now + ms }]]); return id; },
     clearTimeout: id => { timers = new Map([...timers].filter(([k]) => k !== id)); },
     requestAnimationFrame: fn => { frames = [...frames, fn]; return frames.length; },
@@ -60,8 +60,17 @@ function phone(o = {}) {
   const frame = () => { const due = frames; frames = []; due.forEach(fn => fn()); };
   return { win, doc, vv, root, props, dataset, bar, observers, advance, keyboard, frame, timers: () => timers.size };
 }
-const box = () => ({ matches: sel => sel === 'form.composer textarea' });
+// A message box matches the page's box list (TD C1: Plain's box or the terminal's) and is a textarea; a field that is no
+// message box matches nothing.
+const among = (sel, own) => sel.split(',').map(s => s.trim()).some(s => own.includes(s));
+const box = () => ({ matches: sel => sel === VP.BOX || among(sel, ['form.composer textarea', 'textarea']) });
+const termBox = () => ({ matches: sel => sel === VP.BOX || among(sel, ['.term-compose-box', 'textarea']) });
 const field = () => ({ matches: () => false });
+// The keyboard at rest: the settle's last look, a second after the last event, reads the same height (TD: a keyboard's
+// height is kept only at rest under a field being typed in, never from a step of its slide).
+const rest = ph => ph.advance(VP.SETTLE_MS);
+// A first keyboard of px under a message box, at rest, so the viewport keeps its height.
+function learn(ph, px = 336) { ph.doc.activeElement = box(); ph.keyboard(px); rest(ph); }
 
 test('the module says what it is: KEYBOARD 0.8, update, watch, keyboardGuess, and the pure measure', () => {
   assert.equal(VP.KEYBOARD, 0.8);
@@ -112,7 +121,7 @@ test('while zoomed no keyboard height is kept and nothing is placed ahead; the b
   ph.vv.offsetTop = 300; ph.vv.fire('scroll');
   assert.deepEqual([ph.props['--vvtop'], ph.props['--kb'], ph.dataset.keyboard], ['0px', '0px', ''], 'a pan moves nothing');
   ph.vv.scale = 1; ph.vv.offsetTop = 0;
-  ph.keyboard(336);
+  learn(ph);
   assert.equal(vp.keyboardGuess(), 336);
   ph.vv.scale = 2; ph.vv.height = 200; ph.vv.fire('resize');
   assert.deepEqual([ph.props['--vvh'], ph.props['--kb'], ph.dataset.keyboard], ['508px', '336px', 'open'], 'zoomed with the keyboard up: the last state stays');
@@ -139,12 +148,14 @@ test('watch writes the variables at once and on every change of the visual viewp
   const ph = phone();
   const stop = VP.watch(ph.win, ph.doc);
   assert.deepEqual([ph.props['--vvh'], ph.props['--vvtop'], ph.props['--kb'], ph.dataset.keyboard], ['844px', '0px', '0px', '']);
+  ph.doc.activeElement = box();
   ph.keyboard(336);
   assert.deepEqual([ph.props['--vvh'], ph.props['--vvtop'], ph.props['--kb'], ph.dataset.keyboard], ['508px', '0px', '336px', 'open']);
   ph.vv.offsetTop = 120; ph.vv.fire('scroll');
   assert.deepEqual([ph.props['--vvtop'], ph.props['--kb']], ['120px', '216px'], 'a scroll of the visual viewport too');
   assert.equal(VP.update().kb, 216, 'update() measures for the terminal (web/phone-term.js viewportVars)');
-  assert.equal(VP.keyboardGuess(), 336, 'the keyboard\'s height in this orientation');
+  rest(ph);
+  assert.equal(VP.keyboardGuess(), 336, 'the keyboard\'s height in this orientation, kept at rest');
   stop();
   ph.keyboard(0);
   assert.equal(ph.props['--vvh'], '508px', 'stopped: nothing written');
@@ -177,7 +188,7 @@ test('the keyboard\'s last height is kept per orientation, and a guess is 0 unti
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
   assert.equal(vp.keyboardGuess(), 0);
-  ph.keyboard(336);
+  learn(ph);
   assert.equal(vp.keyboardGuess(), 336);
   ph.keyboard(0);
   assert.equal(vp.keyboardGuess(), 336, 'kept after it closes');
@@ -185,6 +196,7 @@ test('the keyboard\'s last height is kept per orientation, and a guess is 0 unti
   ph.vv.height = 390; ph.vv.fire('resize');
   assert.equal(vp.keyboardGuess(), 0, 'turned: none seen yet that way');
   ph.vv.height = 190; ph.vv.fire('resize');
+  rest(ph);
   assert.equal(vp.keyboardGuess(), 200);
   ph.win.innerHeight = 844; ph.win.innerWidth = 390; ph.vv.height = 844; ph.vv.fire('resize');
   assert.equal(vp.keyboardGuess(), 336, 'back upright, its own height');
@@ -197,7 +209,7 @@ test('a focus in a message box places the bar at the last height at once, glidin
   vp.update();
   ph.doc.fire('focusin', { target: box() });
   assert.equal(ph.dataset.glide, undefined, 'no height seen yet: nothing to place it at');
-  ph.keyboard(336);
+  learn(ph);
   ph.keyboard(0);
   ph.doc.fire('focusout', { target: box() });
   ph.advance(300);
@@ -214,14 +226,17 @@ test('a focus in a message box places the bar at the last height at once, glidin
   ph.advance(VP.GLIDE_END_MS);
   assert.equal(ph.dataset.glide, undefined, 'the glide ends with its transition');
   ph.keyboard(320);
-  assert.deepEqual([ph.props['--vvh'], ph.props['--kb']], ['524px', '320px'], 'the late resize corrects it');
+  assert.equal(ph.props['--vvh'], '508px', 'a height short of the placement, read once, may be a step of the slide: held');
+  ph.advance(VP.STEADY_MS);
+  ph.frame();
+  assert.deepEqual([ph.props['--vvh'], ph.props['--kb']], ['524px', '320px'], 'at rest at another height: the late resize corrects it');
   vp.stop();
 });
 
 test('a placement the keyboard never confirms (a hardware keyboard) goes back after a second', () => {
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
-  ph.keyboard(336); ph.keyboard(0);
+  learn(ph); ph.keyboard(0);
   ph.doc.fire('focusin', { target: box() });
   assert.equal(ph.dataset.keyboard, 'open');
   ph.advance(VP.HOLD_MS - 1);
@@ -231,14 +246,18 @@ test('a placement the keyboard never confirms (a hardware keyboard) goes back af
   vp.stop();
 });
 
-test('only a message box is placed ahead: the terminal\'s own text box, a reply and an open keyboard are not', () => {
+test('only a message box is placed ahead (Plain\'s or, since TD, the terminal\'s, with no glide): a reply, xterm\'s own box and an open keyboard are not', () => {
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
-  ph.keyboard(336); ph.keyboard(0);
+  learn(ph); ph.keyboard(0); ph.doc.activeElement = null;
   ph.doc.fire('focusin', { target: field() });
   assert.equal(ph.dataset.keyboard, '');
   ph.doc.fire('focusin', { target: null });
   assert.equal(ph.dataset.keyboard, '');
+  ph.doc.fire('focusin', { target: termBox() });
+  assert.deepEqual([ph.props['--vvh'], ph.dataset.keyboard, ph.dataset.glide], ['508px', 'open', undefined], 'Covort\'s box in the terminal: placed at once, nothing to glide');
+  ph.doc.fire('focusout', { target: termBox() });
+  ph.advance(300);
   ph.keyboard(300);
   ph.doc.fire('focusin', { target: box() });
   assert.deepEqual([ph.props['--kb'], ph.dataset.glide], ['300px', undefined], 'already open: it stays where the keyboard is');
@@ -249,7 +268,7 @@ test('under reduced motion nothing glides: the glide mark still goes on, and the
   const html = fs.readFileSync(path.join(__dirname, '..', 'phone.html'), 'utf8');
   assert.match(html, /html\[data-glide\] \.app > \.bottom \{ transition:transform \.25s cubic-bezier\(\.2,\.9,\.25,1\); \}/);
   assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^\n]*html\[data-glide\] \.app > \.bottom[^\n]*transition:none/);
-  assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^\n]*\.tell-bar \{ transform:none; transition:none; \}/);
+  assert.doesNotMatch(html, /html\[data-glide[^\n]*\.tell-bar/, 'an orb sheet\'s bar no longer glides (TD 6c): only the home bar does');
 });
 
 test('--bar-h follows the home bar\'s height as it changes, and is measured on each look without a ResizeObserver', () => {
@@ -302,7 +321,7 @@ test('in a page it boots itself once, as window.AidinalPhoneViewport, and follow
   vm.runInNewContext(SOURCE, ctx);
   assert.equal(typeof ctx.AidinalPhoneViewport, 'object');
   assert.equal(ph.props['--vvh'], '844px', 'written at once');
-  ph.keyboard(336);
+  learn(ph);
   assert.equal(ph.dataset.keyboard, 'open');
   assert.equal(ctx.AidinalPhoneViewport.keyboardGuess(), 336);
   ctx.AidinalPhoneViewport.boot(ctx);
