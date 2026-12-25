@@ -188,3 +188,17 @@ test('hint: the first three key waits on a phone say how to answer one, counted 
   store.set('aidinal-phone-pick-hints', 'nonsense');
   assert.equal(pick.hint(storage), true, 'a count that is not a number starts again');
 });
+
+test('faceOf: a picker\'s choices without its pointer, so a pointer moved by the arrows a tap sent is the same picker; another picker, or none, is not', () => {
+  const face = pick.faceOf(MODEL);
+  assert.equal(face, ['   1. Default (recommended)', '   2. Opus', '   3. Sonnet', '   4. Haiku'].join('\n'));
+  const moved = MODEL.map((row, i) => (i === 4 ? '   2. Opus' : i === 6 ? ' \u276f 4. Haiku' : row));
+  assert.equal(pick.faceOf(moved), face, 'Claude Code moved the pointer for the arrows: the same picker');
+  const quoted = ['   1. Yes', ' > 2. No', ''];
+  assert.equal(pick.faceOf(quoted), '   1. Yes\n   2. No', 'a > pointer is taken out too');
+  const boxed = ['\u2502 \u276f 1. Yes    \u2502', '\u2502   2. No     \u2502'];
+  assert.equal(pick.faceOf(boxed), pick.faceOf(['\u2502   1. Yes    \u2502', '\u2502 \u276f 2. No     \u2502']), 'a boxed picker, its border set aside');
+  assert.notEqual(pick.faceOf([' Allow this edit?', '', ' \u276f 1. Yes', '   2. No']), face, 'the next dialog is another picker');
+  assert.equal(pick.faceOf(['> what you said', '  goes on here']), '', 'no picker: no face');
+  assert.equal(pick.faceOf(null), '');
+});

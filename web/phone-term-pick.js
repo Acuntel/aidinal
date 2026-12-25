@@ -8,7 +8,8 @@
 // label or a description); the block stops at a blank row, a border row or any other row, and holds two choices at
 // least. Its footer is the first row within three rows under it that names Esc. tapOf turns a tap on a row into what
 // to send: the Up or Down presses from the pointer's choice to the tapped one (then Enter), Enter on the pointer's own,
-// Esc on the footer, nothing anywhere else. swipeOf says whether a touch was a swipe right, which is also Esc: long,
+// Esc on the footer, nothing anywhere else. faceOf gives a picker's choices without its pointer, so the view can tell
+// the picker it answered (its pointer moved by the arrows sent) from the next one, and sends one answer each. swipeOf says whether a touch was a swipe right, which is also Esc: long,
 // level and quick, one finger, starting clear of the screen's left edge, which belongs to iOS's Back. hint counts the
 // first key waits on a phone, which show one line on how to answer them. All of it is pure, so tests run it under
 // Node. In a page this is window.AidinalPhoneTermPick.
@@ -167,6 +168,19 @@
     return at < picker.pointer ? { up: picker.pointer - at } : { down: at - picker.pointer };
   }
 
+  /**
+   * A picker's face: the words of its choices with the pointer taken out, '' when the screen shows none. Claude Code
+   * moving the pointer for the arrows a tap sent leaves the face as it was; another picker, or none, changes it.
+   * @param {string[]} lines the screen's rows, top down (rowOf)
+   * @returns {string}
+   */
+  function faceOf(lines) {
+    const picker = pickerOf(lines);
+    if (!picker) return '';
+    const first = picker.choices[0].first, last = picker.choices[picker.choices.length - 1].last;
+    return lines.slice(first, last + 1).map(s => unboxed(s).replace(/\u276f/g, ' ').replace(/^(\s*)>(?= )/, '$1 ')).join('\n');
+  }
+
   const point = p => isObj(p) && isNum(p.x) && isNum(p.y);
   const oneFinger = p => !isNum(p.fingers) || p.fingers <= 1;
 
@@ -202,5 +216,5 @@
     } catch { return false; }
   }
 
-  return Object.freeze({ pickerOf, tapOf, swipeOf, hint, rowOf, WORDS, SWIPE, HINT });
+  return Object.freeze({ pickerOf, tapOf, faceOf, swipeOf, hint, rowOf, WORDS, SWIPE, HINT });
 }));

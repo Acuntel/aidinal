@@ -6,9 +6,10 @@
 // 2 px mint bar that blinks in whole steps (on half a second, off half a second), solid just after a key and steady
 // under reduced motion, above the text layer with the patch that hides Claude Code's own block caret under it; the dock
 // in the terminal's bottom line at the right, the + (a thin ring, quieter than the microphone, 36 px drawn in a 44 px
-// hit area) then the microphone, 8 px apart, both gone while a key wait is up, the + gone while the microphone records,
-// and Copy all, one quiet pill, in their place while a selection is open; and the picker row of up, down, Enter and
-// Esc, kept only for a key wait whose picker cannot be read from the screen. In a page this is
+// hit area) then the microphone, 8 px apart, both gone while a key wait is up (a microphone that records stays, with
+// its Stop), the + gone while the microphone records, and Copy all, one quiet pill, in their place while a selection is
+// open; and the picker row of up, down, Enter and Esc, kept only for a key wait whose picker cannot be read from the
+// screen, and out of the way while the microphone records. In a page this is
 // window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
@@ -21,6 +22,7 @@
 
   const STYLE_ID = 'aidinal-phone-term-look';
   const EASE = 'cubic-bezier(.2,.9,.25,1)';
+  const IDLE = ':not(:has(.voice-pill:not([hidden])))';   // the microphone's box while it is not recording (web/phone-voice.js)
   const STYLE = [
     // the text layer: over xterm's rows, beside .xterm (so it takes none of xterm's user-select: none)
     '.term-screen{position:relative}',
@@ -67,12 +69,17 @@
     '.term-copy:active{background:#1b2923;color:var(--text)}',
     '.term-copy:focus-visible{outline:2px solid var(--focus);outline-offset:2px}',
     '.term-view.selecting .term-copy{display:inline-flex}',
-    '.term-view.waits .term-attach,.term-view.waits .term-voice,.term-view.selecting .term-attach,.term-view.selecting .term-voice{display:none}',
+    '.term-view.waits .term-attach,.term-view.selecting .term-attach{display:none}',
+    // the microphone goes during a key wait or a selection only while it is idle: one that records keeps its pill and
+    // Stop in sight, so it can always be seen and stopped
+    `.term-view.waits .term-voice${IDLE},.term-view.selecting .term-voice${IDLE}{display:none}`,
     '.term-dock:has(.voice-pill:not([hidden])) .term-attach{display:none}',
     // the picker row, only for a key wait whose picker cannot be read: at the terminal's bottom line, as the dock
     '.term-frame>.term-pick{position:absolute;left:8px;right:8px;bottom:8px;z-index:8;height:var(--dock)}',
     `.term-pick{display:flex;align-items:center;gap:6px;min-width:0;transition:opacity .24s ${EASE},transform .24s ${EASE}}`,
     '.term-pick[hidden]{display:none}',
+    // while the microphone records it has the bottom line: the keys come back once it stops
+    '.term-frame:has(.voice-pill:not([hidden]))>.term-pick{display:none}',
     '@starting-style{.term-pick{opacity:0;transform:translateY(6px)}}',
     '.term-key{flex:none;display:inline-grid;place-items:center;min-width:46px;height:var(--dock);padding:0 12px;border:1px solid var(--line);border-radius:12px;',
     'background:var(--panel);color:var(--soft);font:500 13.5px/1 "Segoe UI",system-ui,sans-serif;white-space:nowrap;',
