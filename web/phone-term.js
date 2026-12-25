@@ -26,13 +26,14 @@
 // itself (PY decision 3, web/phone-term-pick.js): a tap on a choice picks it, a tap on its Esc line or a swipe right
 // closes it (one answer a picker: a second tap before Claude Code draws the next screen sends nothing), and the first
 // three waits say so under the terminal; only a wait whose picker cannot be read from the screen shows the row of up,
-// down, Enter and Esc at the terminal's foot, for that wait alone. Words said during a wait go in once it ends. Everything typed goes to POST
-// .../keys in order, with the grid this phone asked for, so typing takes the size again and follows the newest line. A
-// terminal's own answers to Claude Code are never sent. A stream that cannot open says so in a sentence and is tried
-// again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js SLASH_EVENT on the document, with
-// the orb), that orb's view comes into sight and fits, as a tap on Terminal brings it. Words kept from an older page's
-// terminal box (line) go back into Claude Code's input line, as a paste with no Enter, once it runs. Each PY module is
-// optional: without one the terminal works as PX left it. In a page this is window.AidinalPhoneTerm.
+// down, Enter and Esc at the terminal's foot, for that wait alone. Words said during a wait go in once it ends.
+// Everything typed goes to POST .../keys in order, with the grid this phone asked for, so typing takes the size again
+// and follows the newest line. A terminal's own answers to Claude Code are never sent. A stream that cannot open says
+// so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js
+// SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings
+// it. Words kept from an older page's terminal box (line) go back into Claude Code's input line, as a paste with no
+// Enter, once it runs. Each PY module is optional: without one the terminal works as PX left it. In a page this is
+// window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
