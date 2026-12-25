@@ -2,9 +2,10 @@
 // Covort's own typing line in the phone's terminal (PZ decisions 2 to 15), rendered hidden (tools/render/harness.js) at
 // a phone's 390 by 844 on the real phone page, with a coarse-pointer stand-in (matchMedia('(pointer: coarse)') answers
 // true, as on an iPhone), the page's own viewport tag (it holds maximum-scale=1; the stand-in sets it only on a page that
-// lacks it), and the page's own web/phone-term-box.js and web/phone-term-field.js. Claude Code is a stand-in that draws its screen at the phone's grid (tools/render/term-sample.js claudeScreen),
-// in the 2.x shape (rules around a pointer row) or the old rounded box, and keeps its input line as the keys posted
-// make it, so live mode mirrors under the field. Every shot is your own orb's sheet on Terminal unless it says:
+// lacks it), and the page's own web/phone-term-box.js and web/phone-term-field.js. Claude Code is a stand-in that draws
+// its screen at the phone's grid (tools/render/term-sample.js claudeScreen), in the 2.x shape (rules around a pointer
+// row) or the old rounded box, and keeps its input line as the keys posted make it, so live mode mirrors under the
+// field. Every shot is your own orb's sheet on Terminal unless it says:
 //   pz-field-over-rules.png      the field over Claude Code's empty 2.x line, in its font, size and row: one caret
 //   pz-field-over-round.png      the same over the old rounded box, inside its borders
 //   pz-field-typed.png           words typed: they stay on the phone (no key posted)
