@@ -14,7 +14,8 @@
 // the box inside it has no edge of its own and no drawn scroll bar; a cover of terminal ground lies over the rows
 // Covort's box hides while the view is cropped; Copy all sits at the terminal's bottom left, in a bar of no height that
 // never meets Jump at its right; the picker keys lie over Covort's box; and the view's note is a card over the
-// terminal's top that takes no room (the view moves it under a dialog drawn from the top). All of it lies inside the
+// terminal's top that takes no room (the view moves it under a dialog drawn from the top); the terminal's top row fades
+// into the frame's top edge (TD 11). All of it lies inside the
 // terminal's frame (the note just after it), a stacking context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
@@ -109,6 +110,11 @@
     '.term-view.has-compose .term-frame:focus-within{border-color:var(--edge)}',
     '.term-view.has-compose .term-box{border:0;border-radius:0;background:none;box-shadow:none;padding:10px 1px 6px;scrollbar-width:none}',
     '.term-view.has-compose .term-box::-webkit-scrollbar{display:none;width:0;height:0}',
+    // the terminal's top row fades into the frame's top edge instead of showing a row cut in half (TD 11: a part row
+    // counts, so the top row may lie partly above the room): a band of terminal ground over the box's top 10 px and its
+    // text columns, drawn by the frame outside the scroller (a sticky band inside it would sit under its padding), over
+    // the text layer (6) and xterm's helpers (7), under the cover (8, later), Jump and the corner (9); it takes no room
+    '.term-view.has-compose .term-frame::before{content:"";position:absolute;top:0;left:9px;right:9px;height:10px;z-index:8;background:linear-gradient(#060a09,#060a0900);pointer-events:none}',
     // the cover over Claude Code's own box and footer: terminal ground over the text layer and xterm's helpers, under
     // Jump and the corner; a tap on it reaches the box, which puts the focus in Covort's box
     '.term-crop{position:absolute;left:0;right:0;bottom:0;z-index:8;display:none;background:#060a09;-webkit-user-select:none;user-select:none}',

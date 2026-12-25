@@ -9,10 +9,12 @@
 // Claude Code's transcript down to its last line and hides Claude Code's own box and all under it (web/phone-term-crop.js
 // reads the screen with web/phone-term-box.js): the phone claims the room's rows plus those hidden rows (the reserve,
 // following the foot Claude Code draws), the room measured as if Covort's box were at rest and no note showed and kept
-// while it moves by 2 px or less, so the box growing never makes Claude Code draw again. In their place, inside the same
-// dark frame, sit Covort's own box (web/phone-term-compose.js, the + and the mic inside it; web/phone-term-field.js types
-// into it, words staying on the phone until Return or send) and one line of the status line's true facts
-// (web/phone-term-status.js). During a key wait, or a picker on screen nobody reported, the whole terminal shows (a dialog
+// while it moves by 2 px or less, so the box growing never makes Claude Code draw again, nor the keyboard (TD): while
+// it is up the room and the columns from before it are kept and the terminal simply shows fewer lines, a part row at
+// the top counts and fades, and a claim on its way changes nothing on screen until Claude Code redraws. In their place,
+// inside the same dark frame, sit Covort's own box (web/phone-term-compose.js, the + and the mic inside it;
+// web/phone-term-field.js types into it, words staying on the phone until Return or send) and one line of the status
+// line's true facts (web/phone-term-status.js). During a key wait, or a picker on screen nobody reported, the whole terminal shows (a dialog
 // at the foot whole, one from the top from its first row) and Covort's box stays where it is, dimmed. A paired computer
 // keeps the dock (the +, Copy all, the round mic) and types straight into xterm (web/phone-keys.js createTyping) with a
 // mint caret and Paste on a second tap, as before.
@@ -270,11 +272,13 @@
     // or Esc was sent to, until it changes; held: words not yet in Claude Code's line (said during a key wait or before the
     // computer said, or kept from an older page's box); linkAt: when a link in the output last opened, so the tap that
     // opened it opens no keyboard; streamWait and screenWait: the stream's key wait and the one read from the screen,
-    // which together are wait; crop: what hides Claude Code's own box on a touch screen; steady: the resting room's rows
+    // which together are wait; crop: what hides Claude Code's own box on a touch screen; steady: the room the touch
+    // screen's rows were last claimed from (web/phone-term-size.js heldClaim); sent: the last claim the computer answered,
+    // and sentSeen whether its redraw (the stream's resize to it) has come
     const v = { streamWait: '', screenWait: '', crop: null, steady: null, term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
       typing: null, wait: '', told: false, toldTimer: 0, text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
-      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0, field: null, fieldLine: '', sent: null };
+      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0, field: null, fieldLine: '', sent: null, sentSeen: false };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
     const canPost = has(win, 'fetch');
@@ -499,13 +503,17 @@
       const room = boxTop + (Number(p.box.clientHeight) || 0) - px(bs, 'paddingBottom');
       return top + (Number(p.note.offsetHeight) || NOTE_GUESS_PX) + NOTE_GAP_PX <= room ? `${Math.round(top)}px` : '';
     }
-    // On a touch screen the rows are claimed from the room as if Covort's box were at rest and no note showed (TC 5).
+    // On a touch screen the rows are claimed from the room as if Covort's box were at rest and no note showed (TC 5),
+    // and while the keyboard is up from the room and the columns kept from before it (TD 9): the keyboard never makes
+    // Claude Code draw again.
     const resting = () => (coarse ? size.restingOf(win, { view: p.el, frame: p.frame, box: p.box, compose: p.compose.el, status: p.status ? p.status.el : null }) : 0);
-    function steadyHeight(rowPx) {
+    const keyboardUp = () => size.keyboardOf(win).up;
+    function claimRoom(room, rowPx) {
+      if (!coarse) return room;
       const height = resting();
-      if (!(height > 0)) return 0;
-      v.steady = { ...size.steadyRows({ height, rowPx, prev: v.steady && v.steady.rowPx === rowPx ? v.steady : null }), rowPx };
-      return v.steady.height;
+      const held = size.heldClaim({ kb: size.keyboardOf(win), steady: v.steady, room: { width: room.width, height: height > 0 ? height : room.height }, rowPx });
+      v.steady = held.steady;
+      return held;
     }
 
     // The terminal's size for this phone, posted once the room settles; the stream's resize says when it took. A post
@@ -519,7 +527,7 @@
         v.asked = false;
         const unheard = r.status === 0 || r.status === 429 || r.status >= 500;
         v.askFails = unheard ? v.askFails + 1 : 0;
-        if (r.status >= 200 && r.status < 300) { v.sent = claim; renew(); }
+        if (r.status >= 200 && r.status < 300) { v.sent = claim; v.sentSeen = sameGrid(claim, v.grid); renew(); }
         if (!unheard || v.stopped) return;
         v.claim = null;
         v.askTimer = win.setTimeout(() => { v.askTimer = 0; fit(); }, Math.min(ASK_AGAIN.ms * 2 ** (v.askFails - 1), ASK_AGAIN.most));
@@ -537,11 +545,12 @@
     // The grid the room holds now: asked for when the phone holds the size or is asking for it (or never asked yet);
     // while the computer holds it, kept to send with the next keys. While a selection is open or a touch is held still,
     // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again). A touch
-    // screen asks only by a row measured at 12 px, so opening the view is one claim and one redraw (TC decision 5).
+    // screen asks only by a row measured at 12 px, so opening the view is one claim and one redraw (TC decision 5), and
+    // counts a part row, so its last line rests right above Covort's box with the keyboard up and down (TD 11).
     function want(room) {
       if (!v.wants || (v.text && v.text.holds()) || p.voice.classList.contains('voice-away') || (coarse && !v.rowPx)) return;
-      const rowPx = v.rowPx || SIZE.phone * ROW_GUESS;
-      const next = size.gridFor({ width: room.width, height: steadyHeight(rowPx) || room.height, ratio: v.ratio, rowPx, reserve: v.crop ? v.crop.reserve() : 0 });
+      const rowPx = v.rowPx || SIZE.phone * ROW_GUESS, from = claimRoom(room, rowPx);
+      const next = size.gridFor({ width: from.width, height: from.height, ratio: v.ratio, rowPx, reserve: v.crop ? v.crop.reserve() : 0, fill: coarse });
       if (!next || sameGrid(next, v.claim)) return;
       const post = !v.claim || holds() || v.asked;
       v.claim = next;
@@ -550,7 +559,8 @@
 
     // The phone's own grid at 12 px while it holds the size; else the computer's columns fitted to the width by font
     // size, and its rows or more to fill the room. False while the view is not on the page. A new font size is measured
-    // again a frame later, once xterm has drawn it.
+    // again a frame later, once xterm has drawn it. On a touch screen a re-claim on its way (asked, or answered before
+    // the computer's redraw) keeps the grid held and 12 px, so the screen changes once, when Claude Code redraws (TD 10).
     function fit() {
       if (!v.term || v.stopped) return false;
       const room = size.roomOf(win, p.box);
@@ -562,12 +572,13 @@
       if (was && v.term.options.fontSize === SIZE.phone && !(coarse && Math.abs(was - v.rowPx) <= ROW_DRIFT_PX)) v.rowPx = was;
       want(room);
       const mine = holds(), measuring = coarse && v.wants && !v.rowPx;   // drawn at 12 px for a frame, to measure its row
-      const f = mine || measuring ? { size: SIZE.phone, scroll: false } : size.fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
+      const pending = coarse && Boolean(v.claim && v.sent) && !mine && v.term.options.fontSize === SIZE.phone && (v.asked || Boolean(v.askTimer) || (sameGrid(v.sent, v.claim) && !v.sentSeen));
+      const f = mine || measuring || pending ? { size: SIZE.phone, scroll: false } : size.fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
       const changed = v.term.options.fontSize !== f.size;
       if (changed) v.term.options.fontSize = f.size;
       p.el.classList.toggle('scrolls', f.scroll);
       const drawn = changed ? 0 : was;
-      drawRows(mine ? v.grid.rows : size.rowsFor({ height: (resting() || room.height) - (f.scroll ? BAR_PX : 0), rowPx: drawn || f.size * ROW_GUESS, rows: v.grid.rows }));
+      drawRows(mine || pending ? v.grid.rows : size.rowsFor({ height: (resting() || room.height) - (f.scroll ? BAR_PX : 0), rowPx: drawn || f.size * ROW_GUESS, rows: v.grid.rows }));
       if (v.crop) v.crop.refresh();
       keepUp();
       if (v.text) { v.text.update(); caret(); }
@@ -579,6 +590,7 @@
     // the post's answer and this), lets that room be asked now.
     function setGrid(cols, rows) {
       v.grid = cell(cols) && cell(rows) ? { cols, rows } : { cols: GRID.cols, rows: GRID.rows };
+      if (sameGrid(v.sent, v.grid)) v.sentSeen = true;
       if (v.wants && sameGrid(v.sent, v.grid) && v.claim && !holds() && !v.asked && !v.askTimer) v.askTimer = win.setTimeout(ask, ASK_MS);
       if (!fit()) drawRows(v.grid.rows);
     }
@@ -672,11 +684,11 @@
       return f;
     }
     // The crop (web/phone-term-crop.js), only with the text layer: what it reads goes to the typing line, a screen wait
-    // joins the stream's, and a new reserve claims the grid once.
+    // joins the stream's, and a new reserve claims the grid once, never while the keyboard is up (TD 9).
     function makeCrop() {
       if (!coarse || !v.text) return null;
       return py.crop.createCrop({ win, doc, term: v.term, text: v.text, boxEl: p.box, screen: p.screen, view: p.el, orb: o.orb, reader: py.box, picker: py.pick,
-        wait: () => v.streamWait, steady: () => (v.field ? v.field.steady() : true), holds, recording: () => p.voice.classList.contains('voice-away'),
+        wait: () => v.streamWait, steady: () => (v.field ? v.field.steady() : true), holds: () => holds() && !keyboardUp(), recording: () => p.voice.classList.contains('voice-away'),
         onRead: read => { if (v.field) v.field.refresh(read); keepUp(); }, onTarget: keepUp, onScreenWait: w => { v.screenWait = w; applyWait(true); }, onReserve: () => fit() });
     }
 
