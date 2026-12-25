@@ -188,6 +188,87 @@ test('leave tells the route this phone no longer shows the terminal, even as the
   keys.leave({}, '/x');
 });
 
+// PZ C4: the typing line's posts. A paste and its Enter each go alone, never merged with keys around them, in order
+// behind what is already on its way, and each says how it went.
+test('post goes alone, after what is on its way and before what comes after it, and answers how it went', async () => {
+  const { win, posts } = fakeWin();
+  const s = keys.createSender({ win, url: () => '/k', grid: () => ({ cols: 44, rows: 52 }) });
+  s.send('a');
+  const pasted = s.post('\x1b[200~fix the tax\x1b[201~');
+  s.send('b');
+  const enter = s.post('\r');
+  s.send('c');
+  s.send('d');
+  for (let i = 0; i < 5; i++) { await settle(); if (posts[i]) posts[i].answer(200); }
+  await settle();
+  assert.deepEqual(posts.map(p => p.body.d), ['a', '\x1b[200~fix the tax\x1b[201~', 'b', '\r', 'cd'], 'never merged with keys before or after it');
+  assert.deepEqual(posts[1].body, { d: '\x1b[200~fix the tax\x1b[201~', cols: 44, rows: 52 }, 'with the grid, as send');
+  assert.deepEqual(await pasted, { ok: true, status: 200 });
+  assert.deepEqual(await enter, { ok: true, status: 200 });
+  assert.equal(s.busy(), false);
+});
+
+test('post past 8 KB goes as consecutive pieces of itself, answered once the last one is; a busy route is tried again', async () => {
+  const { win, posts, run } = fakeWin();
+  const s = keys.createSender({ win, url: () => '/k', grid: () => null });
+  const big = `\x1b[200~${'w'.repeat(keys.POST_BYTES + 100)}\x1b[201~`;
+  let done = null;
+  s.post(big).then(r => { done = r; });
+  s.send('z');
+  await settle();
+  posts[0].answer(429);
+  await settle();
+  run(keys.RETRY_MS);
+  await settle();
+  posts[1].answer(200);
+  await settle();
+  assert.equal(done, null, 'not answered until its last piece is');
+  posts[2].answer(200);
+  await settle();
+  assert.deepEqual(done, { ok: true, status: 200 });
+  assert.equal(posts[1].body.d + posts[2].body.d, big, 'its pieces in order, nothing else between them');
+  assert.equal(posts[3].body.d, 'z');
+});
+
+test('a refused post answers with its status and says nothing itself; what waited behind it is dropped and answered too', async () => {
+  const { win, posts } = fakeWin();
+  const said = [];
+  const s = keys.createSender({ win, url: () => '/k', grid: () => null, onError: t => said.push(t) });
+  const first = s.post('\x1b[200~words\x1b[201~');
+  const second = s.post('\r');
+  await settle();
+  posts[0].answer(409, { error: 'Claude Code is not running in this orb, so nothing was typed.' });
+  assert.deepEqual(await first, { ok: false, status: 409 });
+  assert.deepEqual(await second, { ok: false, status: 0 }, 'dropped, never sent');
+  assert.deepEqual(said, [], 'the typing line says its own sentence for its posts');
+  assert.equal(posts.length, 1);
+  const third = s.post('');
+  assert.deepEqual(await third, { ok: true, status: 0 }, 'nothing to send is done at once');
+});
+
+test('finish: send refuses new keys, but posts already queued go on and their answers are read; stop drops them, answered', async () => {
+  const { win, posts } = fakeWin();
+  const s = keys.createSender({ win, url: () => '/k', grid: () => null });
+  const pasted = s.post('\x1b[200~go\x1b[201~');
+  s.finish();
+  s.send('x');
+  const enter = s.post('\r');
+  assert.equal(s.busy(), true);
+  await settle();
+  posts[0].answer(200);
+  await settle();
+  posts[1].answer(200);
+  assert.deepEqual([await pasted, await enter], [{ ok: true, status: 200 }, { ok: true, status: 200 }]);
+  assert.deepEqual(posts.map(p => p.body.d), ['\x1b[200~go\x1b[201~', '\r'], 'the key sent after finish never went');
+  const late = s.post('\r');
+  await settle();
+  s.stop();
+  posts[2].answer(200);
+  assert.deepEqual(await late, { ok: false, status: 0 }, 'stopped: its answer is dropped');
+  assert.deepEqual(await s.post('\r'), { ok: false, status: 0 }, 'a stopped sender posts nothing');
+  assert.equal(s.busy(), false);
+});
+
 // A document just big enough for the picker row: elements with children, attributes, classes and listeners.
 function fakeDoc() {
   const element = tag => {

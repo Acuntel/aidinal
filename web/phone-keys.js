@@ -11,7 +11,8 @@
 // typed, one post at a time, what was typed meanwhile merged into the next, each post at most 8 KB, with the grid this
 // phone holds, so typing takes the terminal's size for this phone. A busy route (429) is tried again a moment later; any
 // other refusal is said in its own sentence and drops what waited behind it, as keys typed into a terminal that is gone
-// go nowhere. isReport knows a terminal's own answers (focus, where the cursor is, its kind and colours) from keys a
+// go nowhere. Covort's own typing line (PZ C4) posts its paste and its Enter with post: each alone, never merged with
+// keys around it, answered with how it went; finish lets what is queued go on while new keys are refused. isReport knows a terminal's own answers (focus, where the cursor is, its kind and colours) from keys a
 // person typed: the computer's terminal answers Claude Code already, so the phone never sends them, and the computer's
 // never count as its person using it (lib/term-size.js). In a page this is window.AidinalPhoneKeys; Node loads it with
 // require.
@@ -174,57 +175,99 @@
     postTo(win, url, { leave: true }, { keepalive: true }).catch(() => {});
   }
 
+  // A post's answer, given once: the first one counts.
+  function answerOnce(resolve) {
+    let given = false;
+    return r => { if (!given) { given = true; resolve(r); } };
+  }
+  const DROPPED = Object.freeze({ ok: false, status: 0 });
+
   /**
-   * Posts keys to an orb's keys route in order, one post at a time.
+   * Posts keys to an orb's keys route in order, one post at a time. send merges keys typed meanwhile into the next
+   * post; post (Covort's own typing line: a paste, an Enter) goes alone, never merged, and answers how it went, with
+   * no sentence of the sender's own. After finish, send refuses new keys while what is queued goes on.
    * @param {{win: Window, url: () => string, grid: () => ({cols: number, rows: number}|null), onError?: (sentence: string) => void,
    *   onSent?: () => void}} o grid: the grid this phone holds or asks for, sent with the keys
-   * @returns {{send: (data: string) => void, busy: () => boolean, stop: () => void}}
+   * @returns {{send: (data: string) => void, post: (data: string) => Promise<{ok: boolean, status: number}>, busy: () => boolean,
+   *   finish: () => void, stop: () => void}}
    */
   function createSender(o) {
     if (!isObj(o) || !isObj(o.win) || typeof o.win.fetch !== 'function' || typeof o.url !== 'function') throw new Error('The key sender needs a window to post from and a route.');
     const { win } = o;
     const onError = typeof o.onError === 'function' ? o.onError : () => {};
     const onSent = typeof o.onSent === 'function' ? o.onSent : () => {};
-    let queue = [], sending = false, stopped = false;
+    // queue: {data, group} items; a group is one post's pieces with its answer; keys sent have none
+    let queue = [], sending = false, stopped = false, finished = false, current = null;
 
-    // The next post: keys typed one after another go as one post, as long as it fits.
+    // The next post: one of post's pieces alone; else keys typed one after another as one post, as long as it fits.
     function take() {
       const [head, ...rest] = queue;
-      let data = head, at = 0;
-      while (at < rest.length && sizeOf(data + rest[at]) <= POST_BYTES) { data += rest[at]; at += 1; }
+      if (head.group) { queue = rest; return head; }
+      let data = head.data, at = 0;
+      while (at < rest.length && !rest[at].group && sizeOf(data + rest[at].data) <= POST_BYTES) { data += rest[at].data; at += 1; }
       queue = rest.slice(at);
-      return data;
+      return { data, group: null };
     }
-    async function post(data, tries = 0) {
+    async function postOnce(data, tries = 0) {
       const g = o.grid();
       const r = await postTo(win, o.url(), { d: data, ...(isObj(g) ? { cols: g.cols, rows: g.rows } : {}) });
-      if (stopped) return false;
+      if (stopped) return { ...DROPPED, json: null };
       if (r.status === 429 && tries < RETRIES) {
         await new Promise(done => win.setTimeout(done, RETRY_MS));
-        return stopped ? false : post(data, tries + 1);
+        return stopped ? { ...DROPPED, json: null } : postOnce(data, tries + 1);
       }
-      if (r.status >= 200 && r.status < 300) { onSent(); return true; }
-      onError(isObj(r.json) && str(r.json.error) ? r.json.error : WORDS.notSent);
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: r.json };
+    }
+    // Everything still queued goes nowhere; each post among it is answered as dropped.
+    function drop() {
+      queue.forEach(item => { if (item.group) item.group.answer(DROPPED); });
+      queue = [];
+    }
+    // One item sent: true to go on with the next.
+    function heard(item, r) {
+      if (r.ok) {
+        onSent();
+        if (item.group && item.last) item.group.answer({ ok: true, status: r.status });
+        return true;
+      }
+      if (item.group) item.group.answer({ ok: false, status: r.status });
+      else onError(isObj(r.json) && str(r.json.error) ? r.json.error : WORDS.notSent);
+      drop();
       return false;
     }
     async function pump() {
       if (sending || stopped) return;
       sending = true;
       while (queue.length && !stopped) {
-        if (!await post(take())) { queue = []; break; }
+        current = take();
+        const r = await postOnce(current.data);
+        if (stopped || !heard(current, r)) break;
       }
+      if (stopped && current && current.group) current.group.answer(DROPPED);
+      current = null;
       sending = false;
     }
     return {
       send(data) {
-        if (stopped) return;
+        if (stopped || finished) return;
         const pieces = chunksOf(data, POST_BYTES);
         if (!pieces.length) return;
-        queue = [...queue, ...pieces];
+        queue = [...queue, ...pieces.map(d => ({ data: d, group: null }))];
         pump();
       },
+      post(data) {
+        if (stopped) return Promise.resolve(DROPPED);
+        const pieces = chunksOf(data, POST_BYTES);
+        if (!pieces.length) return Promise.resolve({ ok: true, status: 0 });
+        return new Promise(resolve => {
+          const group = { answer: answerOnce(resolve) };
+          queue = [...queue, ...pieces.map((d, i) => ({ data: d, group, last: i === pieces.length - 1 }))];
+          pump();
+        });
+      },
       busy: () => !stopped && (sending || queue.length > 0),
-      stop() { stopped = true; queue = []; },
+      finish() { finished = true; },
+      stop() { stopped = true; drop(); },
     };
   }
 
