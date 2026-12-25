@@ -33,9 +33,10 @@
 // (never under it, less than a row over it), no "$" in the text layer (the hidden status row holds a made-up "$0.42"),
 // no field under 16 px (the zoom check), Covort's box and its + and microphone inside the frame. And: opening the
 // terminal is one claim, the resting room plus RESERVE.start (on the sheet and on the home); none when Covort's box
-// grows or a note shows, one when the reserve changes; Covort's box at the same place in every shot on the sheet with
-// the keyboard closed (crops, waits, the hint, notes, dialogs). Every name, path and number is made up; nothing leaves
-// this computer.
+// grows or a note shows (counting the posts that ask for a new grid, not the 20 s renewals of the one held), one when
+// the reserve changes; Covort's box resting on the same line in every shot on the sheet with the keyboard closed (its
+// foot always, its top whenever it is empty: crops, waits, the hint, notes, dialogs). Every name, path and number is
+// made up; nothing leaves this computer.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
