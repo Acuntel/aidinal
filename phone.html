@@ -161,14 +161,13 @@
   .main-open:active .main-go { border-color:var(--edge); color:var(--text); }
   .main-go .go { width:11px; height:11px; }
   .main-off { display:flex; align-items:center; gap:11px; min-height:36px; margin:0 0 4px; }
-  /* with the remote, the main orb's model chip sits right beside its name (PZ decision 17), Open at the row's end: a
-     narrower row than the name and chip need puts the chip under the name, and a held switch's line has its own line */
-  .main-model { display:flex; flex-direction:column; align-items:flex-start; margin:-2px 0 14px 25px; }
-  .main-model .rmt-held { margin:9px 2px 0; }
+  /* with the remote, the main orb's model chip sits right beside its name (PZ decision 17). Open stays at the end of the
+     name's row, out of the flow in the 84 px the row keeps for it (its 76 px and a gap), so a row too narrow for the name
+     and the chip puts the chip under the name, never Open; a held switch's line has a line of its own under them. */
   .main-head { position:relative; display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:-6px 0 8px; padding-right:84px; }
   .main-head .main-open { flex:0 1 auto; width:auto; min-width:0; margin:0 0 0 -8px; }
   .main-head .main-model { display:contents; }
-  .main-head .rmt-held { order:1; flex-basis:100%; margin:0 -84px 4px 2px; }
+  .main-head .rmt-held { order:1; flex-basis:100%; margin:0 2px 4px; }
   .main-head .main-go { position:absolute; top:24px; right:0; box-sizing:border-box; width:76px; justify-content:center; margin:0; padding:6px 0; transform:translateY(-50%); cursor:pointer;
                         -webkit-tap-highlight-color:transparent; transition:border-color .2s ease, color .2s ease; }
   .main-head .main-go::before { content:""; position:absolute; inset:-9px -4px; }
