@@ -3,16 +3,18 @@
 // --vvh and --vvtop (the visual viewport's height and top), --kb (the page under the keyboard: innerHeight - vvtop - vvh,
 // never below 0), html[data-keyboard="open"] (under 80 percent of the window) and html[data-room="short"] (open on a
 // visible part under 360 px). It looks on each visual viewport resize or scroll, window resize and focus move, every
-// frame for a second after each (a top iOS moves with no event is followed within a frame), and 300 ms after a
-// focusout, and writes only what changed. A stale offsetTop iOS 26 leaves (the visual viewport at 95 percent or more)
-// counts as 0; a page 40 px short or less with no field focused is the page at rest. The keyboard's height is kept per
-// orientation, also across launches (localStorage, checked on read): a focus in a message box, Plain's or the
-// terminal's, places the page at once at the last height seen (the home bar glides there, html[data-glide]) and holds it
-// until the keyboard answers or a second passes. keyboard() tells the terminal whether the keyboard is up. A zoomed page
-// is read unzoomed, keeps no keyboard height and places nothing. A Plain feed at its newest line stays at it; --bar-h is
-// the home bar's height; a sheet that must never scroll is put back to its top before paint. While the home's main orb
-// card is fixed to the visible part, the window's scroll seen at the focusin is put back the moment the card stops being
-// fixed and 300 ms later (PZ 14e). In a page this is window.AidinalPhoneViewport and boots itself; Node requires it.
+// frame for a second after each (a top iOS moves with no event is followed within a frame) and once more at its end, and
+// 300 ms after a focusout, and writes only what changed. A stale offsetTop iOS 26 leaves (the visual viewport at 95
+// percent or more) counts as 0; a page 40 px short or less with no field focused is the page at rest. The keyboard's
+// height is kept per orientation, also across launches (localStorage, checked on read), only once it reads steady under
+// a field being typed in (never a step of its slide, never one closing after a blur): a focus in a message box, Plain's
+// or the terminal's, places the page at once at that height (the home bar glides there, html[data-glide]) and holds it
+// until the keyboard reaches it, rests at another height, or a second passes. keyboard() tells the terminal whether the
+// keyboard is up. A zoomed page is read unzoomed, keeps no keyboard height and places nothing. A Plain feed at its
+// newest line stays at it; --bar-h is the home bar's height; a sheet that must never scroll is put back to its top
+// before paint. While the home's main orb card is fixed to the visible part, the window's scroll seen at the focusin is
+// put back the moment the card stops being fixed and 300 ms later (PZ 14e). In a page this is window.AidinalPhoneViewport
+// and boots itself; Node requires it.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -34,6 +36,8 @@
   const KB_HOLD_PX = 40;        // short of the window by this or less with no field focused: the page at rest; more: a keyboard (a hardware one's bar is about 55)
   const SHORT_PX = 360;         // a visible part under this with the keyboard open is short (a phone turned sideways)
   const SETTLE_MS = 1000;       // after each focus or viewport event, the page is looked at every frame this long
+  const ARRIVE_PX = 4;          // a keyboard measured this close to the height the page was placed at, or taller, has reached it
+  const STEADY_MS = 100;        // one height read this long is a keyboard at rest, never a step of its slide (an engine may step every 40 ms)
   const GUESS_KEY = 'aidinal-phone-kb';                // the keyboard's heights, {"portrait": n, "landscape": n}, kept across launches
   const GUESS = Object.freeze({ least: 120, share: 0.7 });   // a kept height is used only as a whole number from least px to share of its window
   const BOX = 'form.composer textarea, .term-compose-box';   // a message box: the home's, an orb sheet's, or Covort's box in the terminal
@@ -113,7 +117,7 @@
     if (!isObj(win)) throw new Error('The visible part of the screen needs a window to follow.');
     const doc = isObj(o.doc) ? o.doc : isObj(win.document) ? win.document : {};
     const root = isObj(doc.documentElement) ? doc.documentElement : null;
-    const st = { guesses: readGuesses(win), held: false, last: null, short: false, bar: null, barH: '', seen: null, keep: null, settling: false, frame: 0,
+    const st = { guesses: readGuesses(win), held: false, last: null, read: null, short: false, bar: null, barH: '', seen: null, keep: null, settling: false, frame: 0,
       timers: { hold: 0, glide: 0, refocus: 0, keep: 0, settle: 0 }, stopped: false, off: [] };
     const set = (k, v) => { if (root && has(root.style, 'setProperty')) root.style.setProperty(k, v); };
     const mark = (k, v) => { if (root && isObj(root.dataset)) { if (v === undefined) delete root.dataset[k]; else root.dataset[k] = v; } };
@@ -164,13 +168,9 @@
       const was = Boolean(st.last && st.last.open), short = v.open && v.vvh < SHORT_PX;
       if (same(st.last, v) && st.short === short) { keepScroll(was, v.open); return; }
       const ends = st.last && st.last.vvh !== v.vvh ? feedsAtEnd(doc) : [];
-      set('--vvh', `${v.vvh}px`);
-      set('--vvtop', `${v.vvtop}px`);
-      set('--kb', `${v.kb}px`);
-      mark('keyboard', v.open ? 'open' : '');
-      mark('room', short ? 'short' : undefined);
-      st.last = v;
-      st.short = short;
+      set('--vvh', `${v.vvh}px`); set('--vvtop', `${v.vvtop}px`); set('--kb', `${v.kb}px`);
+      mark('keyboard', v.open ? 'open' : ''); mark('room', short ? 'short' : undefined);
+      st.last = v; st.short = short;
       keepScroll(was, v.open);
       if (ends.length) frame(() => ends.forEach(el => { el.scrollTop = num(el.scrollHeight); }));
     }
@@ -180,8 +180,7 @@
     function zoomedLook(v) {
       if ((v.open || st.held) && st.last) return st.last;
       const rest = { ...v, vvh: v.inner, vvtop: 0, kb: 0, open: false };
-      write(rest);
-      return rest;
+      write(rest); return rest;
     }
 
     // An open keyboard's height, kept for its orientation (never one taller than 0.7 of its window) and saved on a change.
@@ -192,19 +191,30 @@
       if (was === undefined || Math.abs(was - px) >= 1) saveGuesses(win, st.guesses);
     }
 
+    // How long the visible part has read this same height: a keyboard at rest reads one; a slide changes it step by step.
+    const clock = () => (has(win.performance, 'now') ? win.performance.now() : Date.now());
+    function steadyFor(v) {
+      const r = st.read, at = clock();
+      if (r && r.vvh === v.vvh && r.inner === v.inner) return at - r.at;
+      st.read = { vvh: v.vvh, inner: v.inner, at };
+      return 0;
+    }
+    // A placement holds until the keyboard reaches it (or a taller one passes it), or one other height reads steady.
+    const arrived = (v, steady) => v.open && (steady || v.inner - v.vvh >= (st.guesses.get(v.orientation) || 0) - ARRIVE_PX);
+
     function update() {
       if (st.stopped) return null;
       watchBar();
       const v = measure(win);
       if (v.zoomed) return zoomedLook(v);
-      if (v.open) {
-        remember(v.orientation, v.inner - v.vvh);
-        st.held = false;
-      } else if (st.held) return st.last;   // placed at the last height: the keyboard has not said where it is yet
+      const steady = steadyFor(v) >= STEADY_MS;
+      if (st.held && !arrived(v, steady)) return st.last;   // placed at the last height: the keyboard has not reached it yet
+      st.held = false;
+      // only a keyboard at rest under a field being typed in is kept: never a step of its slide, nor one going after a blur
+      if (v.open && steady && editing(doc)) remember(v.orientation, v.inner - v.vvh);
       // a page a little short with no field focused is the page at rest (a height iOS may leave behind after a close)
       const short = v.inner - v.vvh, seen = !v.open && short > 0 && short <= KB_HOLD_PX && !editing(doc) ? { ...v, vvh: v.inner, vvtop: 0, kb: 0, open: false } : v;
-      write(seen);
-      return seen;
+      write(seen); return seen;
     }
 
     // The home bar glides to its place: drawn one frame where it was (start), then let go (on).
@@ -215,7 +225,7 @@
     }
 
     // A focus in a message box with the keyboard closed: the page goes at once to the keyboard's last height in this
-    // orientation, before iOS decides anything, and holds there until the keyboard answers or HOLD_MS passes.
+    // orientation, before iOS decides anything, and holds there until the keyboard reaches it (update) or HOLD_MS passes.
     function placeAhead(target) {
       if (!isBox(target) || (st.last && st.last.open)) return false;
       const now = measure(win), guess = st.guesses.get(now.orientation) || 0;
@@ -237,10 +247,11 @@
       now = false;
       st.frame = id || 0;
     }
+    // A second after the last event the loop ends with one more look (with or without frames): the keyboard at rest.
     function settle() {
+      later('settle', () => { st.settling = false; dropFrame(); update(); }, SETTLE_MS);
       if (!has(win, 'requestAnimationFrame')) return;
       st.settling = true;
-      later('settle', () => { st.settling = false; dropFrame(); }, SETTLE_MS);
       nextFrame();
     }
 
@@ -253,8 +264,7 @@
     const listen = (on, type, fn, opts) => { if (!has(on, 'addEventListener')) return; on.addEventListener(type, fn, opts); st.off = [...st.off, () => on.removeEventListener(type, fn, opts)]; };
     const once = () => { update(); }, look = () => { update(); settle(); };
     const vv = isObj(win.visualViewport) ? win.visualViewport : null;
-    listen(vv, 'resize', look);
-    listen(vv, 'scroll', look);
+    listen(vv, 'resize', look); listen(vv, 'scroll', look);
     listen(win, 'resize', look);
     listen(doc, 'focusin', e => {
       const t = isObj(e) ? e.target : null;
@@ -273,15 +283,12 @@
     if (doc.readyState === 'loading') listen(doc, 'DOMContentLoaded', once);
 
     return {
-      update,
-      keyboard,
+      update, keyboard,
       keyboardGuess: () => st.guesses.get(measure(win).orientation) || 0,
       heldScroll: () => (st.keep ? st.keep.y : null),
       stop() {
-        st.stopped = true; st.settling = false;
-        dropFrame();
-        st.off.forEach(fn => fn());
-        st.off = [];
+        st.stopped = true; st.settling = false; dropFrame();
+        st.off.forEach(fn => fn()); st.off = [];
         Object.values(st.timers).forEach(id => { if (has(win, 'clearTimeout')) win.clearTimeout(id); });
         if (st.seen && has(st.seen, 'disconnect')) st.seen.disconnect();
       },
@@ -292,10 +299,7 @@
 
   /**
    * Follows the visible part of the screen for a page and writes it at once; this page's update(), keyboard() and
-   * keyboardGuess() answer from it until it stops.
-   * @param {Window} win
-   * @param {Document} [doc]
-   * @returns {() => void} stops following
+   * keyboardGuess() answer from it until it stops. @param {Window} win @param {Document} [doc] @returns {() => void} stops following
    */
   function watch(win, doc) {
     const vp = createViewport({ win, doc });
@@ -314,10 +318,7 @@
   const heldScroll = () => (current ? current.heldScroll() : null);
 
   let booted = false;
-  /**
-   * Starts following a page, once.
-   * @param {Window} win
-   */
+  /** Starts following a page, once. @param {Window} win */
   function boot(win) {
     if (booted || !isObj(win)) return;
     booted = true;
@@ -325,5 +326,5 @@
   }
 
   return Object.freeze({ update, watch, keyboard, keyboardGuess, heldScroll, measure, editing, keepStill, createViewport, boot, KEYBOARD, OFFSET_BUG, GLIDE_MS, GLIDE_END_MS,
-    HOLD_MS, REFOCUS_MS, KB_HOLD_PX, SHORT_PX, SETTLE_MS, GUESS_KEY, GUESS, BOX, STILL, EDIT });
+    HOLD_MS, REFOCUS_MS, KB_HOLD_PX, SHORT_PX, SETTLE_MS, ARRIVE_PX, STEADY_MS, GUESS_KEY, GUESS, BOX, STILL, EDIT });
 }));
