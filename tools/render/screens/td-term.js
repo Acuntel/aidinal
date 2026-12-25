@@ -697,4 +697,6 @@ module.exports = async function tdTerm(kit) {
   return { shots, sheetClaims: out.sheetClaims, homeClaims: out.homeClaims, partial450: out.partial450, pitch: out.pitch.map(p => [p.rows, p.maxAbsDiff]), lagWordsUnder: out.lagWordsUnder,
     sheetShort: out.sheetShort, homeShort: out.homeShort, layer: out.layerJudged };
 };
-module.exports.parts = Object.freeze({ tdScreen, standIns, sampler, hook, analyse, claimsByStep, judgeShort, judgeLayer, PAGE });
+// td-int.js runs the same rounds and judges on the page with every lane joined (TD-INT step 6)
+module.exports.parts = Object.freeze({ tdScreen, standIns, sampler, hook, analyse, claimsByStep, judgeShort, judgeLayer, judgeClaims, judgeFrames, keyboardRound, roomSteps, footSteps,
+  partialSteps, pitchCheck, set, step, typeIn, lag, IDLE, FOOT6, HALF, ROUNDS, KB, KEEP_MS, FRAME_SLACK_MS, PAGE });
