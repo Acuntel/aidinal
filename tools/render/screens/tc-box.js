@@ -19,6 +19,7 @@
 //   tc-box-own-draft-W.png    the grey line with a draft under it
 //   tc-box-wait-W.png         a key wait: the box dimmed in place, the draft a half-strength mirror, its rect unchanged
 //   tc-box-own-long-W.png     a long + path (three lines and more) as the grey line over ten lines: two whole lines, none cut
+//   tc-box-own-bang-W.png     Claude Code's bash mode with an empty line: a grey "!", the draft empty, send shown
 //   tc-box-rec-row-W.png      recording from the empty box: the pill across the row
 //   tc-box-rec-stack-W.png    recording with words: the words at the top, the pill in the controls row
 //   tc-box-writing-W.png      "Writing it down." in the controls row
@@ -117,7 +118,7 @@ function setup() {
     const sender = { send: d => log.push(d), post: d => { log.push(d); return Promise.resolve({ ok: true, status: 200 }); }, busy: () => false, finish() {}, stop() {} };
     const field = window.AidinalPhoneTermField.createTermField({ win: window, doc: document, compose, term: { modes: { applicationCursorKeysMode: false } },
       text: { scrollToBottom() {} }, keys: window.AidinalPhoneKeys, sender, waits: () => '', known: () => true, orb: 'o1' });
-    const read = (words, menu) => ({ box: { top: 29, bottom: 31, prompt: 30, mark: '>', textCol: 2, rightCol: 45, contentRows: [30], words, lines: [words], shape: 'rules' },
+    const read = (words, menu, mark) => ({ box: { top: 29, bottom: 31, prompt: 30, mark: mark || '>', textCol: 2, rightCol: 45, contentRows: [30], words, lines: [words], shape: 'rules' },
       menu: menu || null, gap: words && !/\s$/.test(words) ? ' ' : '', cropped: true });
     const type = words => { compose.area.value = words; compose.area.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); };
     const part = sel => compose.el.querySelector(sel);
@@ -260,6 +261,9 @@ async function widthRun(kit, width, out) {
   else if (long.own.pad !== '0px' || long.own.rect.h > OWN_MOST_PX + SLACK_PX || long.own.rect.y - long.box.y < OWN_TOP_PX - 1) {
     kit.fail(`${name('own-long')}: the grey line shows more than two whole lines or a cut one: ${JSON.stringify([long.own, long.box])}.`);
   }
+  await page.js('window.__tc.type(\'\'); window.__tc.field.refresh(window.__tc.read(\'\', null, \'!\'))');
+  const bang = await shot(kit, page, name('own-bang'), out);
+  if (!bang.own || bang.own.text !== '!' || !bang.send || bang.shape !== 'stack') kit.fail(`${name('own-bang')}: bash mode with an empty line is not a grey "!" with send: ${JSON.stringify(bang.own)}.`);
   await page.js('window.__tc.field.setWait(\'\'); window.__tc.type(\'\'); window.__tc.field.refresh(window.__tc.read(\'\'))');
   await page.wait(SETTLE_MS);
   await page.js('window.__tc.voice(\'recording\')');
