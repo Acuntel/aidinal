@@ -376,3 +376,33 @@ test('without typing in this shell an orb message says so', () => {
   const ctx = { orbs: new Map([['k', { orbId: 'pc1_orb_x', dir }]]) };
   assert.deepEqual(remote.tell(ctx, 'pc1_orb_x', 'Hello.'), { status: 503, body: { error: 'Covort cannot type into orbs just now.' } });
 });
+
+// ---------- a message with files (PY decision 9): the cases words alone could not have ----------
+
+test('an empty files list is a message of words only: typed and remembered exactly as before', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const own = { text: 'Use the second price column.', to: 'pc1_orb_estimates', id: ID_ONE };
+  const first = await post('/api/phone/say', { ...own, files: [] });
+  assert.deepEqual([first.status, first.json], [200, { ok: true, queued: false }]);
+  assert.deepEqual(calls, [{ orb: 'pc1_orb_estimates', words: `${remote.PASTE_START}Use the second price column.${remote.PASTE_END}`, enter: true }]);
+  const again = await post('/api/phone/say', own);
+  assert.deepEqual([again.status, again.json], [200, first.json], 'the same message with no files field is the same message');
+  assert.equal(calls.length, 1);
+  assert.equal((await post('/api/phone/say', { text: '', files: [] })).json.error, 'Type a message first.');
+});
+
+test('files that are not a list of ids, or ids this phone never sent, are refused and nothing is typed', async t => {
+  const { ctx, calls } = remoteCtx(t);
+  const { post } = await paired(t, ctx);
+  const notReady = 'A file in this message is not ready, so remove it and add it again.';
+  for (const files of ['AAAAAAAAAAAAAAAAAAAAAA', [1, 2], [null], { id: 'x' }]) {
+    const r = await post('/api/phone/say', { text: 'Look at these.', to: 'pc1_orb_estimates', files });
+    assert.deepEqual([r.status, r.json.error], [400, notReady], JSON.stringify(files));
+  }
+  const unknown = await post('/api/phone/say', { text: 'Look at this.', files: ['AAAAAAAAAAAAAAAAAAAAAA'] });
+  assert.deepEqual([unknown.status, unknown.json.error], [409, notReady]);
+  const slash = await post('/api/phone/say', { text: '/compact', to: 'pc1_orb_estimates', files: ['AAAAAAAAAAAAAAAAAAAAAA'] });
+  assert.deepEqual([slash.status, slash.json.error], [400, 'A slash command cannot carry files, so send the files in a message of their own.']);
+  assert.deepEqual([calls, ctx.hub.calls], [[], []]);
+});
