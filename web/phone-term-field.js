@@ -436,18 +436,17 @@
       claim();
     }
     // Input with no key during a wait: dropped in a menu or a picker (one character is a key), sent clean at a sign-in.
-    function waitInput(e) {
+    // A new line with no Return (dictation saying "new line") is cleaned away, so only Sam's Return answers a dialog.
+    function waitInput() {
       const got = area.value;
       area.value = '';
       if (!got || early()) return;
-      const line = isObj(e) && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph');
-      if (line && f.wait !== 'auth') { sendKey('\r'); return; }
       const clean = got.replace(CONTROL, '');
       if (f.wait === 'auth' || [...clean].length === 1) sendKey(clean);
     }
     // Any change of the words: set aside in a key wait, else mirrored in live mode (or into it), and looked at again.
-    function edited(e) {
-      if (f.wait) { waitInput(e); return; }
+    function edited() {
+      if (f.wait) { waitInput(); return; }
       if (f.live) liveEdit(); else maybeLive();
       schedule();
     }
@@ -455,7 +454,7 @@
     function onInput(e) {
       if (f.detached || f.composing || (isObj(e) && e.isComposing === true)) return;
       if (!f.quiet) bringBack();
-      edited(e);
+      edited();
     }
 
     // ---------- the page's handles ----------
@@ -523,7 +522,7 @@
         const next = inserted(v, s, e, w);
         area.value = next.value;
         if (on && has(area, 'setSelectionRange')) area.setSelectionRange(next.caret, next.caret);
-        if (!(typeof win.Event === 'function' && has(area, 'dispatchEvent'))) { if (!f.composing) edited(null); return; }
+        if (!(typeof win.Event === 'function' && has(area, 'dispatchEvent'))) { if (!f.composing) edited(); return; }
         f.quiet = true;
         try { area.dispatchEvent(new win.Event('input', { bubbles: true })); } finally { f.quiet = false; }
       },

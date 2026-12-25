@@ -383,3 +383,25 @@ test('a slash command typed during a send that is then refused stays a draft beh
   assert.equal(r.field.area.value, 'hello /mo');
   assert.deepEqual(sent(r), [PASTE('hello')]);
 });
+
+// ---------- fixes from the PZ final review: an Enter that is not Sam's Return ----------
+
+test('a line break with no Return during a keys or picker wait (iOS dictation saying new line) sends no Enter; nor at a sign-in', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  for (const wait of ['keys', 'picker', 'auth']) {
+    r.field.setWait(wait);
+    r.w.pass(900);
+    type(r.field.area, '\n', { inputType: 'insertLineBreak' });
+    assert.equal(r.field.area.value, '', `${wait}: the field empties`);
+    type(r.field.area, '\n', { inputType: 'insertParagraph' });
+    assert.equal(r.field.area.value, '');
+    r.field.setWait('');
+  }
+  await answer(r);
+  assert.deepEqual(sent(r), [], 'no Enter: only Sam\'s own Return answers a dialog');
+  r.field.setWait('picker');
+  r.w.pass(900);
+  key(r.field.area, 'Enter');
+  await answer(r);
+  assert.deepEqual(sent(r), ['\r'], 'the Return key itself still answers it');
+});
