@@ -1,8 +1,10 @@
 // A key wait answered in the phone's terminal itself, with no keys (PY decision 3). While an orb's terminal stream says
 // it waits for a key, a picker or a sign-in (web/phone-term.js), the view reads the picker from the screen's visible
 // rows with pickerOf: a leading border (│ or |) and its matching trailing one are set aside, columns kept; the pointer row
-// is the lowest whose first character is ❯ (or, with no ❯ on screen, > with one space and a word, for a numbered picker
-// only, as Claude Code shows what you said as "> " with its wrapped lines two spaces in); its column is P and
+// is the lowest whose first character is ❯, or one of the next two ❯ rows up when its block is numbered (a picker drawn
+// above Claude Code's own prompt row, which is one choice between two rules); with no ❯ row giving a picker, > with one
+// space and a word, for a numbered picker only, as Claude Code shows what you said as "> " with its wrapped lines two
+// spaces in. A NO-BREAK SPACE (Claude Code draws one after its live prompt row's mark) is read as a space. Its column is P and
 // its label starts at P+2; a choice row has only spaces before P, a space (or the pointer) at P and a word at P+2, a
 // numbered one when the pointer's label is numbered; a row indented past P+2 continues the choice above it (a wrapped
 // label or a description); the block stops at a blank row, a border row or any other row, and holds two choices at
@@ -31,7 +33,9 @@
   const NAMES_ESC = /\bEsc\b/;
   const FOOTER_ROWS = 3;                 // the footer is within this many rows under the block
   const LEAST_CHOICES = 2;
-  const ODD = '\ufffd';                  // a cell whose character takes two code units: one column, never a word
+  const ODD = '\ufffd';
+  const NBSP = /\u00a0/g;
+  const MORE_POINTERS = 2;               // pointer rows tried above the lowest, for a numbered picker only                  // a cell whose character takes two code units: one column, never a word
   // A swipe right: at least this far in from the screen's left edge, this long, this many times as far sideways as up
   // or down, and quicker than this.
   const SWIPE = Object.freeze({ edge: 40, length: 64, ratio: 2, ms: 600 });
@@ -57,7 +61,7 @@
     for (let x = 0; x < line.length; x += 1) {
       const c = line.getCell(x);
       const chars = c && c.getWidth() !== 0 ? str(c.getChars()) : '';
-      out += !chars ? ' ' : chars.length === 1 ? chars : ODD;
+      out += !chars || chars === '\u00a0' ? ' ' : chars.length === 1 ? chars : ODD;
     }
     return out;
   }
@@ -77,15 +81,14 @@
     return s[at + 1] === ' ' && WORD.test(s[at + 2] || '') ? at : -1;
   }
 
-  // The lowest pointer row, ❯ before >: {row, col, mark} or null.
-  function pointerOf(rows) {
-    for (const mark of [POINTER, QUOTE]) {
-      for (let i = rows.length - 1; i >= 0; i -= 1) {
-        const col = pointerCol(rows[i], mark);
-        if (col >= 0) return { row: i, col, mark };
-      }
+  // The pointer rows of one mark, lowest first: {row, col, mark}.
+  function pointersOf(rows, mark) {
+    const out = [];
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const col = pointerCol(rows[i], mark);
+      if (col >= 0) out.push({ row: i, col, mark });
     }
-    return null;
+    return out;
   }
 
   // What a row is to the block: 'choice', 'more' (continues the choice above) or 'stop'.
@@ -140,17 +143,28 @@
    */
   function pickerOf(lines) {
     if (!Array.isArray(lines) || !lines.length) return null;
-    const rows = lines.map(unboxed);
-    const found = pointerOf(rows);
-    if (!found) return null;
-    const at = { ...found, numbered: NUMBERED.test(rows[found.row].slice(found.col + 2)) };
+    const rows = lines.map(l => unboxed(str(l).replace(NBSP, ' ')));
+    const own = pointersOf(rows, POINTER).slice(0, 1 + MORE_POINTERS);
+    for (let k = 0; k < own.length; k += 1) {
+      const found = blockAt(rows, own[k]);
+      if (found && (k === 0 || found.numbered)) return found.picker;
+    }
+    const quote = pointersOf(rows, QUOTE)[0];
+    const found = quote ? blockAt(rows, quote) : null;
     // Claude Code shows what you said as "> " and its wrapped lines two spaces in, which reads as a list: a > pointer
     // counts only for a numbered picker.
-    if (kindOf(rows, at.row, at) !== 'choice' || (at.mark === QUOTE && !at.numbered)) return null;
+    return found && found.numbered ? found.picker : null;
+  }
+
+  // The picker whose pointer row is the one found, and whether it is numbered; null when its block holds fewer than two
+  // choices.
+  function blockAt(rows, found) {
+    const at = { ...found, numbered: NUMBERED.test(rows[found.row].slice(found.col + 2)) };
+    if (kindOf(rows, at.row, at) !== 'choice') return null;
     const up = grouped(above(rows, at)), down = grouped(below(rows, at));
     const choices = [...up, ...down];
     if (choices.length < LEAST_CHOICES) return null;
-    return { pointer: up.length, choices, footer: footerOf(rows, choices[choices.length - 1].last) };
+    return { numbered: at.numbered, picker: { pointer: up.length, choices, footer: footerOf(rows, choices[choices.length - 1].last) } };
   }
 
   /**
@@ -178,7 +192,7 @@
     const picker = pickerOf(lines);
     if (!picker) return '';
     const first = picker.choices[0].first, last = picker.choices[picker.choices.length - 1].last;
-    return lines.slice(first, last + 1).map(s => unboxed(s).replace(/\u276f/g, ' ').replace(/^(\s*)>(?= )/, '$1 ')).join('\n');
+    return lines.slice(first, last + 1).map(s => str(s).replace(NBSP, ' ')).map(s => unboxed(s).replace(/\u276f/g, ' ').replace(/^(\s*)>(?= )/, '$1 ')).join('\n');
   }
 
   const point = p => isObj(p) && isNum(p.x) && isNum(p.y);
