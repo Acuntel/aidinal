@@ -1,16 +1,16 @@
 // The phone terminal's own look for what PY added (PY decisions 2 to 7), put in the page once with style(doc), after
 // phone.html's own rules, so where it overrides one of them (the dock's order, the microphone's margin, the helpers'
 // layer, the Jump button's layer, xterm's own scroll bar) it wins at equal specificity. What it draws: the text layer over xterm's rows, its
-// words transparent until a selection opens and then an opaque snapshot in the box's ground, its selection in the page's
-// green, its scroll bar hidden as xterm's is, and a swipe right left to the page while a key wait is up; the caret, a
+// words transparent until a selection opens and then an opaque snapshot in the box's ground, its selection in the system's
+// own highlight, its scroll bar hidden as xterm's is, and a swipe right left to the page while a key wait is up; the caret, a
 // 2 px mint bar that blinks in whole steps (on half a second, off half a second), solid just after a key and steady
 // under reduced motion, above the text layer with the patch that hides Claude Code's own block caret under it; the dock
 // in the terminal's bottom line at the right, the + (a thin ring, quieter than the microphone, 36 px drawn in a 44 px
 // hit area) then the microphone, 8 px apart, both gone while a key wait is up (a microphone that records stays, with
 // its Stop), the + gone while the microphone records, and Copy all, one quiet pill, in their place while a selection is
 // open; and the picker row of up, down, Enter and Esc, kept only for a key wait whose picker cannot be read from the
-// screen, and out of the way while the microphone records. In a page this is
-// window.AidinalPhoneTermLook.
+// screen, and out of the way while the microphone records; and Covort's own typing line (PZ), which looks like the
+// terminal's own line, with iOS's own blue caret and selection. In a page this is window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -32,7 +32,8 @@
     '.term-text::-webkit-scrollbar{display:none;width:0;height:0}',
     '.term-text .tt-lines{position:relative}',
     '.term-text .tt-row{height:var(--term-row,15px);line-height:var(--term-row,15px);scroll-snap-align:start}',
-    '.term-text ::selection{background:#3b5346;color:transparent}',
+    // the system's own highlight (blue on an iPhone and on a computer), over the page's own green, the words' colours kept
+    '.term-text ::selection{background-color:Highlight;color:transparent}',
     '.term-text .tt-link{color:inherit;text-decoration:none}',
     // a selection open: an opaque snapshot of the words, so nothing moves under the handles
     '.term-text.is-frozen{background:#060a09;color:#e6ece8}',
@@ -88,6 +89,23 @@
     '.term-key .icon{width:17px;height:17px}',
     '.term-key:active{background:#1b2923;border-color:var(--edge);color:var(--text);transform:translateY(1px)}',
     '.term-key-enter{color:var(--mint)}',
+    // Covort's own typing line (PZ decisions 2 and 3): over Claude Code's line in the terminal's own font, size, row and
+    // colours (set on it as the terminal is drawn), on the box's ground, with no border, shadow, placeholder or resize
+    // handle; iOS draws its own caret, selection, handles and loupe, so it sets no caret colour and no selection colour.
+    // Docked, it sits in the dock's strip with an edge, the box's corner and a mint mark. Veiled, it keeps the focus.
+    // The dock comes after it in the page at the same layer, so the dock wins any overlap.
+    '.term-field{position:absolute;left:0;top:0;z-index:8;display:flex;align-items:flex-end;box-sizing:border-box;margin:0;padding:0;border:0;background:#060a09}',
+    '.term-field::before{content:"";position:absolute;right:100%;top:0;width:var(--lead,0px);height:calc(100% - var(--row,0px));background:#060a09;pointer-events:none}',
+    '.term-field.is-veiled{opacity:0;pointer-events:none}',
+    '.term-field-mark{display:none;flex:none;color:var(--mint);white-space:pre;-webkit-user-select:none;user-select:none;pointer-events:none}',
+    '.term-field-box{display:block;flex:1 1 auto;min-width:0;margin:0;padding:0;border:0;border-radius:0;outline:none;box-shadow:none;resize:none;background:transparent;',
+    'color:#e6ece8;white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:hidden;overflow-y:hidden;scrollbar-width:none;font-kerning:none;font-variant-ligatures:none;',
+    '-webkit-appearance:none;appearance:none;touch-action:manipulation}',
+    '.term-field-box::-webkit-scrollbar{display:none;width:0;height:0}',
+    '.term-field[data-place="dock"]{border:1px solid var(--line);border-radius:14px;padding-left:12px;padding-right:12px}',
+    '.term-field[data-place="dock"] .term-field-mark{display:block}',
+    '.term-field[data-place="dock"]::before{display:none}',
+    '.term-frame>.term-dock{z-index:8}',
     '@media (prefers-reduced-motion:reduce){.term-caret{animation:none}.term-attach,.term-attach::before,.term-copy,.term-pick,.term-key{transition:none}',
     '.term-attach:active::before{transform:none}.term-key:active{transform:none}}',
   ].join('');

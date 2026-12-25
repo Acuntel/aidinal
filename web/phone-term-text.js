@@ -14,8 +14,10 @@
 // outsiders. The caret: Claude Code hides the terminal's cursor (DECTCEM), so while it is hidden and the person types in
 // the terminal the layer draws a blinking 2 px mint bar at the caret, the parked cursor when it is trusted or else
 // Claude Code's own one-cell inverse caret, and covers that inverse cell with a patch of the box's ground, so one caret
-// shows. cellsOf, caretCell, allText and linksOf are pure, so tests run them under Node. In a page this is
-// window.AidinalPhoneTermText.
+// shows. Covort's own typing line (PZ, web/phone-term-field.js) reads the drawn grid, the pitch and where the layer
+// rests from it, hears each place, asks for the patch alone while it lies docked, and has a view put back in the page
+// restore where it rested. cellsOf, caretCell, allText and linksOf are pure, so tests run them under Node. In a page
+// this is window.AidinalPhoneTermText.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -261,11 +263,15 @@
    *   holding it (the layer goes in it, beside xterm); box: the box that scrolls it sideways; font: the font family
    *   when xterm's own is not set; onSelecting: a selection opened or closed, or a touch held still let go
    * @returns {{el: HTMLElement, update: () => void, selecting: () => boolean, holds: () => boolean,
-   *   copyAll: () => Promise<'copied'|'select'>, caret: {show: (on: boolean) => void, key: () => void},
+   *   copyAll: () => Promise<'copied'|'select'>, caret: {show: (on: boolean) => void, patch: (on: boolean) => void, key: () => void},
    *   lineAt: (clientY: number) => number, caretLine: () => number, scrollToLine: (n: number) => void,
-   *   scrollToBottom: () => void, reset: () => void, stop: () => void}} holds: grid claims wait (a selection open or a
-   *   touch held still); lineAt: the buffer line under a point, -1; caretLine: the caret's buffer line, -1; reset: the
-   *   terminal was emptied, so the layer is built again
+   *   scrollToBottom: () => void, reset: () => void, geometry: () => object|null, pitch: () => number, scrollTop: () => number,
+   *   onPlace: (fn: () => void) => () => void, restore: () => void, stop: () => void}} holds: grid claims wait (a selection
+   *   open or a touch held still); lineAt: the buffer line under a point, -1; caretLine: the caret's buffer line, -1;
+   *   reset: the terminal was emptied, so the layer is built again; geometry: the drawn grid ({row, cell, size, family,
+   *   rows, cols}) or null; onPlace: fn is called at the end of each place, until the function it gives is called;
+   *   restore: put back in the page, it goes back to where it rested (PZ decision 14c); caret.patch: the patch over
+   *   Claude Code's inverse caret cell without the bar, while Covort's own typing line has the focus
    */
   function createTermText(o) {
     if (!isObj(o) || !isObj(o.term) || !isObj(o.doc) || !has(o.doc, 'createElement') || !has(o.screen, 'append')) throw new Error('The terminal\'s text needs the terminal and the page it is drawn in.');
@@ -276,7 +282,8 @@
     const view = parts(doc);
     screen.append(view.el);
     const s = { rows: [], keys: [], length: term.buffer.active.length, pitch: 1, dirty: new Set(), frame: 0, rebuild: true, trims: 0, own: false, follow: true, geo: null, rebuiltAt: -Infinity, later: 0,
-      frozen: false, open: false, shown: true, caretOn: false, solid: 0, hold: 0, touch: null, touching: false, quiet: 0, lastTop: 0, caretLine: -1, stopped: false };
+      frozen: false, open: false, shown: true, caretOn: false, patchOn: false, solid: 0, hold: 0, touch: null, touching: false, quiet: 0, lastTop: 0, caretLine: -1,
+      stopped: false, placed: [] };
     const measure = measurer(doc);
     const links = hyperlinks(term);
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
@@ -418,6 +425,7 @@
       if (at.line !== b.viewportY) to(at.line);
       shift(at.rest);
       drawCaret();
+      s.placed.forEach(fn => fn());
     }
 
     // xterm to a line, flagged as the layer's own, so its scroll is not taken for a line off the top.
@@ -448,18 +456,19 @@
       drawCaret();
     }
 
+    // The caret bar while the view shows it, and the patch over Claude Code's own inverse caret cell while the bar shows
+    // or the typing line asks for it (caret.patch), so one caret blinks.
     function drawCaret() {
-      const g = s.geo;
-      const cell = g ? caretCell(buf(), s.shown) : null;
-      const b = buf();
+      const g = s.geo, b = buf();
+      const cell = g ? caretCell(b, s.shown) : null;
       s.caretLine = s.shown ? b.baseY + b.cursorY : cell ? cell.line : -1;
-      const on = Boolean(cell && s.caretOn && !s.frozen);
+      const on = Boolean(cell && s.caretOn && !s.frozen), patched = Boolean(cell && cell.inverse && (on || s.patchOn) && !s.frozen);
       view.caret.classList.toggle(CLASS.on, on);
-      view.patch.classList.toggle(CLASS.on, on && cell.inverse);
-      if (!on) return;
+      view.patch.classList.toggle(CLASS.on, patched);
+      if (!on && !patched) return;
       const left = `${round(cell.x * g.cell)}px`, top = `${round(cell.line * s.pitch)}px`, row = `${g.row}px`;
-      Object.assign(view.caret.style, { left, top, height: row });
-      if (!cell.inverse) return;
+      if (on) Object.assign(view.caret.style, { left, top, height: row });
+      if (!patched) return;
       const c = b.getLine(cell.line).getCell(cell.x), width = Math.max(1, c ? c.getWidth() : 1), ch = (c && str(c.getChars())) || ' ';
       view.patch.textContent = ch;
       Object.assign(view.patch.style, { left, top, height: row, lineHeight: row, width: `${round(width * g.cell)}px`, fontSize: `${g.size}px`, fontFamily: g.family,
@@ -544,6 +553,18 @@
       openLink(str(a.href));
     }
 
+    // Put back in the page after it was taken out (its scroll position forgotten), before any frame places it: following,
+    // the newest line; else the line it rested on.
+    function restore() {
+      if (s.stopped || !s.geo) return;
+      if (s.follow) { if (!s.frozen) place(true); return; }
+      view.el.scrollTop = s.lastTop;
+      const at = lineOf(view.el.scrollTop);
+      if (at.line !== buf().viewportY) to(at.line);
+      shift(at.rest);
+      drawCaret();
+    }
+
     function clearSelection() {
       const sel = has(win, 'getSelection') ? win.getSelection() : null;
       if (sel && has(sel, 'removeAllRanges')) sel.removeAllRanges();
@@ -572,6 +593,7 @@
       },
       caret: {
         show(on) { s.caretOn = on === true; drawCaret(); },
+        patch(on) { s.patchOn = on === true; drawCaret(); },
         key() {
           view.caret.classList.add(CLASS.solid);
           if (s.solid && has(win, 'clearTimeout')) win.clearTimeout(s.solid);
@@ -589,6 +611,15 @@
       scrollToLine(n) { if (s.geo && isNum(n)) { s.follow = false; view.el.scrollTop = Math.max(0, n) * s.pitch; onLayerScroll(); } },
       scrollToBottom() { s.follow = true; if (s.geo && !s.frozen) place(true); else schedule(); },
       reset() { links.clear(); s.rebuild = true; s.follow = true; schedule(); },
+      geometry() { const g = geometry(); return g ? { row: g.row, cell: g.cell, size: g.size, family: g.family, rows: g.rows, cols: g.cols } : null; },
+      pitch: () => s.pitch,
+      scrollTop: () => view.el.scrollTop,
+      onPlace(fn) {
+        if (typeof fn !== 'function') return () => {};
+        s.placed = [...s.placed, fn];
+        return () => { s.placed = s.placed.filter(f => f !== fn); };
+      },
+      restore,
       stop() {
         if (s.stopped) return;
         s.stopped = true;

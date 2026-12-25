@@ -134,3 +134,21 @@ test('the caret and its patch take no part in a selection or a copy', () => {
   assert.equal(c.caret.parentNode, c.t.el);
   assert.notEqual(c.caret.parentNode, c.t.el.querySelector('.tt-lines'), 'outside the lines, which are what Copy selects');
 });
+
+// PZ C5: with Covort's own typing line docked under Claude Code's line, the inverse caret cell gets its patch while
+// the line has the focus, without the drawn bar, so only the typing line's caret blinks.
+test('caret.patch: the inverse caret cell\'s patch without the drawn bar, and off again', () => {
+  const c = withCaret({ inverseAt: 10, cursor: { x: 0, y: 9 } });
+  c.term.csi('?', 'l', [25]);
+  c.t.caret.patch(true);
+  c.w.frame();
+  assert.deepEqual([c.on(c.caret), c.on(c.patch)], [false, true], 'the patch alone');
+  assert.deepEqual([c.patch.textContent, c.patch.style.left, c.patch.style.top], [' ', `${10 * CELL}px`, `${7 * ROW}px`]);
+  c.t.caret.patch(false);
+  assert.deepEqual([c.on(c.caret), c.on(c.patch)], [false, false]);
+  const plain = withCaret({ cursor: { x: 9, y: 7 } });
+  plain.term.csi('?', 'l', [25]);
+  plain.t.caret.patch(true);
+  plain.w.frame();
+  assert.equal(plain.on(plain.patch), false, 'a caret cell that is not inverse needs no patch');
+});

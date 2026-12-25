@@ -325,6 +325,31 @@ test('on screen with Claude Code running, the phone takes the terminal\'s size: 
   assert.deepEqual(sizePosts(posts).at(-1).body, { cols: 50, rows: 18 }, 'the keyboard opened: fewer rows, asked at once as it holds the size');
 });
 
+test('the keyboard opening after a size post\'s answer but before the computer says it took it: the new room is asked once it does', async () => {
+  const { b, box, posts } = await running();
+  b.run(150);
+  await settle();
+  sizePosts(posts)[0].answer(200, { ok: true, cols: 50, rows: 37 });
+  await settle();
+  box.clientHeight = 316;
+  b.seen.viewport.resize.forEach(fn => fn());
+  b.run(150);
+  await settle();
+  b.sources[0].fire('resize', { cols: 50, rows: 37 });
+  b.run(150);
+  await settle();
+  assert.deepEqual(sizePosts(posts).map(p => p.body), [{ cols: 50, rows: 37 }, { cols: 50, rows: 18 }], 'the computer took the phone\'s size, so the room the keyboard left is asked');
+  sizePosts(posts)[1].answer(200);
+  await settle();
+  b.sources[0].fire('resize', { cols: 50, rows: 18 });
+  b.sources[0].fire('resize', { cols: 120, rows: 40 });
+  box.clientHeight = 500;
+  b.seen.viewport.resize.forEach(fn => fn());
+  b.run(150);
+  await settle();
+  assert.equal(sizePosts(posts).length, 2, 'a grid the computer took for itself is never taken back by a new room');
+});
+
 test('while the computer holds its own size the phone draws that grid fitted, keeps its own room for the next keys, and typing takes the size again', async () => {
   const { b, t, box, posts } = await running();
   b.run(150);

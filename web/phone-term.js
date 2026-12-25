@@ -18,10 +18,10 @@
 // on the hidden box marked data-voice; its words go in as one bracketed paste with no Enter). Over xterm's rows lies the
 // terminal's own text (web/phone-term-text.js): highlighted and copied like normal, with Copy all in the dock while a
 // selection is open, scrolled by finger with Jump to the newest line (web/jump.js) at the box's bottom right, its links
-// opened in a page of their own (web addresses only), and a blinking mint caret while you type in it. You type straight
-// into it (PX decision 4): a tap opens the phone's keyboard on xterm's own text box (no capitals, autocorrect or spelling
-// marks, its Return marked send) and each key goes into Claude Code's own input line; web/phone-keys.js createTyping
-// keeps the box a mirror of the line, and a second tap on the caret's row asks for the clipboard, so iOS offers Paste.
+// opened in a page of their own (web addresses only). On a touch screen (PZ) a tap puts the focus in Covort's own typing
+// line (web/phone-term-field.js), laid over Claude Code's input line with iOS's own caret and selection; its words stay
+// on the phone until Return. A paired computer types straight into xterm's own text box (PX decision 4), mirrored into
+// Claude Code's line by web/phone-keys.js createTyping, with a blinking mint caret and Paste offered on a second tap.
 // While the orb waits for a key, a picker or a sign-in (the stream's wait event), the answer is a tap in the terminal
 // itself (PY decision 3, web/phone-term-pick.js): a tap on a choice picks it, a tap on its Esc line or a swipe right
 // closes it (one answer a picker: a second tap before Claude Code draws the next screen sends nothing), and the first
@@ -31,10 +31,10 @@
 // and follows the newest line. A terminal's own answers to Claude Code are never sent. A stream that cannot open says
 // so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js
 // SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings
-// it. Words kept from an older page's terminal box (line) go back into Claude Code's input line, as a paste with no
-// Enter, once it runs and the computer has said no key wait is up (words are never put in on a replay or a start, as
-// the computer says the wait again only after them). Each PY module is optional: without one the terminal works as PX
-// left it. In a page this is window.AidinalPhoneTerm.
+// it. Words kept from an older page's terminal box (line) and the microphone's words go into Covort's own line on a
+// touch screen; else into Claude Code's input line, as a paste with no Enter, once it runs and the computer has said
+// no key wait is up. A press in the dock never moves the focus (PZ decision 14). Each PY and PZ module is optional:
+// without one the terminal works as before. In a page this is window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
@@ -44,7 +44,8 @@
   // Jump to the newest line (TB decision 3, web/jump.js) and the PY modules (the text layer, the picker read from the
   // screen, the look): without one the terminal works as before.
   const api = build(keys, need('AidinalJump', './jump.js'), { text: need('AidinalPhoneTermText', './phone-term-text.js'),
-    pick: need('AidinalPhoneTermPick', './phone-term-pick.js'), look: need('AidinalPhoneTermLook', './phone-term-look.js') });
+    pick: need('AidinalPhoneTermPick', './phone-term-pick.js'), look: need('AidinalPhoneTermLook', './phone-term-look.js'),
+    field: need('AidinalPhoneTermField', './phone-term-field.js') });
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneTerm = api;
 }(typeof globalThis === 'object' ? globalThis : this, function build(keys, jump, py) {
@@ -86,7 +87,7 @@
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const SLASH_EVENT = 'aidinal-phone-slash';   // web/phone.js SLASH_EVENT
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);   // what the stream says an orb waits for that only a key answers
-  const CONTROLS = 'button, a, .jump-bar';   // a tap on one of these in the terminal's box is its own, never the keyboard's
+  const CONTROLS = 'button, a, .jump-bar, .term-field';   // a tap on one of these in the terminal's box is its own, never the keyboard's
   const LINK_TAP_MS = 800;                   // a tap this soon after a link in the output opened was that link's
   // xterm's text box takes the phone's keyboard as a terminal does: no autocorrect, capitals or spelling marks; Return sends.
   const AS_TERMINAL = Object.freeze({ autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'send' });
@@ -108,6 +109,8 @@
   const has = (o, k) => isObj(o) && typeof o[k] === 'function';
   // The person asked for reduced motion: the jump to the newest line goes there at once.
   const stillOf = win => { try { return has(win, 'matchMedia') && win.matchMedia('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; } };
+  // A touch screen (PZ decision 11): typing goes into Covort's own line; a paired computer's mouse keeps xterm's.
+  const coarseOf = win => { try { return has(win, 'matchMedia') && win.matchMedia('(pointer: coarse)').matches === true; } catch { return false; } };
 
   /**
    * The font size that fits cols columns into width px, in quarter pixels between 9 and 13, and whether even 9 px is
@@ -346,7 +349,7 @@
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
       typing: null, wait: '', told: false, toldTimer: 0, text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
-      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0 };
+      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: str(o.line), linkAt: 0, field: null, fieldLine: '', sent: null };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
     const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
     const p = parts(doc, o, pick);
@@ -359,24 +362,28 @@
     const canPost = has(win, 'fetch');
     const sender = canPost ? keys.createSender({ win, url: () => routeOf(o.orb, 'keys'), grid: () => (v.wants && v.claim ? { ...v.claim } : null),
       onError: text => { v.keyError = true; say(text); if (v.typing) v.typing.reset(); }, onSent: () => { if (v.keyError) { v.keyError = false; say(''); } } }) : null;
-    // Keys typed go to Claude Code, and the view follows the newest line again, so its input line is in sight.
-    function type(data) {
+    // Keys typed go to Claude Code, and the view follows the newest line again, so its input line is in sight; quiet
+    // ones (the microphone's words, words kept) leave the view where it was (PZ decision 14d).
+    function type(data, quiet = false) {
       if (!sender || !str(data) || keys.isReport(data)) return;
       sender.send(data);
+      if (quiet) return;
       v.follow = true;
       if (v.text) { v.text.caret.key(); v.text.scrollToBottom(); }
       keepUp();
     }
     // Keys the view sends itself (a picked choice, Esc, the picker row): Claude Code's line changed some other way.
-    const press = data => { if (v.typing) v.typing.reset(); type(data); };
+    const press = (data, quiet) => { if (v.typing) v.typing.reset(); type(data, quiet); };
     // The microphone's words, and a paste offered on a second tap: one paste with no Enter.
-    const paste = words => { const d = keys.pasteOf(words); if (d) press(d); };
-    // Held words go into Claude Code's line only while it runs, nothing waits for a key and the computer has said so.
+    const paste = (words, quiet) => { const d = keys.pasteOf(words); if (d) press(d, quiet); };
+    // Held words go into Covort's own line once no key wait is up; without it, into Claude Code's line only while it
+    // runs, nothing waits for a key and the computer has said so.
     function flush() {
-      if (!v.told || !v.wants || v.wait || !v.held) return;
+      if (v.field ? v.wait : !v.told || !v.wants || v.wait) return;
       const words = v.held;
       v.held = '';
-      paste(words);
+      if (!words) return;
+      if (v.field) v.field.insert(words); else paste(words, true);
     }
     // Said during a key wait, or before the computer said whether one is up, they wait their turn behind any words held
     // already, so they never land in a picker.
@@ -384,16 +391,17 @@
       const words = str(p.voice.value);
       p.voice.value = '';
       if (!words.trim()) return;
-      if (v.told && !v.wait && !v.held) { paste(words); return; }
+      if (!v.field && v.told && !v.wait && !v.held) { paste(words, true); return; }
       v.held = v.held ? `${v.held} ${words}` : words;
       flush();
     };
     const textArea = () => (has(p.screen, 'querySelector') ? p.screen.querySelector('textarea') : null);
     // xterm's text box has the focus (on a phone: its keyboard is up). Read from the page, as a page without the focus
     // of its window moves the focus without saying so.
-    const focused = () => { const a = textArea(); return Boolean(a) && doc.activeElement === a; };
-    // The caret shows while you type in the terminal: its text box focused, no key wait up and no selection open.
-    const caret = () => { if (v.text) v.text.caret.show(focused() && !v.wait && !v.selecting); };
+    const focused = () => { if (v.field) return v.field.focused(); const a = textArea(); return Boolean(a) && doc.activeElement === a; };
+    // The caret shows while you type in the terminal: its text box focused, no key wait up and no selection open. With
+    // Covort's own line, iOS draws the only caret.
+    const caret = () => { if (v.text) v.text.caret.show(!v.field && focused() && !v.wait && !v.selecting); };
 
     // The screen's visible rows, read through web/phone-term-pick.js with fn (pickerOf or faceOf); null with no module,
     // no terminal, or a read that failed.
@@ -432,6 +440,7 @@
       v.graced = false;
       if (next) v.waitTimer = win.setTimeout(() => { v.waitTimer = 0; v.graced = true; judgeWait(); }, PICK_GRACE_MS);
       else { v.hinted = false; if (py.pick) unsay(py.pick.WORDS.hint); }
+      if (v.field) { v.field.setWait(next); flush(); }
       judgeWait();
       caret();
     }
@@ -453,6 +462,8 @@
       v.downSelected = false;
       if (ended || onControl(e) || linkTapped()) return;
       if (v.wait && answer(e)) return;
+      // Covort's own line takes the focus in the same tap, so iOS keeps the keyboard; a tap on a slash menu row picks it.
+      if (v.field) { if (v.text && isObj(e)) v.field.tapRow(v.text.lineAt(e.clientY) - v.term.buffer.active.baseY); v.field.focus({ preventScroll: true }); return; }
       if (secondTap(e)) { offerPaste(); return; }
       v.term.focus();
       caret();
@@ -522,11 +533,12 @@
       v.askTimer = 0;
       if (v.stopped || !v.wants || !v.claim || !canPost) return;
       v.asked = true;
-      keys.postTo(win, routeOf(o.orb, 'size'), { ...v.claim }).then(r => {
+      const claim = { ...v.claim };
+      keys.postTo(win, routeOf(o.orb, 'size'), claim).then(r => {
         v.asked = false;
         const unheard = r.status === 0 || r.status === 429 || r.status >= 500;
         v.askFails = unheard ? v.askFails + 1 : 0;
-        if (r.status >= 200 && r.status < 300) renew();
+        if (r.status >= 200 && r.status < 300) { v.sent = claim; renew(); }
         if (!unheard || v.stopped) return;
         v.claim = null;
         v.askTimer = win.setTimeout(() => { v.askTimer = 0; fit(); }, Math.min(ASK_AGAIN.ms * 2 ** (v.askFails - 1), ASK_AGAIN.most));
@@ -545,7 +557,7 @@
     // while the computer holds it, kept to send with the next keys. While a selection is open or a touch is held still,
     // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again).
     function want(room) {
-      if (!v.wants || (v.text && v.text.holds())) return;
+      if (!v.wants || (v.text && v.text.holds()) || p.voice.classList.contains('voice-away')) return;
       const next = gridFor({ width: room.width, height: room.height, ratio: v.ratio, rowPx: v.rowPx || SIZE.phone * ROW_GUESS });
       if (!next || sameGrid(next, v.claim)) return;
       const post = !v.claim || holds() || v.asked;
@@ -577,8 +589,11 @@
       return true;
     }
 
+    // A grid the computer took that this phone asked for, while a newer room waited unsent (the keyboard opened between
+    // the post's answer and this), lets that room be asked now.
     function setGrid(cols, rows) {
       v.grid = cell(cols) && cell(rows) ? { cols, rows } : { cols: GRID.cols, rows: GRID.rows };
+      if (v.wants && sameGrid(v.sent, v.grid) && v.claim && !holds() && !v.asked && !v.askTimer) v.askTimer = win.setTimeout(ask, ASK_MS);
       if (!fit()) size(v.grid.rows);
     }
     // Claude Code runs (or not) from now: running, the phone asks for the size afresh, as it does when it opens.
@@ -603,7 +618,7 @@
         setGrid(x.cols, x.rows);
         if (str(x.data)) v.term.write(x.data);
         keepUp();
-        say(x.running === true ? '' : main ? WORDS.mainNotRunning : WORDS.notRunning);
+        say(x.running === true ? v.fieldLine : main ? WORDS.mainNotRunning : WORDS.notRunning);
       },
       data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
       started: () => { fresh(); say(''); runs(true); fit(); },
@@ -631,7 +646,12 @@
       if (v.stopped) return;
       const events = new win.EventSource(termUrl(o.orb));
       v.events = events;
-      Object.entries(HANDLERS).forEach(([name, fn]) => events.addEventListener(name, e => { const x = parse(e && e.data); if (x && !v.stopped && v.events === events) fn(x); }));
+      // A view stopped while its line's send goes on hears only the stream's waits (PZ decision 5).
+      Object.entries(HANDLERS).forEach(([name, fn]) => events.addEventListener(name, e => {
+        const x = parse(e && e.data);
+        if (!x || v.events !== events) return;
+        if (!v.stopped) fn(x); else if (name === 'wait' && v.field) v.field.setWait(str(x.wait));
+      }));
       events.addEventListener('error', broke);
     }
 
@@ -653,6 +673,17 @@
       return jump.mountTermJump({ term: t, host: p.box, box: v.text ? v.text.el : p.box, doc, win, where: 'in', still: () => stillOf(win), onJump: () => { v.follow = true; } });
     }
 
+    // Covort's own typing line (web/phone-term-field.js) on a touch screen with the text layer; words kept from an older
+    // page, or given back by a send refused after this orb's last view stopped, go into it, never into Claude Code.
+    function makeField() {
+      if (!coarse || !v.text || !sender) return null;
+      const f = py.field.createTermField({ win, doc, frame: p.frame, box: p.box, dock: p.dock, term: v.term, text: v.text, keys, sender, waits: () => v.wait, orb: o.orb,
+        onLine: line => { if (line) { v.fieldLine = line; say(line); } else { unsay(v.fieldLine); v.fieldLine = ''; } } });
+      p.el.classList.add('has-field');
+      if (v.held) { f.put(v.held); v.held = ''; }
+      return f;
+    }
+
     function start(ok) {
       if (v.stopped) return;
       if (!ok) { say(WORDS.noXterm); return; }
@@ -662,10 +693,13 @@
       v.term.open(p.screen);
       v.text = textLayer();
       v.jump = mountJump();
+      v.field = makeField();
       const area = textArea();
       asTerminal(area);
-      if (has(area, 'addEventListener')) ['focus', 'blur'].forEach(n => area.addEventListener(n, caret));
-      if (area && has(p.screen, 'addEventListener')) v.typing = keys.createTyping({ host: p.screen, area, send: type, onCompose: text => composeAt(p.screen, v.term, text) });
+      // With Covort's own line on, xterm's text box never keeps the focus and types nothing.
+      if (has(area, 'addEventListener')) ['focus', 'blur'].forEach(n => area.addEventListener(n, () => { if (v.field && n === 'focus') v.field.focus(); else caret(); }));
+      if (v.field && has(area, 'setAttribute')) area.setAttribute('tabindex', '-1');
+      if (!v.field && area && has(p.screen, 'addEventListener')) v.typing = keys.createTyping({ host: p.screen, area, send: type, onCompose: text => composeAt(p.screen, v.term, text) });
       if (has(v.term, 'onData')) v.term.onData(type);
       // Claude Code draws its picker after the stream says it waits: the screen is read again after each write meanwhile.
       // Each write looks at the caret again too, as a focus the page was not told of shows only in its active element.
@@ -695,6 +729,10 @@
     };
     hear(doc, SLASH_EVENT, onSlash);
     const unwatch = watchRoom(win, doc, p.box, fit);
+    // A press in the dock never moves the focus, and a recording's end lets the grid change again (PZ decision 14).
+    const coarse = Boolean(py.field) && coarseOf(win);
+    const undock = py.field ? py.field.keepDock(p.dock) : () => {};
+    const unvoice = py.field ? py.field.watchVoice(p.voice, () => fit(), win) : () => {};
     loadXterm(win, doc).then(start, () => start(false));
     return {
       el: p.el,
@@ -702,23 +740,30 @@
         if (v.stopped || !isObj(slot) || typeof slot.append !== 'function') return;
         // Moved to the new slot, the field typed in keeps the focus, so a phone's keyboard stays up.
         const had = has(p.el, 'contains') && isObj(doc.activeElement) && p.el.contains(doc.activeElement) ? doc.activeElement : null;
+        const removed = p.el.isConnected === false;
         if (p.el.parentNode !== slot) slot.append(p.el);
         v.slot = slot;
+        // Taken out of the page by a repaint, it goes back to the line it rested on before any frame (PZ decision 14c).
+        if (removed && v.text) v.text.restore();
         if (had && has(had, 'focus') && doc.activeElement !== had) had.focus({ preventScroll: true });
         if (!v.mounted) { v.mounted = true; reveal(win, slot, v.slashed); }
         fit();
       },
       fit,
-      words: () => v.held,
-      busy: () => Boolean(sender && sender.busy()),
+      words: () => (v.field ? [v.field.words(), v.held].filter(w => w.trim()).join(' ') : v.held),
+      busy: () => Boolean((sender && sender.busy()) || (v.field && v.field.busy())),
       waits: () => v.wait,
+      // Stopped while its line sends (PZ decision 5), the view keeps its stream's waits and its sender until the send ends
+      // or 10 s pass; everything else stops now.
       stop() {
         if (v.stopped) return;
         v.stopped = true;
         ['timer', 'askTimer', 'renewTimer', 'waitTimer', 'unselect', 'noteTimer', 'answerTimer', 'toldTimer'].forEach(clear);
         if (v.judging && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(v.judging);
-        if (v.events) v.events.close();
-        if (sender) sender.stop();
+        const close = () => { if (v.events) v.events.close(); if (sender) sender.stop(); };
+        if (v.field && v.field.busy()) { if (sender) sender.finish(); v.field.finish().then(close); } else { if (v.field) v.field.stop(); close(); }
+        undock();
+        unvoice();
         if (v.typing) v.typing.stop();
         if (v.jump) v.jump.stop();
         if (v.text) v.text.stop();
