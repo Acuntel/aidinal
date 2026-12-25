@@ -1,44 +1,52 @@
-// The phone's Terminal tab: an orb's real terminal (MT.md MO7, PT decisions 1 to 3, PX decision 4), for your own orbs and the main orb
-// (a teammate's shows Plain only and never gets here). xterm is the computer's own copy, served at /x/xterm.js and
-// /x/xterm.css with its links addon at /x/xterm-links.js, loaded only when a terminal first opens, since it is large.
-// The view takes the orb's terminal stream (/api/phone/orb/<id or main>/term): the replay of its last output, then each
-// piece, a start that empties it, an exit, a new size and an orb that closed.
+// The phone's Terminal tab: an orb's real terminal (MT.md MO7, PT decisions 1 to 3, PX decision 4, PY decisions 2 to 7),
+// for your own orbs and the main orb (a teammate's shows Plain only and never gets here). xterm is the computer's own copy,
+// served at /x/xterm.js and /x/xterm.css with its links addon at /x/xterm-links.js, loaded only when a terminal first
+// opens, since it is large. The view takes the orb's terminal stream (/api/phone/orb/<id or main>/term): the replay of its
+// last output, then each piece, a start that empties it, an exit, a new size and an orb that closed.
 // You see the whole terminal: while the view is on screen and Claude Code runs, the phone takes the terminal's size, the
 // columns and rows that fit its box at 12 px (POST .../size, lib/term-size.js), so Claude Code draws at the phone's own
 // width and its prompt and status line are always in view; the computer takes its size back when it is used again, and
 // gets it back when the view stops (the tab changes, the page hides) or its stream closes. The computer's hold for a
 // phone is a lease of a minute (lib/term-size.js), so while the phone holds the size its view asks for it again every
 // 20 s. While the computer holds another size, that grid is drawn fitted to the width by font size, down to 9 px, with
-// sideways scroll only past that, and as many rows as the room holds. It fits again when the phone turns, the keyboard opens (the visual viewport,
-// whose height and top it also gives the page as --vvh and --vvtop) or its box changes size, and follows the newest line
-// unless the person scrolled up; then Jump to the newest line (web/jump.js, TB decision 3) shows at the bottom right of
-// its box, with a dot once new output comes, and a tap goes back to the newest line and follows it again.
-// You type straight into it, as into a terminal (PX decision 4): a tap opens the phone's keyboard on xterm's own text
-// box (no capitals, autocorrect or spelling marks, its Return marked send) and each key goes into Claude Code's own
-// input line, slash commands and Return included; web/phone-keys.js createTyping keeps the box a mirror of the line, so
-// the predictive bar and an IME commit their words once (shown at the cursor while they are being made) and a
-// Backspace in an empty box still deletes. A round microphone floats at the terminal's bottom right, in room the
-// terminal keeps clear at its foot (web/phone-voice.js draws and records it on the hidden box marked data-voice): its
-// words go in as one bracketed paste with no Enter, to be put right and sent with Return. While the orb waits for a key
-// or a picker (the stream's wait event) exactly the keys a picker needs, up, down, Enter and Esc, show at the left of
-// that same room; nothing else ever shows a key bar. Everything typed goes to POST .../keys in order, with the grid
-// this phone asked for, so typing takes the size again and follows the newest line. A terminal's own answers to Claude
-// Code are never sent. A link in its output opens in a page of its own when tapped (web addresses only). A stream that
-// cannot open says so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain
-// (web/phone.js SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on
-// Terminal brings it. Words kept from an older page's terminal box (line) go back into Claude Code's input line, as a
-// paste with no Enter, once it runs. In a page this is window.AidinalPhoneTerm.
+// sideways scroll only past that, and as many rows as the room holds. It fits again when the phone turns, the keyboard
+// opens (the visual viewport, whose height and top go to the page as --vvh and --vvtop, through web/phone-viewport.js
+// when the page has it) or its box changes size.
+// The Terminal tab is only the terminal (PY decision 2): nothing over or under it but its own frame; inside the frame, on
+// its bottom line at the right, a + for photos and files (web/phone-attach.js owns its taps and tells the view what to
+// say under the terminal with the aidinal-attach event) and the round microphone (web/phone-voice.js draws and records it
+// on the hidden box marked data-voice; its words go in as one bracketed paste with no Enter). Over xterm's rows lies the
+// terminal's own text (web/phone-term-text.js): highlighted and copied like normal, with Copy all in the dock while a
+// selection is open, scrolled by finger with Jump to the newest line (web/jump.js) at the box's bottom right, its links
+// opened in a page of their own (web addresses only), and a blinking mint caret while you type in it. You type straight
+// into it (PX decision 4): a tap opens the phone's keyboard on xterm's own text box (no capitals, autocorrect or spelling
+// marks, its Return marked send) and each key goes into Claude Code's own input line; web/phone-keys.js createTyping
+// keeps the box a mirror of the line, and a second tap on the caret's row asks for the clipboard, so iOS offers Paste.
+// While the orb waits for a key, a picker or a sign-in (the stream's wait event), the answer is a tap in the terminal
+// itself (PY decision 3, web/phone-term-pick.js): a tap on a choice picks it, a tap on its Esc line or a swipe right
+// closes it (one answer a picker: a second tap before Claude Code draws the next screen sends nothing), and the first
+// three waits say so under the terminal; only a wait whose picker cannot be read from the screen shows the row of up,
+// down, Enter and Esc at the terminal's foot, for that wait alone. Words said during a wait go in once it ends.
+// Everything typed goes to POST .../keys in order, with the grid this phone asked for, so typing takes the size again
+// and follows the newest line. A terminal's own answers to Claude Code are never sent. A stream that cannot open says
+// so in a sentence and is tried again, 5 s later, then longer. After a slash command sent from Plain (web/phone.js
+// SLASH_EVENT on the document, with the orb), that orb's view comes into sight and fits, as a tap on Terminal brings
+// it. Words kept from an older page's terminal box (line) go back into Claude Code's input line, as a paste with no
+// Enter, once it runs. Each PY module is optional: without one the terminal works as PX left it. In a page this is
+// window.AidinalPhoneTerm.
 (function expose(root, build) {
   'use strict';
   const hasModule = typeof module === 'object' && module !== null && typeof module.exports === 'object';
   const need = (name, file) => (root && root[name] && typeof root[name] === 'object' ? root[name] : hasModule && typeof require === 'function' ? require(file) : null);
   const keys = need('AidinalPhoneKeys', './phone-keys.js');
   if (!keys) throw new Error('The phone\'s terminal needs /web/phone-keys.js, so load it first.');
-  // Jump to the newest line (TB decision 3, web/jump.js): without it the terminal works as before.
-  const api = build(keys, need('AidinalJump', './jump.js'));
+  // Jump to the newest line (TB decision 3, web/jump.js) and the PY modules (the text layer, the picker read from the
+  // screen, the look): without one the terminal works as before.
+  const api = build(keys, need('AidinalJump', './jump.js'), { text: need('AidinalPhoneTermText', './phone-term-text.js'),
+    pick: need('AidinalPhoneTermPick', './phone-term-pick.js'), look: need('AidinalPhoneTermLook', './phone-term-look.js') });
   if (hasModule) module.exports = api;
   if (!hasModule || typeof window === 'object') root.AidinalPhoneTerm = api;
-}(typeof globalThis === 'object' ? globalThis : this, function build(keys, jump) {
+}(typeof globalThis === 'object' ? globalThis : this, function build(keys, jump, py) {
   'use strict';
 
   const XTERM = Object.freeze({ js: '/x/xterm.js', css: '/x/xterm.css', links: '/x/xterm-links.js' });
@@ -60,7 +68,18 @@
   const RETRY_MS = 5000, RETRY_MOST_MS = 30000;
   const CLOSED = 2;                        // EventSource.CLOSED: the browser will not try again by itself
   const RATIO = Object.freeze({ low: 0.3, high: 1, guess: 0.6, sample: 'MMMMMMMMMM' });
-  const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: 'rgba(0,0,0,0)', cursorAccent: 'rgba(0,0,0,0)', selectionBackground: '#3b5346' });
+  // A program that shows its cursor gets xterm's own blinking mint bar (PY decision 4); Claude Code hides it, and the
+  // text layer draws the caret instead.
+  const THEME = Object.freeze({ background: 'rgba(0,0,0,0)', foreground: '#e6ece8', cursor: '#c2efd0', cursorAccent: '#060a09', selectionBackground: '#3b5346' });
+  const CURSOR = Object.freeze({ cursorStyle: 'bar', cursorWidth: 2, cursorBlink: true, cursorInactiveStyle: 'none' });
+  const PICK_GRACE_MS = 300;               // a key wait whose picker is not on screen this long after it began shows the keys
+  const ANSWERED_MS = 2000;                // a choice or Esc sent waits this long at most for its picker to change before
+                                           // the next tap or swipe counts
+  const COPIED_MS = 2000;                  // how long "Copied the whole terminal." stays
+  const SELECT_LINGER_MS = 350;            // Copy all stays this long after a selection closes, so the tap that closed it lands
+  const ATTACH_EVENT = 'aidinal-attach';   // web/phone-attach.js tells the view what to say under the terminal
+  const PLUS = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6" stroke-linecap="round"/></svg>';
   const WEB = /^https?:\/\/[^\s<>"']+$/i;
   const SLASH_EVENT = 'aidinal-phone-slash';   // web/phone.js SLASH_EVENT
   const KEY_WAITS = Object.freeze(['keys', 'picker', 'auth']);   // what the stream says an orb waits for that only a key answers
@@ -73,6 +92,7 @@
     ended: 'Claude Code ended in this orb.', mainEnded: 'The main orb\'s Claude Code ended.', gone: 'This orb closed.',
     cannot: 'The terminal cannot be shown right now, so the page tries again by itself.', noXterm: 'The terminal could not load on this phone.',
     label: 'The orb\'s terminal', mainLabel: 'The main orb\'s terminal', voice: 'Words for the terminal',
+    attach: 'Add a photo or file to the terminal', copyAll: 'Copy all', copied: 'Copied the whole terminal.', tapCopy: 'Tap Copy to copy the whole terminal.',
   });
 
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -172,22 +192,40 @@
     return { wrap, box };
   }
 
+  // The dock's buttons: the + (web/phone-attach.js owns its taps) and Copy all, shown while a selection is open. A press
+  // on either never takes the focus, so a phone's keyboard does not flicker.
+  function dockButton(doc, cls, label) {
+    const b = doc.createElement('button');
+    b.setAttribute('type', 'button');
+    b.className = cls;
+    if (has(b, 'addEventListener')) ['pointerdown', 'mousedown'].forEach(n => b.addEventListener(n, e => { if (has(e, 'preventDefault')) e.preventDefault(); }));
+    if (label) b.setAttribute('aria-label', label);
+    return b;
+  }
+
   // The view: the terminal's frame holding its box (which scrolls) and, in the room the box keeps clear at its foot, the
-  // dock: the picker keys at its left, the microphone at its right. Its note goes under the frame.
+  // dock at its right: the +, Copy all and the microphone; the picker keys, kept for a wait whose picker cannot be read,
+  // over the same line. Its note goes under the frame.
   function parts(doc, o, pick) {
     const el = doc.createElement('div'), frame = doc.createElement('div'), box = doc.createElement('div'), screen = doc.createElement('div');
     const dock = doc.createElement('div'), note = doc.createElement('p'), voice = voiceBox(doc, o.orb);
+    const attach = dockButton(doc, 'term-attach', WORDS.attach), copy = dockButton(doc, 'term-copy', '');
     el.className = 'term-view'; frame.className = 'term-frame'; box.className = 'term-box'; screen.className = 'term-screen'; dock.className = 'term-dock'; note.className = 'term-note';
+    Object.entries({ 'data-attach': '', 'data-attach-into': 'term', 'data-orb': str(o.orb) }).forEach(([k, v]) => attach.setAttribute(k, v));
+    attach.innerHTML = PLUS;
+    copy.textContent = WORDS.copyAll;
+    copy.hidden = true;                    // shown only while a selection is open
+    if (!py.look) attach.hidden = true;    // a page without the terminal's look keeps the + out of sight, unstyled
     box.setAttribute('role', 'region');
     box.setAttribute('aria-label', o.main === true ? WORDS.mainLabel : WORDS.label);
     box.tabIndex = 0;
     note.setAttribute('role', 'status');
     note.textContent = WORDS.opening;
     box.append(screen);
-    dock.append(pick.el, voice.wrap);
-    frame.append(box, dock);
+    dock.append(attach, copy, voice.wrap);
+    frame.append(box, dock, pick.el);
     el.append(frame, note);
-    return { el, frame, box, screen, dock, note, voice: voice.box };
+    return { el, frame, box, screen, dock, note, attach, copy, voice: voice.box };
   }
 
   function asTerminal(area) {
@@ -238,7 +276,10 @@
   }
 
   // The visual viewport for the page's layout: its height and top as --vvh and --vvtop, and whether the keyboard is open.
+  // web/phone-viewport.js is the page's one writer when it is there (PY decision 10); without it the view writes them.
   function viewportVars(win, doc) {
+    const shared = isObj(win.AidinalPhoneViewport) && has(win.AidinalPhoneViewport, 'update') ? win.AidinalPhoneViewport : null;
+    if (shared) { shared.update(); return; }
     const vv = isObj(win.visualViewport) ? win.visualViewport : null, root = isObj(doc.documentElement) ? doc.documentElement : null;
     if (!vv || !root || !has(root.style, 'setProperty') || !isNum(vv.height)) return;
     root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
@@ -271,27 +312,44 @@
     if (has(card, 'scrollIntoView')) card.scrollIntoView({ block: 'end', behavior: 'smooth' });
   }
 
+  // A selection open anywhere on the page, read when a touch starts (the tap that ends one must not open the keyboard).
+  const pageSelected = win => { const sel = has(win, 'getSelection') ? win.getSelection() : null; return Boolean(sel && sel.rangeCount > 0 && !sel.isCollapsed); };
+  const nowOf = win => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
+  const later = (win, fn) => (has(win, 'requestAnimationFrame') ? win.requestAnimationFrame(fn) : (fn(), 0));
+  const storageOf = win => { try { return isObj(win.localStorage) ? win.localStorage : null; } catch { return null; } };
+  // A tap on a link or a button inside the box (Jump to the newest line) is that control's, never the keyboard's.
+  const onControl = e => Boolean(isObj(e) && has(e.target, 'closest') && e.target.closest(CONTROLS));
+
   /**
    * A terminal view for one orb's sheet or the home: the element to put in its slot, fitted when it goes there.
    * @param {{win: Window, doc: Document, orb: string, main?: boolean, line?: string}} o orb is the orb's id, or 'main';
    *   line: words an older page's terminal box held, put into Claude Code's input line once it runs
    * @returns {{el: HTMLElement, mount: (slot: HTMLElement|null) => void, fit: () => boolean, words: () => string,
-   *   busy: () => boolean, waits: () => string, stop: () => void}} words: always '', as what is typed is in Claude Code's own
-   *   line already; busy: keys are still on their way; waits: what the orb waits for that only a key answers, or ''
+   *   busy: () => boolean, waits: () => string, stop: () => void}} words: words said during a key wait that have not gone
+   *   in yet ('' otherwise, as what is typed is in Claude Code's own line already); busy: keys are still on their way;
+   *   waits: what the orb waits for that only a key answers, or ''
    */
   function createTermView(o) {
     if (!isObj(o) || !isObj(o.win) || !isObj(o.doc) || typeof o.doc.createElement !== 'function') throw new Error('The terminal view needs the page it is drawn in.');
     const { win, doc } = o;
     const main = o.main === true;
     // claim: the grid this phone asked for; wants: Claude Code runs, so the phone takes the size; asked: a claim is on its
-    // way; wait: what the orb waits for that only a key answers; line: words to put back once Claude Code runs
+    // way; wait: what the orb waits for that only a key answers; line: words to put back once Claude Code runs; text: the
+    // text layer over xterm's rows; selecting: a selection is open in it; graced: a key wait has had time to draw its picker;
+    // answered: the face of the picker a choice or Esc was sent to, until it changes; held: words said during a key wait;
+    // linkAt: when a link in the output last opened, so the tap that opened it opens no keyboard
     const v = { term: null, events: null, grid: { cols: GRID.cols, rows: GRID.rows }, shown: { cols: 0, rows: 0 }, follow: true, stopped: false, fails: 0, timer: 0, ratio: 0,
       claim: null, wants: false, asked: false, askTimer: 0, askFails: 0, rowPx: 0, keyError: false, mounted: false, slot: null, slashed: false, renewTimer: 0,
-      typing: null, wait: '', line: str(o.line), linkAt: 0 };
+      typing: null, wait: '', line: str(o.line), text: null, selecting: false, graced: false, hinted: false, waitTimer: 0, judging: 0,
+      unselect: 0, noteTimer: 0, downSelected: false, swipe: null, answered: null, answerTimer: 0, held: '', linkAt: 0 };
     const appCursor = () => Boolean(v.term && isObj(v.term.modes) && v.term.modes.applicationCursorKeysMode);
-    const pick = keys.createPicker({ doc, onKey: id => { if (v.typing) v.typing.reset(); type(keys.seqOf(id, appCursor())); } });
+    const pick = keys.createPicker({ doc, onKey: id => press(keys.seqOf(id, appCursor())) });
     const p = parts(doc, o, pick);
-    const say = text => { p.note.textContent = text; p.note.hidden = !text; };
+    if (py.look) py.look.style(doc);
+    const clear = k => { if (v[k]) { win.clearTimeout(v[k]); v[k] = 0; } };
+    const say = text => { clear('noteTimer'); p.note.textContent = text; p.note.hidden = !text; };
+    const unsay = text => { if (text && p.note.textContent === text) say(''); };
+    const sayFor = (text, ms) => { say(text); v.noteTimer = win.setTimeout(() => { v.noteTimer = 0; unsay(text); }, ms); };
     const holds = () => sameGrid(v.claim, v.grid);
     const canPost = has(win, 'fetch');
     const sender = canPost ? keys.createSender({ win, url: () => routeOf(o.orb, 'keys'), grid: () => (v.wants && v.claim ? { ...v.claim } : null),
@@ -301,13 +359,132 @@
       if (!sender || !str(data) || keys.isReport(data)) return;
       sender.send(data);
       v.follow = true;
+      if (v.text) { v.text.caret.key(); v.text.scrollToBottom(); }
       keepUp();
     }
-    // The microphone's words: one paste with no Enter, the box emptied for the next recording.
-    const paste = words => { const d = keys.pasteOf(words); if (d) { if (v.typing) v.typing.reset(); type(d); } };
-    const onVoice = () => { const words = str(p.voice.value); p.voice.value = ''; paste(words); };
-    // Only a key answers what the orb waits for: the picker keys show; anything else hides them.
-    const setWait = w => { v.wait = KEY_WAITS.includes(w) ? w : ''; pick.show(Boolean(v.wait)); p.el.classList.toggle('waits', Boolean(v.wait)); };
+    // Keys the view sends itself (a picked choice, Esc, the picker row): Claude Code's line changed some other way.
+    const press = data => { if (v.typing) v.typing.reset(); type(data); };
+    // The microphone's words, and a paste offered on a second tap: one paste with no Enter.
+    const paste = words => { const d = keys.pasteOf(words); if (d) press(d); };
+    // Said during a key wait, they wait for it to end, so they never land in the picker.
+    const onVoice = () => {
+      const words = str(p.voice.value);
+      p.voice.value = '';
+      if (v.wait && words.trim()) { v.held = v.held ? `${v.held} ${words}` : words; return; }
+      paste(words);
+    };
+    const textArea = () => (has(p.screen, 'querySelector') ? p.screen.querySelector('textarea') : null);
+    // xterm's text box has the focus (on a phone: its keyboard is up). Read from the page, as a page without the focus
+    // of its window moves the focus without saying so.
+    const focused = () => { const a = textArea(); return Boolean(a) && doc.activeElement === a; };
+    // The caret shows while you type in the terminal: its text box focused, no key wait up and no selection open.
+    const caret = () => { if (v.text) v.text.caret.show(focused() && !v.wait && !v.selecting); };
+
+    // The screen's visible rows, read through web/phone-term-pick.js with fn (pickerOf or faceOf); null with no module,
+    // no terminal, or a read that failed.
+    function readScreen(fn) {
+      if (!py.pick || !has(py.pick, fn) || !v.term || !isObj(v.term.buffer) || !isObj(v.term.buffer.active)) return null;
+      try {
+        const b = v.term.buffer.active;
+        return py.pick[fn](Array.from({ length: v.term.rows }, (_, r) => py.pick.rowOf(b.getLine(b.baseY + r))));
+      } catch { return null; }
+    }
+    const readPicker = () => readScreen('pickerOf');
+    // One answer a picker: once a choice or Esc is sent, further ones wait until the picker on screen is another (or gone),
+    // the wait changes, or 2 s pass, so a double tap or a retry on a slow link never confirms a choice nobody picked.
+    function answered() {
+      clear('answerTimer');
+      v.answered = { face: str(readScreen('faceOf')) };
+      v.answerTimer = win.setTimeout(unanswered, ANSWERED_MS);
+    }
+    function unanswered() { clear('answerTimer'); v.answered = null; }
+    // A key wait whose picker is read is answered in the terminal (the first three say how); one that cannot be read
+    // shows the picker keys once it has had a moment to draw, for that wait alone.
+    function judgeWait() {
+      v.judging = 0;
+      if (v.answered && str(readScreen('faceOf')) !== v.answered.face) unanswered();
+      const read = Boolean(v.wait && readPicker());
+      if (read && !v.hinted) { v.hinted = true; if (py.pick.hint(storageOf(win))) say(py.pick.WORDS.hint); }
+      pick.show(Boolean(v.wait) && !read && v.graced);
+    }
+    function setWait(w) {
+      const next = KEY_WAITS.includes(w) ? w : '';
+      if (next === v.wait) return;
+      v.wait = next;
+      p.el.classList.toggle('waits', Boolean(next));
+      clear('waitTimer');
+      unanswered();
+      v.graced = false;
+      if (next) v.waitTimer = win.setTimeout(() => { v.waitTimer = 0; v.graced = true; judgeWait(); }, PICK_GRACE_MS);
+      else { v.hinted = false; if (py.pick) unsay(py.pick.WORDS.hint); }
+      judgeWait();
+      caret();
+      // Words said during the wait go into Claude Code's line once it ends, while it still runs; else the view keeps them.
+      if (!next && v.held && v.wants) { const words = v.held; v.held = ''; paste(words); }
+    }
+
+    // A tap on the terminal: nothing when it ended a selection or landed on a link or a button; a choice or the Esc line while a key
+    // wait is up (never opening the keyboard); Paste offered on a second tap on the caret's row; else the keyboard opens.
+    function onTap(e) {
+      if (!v.term || v.stopped) return;
+      // a selection open when the touch began (the tap ends it) or open now (a mouse drag just made one)
+      const ended = v.downSelected || pageSelected(win) || (has(v.term, 'hasSelection') && v.term.hasSelection());
+      v.downSelected = false;
+      if (ended || onControl(e) || linkTapped()) return;
+      if (v.wait && answer(e)) return;
+      if (secondTap(e)) { offerPaste(); return; }
+      v.term.focus();
+      caret();
+    }
+    // A tap on a choice or the Esc line: sent once (a tap meanwhile sends nothing), and never opening the keyboard.
+    function answer(e) {
+      const line = v.text && isObj(e) ? v.text.lineAt(e.clientY) : -1;
+      const act = line >= 0 && py.pick ? py.pick.tapOf(readPicker(), line - v.term.buffer.active.baseY) : null;
+      if (!act) return false;
+      if (v.answered) return true;
+      press(act.esc ? keys.seqOf('esc') : act.enter ? keys.seqOf('enter') : keys.seqOf(act.up ? 'up' : 'down', appCursor()).repeat(act.up || act.down) + keys.seqOf('enter'));
+      answered();
+      return true;
+    }
+    const secondTap = e => Boolean(v.text && focused() && isObj(e) && v.text.caretLine() >= 0 && v.text.lineAt(e.clientY) === v.text.caretLine());
+    // iOS shows its own Paste bubble for the clipboard read; a tap on it pastes. A refusal says nothing.
+    function offerPaste() {
+      const clip = isObj(win.navigator) && isObj(win.navigator.clipboard) && has(win.navigator.clipboard, 'readText') ? win.navigator.clipboard : null;
+      if (!clip) return;
+      let read;
+      try { read = clip.readText(); } catch { return; }
+      Promise.resolve(read).then(words => paste(str(words)), () => {});
+    }
+    // A swipe right while a key wait is up is Esc (web/phone-term-pick.js swipeOf says what counts as one).
+    function onTouchStart(e) {
+      v.downSelected = pageSelected(win);
+      const t = isObj(e) && e.touches ? e.touches[0] : null;
+      v.swipe = t ? { x: t.clientX, y: t.clientY, fingers: e.touches.length, at: nowOf(win), selecting: v.selecting || v.downSelected, sideways: p.el.classList.contains('scrolls') } : null;
+    }
+    const onTouchMove = e => { if (v.swipe && isObj(e) && e.touches && e.touches.length > v.swipe.fingers) v.swipe = { ...v.swipe, fingers: e.touches.length }; };
+    function onTouchEnd(e) {
+      const s = v.swipe, t = isObj(e) && e.changedTouches ? e.changedTouches[0] : null;
+      v.swipe = null;
+      if (!v.wait || !s || !t || !py.pick) return;
+      const edge = isObj(win.visualViewport) && isNum(win.visualViewport.offsetLeft) ? win.visualViewport.offsetLeft : 0;
+      if (v.answered || !py.pick.swipeOf(s, { x: t.clientX, y: t.clientY }, nowOf(win) - s.at, edge)) return;
+      press(keys.seqOf('esc'));
+      answered();
+    }
+
+    // A selection opened in the text layer: Copy all takes the + and the microphone's place, the caret hides and the grid
+    // waits. Closed (or a touch held still let go), Copy all stays a moment, so the tap that closed it lands, then a
+    // waiting claim is asked.
+    function onSelecting(open) {
+      clear('unselect');
+      const mark = on => { v.selecting = on; p.el.classList.toggle('selecting', on); p.copy.hidden = !on; caret(); };
+      if (open) { mark(true); return; }
+      v.unselect = win.setTimeout(() => { v.unselect = 0; mark(false); unsay(WORDS.tapCopy); fit(); }, SELECT_LINGER_MS);
+    }
+    function copyAll() {
+      if (!v.text) return;
+      v.text.copyAll().then(r => (r === 'copied' ? sayFor(WORDS.copied, COPIED_MS) : say(WORDS.tapCopy)));
+    }
 
     function size(rows) {
       if (v.shown.cols === v.grid.cols && v.shown.rows === rows) return;
@@ -344,9 +521,10 @@
       }, RENEW_MS);
     }
     // The grid the room holds now: asked for when the phone holds the size or is asking for it (or never asked yet);
-    // while the computer holds it, kept to send with the next keys.
+    // while the computer holds it, kept to send with the next keys. While a selection is open or a touch is held still,
+    // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again).
     function want(room) {
-      if (!v.wants) return;
+      if (!v.wants || (v.text && v.text.holds())) return;
       const next = gridFor({ width: room.width, height: room.height, ratio: v.ratio, rowPx: v.rowPx || SIZE.phone * ROW_GUESS });
       if (!next || sameGrid(next, v.claim)) return;
       const post = !v.claim || holds() || v.asked;
@@ -373,6 +551,7 @@
       const drawn = changed ? 0 : was;
       size(mine ? v.grid.rows : rowsFor({ height: room.height - (f.scroll ? BAR_PX : 0), rowPx: drawn || f.size * ROW_GUESS, rows: v.grid.rows }));
       keepUp();
+      if (v.text) { v.text.update(); caret(); }
       if (changed && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(() => fit());
       return true;
     }
@@ -383,13 +562,13 @@
     }
     // Claude Code runs (or not) from now: running, the phone asks for the size afresh, as it does when it opens.
     const runs = on => { v.wants = on; v.claim = null; };
+    // The terminal emptied (a replay or a start): the typing mirror and the text layer start afresh.
+    const fresh = () => { v.term.reset(); if (v.text) v.text.reset(); if (v.typing) v.typing.reset(); setWait(''); };
 
     const HANDLERS = {
       replay: x => {
-        v.fails = 0; v.term.reset(); v.shown = { cols: 0, rows: 0 };
+        v.fails = 0; fresh(); v.shown = { cols: 0, rows: 0 };
         runs(x.running === true);
-        setWait('');
-        if (v.typing) v.typing.reset();
         setGrid(x.cols, x.rows);
         if (str(x.data)) v.term.write(x.data);
         keepUp();
@@ -397,7 +576,7 @@
         if (x.running === true && v.line) { paste(v.line); v.line = ''; }
       },
       data: x => { if (str(x.d)) { v.term.write(x.d); keepUp(); } },
-      started: () => { v.term.reset(); say(''); runs(true); setWait(''); if (v.typing) v.typing.reset(); fit(); },
+      started: () => { fresh(); say(''); runs(true); fit(); },
       exit: () => { runs(false); setWait(''); if (v.typing) v.typing.reset(); say(main ? WORDS.mainEnded : WORDS.ended); },
       resize: x => { if (cell(x.cols) && cell(x.rows)) setGrid(x.cols, x.rows); },
       gone: () => { runs(false); setWait(''); say(WORDS.gone); if (v.events) v.events.close(); },
@@ -424,36 +603,55 @@
 
     // A link in the output opens in a page of its own; the tap that opened it is noted, so it opens no keyboard.
     function follow(uri) { v.linkAt = Date.now(); return openLink(win, uri); }
-    function ownTap(e) {
-      const t = isObj(e) ? e.target : null;
-      return Boolean(t && has(t, 'closest') && t.closest(CONTROLS)) || Date.now() - v.linkAt < LINK_TAP_MS;
+    const linkTapped = () => Date.now() - v.linkAt < LINK_TAP_MS;
+
+    // The text layer over xterm's rows (web/phone-term-text.js), when the page has it and xterm has a buffer to read.
+    function textLayer() {
+      if (!py.text || !isObj(v.term.buffer) || !isObj(v.term.buffer.active)) return null;
+      return py.text.createTermText({ term: v.term, screen: p.screen, box: p.box, doc, win, font: FONT, openLink: follow, onSelecting });
+    }
+    // Jump to the newest line, at the foot of the box; with the text layer it watches and scrolls the layer, which xterm
+    // follows, so its glide moves the words and the glyphs together. A tap follows the newest line again.
+    function mountJump() {
+      if (!jump) return null;
+      const t = v.text ? Object.freeze({ get buffer() { return v.term.buffer; }, onScroll: fn => v.term.onScroll(fn), onWriteParsed: fn => v.term.onWriteParsed(fn),
+        scrollToLine: n => v.text.scrollToLine(n), scrollToBottom: () => v.text.scrollToBottom() }) : v.term;
+      return jump.mountTermJump({ term: t, host: p.box, box: v.text ? v.text.el : p.box, doc, win, where: 'in', still: () => stillOf(win), onJump: () => { v.follow = true; } });
     }
 
     function start(ok) {
       if (v.stopped) return;
       if (!ok) { say(WORDS.noXterm); return; }
       v.term = new win.Terminal({ fontFamily: FONT, fontSize: SIZE.start, lineHeight: 1.12, cols: v.grid.cols, rows: v.grid.rows, scrollback: SCROLLBACK,
-        cursorBlink: false, cursorInactiveStyle: 'none', allowTransparency: true, theme: { ...THEME },
-        linkHandler: { activate: (e, uri) => follow(uri), allowNonHttpProtocols: false } });
+        ...CURSOR, allowTransparency: true, theme: { ...THEME }, linkHandler: { activate: (e, uri) => follow(uri), allowNonHttpProtocols: false } });
       v.shown = { ...v.grid };
       v.term.open(p.screen);
-      // its Jump to the newest line, at the foot of the box that scrolls it; a tap follows the newest line again
-      v.jump = jump ? jump.mountTermJump({ term: v.term, host: p.box, box: p.box, doc, win, where: 'in', still: () => stillOf(win), onJump: () => { v.follow = true; } }) : null;
-      const area = has(p.screen, 'querySelector') ? p.screen.querySelector('textarea') : null;
+      v.text = textLayer();
+      v.jump = mountJump();
+      const area = textArea();
       asTerminal(area);
+      if (has(area, 'addEventListener')) ['focus', 'blur'].forEach(n => area.addEventListener(n, caret));
       if (area && has(p.screen, 'addEventListener')) v.typing = keys.createTyping({ host: p.screen, area, send: type, onCompose: text => composeAt(p.screen, v.term, text) });
       if (has(v.term, 'onData')) v.term.onData(type);
+      // Claude Code draws its picker after the stream says it waits: the screen is read again after each write meanwhile.
+      // Each write looks at the caret again too, as a focus the page was not told of shows only in its active element.
+      if (has(v.term, 'onWriteParsed')) v.term.onWriteParsed(() => { caret(); if (v.wait && !v.judging) v.judging = later(win, judgeWait); });
       const links = isObj(win.WebLinksAddon) && typeof win.WebLinksAddon.WebLinksAddon === 'function' ? win.WebLinksAddon.WebLinksAddon : null;
       if (links && has(v.term, 'loadAddon')) v.term.loadAddon(new links((e, uri) => follow(uri)));
       fit();
       connect();
     }
 
-    if (has(p.box, 'addEventListener')) p.box.addEventListener('scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
-    // A tap on the terminal opens the phone's keyboard on it, unless the tap ended a selection, pressed Jump to the newest
-    // line (in the same box) or opened a link: the person is reading, and the keyboard would cover half of it.
-    if (has(p.box, 'addEventListener')) p.box.addEventListener('click', e => { if (!ownTap(e) && v.term && !v.stopped && !(has(v.term, 'hasSelection') && v.term.hasSelection())) v.term.focus(); });
-    if (has(p.voice, 'addEventListener')) p.voice.addEventListener('input', onVoice);
+    const hear = (el, name, fn, opts) => { if (has(el, 'addEventListener')) el.addEventListener(name, fn, opts); };
+    hear(p.box, 'scroll', () => { v.follow = p.box.scrollTop + p.box.clientHeight >= p.box.scrollHeight - FOLLOW_PX; }, { passive: true });
+    hear(p.box, 'click', onTap);
+    hear(p.box, 'touchstart', onTouchStart, { capture: true, passive: true });
+    hear(p.box, 'touchmove', onTouchMove, { capture: true, passive: true });
+    hear(p.box, 'touchend', onTouchEnd, { capture: true, passive: true });
+    hear(p.box, 'mousedown', () => { v.downSelected = pageSelected(win); }, { capture: true, passive: true });
+    hear(p.copy, 'click', copyAll);
+    hear(p.el, ATTACH_EVENT, e => say(str(isObj(e) && isObj(e.detail) ? e.detail.text : '')));
+    hear(p.voice, 'input', onVoice);
     // Heard before the view is on the page (its part waited under a field being typed in), it comes into sight once it is.
     const onSlash = e => {
       if (v.stopped || !isObj(e) || !isObj(e.detail) || e.detail.orb !== o.orb) return;
@@ -461,7 +659,7 @@
       reveal(win, v.slot, true);
       fit();
     };
-    if (has(doc, 'addEventListener')) doc.addEventListener(SLASH_EVENT, onSlash);
+    hear(doc, SLASH_EVENT, onSlash);
     const unwatch = watchRoom(win, doc, p.box, fit);
     loadXterm(win, doc).then(start, () => start(false));
     return {
@@ -477,19 +675,19 @@
         fit();
       },
       fit,
-      words: () => '',
+      words: () => v.held,
       busy: () => Boolean(sender && sender.busy()),
       waits: () => v.wait,
       stop() {
         if (v.stopped) return;
         v.stopped = true;
-        if (v.timer) win.clearTimeout(v.timer);
-        if (v.askTimer) win.clearTimeout(v.askTimer);
-        if (v.renewTimer) win.clearTimeout(v.renewTimer);
+        ['timer', 'askTimer', 'renewTimer', 'waitTimer', 'unselect', 'noteTimer', 'answerTimer'].forEach(clear);
+        if (v.judging && has(win, 'cancelAnimationFrame')) win.cancelAnimationFrame(v.judging);
         if (v.events) v.events.close();
         if (sender) sender.stop();
         if (v.typing) v.typing.stop();
         if (v.jump) v.jump.stop();
+        if (v.text) v.text.stop();
         if (v.claim && canPost) keys.leave(win, routeOf(o.orb, 'size'));
         if (v.term) v.term.dispose();
         p.el.remove();

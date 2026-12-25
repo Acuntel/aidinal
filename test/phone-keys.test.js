@@ -2,7 +2,8 @@
 // The phone terminal's own keys (web/phone-keys.js, PX decision 4): typing goes straight into the terminal through
 // xterm's own text box, kept as a mirror of the line being typed, so a phone's keyboard, its predictive bar, an IME's
 // composition and a Backspace in an empty box each reach Claude Code exactly once; the keys a picker needs (up, down,
-// Enter, Esc) as the bytes a terminal sends; the microphone's words as one bracketed paste with no Enter; and the
+// Enter, Esc) as the bytes a terminal sends, whose row is kept only for a key wait whose picker cannot be read (PY
+// decision 3); the microphone's words as one bracketed paste with no Enter; and the
 // sender that posts keys to the orb's keys route in the order they were typed, one post at a time, each small enough
 // for the route, with the grid this phone holds. Run under Node on a made-up window, document and text box, with the
 // events a phone sends played by hand; nothing is typed into any terminal.
@@ -200,7 +201,7 @@ function fakeDoc() {
   return { createElement: element };
 }
 
-test('the picker row: up, down, Enter and Esc, hidden until a picker waits, never taking the focus from the keyboard', () => {
+test('the picker row (the safety net): up, down, Enter and Esc, hidden until a wait needs it, never taking the focus from the keyboard', () => {
   const pressed = [];
   const row = keys.createPicker({ doc: fakeDoc(), onKey: id => pressed.push(id) });
   assert.equal(row.el.className, 'term-pick');

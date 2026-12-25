@@ -1,21 +1,26 @@
 'use strict';
-// The phone's Terminal tab (web/phone-term.js, PT decisions 1 to 3): xterm on the phone page, loaded only when a
-// terminal is first opened (the computer's copy, at /x/xterm.js and /x/xterm.css, then its links addon), drawing the
-// orb's real output from the replay then live pieces. While Claude Code runs the phone takes the terminal's size, the
-// grid its box holds at 12 px, so the whole terminal shows; a grid the computer holds is fitted to the phone's width by
-// font size, with sideways scroll only when even the smallest size is too wide. It is typed straight into (xterm's own
-// text box, PX decision 4), with the picker keys only while the orb waits for one and the microphone's words as a paste
-// with no Enter, never a terminal's own answers; web links open in a page of their own; a start
-// empties it, an exit, a closed orb and a stream that cannot open say so in a sentence, and the page tries again by
-// itself. Run under Node on a made-up window, document, EventSource, fetch and Terminal; nothing is drawn or typed.
+// The phone's Terminal tab (web/phone-term.js, PT decisions 1 to 3, PX decision 4, PY decisions 2 to 7): xterm on the
+// phone page, loaded only when a terminal is first opened (the computer's copy, at /x/xterm.js and /x/xterm.css, then its
+// links addon), drawing the orb's real output from the replay then live pieces. While Claude Code runs the phone takes
+// the terminal's size, the grid its box holds at 12 px, so the whole terminal shows; a grid the computer holds is fitted
+// to the phone's width by font size, with sideways scroll only when even the smallest size is too wide. It is typed
+// straight into (xterm's own text box), with nothing around it but its frame: the + and the microphone at its bottom
+// right, Copy all in their place while a selection is open, and no key at all, but for a key wait whose picker cannot be
+// read from the screen (then up, down, Enter and Esc, for that wait alone). A key wait is answered in the terminal: a tap
+// on a choice picks it, a tap on its Esc line or a swipe right closes it. The microphone's words go as a paste with no
+// Enter, never a terminal's own answers; web links open in a page of their own; a start empties it, an exit, a closed orb
+// and a stream that cannot open say so in a sentence, and the page tries again by itself. Run under Node on a made-up
+// window, document, EventSource, fetch and Terminal; nothing is drawn or typed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const term = require('../web/phone-term.js');
 
 const settle = () => new Promise(r => setImmediate(r));
-// The view: its frame (the box that scrolls, then the dock with the picker keys and the microphone), then its note.
+// The view: its frame (the box that scrolls, the dock with the +, Copy all and the microphone, then the picker keys kept
+// for a wait whose picker cannot be read), then its note.
 const boxOf = v => v.el.children[0].children[0];
 const dockOf = v => v.el.children[0].children[1];
+const pickOf = v => v.el.children[0].children[2];
 
 // An element just big enough for the view: children, attributes, classes and its width.
 function element(tag) {
@@ -119,7 +124,9 @@ test('the view loads xterm once with its links addon, takes keys like a terminal
   const t = b.terms[0];
   assert.equal(t.opts.disableStdin, undefined, 'it takes keys');
   assert.equal(t.opts.fontFamily, 'Consolas, monospace');
-  assert.equal(t.opts.cursorInactiveStyle, 'none');
+  assert.deepEqual([t.opts.cursorStyle, t.opts.cursorWidth, t.opts.cursorBlink, t.opts.cursorInactiveStyle], ['bar', 2, true, 'none'],
+    'a program that shows its cursor gets xterm\'s own blinking bar, and only while the terminal is typed in');
+  assert.deepEqual([t.opts.theme.cursor, t.opts.theme.cursorAccent], ['#c2efd0', '#060a09'], 'in mint, on the box\'s ground');
   assert.equal(t.opts.linkHandler.allowNonHttpProtocols, false);
   const box = t.el.textarea.attrs;
   assert.deepEqual([box.autocorrect, box.autocapitalize, box.spellcheck, box.autocomplete, box.enterkeyhint, box.readonly, box.inputmode], ['off', 'off', 'false', 'off', 'send', undefined, undefined],
@@ -449,14 +456,16 @@ test('the tap on a link the links addon found opens no keyboard either', async (
   assert.equal(t.focused, undefined);
 });
 
-test('the picker keys show only while the orb waits for a key or a picker, and send exactly what a picker needs', async () => {
+test('no key bar outside a key wait; a wait whose picker cannot be read shows up, down, Enter and Esc a moment later, for that wait alone', async () => {
   const { b, v, t, posts } = await running();
-  const pick = dockOf(v).children[0];
+  const pick = pickOf(v);
   assert.equal(pick.className, 'term-pick');
   assert.equal(pick.hidden, true, 'nothing waits: no keys');
   assert.equal(v.waits(), '');
-  b.sources[0].fire('wait', { wait: 'picker' });
-  assert.deepEqual([pick.hidden, v.waits(), v.el.classes.has('waits')], [false, 'picker', true]);
+  b.sources[0].fire('wait', { wait: 'auth' });
+  assert.deepEqual([pick.hidden, v.waits(), v.el.classes.has('waits')], [true, 'auth', true], 'not at once: Claude Code may still be drawing its picker');
+  b.run(300);
+  assert.equal(pick.hidden, false, 'a sign-in has no picker on screen to read, so the keys show');
   assert.deepEqual(pick.children.map(k => k.dataset.key), ['up', 'down', 'enter', 'esc']);
   t.modes.applicationCursorKeysMode = true;
   pick.children[1].fire('click');
@@ -471,15 +480,18 @@ test('the picker keys show only while the orb waits for a key or a picker, and s
   b.sources[0].fire('wait', { wait: '' });
   assert.equal(pick.hidden, true, 'the wait ended: the keys hide again');
   for (const [event, data] of [['wait', { wait: 'keys' }], ['exit', { code: 0 }], ['wait', { wait: 'auth' }], ['started', { startedAt: 3 }], ['wait', { wait: 'question' }]]) b.sources[0].fire(event, data);
+  b.run(300);
   assert.equal(pick.hidden, true, 'an exit or a start ends a wait; a question asked in words is no key wait');
   b.sources[0].fire('wait', { wait: 'keys' });
   b.sources[0].fire('replay', { data: '> ', running: true, cols: 120, rows: 40 });
+  b.run(300);
   assert.equal(pick.hidden, true, 'a fresh replay starts with nothing waiting, until the stream says so again');
 });
 
 test('the microphone sits at the end of the terminal\'s room, marked for web/phone-voice.js; its words go in as one paste with no Enter', async () => {
   const { v, posts } = await running();
-  const voice = dockOf(v).children[1];
+  assert.deepEqual(dockOf(v).children.map(c => c.className), ['term-attach', 'term-copy', 'term-voice'], 'the +, Copy all (shown only while a selection is open), then the microphone');
+  const voice = dockOf(v).children[2];
   assert.equal(voice.className, 'term-voice');
   const area = voice.children[0];
   assert.deepEqual([area.tagName, area.attrs['data-voice'], area.attrs.tabindex, area.attrs['aria-hidden'], area.id], ['TEXTAREA', 'term', '-1', 'true', 'term-voice-main']);
@@ -705,4 +717,413 @@ test('while the phone holds the size it asks for it again every 20 s; once the c
   again.v.stop();
   assert.equal([...again.b.timers.values()].filter(x => x.ms === 20000).length, 0, 'stopped: nothing is asked again');
   v.stop();
+});
+
+// ---------- PY: the Terminal tab is only the terminal ----------
+
+const fakes = require('./fixtures/phone/py-term-fakes');
+const CELL = 7, ROW = 15;
+
+// A richer made-up page for the terminal with its text layer: the document and window of
+// test/fixtures/phone/py-term-fakes.js, and an xterm whose buffer scrolls as a terminal's does, drawn at CELL by ROW px.
+function pyBrowser({ cols = 40, rows = 10 } = {}) {
+  const doc = fakes.fakeDoc({ markup: true });
+  doc.head = doc.createElement('head');
+  doc.getElementById = id => doc.head.children.find(c => c.id === id) || null;
+  const w = fakes.fakeWin(), posts = [], sources = [], terms = [], store = new Map();
+  class Source {
+    constructor(url) { this.url = url; this.readyState = 0; this.handlers = {}; sources.push(this); }
+    addEventListener(name, fn) { this.handlers[name] = [...(this.handlers[name] || []), fn]; }
+    close() { this.readyState = 2; }
+    fire(name, data) { (this.handlers[name] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+  }
+  class Terminal {
+    constructor(opts) {
+      Object.assign(this, fakes.fakeTerm({ cols, rows }));
+      this.opts = opts;
+      this.options = { ...this.options, fontSize: opts.fontSize };
+      this.modes = { applicationCursorKeysMode: false };
+      terms.push(this);
+    }
+    open(el) {
+      const x = doc.createElement('div'), shown = doc.createElement('div'), area = doc.createElement('textarea');
+      x.className = 'xterm'; shown.className = 'xterm-screen';
+      shown.rect = { top: 0, left: 0, width: cols * CELL, height: rows * ROW };
+      x.append(shown, area);
+      el.append(x);
+      Object.assign(this, { el, area, shown });
+    }
+    onData(fn) { this.type = fn; }
+    focus() { this.focused = (this.focused || 0) + 1; }
+    hasSelection() { return false; }
+    write() {}
+    reset() {}
+    resize(c, r) { this.cols = c; this.rows = r; }
+    dispose() {}
+  }
+  Object.assign(w.win, {
+    Terminal, EventSource: Source, getComputedStyle: () => ({}), addEventListener() {}, removeEventListener() {},
+    localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, val) => store.set(k, String(val)) },
+    fetch: (url, init) => new Promise(resolve => posts.push({ url, init, body: JSON.parse(init.body), answer: (status = 200, json = {}) => resolve({ status, json: async () => json }) })),
+  });
+  return { ...w, doc, posts, sources, terms, store };
+}
+
+// A view of your own orb on the rich page, Claude Code running, its text layer drawn.
+async function pyRunning(o = {}) {
+  const b = pyBrowser(o);
+  const v = term.createTermView({ win: b.win, doc: b.doc, orb: 'o1' });
+  await settle();
+  const t = b.terms[0];
+  b.sources[0].fire('replay', { data: '', running: true, cols: 40, rows: 10 });
+  b.frame();
+  const q = sel => v.el.querySelector(sel);
+  const keyPosts = () => b.posts.filter(p => p.url.endsWith('/keys'));
+  // A tap on a screen row of the terminal (the layer's top at 0, so a row's middle is row * ROW + 7).
+  const tap = row => q('.term-box').fire('click', { target: q('.term-text'), clientY: row * ROW + 7 });
+  return { b, v, t, q, keyPosts, tap };
+}
+
+// /model's picker drawn on the screen as Claude Code draws it, the pointer on the second choice.
+function drawPicker(t) {
+  [' Select model', '', '   1. Default (recommended)', ' \u276f 2. Opus', '   3. Sonnet', '   4. Haiku', '', ' Enter to confirm \u00b7 Esc to exit']
+    .forEach((line, i) => t.set(i + 1, line));
+  t.onWriteParsed.fire();
+}
+
+test('the Terminal tab is only the terminal: its look is in the page, the + is a button for photos and files, and a press on the dock never takes the focus', async () => {
+  const { b, v, q } = await pyRunning();
+  assert.ok(b.doc.getElementById('aidinal-phone-term-look'), 'web/phone-term-look.js put the terminal\'s look in the page');
+  const plus = q('.term-attach');
+  assert.deepEqual([plus.tagName, plus.attrs.type, plus.attrs['data-attach'], plus.attrs['data-attach-into'], plus.attrs['data-orb'], plus.attrs['aria-label']],
+    ['BUTTON', 'button', '', 'term', 'o1', 'Add a photo or file to the terminal']);
+  assert.match(plus.innerHTML, /^<svg/, 'a drawn plus, not a typed one');
+  assert.equal(plus.fire('pointerdown').prevented, true, 'the keyboard does not flicker');
+  assert.equal(plus.fire('mousedown').prevented, true);
+  const copy = q('.term-copy');
+  assert.deepEqual([copy.textContent, copy.attrs.type, copy.hidden], ['Copy all', 'button', true], 'out of sight until a selection opens');
+  assert.equal(plus.hidden, false, 'the + shows, with the terminal\'s look in the page');
+  assert.equal(copy.fire('pointerdown').prevented, true);
+  assert.equal(q('.term-text').parentNode, q('.term-screen'), 'the text layer lies over xterm\'s rows');
+  assert.equal(v.el.querySelectorAll('.term-key').filter(k => !k.parentNode.hidden).length, 0, 'no key anywhere');
+});
+
+test('a key wait with a picker on screen: a tap on a choice sends the arrows then Enter in one post, its Esc line sends Esc, and no key ever shows', async () => {
+  const { b, v, t, keyPosts, tap } = await pyRunning();
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  b.pass(300);
+  b.frame();
+  assert.equal(v.el.querySelector('.term-pick').hidden, true, 'the picker was read: no keys');
+  t.modes.applicationCursorKeysMode = true;
+  tap(6);
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1bOB\x1bOB\r'], 'Haiku: two downs from the pointer, then Enter, in one post');
+  assert.equal(t.focused, undefined, 'a tap that picks never opens the keyboard');
+  keyPosts()[0].answer(200);
+  await settle();
+  // the picker here is never drawn again, so each next tap counts only after the 2 s an answer is given to show
+  b.pass(2000);
+  tap(3);
+  await settle();
+  assert.equal(keyPosts()[1].body.d, '\x1bOA\r', 'up one, then Enter');
+  keyPosts()[1].answer(200);
+  await settle();
+  b.pass(2000);
+  tap(4);
+  await settle();
+  assert.equal(keyPosts()[2].body.d, '\r', 'the pointer\'s own choice: Enter alone');
+  keyPosts()[2].answer(200);
+  await settle();
+  b.pass(2000);
+  tap(8);
+  await settle();
+  assert.equal(keyPosts()[3].body.d, '\x1b', 'the footer that names Esc');
+  keyPosts()[3].answer(200);
+  await settle();
+  tap(1);
+  assert.equal(t.focused, 1, 'a tap on the heading above the first choice does what any tap does');
+  assert.equal(keyPosts().length, 4);
+});
+
+test('the safety net: a key wait whose shape cannot be read shows the picker keys after a moment; a known shape never does', async () => {
+  const unknown = await pyRunning();
+  unknown.t.set(3, 'Allow this action? [y/n]');
+  unknown.b.sources[0].fire('wait', { wait: 'keys' });
+  assert.equal(unknown.q('.term-pick').hidden, true, 'not at once');
+  unknown.b.pass(300);
+  assert.equal(unknown.q('.term-pick').hidden, false, 'an unknown shape shows the row');
+  unknown.b.sources[0].fire('wait', { wait: '' });
+  assert.equal(unknown.q('.term-pick').hidden, true, 'for that wait only');
+  const known = await pyRunning();
+  known.b.sources[0].fire('wait', { wait: 'picker' });
+  drawPicker(known.t);
+  known.b.frame();
+  known.b.pass(300);
+  assert.equal(known.q('.term-pick').hidden, true, 'the picker came a moment after the wait, and was read');
+});
+
+test('the first three key waits on a phone say how to answer one, under the terminal, until the wait ends', async () => {
+  const { b, v, t } = await pyRunning();
+  const note = v.el.querySelector('.term-note');
+  drawPicker(t);
+  for (let i = 0; i < 4; i += 1) {
+    b.sources[0].fire('wait', { wait: 'picker' });
+    assert.equal(note.textContent, i < 3 ? 'Tap a choice to pick it, or swipe right to close it.' : '', `wait ${i + 1}`);
+    b.sources[0].fire('wait', { wait: '' });
+    assert.equal(note.hidden, true, 'the wait ended: the line goes');
+  }
+  assert.equal(b.store.get('aidinal-phone-pick-hints'), '3');
+});
+
+test('a swipe right while a key wait is up is Esc; not outside a wait, from the edge, with a selection open or a box that scrolls sideways', async () => {
+  const { b, v, t, q, keyPosts } = await pyRunning();
+  const box = q('.term-box');
+  const swipe = (x0, x1, fingers = 1) => {
+    box.fire('touchstart', { touches: Array.from({ length: fingers }, () => ({ clientX: x0, clientY: 300 })) });
+    box.fire('touchend', { changedTouches: [{ clientX: x1, clientY: 305 }] });
+  };
+  swipe(80, 200);
+  await settle();
+  assert.equal(keyPosts().length, 0, 'outside a key wait there is no Esc gesture');
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  swipe(20, 200);
+  swipe(80, 200, 2);
+  await settle();
+  assert.equal(keyPosts().length, 0, 'the edge is iOS\'s Back; two fingers are not a swipe');
+  v.el.classList.add('scrolls');
+  swipe(80, 200);
+  v.el.classList.remove('scrolls');
+  b.selection.addRange({ node: q('.tt-row') });
+  swipe(80, 200);
+  b.selection.removeAllRanges();
+  await settle();
+  assert.equal(keyPosts().length, 0, 'a box that scrolls sideways, or a selection open');
+  swipe(80, 200);
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b']);
+});
+
+test('the caret shows only while the terminal is typed in, with no key wait and no selection; each key makes it solid', async () => {
+  const { b, t, q } = await pyRunning();
+  t.csi('?', 'l', [25]);
+  t.set(9, '> hi');
+  Object.assign(t.buffer.active, { cursorX: 4, cursorY: 9 });
+  b.frame();
+  const caret = q('.term-caret');
+  assert.equal(caret.classList.contains('is-on'), false, 'not tapped in');
+  b.doc.activeElement = t.area;
+  t.area.fire('focus');
+  assert.equal(caret.classList.contains('is-on'), true);
+  t.type('x');
+  assert.equal(caret.classList.contains('is-solid'), true, 'solid just after a key');
+  b.sources[0].fire('wait', { wait: 'keys' });
+  assert.equal(caret.classList.contains('is-on'), false, 'a key wait is up');
+  b.sources[0].fire('wait', { wait: '' });
+  assert.equal(caret.classList.contains('is-on'), true);
+  b.doc.activeElement = null;
+  t.area.fire('blur');
+  assert.equal(caret.classList.contains('is-on'), false);
+});
+
+test('a selection open: Copy all shows in the dock, the grid waits, and the tap that closed it still lands; Copy all copies everything', async () => {
+  const { b, v, q } = await pyRunning();
+  const copied = [];
+  b.win.navigator.clipboard = { writeText: s => { copied.push(s); return Promise.resolve(); } };
+  b.selection.addRange({ node: q('.tt-row') });
+  b.doc.fire('selectionchange');
+  assert.equal(v.el.classList.contains('selecting'), true);
+  assert.equal(q('.term-copy').hidden, false, 'Copy all shows');
+  q('.term-copy').fire('click');
+  await settle();
+  assert.equal(copied.length, 1);
+  assert.equal(q('.term-note').textContent, 'Copied the whole terminal.');
+  assert.equal(v.el.classList.contains('selecting'), true, 'Copy all stays a moment after the selection closed');
+  b.pass(350);
+  assert.equal(v.el.classList.contains('selecting'), false);
+  assert.equal(q('.term-copy').hidden, true);
+  b.pass(2000);
+  assert.equal(q('.term-note').hidden, true, 'the line clears after 2 s');
+  b.win.navigator.clipboard = { writeText: () => Promise.reject(new Error('NotAllowedError')) };
+  q('.term-copy').fire('click');
+  await settle();
+  assert.equal(q('.term-note').textContent, 'Tap Copy to copy the whole terminal.', 'refused: the whole terminal is selected for iOS\'s own Copy');
+  b.selection.removeAllRanges();
+  b.doc.fire('selectionchange');
+  b.pass(350);
+  assert.equal(q('.term-note').hidden, true);
+});
+
+test('while a selection is open or a touch is held still, no new grid is claimed; once it ends the waiting claim is asked', async () => {
+  const { b, v, q } = await pyRunning();
+  const box = q('.term-box');
+  Object.assign(box, { clientWidth: 300, clientHeight: 400 });
+  q('.term-text').fire('touchstart', { touches: [{ clientX: 50, clientY: 50 }] });
+  v.fit();
+  b.pass(150);
+  await settle();
+  assert.equal(b.posts.filter(p => p.url.endsWith('/size')).length, 0, 'held: fit draws, want waits');
+  b.pass(800);
+  b.pass(350);
+  b.pass(150);
+  await settle();
+  assert.equal(b.posts.filter(p => p.url.endsWith('/size')).length, 1, 'let go: the claim is asked');
+});
+
+test('a tap that ends a selection or lands on a link or a button never opens the keyboard; a second tap on the caret\'s row offers Paste, pasted with no Enter', async () => {
+  const { b, t, q, keyPosts, tap } = await pyRunning();
+  const box = q('.term-box');
+  b.selection.addRange({ node: q('.tt-row') });
+  box.fire('touchstart', { touches: [{ clientX: 50, clientY: 50 }] });
+  b.selection.removeAllRanges();
+  box.fire('click', { target: q('.term-text'), clientY: 50 });
+  assert.equal(t.focused, undefined, 'the page\'s selection at the touch\'s start, not only xterm\'s');
+  box.fire('mousedown');
+  b.selection.addRange({ node: q('.tt-row') });
+  box.fire('click', { target: q('.term-text'), clientY: 50 });
+  b.selection.removeAllRanges();
+  assert.equal(t.focused, undefined, 'a mouse drag that just made a selection on a computer keeps it');
+  const link = b.doc.createElement('a');
+  q('.term-text').append(link);
+  box.fire('click', { target: link, clientY: 50 });
+  assert.equal(t.focused, undefined);
+  const jump = b.doc.createElement('button');
+  box.append(jump);
+  box.fire('click', { target: jump, clientY: 50 });
+  assert.equal(t.focused, undefined, 'a tap on Jump to the newest line is the button\'s, never the keyboard\'s');
+  t.csi('?', 'l', [25]);
+  t.set(9, '> hi');
+  Object.assign(t.buffer.active, { cursorX: 4, cursorY: 9 });
+  b.frame();
+  tap(9);
+  assert.equal(t.focused, 1, 'the first tap opens the keyboard');
+  b.doc.activeElement = t.area;
+  let asked = 0;
+  b.win.navigator.clipboard = { readText: () => { asked += 1; return Promise.resolve('npm test\r\n'); } };
+  tap(5);
+  assert.equal(t.focused, 2, 'a second tap off the caret\'s row is an ordinary tap');
+  tap(9);
+  await settle();
+  assert.equal(asked, 1, 'on the caret\'s row: the clipboard is read, so iOS shows its Paste');
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~npm test\x1b[201~'], 'one bracketed paste, no Enter');
+  b.win.navigator.clipboard = { readText: () => Promise.reject(new Error('refused')) };
+  keyPosts()[0].answer(200);
+  tap(9);
+  await settle();
+  assert.equal(keyPosts().length, 1, 'a refusal says nothing');
+  assert.equal(q('.term-note').hidden, true);
+});
+
+test('the + tells the view what to say under the terminal; and the page\'s viewport module is the one writer when it is there', async () => {
+  const { v, q } = await pyRunning();
+  const note = q('.term-note');
+  v.el.fire('aidinal-attach', { detail: { text: 'Sending the photo.' } });
+  assert.deepEqual([note.hidden, note.textContent], [false, 'Sending the photo.']);
+  v.el.fire('aidinal-attach', { detail: { text: '' } });
+  assert.equal(note.hidden, true, 'an empty line clears it');
+  v.el.fire('aidinal-attach', {});
+  assert.equal(note.hidden, true);
+  const b = fakeBrowser({ viewport: true });
+  const set = {};
+  let updates = 0;
+  b.doc.documentElement = { style: { setProperty: (k, val) => { set[k] = val; } }, dataset: {} };
+  b.win.innerHeight = 844;
+  b.win.visualViewport.height = 508;
+  b.win.AidinalPhoneViewport = { update: () => { updates += 1; } };
+  term.createTermView({ win: b.win, doc: b.doc, orb: 'o1' });
+  b.seen.viewport.resize.forEach(fn => fn());
+  assert.deepEqual([updates, set], [2, {}], 'web/phone-viewport.js writes --vvh, --vvtop and data-keyboard; the view only asks it to');
+});
+
+test('a choice or Esc is sent once: a second tap or swipe before the picker changes sends nothing; a new picker, a new wait or 2 s later, the next one counts', async () => {
+  const { b, t, q, keyPosts, tap } = await pyRunning();
+  const box = q('.term-box');
+  const swipe = () => { box.fire('touchstart', { touches: [{ clientX: 80, clientY: 300 }] }); box.fire('touchend', { changedTouches: [{ clientX: 200, clientY: 305 }] }); };
+  const answer = async () => { keyPosts()[keyPosts().length - 1].answer(200); await settle(); };
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  b.pass(300);
+  b.frame();
+  tap(6);
+  tap(6);
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[B\x1b[B\r'], 'a double tap on Haiku posts once');
+  assert.equal(t.focused, undefined, 'the second tap still keeps the keyboard down');
+  await answer();
+  t.set(4, '   2. Opus');
+  t.set(6, ' \u276f 4. Haiku');
+  t.onWriteParsed.fire();
+  b.frame();
+  tap(3);
+  swipe();
+  await settle();
+  assert.equal(keyPosts().length, 1, 'Claude Code moved the pointer for the arrows: the same picker, still answered');
+  [' Allow this edit?', '', ' \u276f 1. Yes', '   2. No', '', ' Esc to cancel', '', ''].forEach((line, i) => t.set(i + 1, line));
+  t.onWriteParsed.fire();
+  b.frame();
+  tap(4);
+  await settle();
+  assert.equal(keyPosts()[1].body.d, '\x1b[B\r', 'the next dialog is another picker: its tap counts at once');
+  await answer();
+  t.set(3, '   1. Yes');
+  t.set(4, ' \u276f 2. No');
+  t.onWriteParsed.fire();
+  b.frame();
+  [' Edit this file?', '', ' \u276f 1. Yes', '   2. Yes, for this session', '   3. No', '', ' Esc to cancel', ''].forEach((line, i) => t.set(i + 1, line));
+  t.onWriteParsed.fire();
+  b.frame();
+  swipe();
+  swipe();
+  await settle();
+  assert.deepEqual(keyPosts().slice(2).map(p => p.body.d), ['\x1b'], 'a swipe right sends Esc once');
+  await answer();
+  b.pass(1999);
+  swipe();
+  await settle();
+  assert.equal(keyPosts().length, 3, 'not yet 2 s');
+  b.pass(1);
+  swipe();
+  await settle();
+  assert.equal(keyPosts()[3].body.d, '\x1b', 'the picker never changed: 2 s later the next one counts');
+  await answer();
+  b.sources[0].fire('wait', { wait: '' });
+  b.sources[0].fire('wait', { wait: 'picker' });
+  tap(5);
+  await settle();
+  assert.equal(keyPosts()[4].body.d, '\x1b[B\x1b[B\r', 'a new wait: its first tap counts');
+});
+
+test('words said while a key wait is up wait for it to end, then go into Claude Code\'s line as one paste with no Enter, never into the picker', async () => {
+  const { b, v, t, q, keyPosts } = await pyRunning();
+  drawPicker(t);
+  b.sources[0].fire('wait', { wait: 'picker' });
+  const box = q('.term-voice-box');
+  box.value = 'the tax rate';
+  box.fire('input');
+  box.value = 'for Chicago';
+  box.fire('input');
+  await settle();
+  assert.equal(keyPosts().length, 0, 'nothing reaches the picker');
+  assert.equal(v.words(), 'the tax rate for Chicago', 'the view holds them, so a new page keeps them');
+  b.sources[0].fire('wait', { wait: '' });
+  await settle();
+  assert.deepEqual(keyPosts().map(p => p.body.d), ['\x1b[200~the tax rate for Chicago\x1b[201~']);
+  assert.equal(v.words(), '');
+  b.sources[0].fire('wait', { wait: 'keys' });
+  box.value = 'later';
+  box.fire('input');
+  b.sources[0].fire('exit', {});
+  await settle();
+  assert.equal(keyPosts().length, 1, 'Claude Code ended during the wait: the words are kept, not sent to nothing');
+  assert.equal(v.words(), 'later');
+});
+
+test('a key wait or a selection that comes while the microphone records keeps its pill and Stop in sight; only an idle microphone goes', () => {
+  const look = require('../web/phone-term-look.js');
+  const recording = ':not(:has(.voice-pill:not([hidden])))';
+  assert.ok(look.STYLE.includes(`.term-view.waits .term-voice${recording},.term-view.selecting .term-voice${recording}{display:none}`));
+  assert.equal(/\.term-view\.(?:waits|selecting) \.term-voice[,{]/.test(look.STYLE), false, 'the microphone is never hidden outright');
+  assert.ok(look.STYLE.includes('.term-frame:has(.voice-pill:not([hidden]))>.term-pick{display:none}'), 'the safety net keys wait while it records, so they never cover Stop');
+  assert.ok(look.STYLE.includes('.term-view.waits .term-attach,.term-view.selecting .term-attach{display:none}'), 'the + still goes');
 });

@@ -8,8 +8,9 @@
 //                      home, its Plain mid-turn (Earlier, a whole answer with its link, a long message from the phone
 //                      with all its lines, a plan at 2 of 5) with its drop of water at the foot beside the step it is
 //                      on, and no status word
-//   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the card, typed straight into
-//                      with its microphone at its bottom right, in the place of the page's box (PX decision 4)
+//   phone-home-term.png   the home's Terminal tab: the main orb's live terminal, filling the card, typed straight into,
+//                      with nothing but its + and its microphone at its bottom right, in the place of the page's box (PX
+//                      decision 4, PY decision 2), its words a selectable layer over xterm's rows
 //   phone-approve.png  asks waiting for Approve at the top of the Needs you page, as the Guard board has it: who wants what,
 //                      To, exactly what will run, Deny and Approve and send (awake after its moment asleep); the
 //                      guard's send, and computer use's Send in Outlook with its dot in its orb's own colour
@@ -22,8 +23,8 @@
 //                      message it, which takes the focus and gives it back on Escape
 //   phone-orb-term.png the same orb on its Terminal tab: its Claude Code at 64 columns, the size the computer holds,
 //                      drawn by xterm from the replay and fitted to the phone's width by font size; it is typed
-//                      straight into, its microphone in place of the message box (tools/render/screens/phone-terminal.js
-//                      draws the grid the phone takes for itself)
+//                      straight into, its + and microphone in place of the message box (tools/render/screens/phone-terminal.js
+//                      draws the grid the phone takes for itself, and the caret, a selection, a scroll and a picker)
 //   phone-main.png     the main orb's row tapped: its sheet on Plain, its Earlier messages, then its feed and answer
 //   phone-main-term.png  the main orb on Terminal: its Claude Code at 72 columns, after it told an orb something
 //   phone-wide-term.png  an orb opened wide on the computer, 110 columns: drawn at 9 px and scrolled sideways
@@ -42,7 +43,9 @@
 // The state is lib/phone-server.js phoneState from made-up orbs, lines and chat. The page gets it from the harness's
 // own server at /api/phone/state, so nothing listens on the phone port, no phone is paired and Tailscale never runs.
 // The service worker is not served here (test/phone-offline.test.js runs it): the page goes on without it, as it does
-// in any browser that has none. Last seen 4 minutes ago comes from IndexedDB, written in the page beforehand.
+// in any browser that has none. Last seen 4 minutes ago comes from IndexedDB, written in the page beforehand. The PY
+// terminal modules (web/phone-term-text.js, web/phone-term-pick.js, web/phone-term-look.js) are injected before the
+// page's scripts, as phone.html loads them only once PY-INT adds their script tags.
 const fs = require('fs');
 const path = require('path');
 const { phoneState } = require('../../../lib/phone-server');
@@ -54,6 +57,7 @@ const TERM = require('../term-sample');
 const { PEEK_PX } = require('../../../web/phone-main.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
+const PY = ['web/phone-term-text.js', 'web/phone-term-pick.js', 'web/phone-term-look.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const WIDTH = 390;            // the PhoneMain board, an iPhone's width in CSS px
 const HEIGHT = 844;
 const NARROW = Object.freeze({ width: 320, height: 568 });   // the narrowest phone the page is drawn for
@@ -289,7 +293,7 @@ function judgePeek(kit, file, peek) {
 
 async function online(kit, how) {
   how.mode = 'online';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const r = await shoot(kit, page, 'phone-online.png');
   judge(kit, r, ONLINE_WORDS);
@@ -350,23 +354,28 @@ const termScript = (part, pageBox) => `(() => {
   const box = root && root.querySelector('.term-box'), screen = box && box.querySelector('.xterm-screen'), dock = root && root.querySelector('.term-dock');
   if (!box || !screen || !dock) return null;
   const area = box.querySelector('textarea.xterm-helper-textarea'), rows = box.querySelectorAll('.xterm-rows > div').length, page = document.querySelector(${JSON.stringify(pageBox)});
-  const mic = dock.querySelector('.term-voice .voice-mic'), pick = dock.querySelector('.term-pick'), cs = getComputedStyle(box);
+  const mic = dock.querySelector('.term-voice .voice-mic'), plus = dock.querySelector('.term-attach'), cs = getComputedStyle(box);
+  const keys = [...root.querySelectorAll('.term-key')].filter(k => at(k).width > 0 && getComputedStyle(k).display !== 'none');
   return { room: box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), screen: Math.round(at(screen).height), row: Math.round(at(screen).height / Math.max(1, rows)),
     mic: Boolean(mic) && Math.round(at(mic).width) >= 44, micBottom: mic ? Math.round(at(mic).bottom) : 0, micClear: Boolean(mic) && at(mic).top >= at(screen).bottom - 1, view: innerHeight,
-    picker: Boolean(pick) && !pick.hidden, oldPad: Boolean(root.querySelector('.term-pad, .term-line, .term-keys')),
+    plus: Boolean(plus) && Math.round(at(plus).width) >= 44 && Boolean(mic) && at(plus).right <= at(mic).left, keys: keys.length, layer: Boolean(box.querySelector('.term-text .tt-row')),
+    oldPad: Boolean(root.querySelector('.term-pad, .term-line, .term-keys')),
     typable: Boolean(area) && !area.readOnly && area.getAttribute('autocapitalize') === 'off' && area.getAttribute('enterkeyhint') === 'send',
     pageBox: Boolean(page) && getComputedStyle(page).display !== 'none' && at(page).height > 0 };
 })()`;
 
-// The terminal fills its room, typed straight into, with no key bar and no box, its microphone on screen in the room it
-// keeps clear at its foot, the picker keys hidden while nothing waits, and the page's own message box gone (PX decision 4).
+// The terminal fills its room, typed straight into, with no key bar and no box, its + and microphone on screen in the
+// room it keeps clear at its foot, no key at all while nothing waits, its words a selectable layer over xterm's rows,
+// and the page's own message box gone (PX decision 4, PY decision 2).
 function judgeTerm(kit, file, t) {
   if (!t) { kit.fail(`${file}: the terminal, its screen or its dock are missing.`); return; }
   const why = [];
   if (t.screen < t.room - t.row - 8) why.push('the terminal does not fill its room');
   if (!t.mic || !t.micClear) why.push('its microphone is missing, or covers part of the terminal');
   if (t.micBottom > t.view + 1) why.push(`its microphone ends at ${t.micBottom} px, below the ${t.view} px on screen`);
-  if (t.oldPad || t.picker || !t.typable) why.push('it is not typed straight into: a key bar or a box shows, or its own text box is not set as a terminal\'s');
+  if (t.oldPad || t.keys || !t.typable) why.push('it is not typed straight into: a key bar or a box shows, or its own text box is not set as a terminal\'s');
+  if (!t.plus) why.push('its + is missing, under 44 px, or not left of the microphone');
+  if (!t.layer) why.push('its words are not a selectable layer over xterm\'s rows');
   if (t.pageBox) why.push('the page\'s message box still shows under it');
   why.forEach(w => kit.fail(`${file}: ${w}. ${JSON.stringify(t)}`));
 }
@@ -374,7 +383,7 @@ function judgeTerm(kit, file, t) {
 const scrolledToFoot = "window.scrollTo(0, document.documentElement.scrollHeight); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))";
 
 // The home's main orb on its two tabs, scrolled to the foot of the page: Plain mid-turn with its drop, then Terminal
-// filling its card down to its keys. Back on Plain and at the top after, as the rest of the screen expects.
+// filling its card down to its foot. Back on Plain and at the top after, as the rest of the screen expects.
 async function homeTabs(kit, page, name) {
   await page.until(`document.querySelector('[data-part="chat"] .plain') && document.querySelector('[data-part="chat"] .plain').textContent.includes(${JSON.stringify(MAIN_FEED.items[3].text)})`);
   await page.js(scrolledToFoot);
@@ -420,7 +429,7 @@ async function untilAfterReload(page, code, ms = 15000) {
 // Typing stops: it reloads once, and the tab comes back. A second new worker within 30 s reloads nothing.
 async function updated(kit, how) {
   how.mode = 'online';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [FAKE_WORKER] });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: [...PY, FAKE_WORKER] });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   await page.js(`document.querySelector('[data-act="main-tab"][data-tab="term"]').click(); true`);
   await page.until(`!!document.querySelector(${JSON.stringify(TERM_AREA)})`, 20000);
@@ -454,7 +463,7 @@ async function updated(kit, how) {
 // The narrowest phone: the home's main orb on both tabs at 320 by 568.
 async function narrow(kit, how) {
   how.mode = 'online';
-  const page = await kit.open({ path: '/phone', width: NARROW.width, height: NARROW.height, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: NARROW.width, height: NARROW.height, background: '#0a0f0e', inject: PY });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const shots = await homeTabs(kit, page, 'phone-narrow');
   page.close();
@@ -556,7 +565,7 @@ async function sheet(kit, page, opener, file, words, feed = false, now = '') {
 
 async function offline(kit, how) {
   how.mode = 'offline';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
   await page.until(`${modeIs('offline')} && document.querySelector('[data-part="net"]').textContent.includes('Last seen 4 minutes ago.')`);
   const r = await shoot(kit, page, 'phone-offline.png');
   judge(kit, r, ['Offline', 'Last seen 4 minutes ago.', 'Try again']);
@@ -568,7 +577,7 @@ async function offline(kit, how) {
 // its owner's name in their colour (ID, 2026-12-11).
 async function same(kit, how) {
   how.mode = 'same';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
   await page.until(`${modeIs('online')} && document.querySelectorAll('canvas[data-drop]').length === 4`);
   const r = await shoot(kit, page, 'phone-same.png');
   judge(kit, r, ['Estimates', 'Fable 2', 'Fable 3', 'Owner report', 'Brady']);
@@ -588,7 +597,7 @@ async function same(kit, how) {
 
 async function pair(kit, how) {
   how.mode = 'pair';
-  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e' });
+  const page = await kit.open({ path: '/phone', width: WIDTH, height: HEIGHT, background: '#0a0f0e', inject: PY });
   await page.until(modeIs('pair'));
   const r = await shoot(kit, page, 'phone-pair.png');
   judge(kit, r, ['Pair this device', 'Pair']);

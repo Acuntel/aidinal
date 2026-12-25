@@ -162,8 +162,9 @@ test('words written down go in at the cursor and the box grows with them, as it 
   assert.equal(sent.length, 0, 'never sent');
 });
 
-// PX decision 4: the terminal has no box; its microphone floats at the end of the terminal's room, on a hidden box of
-// its own, and what it writes down goes into Claude Code's input line as one bracketed paste with no Enter.
+// PX decision 4 and PY decision 2: the terminal has no box; its microphone floats at the end of the terminal's room,
+// after the + for photos and files, on a hidden box of its own, and what it writes down goes into Claude Code's input
+// line as one bracketed paste with no Enter.
 test('the terminal\'s microphone sits at the end of its dock, and what it writes down goes into the terminal as one paste with no Enter', async t => {
   const w = fakeWindow();
   w.doc.head = w.doc.createElement('head');
@@ -177,7 +178,8 @@ test('the terminal\'s microphone sits at the end of its dock, and what it writes
   const dock = view.el.querySelector('.term-dock'), wrap = dock.querySelector('.term-voice'), box = wrap.querySelector('textarea[data-voice]');
   assert.deepEqual(placeOf(box), { form: false, send: false, mic: true, same: false, before: false, afterBox: true }, 'no send of its own: the mic just after its box');
   const laidOut = dock.children.filter(c => !c.classList.contains('voice-note'));   // the note floats above the mic when it says something
-  assert.deepEqual(laidOut.map(c => c.className), ['term-pick', 'term-voice'], 'the picker keys at the dock\'s left, the microphone at its right end');
+  assert.deepEqual(laidOut.map(c => c.className), ['term-attach', 'term-copy', 'term-voice'], 'the +, Copy all (only while a selection is open), then the microphone at the right end');
+  assert.equal(view.el.querySelectorAll('.term-dock .term-pick').length, 0, 'no picker keys in the dock: they are kept only for a wait whose picker cannot be read');
   assert.equal(dock.querySelectorAll('.voice-mic').length, 1);
   await dictate(w, wrap, HEARD);
   const typed = w.fetches.filter(f => /\/keys$/.test(f.url)).map(f => JSON.parse(f.init.body).d);

@@ -8,9 +8,10 @@
 // The routes first: each orb's feed answers, its terminal stream begins with a replay of what that terminal drew, and
 // a teammate's terminal is refused, and what an orb waits for that only a key answers comes as a wait event when there
 // is one. Then the page, as a person uses it: your orb's sheet on Plain (its feed) and on Terminal (its real terminal,
-// typed straight into through xterm's own text box, PX decision 4: no key bar, no box, the microphone's hidden box in
-// the dock at its foot and the picker keys hidden while nothing waits), then the main orb's sheet on both, each drawn
-// to a picture. Nothing is typed from the phone, no microphone is pressed, and the phone is removed at the end.
+// typed straight into through xterm's own text box, PX decision 4 and PY decision 2: no key bar, no box, the + and the
+// microphone's hidden box in the dock at its foot, and no key while nothing waits; its words a selectable layer over
+// xterm's rows once the page loads web/phone-term-text.js), then the main orb's sheet on both, each drawn to a picture.
+// Nothing is typed from the phone, no microphone is pressed, no file is picked, and the phone is removed at the end.
 const http = require('http');
 const path = require('path');
 const windows = require('../../lib/windows');
@@ -146,16 +147,19 @@ async function sheetTabs(h, win, { who, words, terminal, file }) {
   await pressTab(h, win, 'term');
   const drawn = await h.until(async () => { const t = await h.js(win, `${SAYS_TERM} + '\\n' + ${TERM_NOTE}`); return terminal.test(t) ? t : ''; },
     { timeout: PAGE_MS, what: `${who}'s Terminal tab to draw its terminal` });
-  // PX decision 4: your own orb's and the main orb's terminal is typed straight into, through xterm's own text box with
-  // no autocorrect or capitals and Return marked send; no key bar and no box; the microphone's hidden box in the dock at
-  // its foot; the picker keys hidden while nothing waits.
-  const seen = await h.js(win, `(() => { const s = document.querySelector('.sheet .term-slot'), t = s && s.querySelector('textarea.xterm-helper-textarea'), pick = s && s.querySelector('.term-dock .term-pick');
+  // PX decision 4 and PY decision 2: your own orb's and the main orb's terminal is typed straight into, through xterm's
+  // own text box with no autocorrect or capitals and Return marked send; no key bar and no box; the + and the
+  // microphone's hidden box in the dock at its foot; no key showing while nothing waits (the picker keys are kept only
+  // for a key wait whose picker cannot be read from the screen).
+  const seen = await h.js(win, `(() => { const s = document.querySelector('.sheet .term-slot'), t = s && s.querySelector('textarea.xterm-helper-textarea'), plus = s && s.querySelector('.term-dock .term-attach');
+    const keys = s ? [...s.querySelectorAll('.term-key')].filter(k => k.getBoundingClientRect().width > 0) : [];
     return { typable: Boolean(t) && !t.hasAttribute('readonly') && t.getAttribute('autocapitalize') === 'off' && t.getAttribute('enterkeyhint') === 'send',
       oldPad: Boolean(s && s.querySelector('.term-pad, .term-line, .term-keys')), voice: Boolean(s && s.querySelector('.term-dock .term-voice textarea[data-voice]')),
-      mic: Boolean(s && s.querySelector('.term-dock .term-voice .voice-mic')), pickHidden: Boolean(pick) && pick.hidden }; })()`);
-  h.assert(seen.typable && !seen.oldPad && seen.voice && seen.pickHidden, `${who}'s terminal on the phone is not typed straight into as PX decision 4 says: ${JSON.stringify(seen)}.`);
+      mic: Boolean(s && s.querySelector('.term-dock .term-voice .voice-mic')), plus: Boolean(plus) && plus.getAttribute('data-attach-into') === 'term', keys: keys.length,
+      layer: Boolean(s && s.querySelector('.term-text .tt-row')) }; })()`);
+  h.assert(seen.typable && !seen.oldPad && seen.voice && seen.plus && seen.keys === 0, `${who}'s terminal on the phone is not only the terminal, typed straight into, as PY decision 2 says: ${JSON.stringify(seen)}.`);
   const rows = await h.js(win, "[...document.querySelectorAll('.term-slot .xterm-rows > div')].filter(d => d.textContent.trim()).length");
-  h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it and is typed straight into${seen.mic ? ', the microphone at its foot' : ''}, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);
+  h.note(`${who}: Plain shows its feed (${plainShot}); Terminal draws it and is typed straight into, the +${seen.mic ? ' and the microphone' : ''} at its foot${seen.layer ? ', its words selectable' : ''}, ${rows || drawn.trim() ? `${rows} rows with words` : 'with its note'} (${await shot(h, win, `${file}-term`)}).`);
 }
 
 async function onThePage(h, ask, port, cookie, rec) {
