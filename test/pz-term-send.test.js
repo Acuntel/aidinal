@@ -1,11 +1,12 @@
 'use strict';
-// Words stay on the phone until Return (PZ decisions 4, 5 and 7, web/phone-term-field.js): Return sends the draft as
-// one bracketed paste alone, then Enter alone 600 ms after its answer, held while a key wait is up or unknown; an
-// empty Return sends Enter; a second Return waits its turn; a refused paste puts the words back, a refused Enter says
-// so; Backspace in an empty field deletes in Claude Code's line; a send outlives its view for up to 10 s; during a
-// key wait single keys go straight in after its first 800 ms, and several characters with no key are dropped (or, at
-// a sign-in, sent clean).
-// Run under Node on the made-up frame of test/fixtures/phone/pz-term-fakes.js with a clock moved by hand.
+// Words stay on the phone until Return (PZ decisions 4, 5 and 7, kept by TC in Covort's own box: web/phone-term-field.js
+// on web/phone-term-compose.js): Return sends the draft as one bracketed paste alone, then Enter alone 600 ms after its
+// answer, held while a key wait is up or unknown; an empty Return sends Enter; a second Return waits its turn; a
+// refused paste puts the words back, a refused Enter says so; Backspace in an empty box deletes in Claude Code's line;
+// a send outlives its view for up to 10 s; during a key wait single keys go straight in after its first 800 ms, and
+// several characters with no key are dropped (or, at a sign-in, sent clean); the field's own sent words never show as
+// Claude Code's own. Run under Node on the made-up frame of test/fixtures/phone/pz-term-fakes.js (Covort's box at its
+// foot) with a clock moved by hand.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fieldRig, key, type, settle, LINE_SCREEN } = require('./fixtures/phone/pz-term-fakes');
@@ -239,22 +240,21 @@ test('several characters with no key during a keys or picker wait are dropped; a
   assert.deepEqual(sent(r).slice(1), ['3'], 'one character with no key is a key, once the first 800 ms passed');
 });
 
-test('a send is quiet: Claude Code\'s line holding the field\'s own pasted words never docks it', async () => {
+test('the field\'s own sent words never show as Claude Code\'s own: Claude Code\'s line holding them stays out of the box until 1000 ms after its Enter\'s answer', async () => {
   const r = fieldRig({ screen: LINE_SCREEN });
+  const own = () => r.compose.el.querySelector('.term-compose-own');
   type(r.field.area, 'Check the tax table next.');
   key(r.field.area, 'Enter');
-  r.term.set(7, '\u276f Check the tax table next.');
-  r.layer.update();
-  r.w.frame();
+  r.show('Check the tax table next.');
   await answer(r);
   r.w.pass(600);
-  r.w.frame();
+  r.show('Check the tax table next.');
   r.w.pass(1000);
-  r.w.frame();
   await answer(r);
+  r.show('Check the tax table next.');
   r.w.pass(900);
-  r.w.frame();
-  assert.equal(r.field.el.getAttribute('data-place'), 'over', 'quiet until 1000 ms after its Enter\'s answer');
+  assert.equal(own().hidden, true, 'quiet until 1000 ms after its Enter\'s answer');
+  assert.equal(r.compose.el.getAttribute('data-shape'), 'row', 'the box never stacks for them');
 });
 
 // ---------- fixes from the PZ review: a refusal that comes after the view stopped ----------
