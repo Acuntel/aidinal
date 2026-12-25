@@ -33,9 +33,9 @@
   const NAMES_ESC = /\bEsc\b/;
   const FOOTER_ROWS = 3;                 // the footer is within this many rows under the block
   const LEAST_CHOICES = 2;
-  const ODD = '\ufffd';
+  const ODD = '\ufffd';                  // a cell whose character takes two code units: one column, never a word
   const NBSP = /\u00a0/g;
-  const MORE_POINTERS = 2;               // pointer rows tried above the lowest, for a numbered picker only                  // a cell whose character takes two code units: one column, never a word
+  const MORE_POINTERS = 2;               // pointer rows tried above the lowest, for a numbered picker only
   // A swipe right: at least this far in from the screen's left edge, this long, this many times as far sideways as up
   // or down, and quicker than this.
   const SWIPE = Object.freeze({ edge: 40, length: 64, ratio: 2, ms: 600 });

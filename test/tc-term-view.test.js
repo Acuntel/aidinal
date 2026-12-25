@@ -52,16 +52,29 @@ test('a touch screen: the frame holds the box (the screen, then the corner with 
   assert.equal(f.opts.frame, undefined, 'no frame, box or dock');
 });
 
-test('the first claim is the resting room\'s rows plus RESERVE.start, and at 12 px the measured rows plus RESERVE.start', async () => {
+test('one claim at open: the resting room\'s rows by a row measured at 12 px, plus RESERVE.start; none once the computer takes it', async () => {
   const r = await F.tcViewRig();
   r.replay();
   r.w.pass(200);
   await r.answerAll();
-  assert.equal(r.sizePosts().length, 1);
-  assert.deepEqual(r.sizePosts()[0].body, { cols: 46, rows: Math.floor(RESTING / GUESS) + crop.RESERVE.start });
+  assert.equal(r.sizePosts().length, 1, 'no first guess at the row before xterm draws at 12 px');
+  assert.deepEqual(r.sizePosts()[0].body, { cols: 46, rows: Math.floor(RESTING / F.ROWPX) + crop.RESERVE.start });
   await r.take();
   await r.take();
-  assert.deepEqual(r.sizePosts().at(-1).body, { cols: 46, rows: Math.floor(RESTING / F.ROWPX) + crop.RESERVE.start });
+  assert.equal(r.sizePosts().length, 1, 'one claim, one resize');
+});
+
+test('one claim at open when xterm draws its screen in whole px, so the row measured at 12 px drifts with the row count across a row\'s edge', async () => {
+  const resting = 38 * F.ROWPX + 0.01, r = await F.tcViewRig({ viewHeight: resting + (612.4 - RESTING), roundScreen: true });
+  r.replay();
+  r.w.pass(200);
+  await r.answerAll();
+  await r.take();
+  await r.take();
+  r.w.pass(3000);
+  await r.answerAll();
+  assert.equal(r.sizePosts().length, 1, `one claim: ${JSON.stringify(r.sizePosts().map(p => p.body.rows))}`);
+  assert.ok([37, 38].includes(r.sizePosts()[0].body.rows - crop.RESERVE.start));
 });
 
 test('no claim for Covort\'s box grown, a note, a send or Claude Code\'s own line growing, nor when the box and the note go back (fractional heights)', async () => {
@@ -192,6 +205,27 @@ test('a screen wait (the trust prompt with no wait event) gives the typing line 
   assert.equal(r.v.waits(), '');
 });
 
+test('Sam\'s past messages just above the live box (numbered, or wrapped, with Esc and esc in the answer): no screen wait, the crop stays, and a tap on one sends no key', async () => {
+  const past = [['\u276f 1. fix the tax table', '  2. fix the room sizes', '', '\u25cf Done. The dialog now closes on esc, and', '  Esc now closes the dialog.', ''],
+    ['\u276f fix the tax table and then the room sizes so the', '  totals match the estimate', '', '\u25cf Esc now closes the dialog.', '']];
+  for (const lines of past) {
+    const r = await running();
+    const rows = r.t.rows, screen = F.ccScreen({ cols: r.t.cols, rows }), at = rows - 5 - lines.length;
+    r.t.show([...screen.slice(0, at), ...lines, ...screen.slice(rows - 5)]);
+    r.w.frame(4);
+    r.w.pass(1000);
+    await r.answerAll();
+    assert.equal(r.v.waits(), '', lines[0]);
+    assert.equal(r.field().waits.includes('picker'), false);
+    assert.equal(r.v.el.classList.contains('is-cropped'), true);
+    const sent = r.keyPosts().length;
+    r.q('.term-box').fire('click', { target: r.q('.term-text'), clientY: (at + 1) * F.ROWPX + 2 });
+    await r.answerAll();
+    assert.equal(r.keyPosts().length, sent, 'no arrow and no Enter');
+    assert.equal(r.field().rows.at(-1), at + 1, 'the tap went to the typing line as a row, not to a picker');
+  }
+});
+
 test('a dialog at the foot, then the trust prompt drawn from the top: the box rests at the top again, so the prompt shows from its first row', async () => {
   const r = await running();
   const lines = F.ccScreen({ cols: r.t.cols, rows: r.t.rows }).slice(0, r.t.rows - 12).concat([' Allow this?', '', ' \u276f 1. Yes', '   2. No', '', ...Array(6).fill('  more'), ' Esc to cancel']);
@@ -277,6 +311,57 @@ test('the look keeps the dock above the text layer for a paired computer, and dr
   assert.match(css, /\.term-corner>\.term-copy\{[^}]*position:absolute;left:0;bottom:6px;[^}]*pointer-events:auto/);
   assert.match(css, /\.term-view\.has-compose \.term-frame>\.term-pick\{left:8px;right:8px;bottom:30px;height:48px\}/);
   assert.doesNotMatch(css, /\.term-field/, 'the PZ field\'s CSS is gone');
+});
+
+test('the frame is a stacking context of its own with no layer of its own, so the cover, Copy all\'s corner, Jump and the dock all lie under the sheet\'s menus', () => {
+  const css = look.STYLE;
+  const frame = css.split('}').filter(rule => /(^|,)\.term-frame\{/.test(rule));
+  assert.deepEqual(frame, ['.term-frame{position:relative;isolation:isolate'], 'isolation makes it a stacking context at the page\'s own level');
+  assert.equal(/\.term-frame\{[^}]*z-index/.test(css), false, 'no z-index: it stays under the tools\' row (6) and its scrim');
+  assert.match(css, /\.term-frame>\.term-dock\{z-index:8\}/);
+  assert.match(css, /\.term-box \.jump-bar\{z-index:9\}/);
+  assert.match(css, /\.term-crop\{[^}]*z-index:8/, 'the cover over the layer (6) and xterm\'s helpers (7)');
+  assert.match(css, /\.term-corner\{[^}]*z-index:9/);
+});
+
+test('a touch screen: the cover and Copy all\'s corner are inside the isolated frame, and the note lies over the terminal\'s top, taking no room, so Covort\'s box never moves when it shows', async () => {
+  const r = await F.tcViewRig();
+  const frame = r.q('.term-frame');
+  assert.ok(frame.contains(r.q('.term-corner')));
+  r.replay();
+  assert.ok(frame.contains(r.q('.term-crop')));
+  assert.equal(r.q('.term-note').parentNode, r.v.el, 'the note is the view\'s, outside the frame');
+  const css = look.STYLE;
+  assert.match(css, /\.term-view\.has-compose\{position:relative\}/);
+  const rule = (css.split('}').find(x => x.startsWith('.term-view.has-compose>.term-note{')) || '');
+  assert.match(rule, /position:absolute;/, 'out of the flow: the frame keeps its height');
+  assert.match(rule, /top:8px;/, 'over the terminal\'s top, away from a dialog\'s choices at the foot and from Copy all and Jump');
+  assert.match(rule, /pointer-events:none/, 'a tap through it reaches the terminal');
+  assert.doesNotMatch(rule, /z-index/, 'it stays under the sheet\'s menus');
+  assert.equal(/\.term-note[^{]*\{[^}]*(transition|animation)/.test(css), false, 'it never moves');
+});
+
+// The view loaded on its own with a stand-in for Jump to newest (the made-up page takes no markup, so web/jump.js
+// cannot draw its button here) that records how it was mounted.
+function viewWithJump() {
+  const web = path.join(__dirname, '..', 'web'), mounted = [];
+  const AidinalJump = { mountTermJump(o) { const bar = o.doc.createElement('div'); bar.className = 'jump-bar'; o.host.append(bar); mounted.push(o); return { stop() {} }; } };
+  const sandbox = { module: { exports: {} }, require: file => require(path.join(web, file)), setTimeout, clearTimeout, AidinalJump,
+    AidinalPhoneTermCompose: F.StandInCompose, AidinalPhoneTermField: F.StandInField, AidinalPhoneTermStatus: F.StandInStatus };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(web, 'phone-term.js'), 'utf8'), sandbox);
+  return { termMod: sandbox.module.exports, mounted };
+}
+
+test('Jump to newest stays in the box on a touch screen: after the screen and Copy all\'s corner, at the foot of the box that scrolls (where \'in\')', async () => {
+  const j = viewWithJump();
+  const r = await F.tcViewRig({ termMod: j.termMod });
+  const box = r.q('.term-box');
+  assert.deepEqual(box.children.map(c => c.className), ['term-screen', 'term-corner', 'jump-bar']);
+  assert.equal(j.mounted.length, 1);
+  assert.equal(j.mounted[0].where, 'in', 'at the foot of the box, its bottom right, never laid over it');
+  assert.equal(j.mounted[0].host, box);
+  assert.equal(j.mounted[0].box, r.q('.term-text'), 'it watches the text layer, which xterm follows');
 });
 
 test('optional: the page\'s global when set; null only when the file itself is missing; anything else throws', () => {

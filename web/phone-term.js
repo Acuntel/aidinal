@@ -61,7 +61,7 @@
   const XTERM = Object.freeze({ js: '/x/xterm.js', css: '/x/xterm.css', links: '/x/xterm-links.js' });
   const { FONT, SIZE, GRID, ROW_GUESS } = size;
   const BAR_PX = 6;                        // the sideways bar's room, when the terminal scrolls sideways
-  const FOLLOW_PX = 12;                    // this close to the foot still follows the newest line
+  const FOLLOW_PX = 12, ROW_DRIFT_PX = 0.1;   // this close to the foot still follows; a row measured from xterm's whole-px screen drifts less
   const ASK_MS = 150;                      // a new room is asked for once it settles (the keyboard sliding up)
   const ASK_AGAIN = Object.freeze({ ms: 1000, most: 15000 });   // a size post not heard is asked again, later each time
   const RENEW_MS = 20000;                  // the size held is asked for again this often, well inside its 60 s lease
@@ -279,9 +279,8 @@
     const canPost = has(win, 'fetch');
     // A touch screen with Covort's box, its typing line, the crop and the reader there, and keys that can go (TC C9).
     const coarse = coarseOf(win) && Boolean(py.compose && py.field && py.crop && py.box) && canPost;
-    const sendNow = () => { if (v.field && has(v.field, 'sendNow')) v.field.sendNow(); };
-    const p = coarse ? touchParts(doc, o, pick, py.compose.createTermCompose({ win, doc, orb: o.orb, onSend: sendNow, onMenu: name => { if (v.field) v.field.tapName(name); } }),
-      py.status ? py.status.createTermStatus({ doc }) : null) : parts(doc, o, pick);
+    // The typing line hears Covort's box's send arrow and commands list itself, so the box gets no callbacks of the view's.
+    const p = coarse ? touchParts(doc, o, pick, py.compose.createTermCompose({ win, doc, orb: o.orb }), py.status ? py.status.createTermStatus({ doc }) : null) : parts(doc, o, pick);
     if (py.look) py.look.style(doc);
     const clear = k => { if (v[k]) { win.clearTimeout(v[k]); v[k] = 0; } };
     const say = text => { clear('noteTimer'); p.note.textContent = text; p.note.hidden = !text; };
@@ -518,9 +517,10 @@
     }
     // The grid the room holds now: asked for when the phone holds the size or is asking for it (or never asked yet);
     // while the computer holds it, kept to send with the next keys. While a selection is open or a touch is held still,
-    // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again).
+    // no new grid is claimed (the keyboard closing as a selection starts must not make Claude Code draw again). A touch
+    // screen asks only by a row measured at 12 px, so opening the view is one claim and one redraw (TC decision 5).
     function want(room) {
-      if (!v.wants || (v.text && v.text.holds()) || p.voice.classList.contains('voice-away')) return;
+      if (!v.wants || (v.text && v.text.holds()) || p.voice.classList.contains('voice-away') || (coarse && !v.rowPx)) return;
       const rowPx = v.rowPx || SIZE.phone * ROW_GUESS;
       const next = size.gridFor({ width: room.width, height: steadyHeight(rowPx) || room.height, ratio: v.ratio, rowPx, reserve: v.crop ? v.crop.reserve() : 0 });
       if (!next || sameGrid(next, v.claim)) return;
@@ -538,10 +538,11 @@
       if (room.width <= 0) return false;
       v.ratio = v.ratio || size.ratioOf(doc);
       const was = size.drawnRow(p.screen, v.term);
-      if (was && v.term.options.fontSize === SIZE.phone) v.rowPx = was;   // a row as drawn at 12 px: the room is asked for by it
+      // a row as drawn at 12 px: the room is asked for by it, kept through the drift of xterm's whole-px screen (one claim)
+      if (was && v.term.options.fontSize === SIZE.phone && !(Math.abs(was - v.rowPx) <= ROW_DRIFT_PX)) v.rowPx = was;
       want(room);
-      const mine = holds();
-      const f = mine ? { size: SIZE.phone, scroll: false } : size.fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
+      const mine = holds(), measuring = coarse && v.wants && !v.rowPx;   // drawn at 12 px for a frame, to measure its row
+      const f = mine || measuring ? { size: SIZE.phone, scroll: false } : size.fontFor({ width: room.width, cols: v.grid.cols, ratio: v.ratio });
       const changed = v.term.options.fontSize !== f.size;
       if (changed) v.term.options.fontSize = f.size;
       p.el.classList.toggle('scrolls', f.scroll);

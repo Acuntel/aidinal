@@ -13,8 +13,9 @@
 // takes the terminal's look, so Claude Code's transcript, Covort's own box and the status line read as one terminal;
 // the box inside it has no edge of its own and no drawn scroll bar; a cover of terminal ground lies over the rows
 // Covort's box hides while the view is cropped; Copy all sits at the terminal's bottom left, in a bar of no height that
-// never meets Jump at its right; and the picker keys lie over Covort's box. All of it lies inside the terminal's frame,
-// a stacking context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
+// never meets Jump at its right; the picker keys lie over Covort's box; and the view's note is a card over the
+// terminal's top that takes no room. All of it lies inside the terminal's frame (the note just after it), a stacking
+// context of its own under the sheet's menus. In a page this is window.AidinalPhoneTermLook.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -118,6 +119,12 @@
     // the picker keys, for a wait whose picker cannot be read, over Covort's box (the status line and the frame's
     // padding under it)
     '.term-view.has-compose .term-frame>.term-pick{left:8px;right:8px;bottom:30px;height:48px}',
+    // the view's note (how to answer a wait, Copied, the +'s progress, words given back) as a card over the terminal's
+    // top, out of the flow, so it never changes the frame's height and Covort's box stays exactly where it is (TC 9); away
+    // from a dialog's choices at the foot, Copy all and Jump; a tap goes through it to the terminal
+    '.term-view.has-compose{position:relative}',
+    '.term-view.has-compose>.term-note{position:absolute;left:9px;top:8px;max-width:calc(100% - 18px);margin:0;padding:8px 12px;border:1px solid var(--line);',
+    'border-radius:12px;background:var(--panel);box-shadow:0 8px 20px -10px #000;pointer-events:none}',
     '@media (prefers-reduced-motion:reduce){.term-caret{animation:none}.term-view.has-compose .term-frame,.term-attach,.term-attach::before,.term-copy,.term-pick,.term-key{transition:none}',
     '.term-attach:active::before{transform:none}.term-key:active{transform:none}}',
   ].join('');

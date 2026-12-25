@@ -206,8 +206,8 @@ const resetStandIns = () => { [StandInCompose, StandInField, StandInStatus].forE
  * A whole terminal view (web/phone-term.js) on the made-up page with a touch screen (coarse: false for a paired
  * computer): the real text layer, crop, readers and sizes, the stand-ins for Covort's box, typing line and status line,
  * a made-up xterm the test shows screens on, the stream a stand-in the test fires, and a page laid out in px.
- * @param {{coarse?: boolean, viewHeight?: number, width?: number, line?: string, orb?: string, noBuffer?: boolean, termMod?: object}} [o] termMod: the view
- *   module to use (a copy loaded on its own), else web/phone-term.js
+ * @param {{coarse?: boolean, viewHeight?: number, width?: number, line?: string, orb?: string, noBuffer?: boolean, termMod?: object, roundScreen?: boolean}} [o] termMod: the view
+ *   module to use (a copy loaded on its own), else web/phone-term.js; roundScreen: xterm's screen drawn in whole px
  */
 async function tcViewRig(o = {}) {
   const termMod = o.termMod || require('../../../web/phone-term.js');
@@ -230,7 +230,9 @@ async function tcViewRig(o = {}) {
       const x = doc.createElement('div'), shown = doc.createElement('div'), area = doc.createElement('textarea');
       if (o.noBuffer) delete this.buffer;
       x.className = 'xterm'; shown.className = 'xterm-screen';
-      Object.defineProperty(shown, 'rect', { get: () => ({ left: 0, top: 0, width: this.cols * CELL, height: this.rows * ROWPX, right: this.cols * CELL, bottom: this.rows * ROWPX }) });
+      // xterm draws its screen in whole px (roundScreen), so a row measured from it drifts with the row count
+      const high = () => (o.roundScreen ? Math.round(this.rows * ROWPX) : this.rows * ROWPX);
+      Object.defineProperty(shown, 'rect', { get: () => ({ left: 0, top: 0, width: this.cols * CELL, height: high(), right: this.cols * CELL, bottom: high() }) });
       x.append(shown, area);
       el.append(x);
       Object.assign(this, { el, area, shown });
