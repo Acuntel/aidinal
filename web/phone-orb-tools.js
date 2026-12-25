@@ -1,11 +1,12 @@
-// An orb's controls on the remote (RM6) under the name in an orb's sheet. Your own orb: the model chip first, on a line of
-// its own (web/phone-model-chip.js, the computer's own switch, MS; PX decision 3), then a row with the account pill and
-// its menu with usage per model, Stop while it works, Start again once its Claude Code ended, and More with Close, which
-// asks first. The main orb: its chip, then Stop while it works and the space and view it shows. A teammate's orb:
-// Suggest and Start my own, and nothing that acts on it. The home's model presses (rm-model-*) reach the chip module
-// through this module's act, the one the remote's navigation hands its presses to. html(view,
-// ui) is pure; act(page, el) answers the row's presses (data-act rm-tool-*) through the remote's routes and says what
-// each did, or why not, under the row. A held or pending model switch is asked again every 3 s while its sheet shows.
+// An orb's controls on the remote (RM6) in an orb's sheet. Your own orb: the model chip beside its name in the sheet's
+// bar (web/phone-model-chip.js, the computer's own switch, MS; PX decision 3, PZ decision 16), then under the name a row
+// with the account pill and its menu with usage per model, Stop while it works, Start again once its Claude Code ended,
+// and More with Close, which asks first. The main orb: its chip in the bar, then Stop while it works and the space and
+// view it shows. A teammate's orb: Suggest and Start my own, and nothing that acts on it. The home's model presses
+// (rm-model-*) reach the chip module through this module's act, the one the remote's navigation hands its presses to.
+// barHtml(view, ui) (the chip) and html(view, ui) (the row, the menus and what is said under it) are pure; act(page, el)
+// answers the presses (data-act rm-tool-*) through the remote's routes and says what each did, or why not, under the
+// row. A held or pending model switch is asked again every 3 s while its sheet shows.
 // The row's state lives in ui.rm.tools, kept for one orb (key) at a time and changed only through page.setUi.
 // style(doc) brings its own styles and the chip's. In a page this is window.AidinalPhoneOrbTools (it uses
 // window.AidinalPhoneNew's request kit and opens New orb through it, and window.AidinalPhoneModelChip, so
@@ -73,11 +74,11 @@
   const chev = '<i class="rmt-chev" aria-hidden="true"></i>';
   const pill = (act, t, menu, label, inner) => `<button type="button" class="rmt-pill" data-act="${act}" ${expanded(t, menu)} aria-label="${esc(label)}">${inner}${chev}</button>`;
   const endedOf = (c, t) => Boolean(c.orb && (c.orb.ended === true || c.orb.term === false)) || t.ended === true;
-  // The model chip on a line of its own, the first thing under the name (PX decision 3): before its route answers, the
-  // name and colour the state knows.
+  // The model chip, beside the orb's name in the sheet's bar (PZ decision 16): before its route answers, the name and
+  // colour the state knows.
   function chipHtml(c, t) {
     const model = c.orb && isObj(c.orb.model) ? c.orb.model : {};
-    return `<div class="rmt-mrow">${defaultChip.chipHtml({ m: isObj(t.model) ? t.model : null, name: str(model.short) || str(model.name), color: model.color, act: 'rm-tool-model', expanded: t.menu === 'model' })}</div>`;
+    return defaultChip.chipHtml({ m: isObj(t.model) ? t.model : null, name: str(model.short) || str(model.name), color: model.color, act: 'rm-tool-model', expanded: t.menu === 'model' });
   }
   function leftOf(item, usage) {
     const week = isObj(usage) && isObj(usage.week) && isObj(usage.account) && usage.account.id === item.id ? usage.week : null, used = week ? Number(week.used) : NaN;
@@ -105,10 +106,10 @@
   function rowHtml(c, t, ui) {
     if (c.kind === 'theirs') return `<div class="rmt-row">${button('rm-tool-suggest', WORDS.suggest, '', '', ` aria-expanded="${t.suggest === true}"`)}${button('rm-tool-mine', WORDS.startMine, ' rmt-mine', ICON.plus)}</div>`;
     const working = c.kind === MAIN ? c.busy === true : c.orb.state === 'working', stop = working ? button('rm-tool-stop', WORDS.stop, ' rmt-stop rmt-push', ICON.stop) : '';
-    if (c.kind === MAIN) return `${chipHtml(c, t)}<div class="rmt-row">${spacePill(t, ui)}${stop}</div>`;
+    if (c.kind === MAIN) return `<div class="rmt-row">${spacePill(t, ui)}${stop}</div>`;
     const again = !working && endedOf(c, t) ? button('rm-tool-again', '', ' rmt-push rmt-again', `${ICON.again}<span class="rmt-word">${WORDS.again}</span>`, ` aria-label="${WORDS.again}"`) : '';
     const more = `<button type="button" class="rmt-btn rmt-more${stop || again ? '' : ' rmt-push'}" data-act="rm-tool-more" ${expanded(t, 'more')} aria-label="${WORDS.more}">${ICON.more}</button>`;
-    return `${chipHtml(c, t)}<div class="rmt-row">${accountPill(t, ui)}${stop}${again}${more}</div>`;
+    return `<div class="rmt-row">${accountPill(t, ui)}${stop}${again}${more}</div>`;
   }
 
   // ---------- the menus ----------
@@ -149,8 +150,8 @@
     space: { label: WORDS.space, ready: t => isObj(t.space), draw: (t, ui) => spaceMenu(t, ui) },
     more: { label: WORDS.more, ready: () => true, draw: () => `<button type="button" class="rmt-item rmt-plain" role="menuitem" data-act="rm-tool-close">${WORDS.closeOrb}</button>` },
   });
-  // An open menu over the sheet, with a dimmed layer behind it that closes it when pressed: the model's under the chip,
-  // the others under the row below it.
+  // An open menu over the sheet, with a dimmed layer behind it that closes it when pressed: the model's right under the
+  // bar (over the row), the others under the row.
   function popHtml(t, ui) {
     const menu = Object.hasOwn(MENUS, str(t.menu)) ? MENUS[t.menu] : null, cls = t.menu === 'model' ? '' : ` rmt-low${t.menu === 'more' ? ' rmt-small' : ''}`;
     return menu ? `<button type="button" class="rmt-scrim" data-act="rm-tool-dismiss" aria-label="${WORDS.dismiss}" tabindex="-1"></button><div class="rmt-pop${cls}" `
@@ -183,6 +184,12 @@
   function html(view, ui) {
     const c = currentOf(view, ui), t = c ? toolsOf(ui, c.key) : null;
     return c ? `<div class="rmt" data-rm="tools">${rowHtml(c, t, ui)}${popHtml(t, ui)}${toldHtml(t)}${confirmHtml(c, t)}${suggestHtml(c, t, ui)}</div>` : '';
+  }
+  /** The model chip beside the open sheet's title, your own orb's or the main orb's; '' for a teammate's orb or with no
+   * controls to show. Pure. @param {object|null} view viewOf's answer, or null @param {object} ui @returns {string} */
+  function barHtml(view, ui) {
+    const c = currentOf(view, ui);
+    return c && c.kind !== 'theirs' ? chipHtml(c, toolsOf(ui, c.key)) : '';
   }
   /** What an account switch said, as the orb's own line says it. @param {object|null} a the account route's answer
    * @param {{label?: string, tag?: string, group?: string}|null} item the account switched to @returns {string} */
@@ -325,7 +332,7 @@
       await Promise.all([LOADERS.model(page, c), c.kind === MAIN ? LOADERS.space(page, c) : LOADERS.account(page, c)]);
       watchModel(page, c.key);
     }
-    return Object.freeze({ html, act, run, load, style, switchSaid, currentOf, create, WORDS });
+    return Object.freeze({ html, barHtml, act, run, load, style, switchSaid, currentOf, create, WORDS });
   }
 
   // ---------- its styles ----------
@@ -333,7 +340,12 @@
   const EASE = 'cubic-bezier(.16,1,.3,1)', FONT = '"Segoe UI",system-ui,sans-serif', SOFT = 'var(--soft,#b4c9bc)', MUTE = 'var(--muted,#8fa59a)', TEXT = 'var(--text,#eef2ed)';
   const STYLE = [
     // the chip, the menus' look and their items are the chip module's (web/phone-model-chip.js), shared with the home
-    '.rmt{position:relative;z-index:6;margin:-2px 0 14px}.rmt-mrow{position:relative;z-index:3;display:flex;min-width:0;margin:0 0 8px}',
+    '.rmt{position:relative;z-index:6;margin:2px 0 14px}',
+    // the chip beside the title (PZ decision 16): above .rmt and its scrim in the sheet's own stacking context, so it stays
+    // lit and closes its menu; its words go on a phone (by the window's width, never a container's), the main orb's
+    // title being short keeps them above 339 px, and below that only its dot and chevron show
+    '.sheet-title .rmt-chip{position:relative;z-index:7;flex:none;max-width:min(56%,170px)}',
+    '@media (max-width:511px){.sheet:not(.is-main) .sheet-title .rmt-clabel{display:none}}@media (max-width:339px){.sheet-title .rmt-clabel,.sheet-title .rmt-cname{display:none}}',
     '.rmt-row{position:relative;z-index:3;display:flex;align-items:center;gap:7px;min-width:0;container:rmt/inline-size}',
     `.rmt-pill,.rmt-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;height:44px;padding:0 14px;border:1px solid var(--edge,#3b5346);border-radius:22px;background:rgba(255,255,255,.035);`,
     `  color:${TEXT};font:500 14px/1 ${FONT};white-space:nowrap;transition:border-color .2s ${EASE},background-color .2s ${EASE}}`,
@@ -346,8 +358,8 @@
     // menu and label, then Start again keeps only its icon and name, as More does, so nothing is drawn over its neighbour
     '@container rmt (max-width:460px){.rmt-pill .rmt-left{display:none}}@container rmt (max-width:400px){.rmt-again{width:44px;padding:0}.rmt-again .rmt-word{display:none}}',
     '.rmt-mine,.rmt-send{background:var(--mint,#c2efd0);border-color:var(--mint,#c2efd0);color:var(--ink,#13221a);font-weight:600}.rmt-send{padding:0 22px}',
-    // a menu drops from what opened it: the model's under the chip, the others under the row below it
-    '.rmt-pop{position:absolute;z-index:2;left:0;right:0;top:52px;transform-origin:30px 0}.rmt-low{top:104px}.rmt-small{left:auto;right:0;min-width:210px}',
+    // a menu drops over the controls, above the row: the model's right under the bar, the others under the row
+    '.rmt-pop{position:absolute;z-index:4;left:0;right:0;top:0;transform-origin:30px 0}.rmt-low{top:52px}.rmt-small{left:auto;right:0;min-width:210px}',
     '.rmt-plain{grid-template-columns:12px minmax(0,1fr);font-size:15px}.rmt-small .rmt-plain{grid-template-columns:1fr}',
     '.rmt-tag{justify-self:end;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#8a9e95}',
     '.rmt-acct{grid-template-columns:12px 10px auto minmax(0,1fr) auto}.rmt-acct .rmt-left{grid-column:5;margin-left:8px}',

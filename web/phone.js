@@ -157,11 +157,12 @@
   }
 
   // The open sheet: one of the remote's own as the plug-in draws it, else the page's, with the plug-in's tools under an
-  // orb's name.
+  // orb's name and its piece beside it in the bar (the model chip).
   function sheetOf(s, u, live) {
     if (isObj(u.sheet) && u.sheet.kind === needsPage.PAGE) return sheetPage.frameHtml({ title: needsPage.pageTitle(s), cls: 'is-needs', body: needsPage.pageHtml(s, u, live) });
     const own = sheetPage.viewOf(s, u.sheet).kind === 'remote' ? plug('sheetHtml', s, u, live) : '';
-    return own || sheetPage.sheetHtml(s, u, live, dropColor, remote() ? v => plug('orbToolsHtml', s, u, v) : undefined);
+    const plugged = name => (remote() ? v => plug(name, s, u, v) : undefined);
+    return own || sheetPage.sheetHtml(s, u, live, dropColor, plugged('orbToolsHtml'), plugged('orbBarHtml'));
   }
 
   /**
@@ -293,14 +294,16 @@
   // What a reload for a new shell would lose: a message, a code, a tap or a terminal's keys still on its way (its
   // answer would never be read, and the main orb's words, kept for after the reload, would go twice), a message that was
   // not sent and cannot be kept, a box being typed in, or an open reply's or a sheet's box holding words (the plug-in
-  // marks its own with data-keep), the microphone recording or writing down (web/phone-voice.js), or a photo or file
-  // staged or going up (web/phone-attach.js). One message from the home's box that was not sent, with no files, is kept
+  // marks its own with data-keep), the microphone recording or writing down (web/phone-voice.js), a photo or file
+  // staged or going up (web/phone-attach.js), or a terminal's typing line still sending, its view closed or not
+  // (web/phone-term-field.js). One message from the home's box that was not sent, with no files, is kept
   // in that box when it is empty (keptOf), and so are a terminal box's words.
   function heldWords(p) {
     const unsent = list(p.ui.pending).filter(l => l.state === 'failed');
     const kept = unsent.length === 1 && unsent[0].box === 'say' && !list(unsent[0].files).length && !draftIn(p, BOXES.composer).trim();
     const busy = m => Boolean(isObj(m) && typeof m.busy === 'function' && m.busy());
-    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy()) || busy(p.win.AidinalPhoneVoice) || busy(p.win.AidinalPhoneAttach)) return true;
+    const modules = [p.win.AidinalPhoneVoice, p.win.AidinalPhoneAttach, p.win.AidinalPhoneTermField];
+    if (p.posting > 0 || (unsent.length > 0 && !kept) || (p.term && p.term.view.busy()) || modules.some(busy)) return true;
     const at = p.doc.activeElement;
     const typing = Boolean(at && typeof at.matches === 'function' && at.matches('input:not([readonly]), textarea:not([readonly]), select'));
     const holds = box => Boolean(box && typeof box.value === 'string' && box.value.trim());

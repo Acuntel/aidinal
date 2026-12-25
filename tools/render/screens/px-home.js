@@ -3,13 +3,14 @@
 // remote, at an iPhone's 390 by 844, and once two panes wide:
 //   pxa-home.png         the home: each own orb's model under its name in the orbs row (Brady's orb has none), Needs
 //                        you with its most relevant line, Brady's suggestion, then See 2 more, and the main orb's chip
-//                        right under its name
+//                        right beside its name (PZ decision 17)
 //   pxa-needs-page.png   See more pressed: the full Needs you page, every line with its buttons, in the sheet frame
 //   pxa-main-menu.png    the main orb's chip pressed: its menu over the home, its name at its head, the local models
 //                        dimmed with the computer's reason
 //   pxa-main-switching.png  Fable picked mid-turn: the chip says Switching to Fable, with the held switch's line
 //   pxa-row-menu.png     an orb's model in the row pressed: the same menu over the home, the sheet still closed
-//   pxa-orb-sheet.png    that orb's sheet: the chip first under its name, then the account pill, Stop and More
+//   pxa-orb-sheet.png    that orb's sheet: the chip beside its name in the bar (PZ decision 16), then the account pill,
+//                        Stop and More
 //   pxa-home-wide.png    1024 by 768, two panes: the orbs as a list down the left, each own orb's model under its name
 // Every press goes through the page's own code to routes answered here with made-up data. Nothing listens on the
 // phone port, no phone is paired and no model is called. Every name and number is made up.
@@ -128,18 +129,18 @@ async function home(kit, how) {
   await press(page, '.main-model [data-act="rm-model-open"]', "!!document.querySelector('[data-part=\"menu\"] .rmt-float .rmt-item')");
   shots.push(await shoot(kit, page, 'pxa-main-menu.png', ['Main orb', 'A switch keeps the same chat.', 'Claude', 'Claude Opus 5.6', 'On this computer', LOCAL_NO]));
   await press(page, '.rmt-float [data-model="fable"]', "/Switching to/.test((document.querySelector('.main-model .rmt-chip') || {}).textContent || '')");
-  await page.js("window.scrollTo(0, document.querySelector('.main-model').getBoundingClientRect().top + scrollY - 260); true");
+  await page.js("window.scrollTo(0, document.querySelector('.main-head').getBoundingClientRect().top + scrollY - 260); true");
   shots.push(await shoot(kit, page, 'pxa-main-switching.png', ['Switching to', 'Fable', 'Switches to Fable when this turn ends.']));
   await page.js('window.scrollTo(0, 0); true');
   await press(page, '.orb-model[data-orb="o1"]', "!!document.querySelector('[data-part=\"menu\"] .rmt-float .rmt-item')");
   shots.push(await shoot(kit, page, 'pxa-row-menu.png', ['Estimates: room quantities', 'A switch keeps the same chat.', 'Claude Fable 5.2', 'On this computer']));
   if (await page.js("Boolean(document.querySelector('.sheet'))")) kit.fail('pxa-row-menu.png: the orb\'s sheet opened.');
   await press(page, '.rmc-scrim', "!document.querySelector('.rmt-float')");
-  await press(page, '[data-act="orb"][data-orb="0"]', "!!document.querySelector('.sheet .rmt-mrow .rmt-cname') && !!document.querySelector('.sheet .rmt-row')");
+  await press(page, '[data-act="orb"][data-orb="0"]', "!!document.querySelector('.sheet .sheet-title .rmt-cname') && !!document.querySelector('.sheet .rmt-row')");
   await page.until("/Sam Max/.test((document.querySelector('.sheet [data-act=\"rm-tool-account\"]') || {}).textContent || '')", 15000);
-  shots.push(await shoot(kit, page, 'pxa-orb-sheet.png', ['Estimates: room quantities', 'Model', 'Fable', 'Sam Max', 'Stop', 'Close']));
-  const first = await page.js("(() => { const bar = document.querySelector('.sheet-bar'), chip = document.querySelector('.sheet .rmt-chip'); const next = bar.nextElementSibling; return Boolean(next && next.contains(chip)); })()");
-  if (!first) kit.fail('pxa-orb-sheet.png: the chip is not the first thing under the orb\'s name.');
+  shots.push(await shoot(kit, page, 'pxa-orb-sheet.png', ['Estimates: room quantities', 'Fable', 'Sam Max', 'Stop', 'Close']));
+  const beside = await page.js("(() => { const h = document.querySelector('.sheet-title > h2'), chip = document.querySelector('.sheet .rmt-chip'), next = document.querySelector('.sheet-bar').nextElementSibling; return Boolean(h && chip && h.nextElementSibling === chip && next && next.matches('.rmt') && !next.querySelector('.rmt-chip')); })()");
+  if (!beside) kit.fail('pxa-orb-sheet.png: the chip is not right beside the orb\'s name in the bar, with the row first under the bar.');
   page.close();
   return shots;
 }

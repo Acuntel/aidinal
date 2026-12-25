@@ -11,7 +11,8 @@
 //   new-joins.png      Fable picked, Joins switched to Restomo with what that does, a pooled account, a first message,
 //                      and Start Fable with its cost in view
 //   new-started.png    Start pressed: the new orb's sheet on Plain, saying it started
-//   orb-row.png        your own orb at work: the model chip, the account pill with its week left, Stop and More
+//   orb-row.png        your own orb at work: the model chip beside its name, the account pill with its week left, Stop
+//                      and More
 //   orb-model-menu.png the chip's menu: Claude, then the models on this computer, the current one ticked, one dimmed
 //   orb-held.png       Opus picked mid-turn: the chip shows it quiet, with the switch's own line
 //   orb-account.png    the account menu: Yours, then Pooled with its owner's dot, and the usage lines
@@ -97,7 +98,8 @@ const ACCOUNTS = Object.freeze({ current: 'sam-max', items: [
 // ---------- the stand-in page ----------
 
 // Runs in the page: the plug-in's part, as small as RM7's will be. The sheet's frame and body come from
-// web/phone-sheet.js; New orb's body and the orb's controls from RM6's modules; presses go to whichever owns them.
+// web/phone-sheet.js; New orb's body and the orb's controls from RM6's modules, the chip beside the name in the bar as
+// the plug-in puts it (PZ decision 16); presses go to whichever owns them.
 function stand() {
   const New = window.AidinalPhoneNew, Tools = window.AidinalPhoneOrbTools, Sheet = window.AidinalPhoneSheet, Main = window.AidinalPhoneMain;
   const part = document.querySelector('[data-part="sheet"]');
@@ -111,8 +113,7 @@ function stand() {
     if (sh.kind === 'new') {
       part.innerHTML = Sheet.frameHtml({ title: New.WORDS.title, cls: 'is-remote is-new', body: New.html(null, ui) });   // the frame the plug-in gives it
     } else {
-      const html = Sheet.sheetHtml(ui.state, ui, true, glassOf), at = html.indexOf('</div>', html.indexOf('class="sheet-bar"')) + 6;
-      part.innerHTML = html.slice(0, at) + Tools.html(Sheet.viewOf(ui.state, sh), ui) + html.slice(at);
+      part.innerHTML = Sheet.sheetHtml(ui.state, ui, true, glassOf, v => Tools.html(v, ui), v => Tools.barHtml(v, ui));
     }
     document.body.classList.add('has-sheet');
     drop.place(part.querySelector('[data-drop-slot]'), true);
@@ -176,7 +177,7 @@ function measureScript() {
     const sheet = document.querySelector('.sheet'), text = sheet ? sheet.innerText : '', font = sel => { const e = document.querySelector(sel); return e ? getComputedStyle(e).fontFamily : ''; };
     const clipped = [...document.querySelectorAll(${JSON.stringify(WHOLE)})].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
     const small = [...document.querySelectorAll('input')].filter(e => parseFloat(getComputedStyle(e).fontSize) < ${FIELD_MIN_PX}).map(e => e.id);
-    const tight = [...document.querySelectorAll('.rmt-row button, .rmn-pick, .rmn-choice, .rmt-item, .rmn-chip')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.textContent.trim() || e.dataset.act);
+    const tight = [...document.querySelectorAll('.rmt-row button, .rmt-chip, .rmn-pick, .rmn-choice, .rmt-item, .rmn-chip')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.textContent.trim() || e.dataset.act);
     const wide = sheet ? sheet.scrollWidth > sheet.clientWidth + 1 : false;
     // the orb's control row: no control drawn over the next, and no pill whose own content runs past its edge
     const over = [...document.querySelectorAll('.rmt-row')].flatMap(row => { const k = [...row.children].filter(e => e.offsetParent);
@@ -285,7 +286,7 @@ async function theirs(kit, page) {
   await press(page, '[data-act="rm-tool-suggest"]', "!!document.querySelector('#rmt-words')");
   await page.js("(() => { const i = document.querySelector('#rmt-words'); i.value = 'Put the two jobs waiting on an adjuster at the top'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   const shot = await shoot(kit, page, 'theirs-suggest.png', ['Owner report', 'Brady', 'Suggest', 'Start my own', 'What should change', 'Brady sees it as From Sam and says yes or no.']);
-  const acts = await page.js("[...document.querySelectorAll('.rmt [data-act]')].map(e => e.dataset.act).join(' ')");
+  const acts = await page.js("[...document.querySelectorAll('.sheet [data-act]')].map(e => e.dataset.act).join(' ')");
   if (/rm-tool-(model|stop|again|more|close|account)/.test(acts)) kit.fail(`theirs-suggest.png: a teammate's orb shows a control that acts on it: ${acts}.`);
   return [shot];
 }
