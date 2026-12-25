@@ -335,3 +335,51 @@ test('refused words never go into live mode\'s mirrored line: they wait, and com
   assert.deepEqual(sent(open), ['/mo', '\r'], 'only the slash command and its Enter went');
   assert.equal(r.fieldMod.busy(), false);
 });
+
+test('a slash command typed while the field\'s own send is going waits for its Enter, then goes live; the words just sent never hold it back', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  type(r.field.area, 'hello');
+  key(r.field.area, 'Enter');
+  await answer(r);
+  r.term.set(7, '\u276f hello');
+  r.layer.update();
+  r.w.frame();
+  type(r.field.area, '/mo');
+  await answer(r);
+  assert.deepEqual(sent(r), [PASTE('hello')], 'never typed between the paste and its Enter');
+  r.w.pass(600);
+  await settle();
+  assert.deepEqual(sent(r), [PASTE('hello'), '\r']);
+  await answer(r);
+  assert.deepEqual(sent(r), [PASTE('hello'), '\r', '/mo'], 'the Enter answered: the person\'s command goes in');
+  type(r.field.area, '/mod');
+  await answer(r);
+  assert.deepEqual(sent(r).slice(3), ['d'], 'and is live from then on');
+});
+
+test('right after a send, Claude Code\'s line still showing the sent words never keeps a slash command from going live', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  type(r.field.area, 'hello');
+  key(r.field.area, 'Enter');
+  await answer(r);
+  r.w.pass(600);
+  await answer(r);
+  r.term.set(7, '\u276f hello');
+  r.layer.update();
+  r.w.frame();
+  type(r.field.area, '/m');
+  await answer(r);
+  assert.deepEqual(sent(r), [PASTE('hello'), '\r', '/m']);
+});
+
+test('a slash command typed during a send that is then refused stays a draft behind the words put back', async () => {
+  const r = fieldRig({ screen: LINE_SCREEN });
+  type(r.field.area, 'hello');
+  key(r.field.area, 'Enter');
+  type(r.field.area, '/mo');
+  await answer(r, 409);
+  r.w.pass(2000);
+  await answer(r);
+  assert.equal(r.field.area.value, 'hello /mo');
+  assert.deepEqual(sent(r), [PASTE('hello')]);
+});

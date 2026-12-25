@@ -177,7 +177,7 @@
     const orb = str(o.orb);
     const p = parts(doc), area = p.area, advance = measurer(doc);
     const f = { wait: '', waitAt: 0, saved: '', live: '', read: null, lostSince: null, ownSince: null, quietUntil: 0, place: null, outOfView: false,
-      jobs: [], running: false, held: false, sendTimer: 0, frame: 0, recheck: 0, capTimer: 0, composing: false, quiet: false, said: false, detached: false, dead: false,
+      jobs: [], running: false, held: false, sendTimer: 0, frame: 0, recheck: 0, capTimer: 0, composing: false, quiet: false, liveLater: false, said: false, detached: false, dead: false,
       finished: null, unhear: [], measured: { key: '', words: 1 } };
     const now = () => (isObj(win.performance) && has(win.performance, 'now') ? win.performance.now() : Date.now());
     const clear = k => { if (f[k]) { win.clearTimeout(f[k]); f[k] = 0; } };
@@ -304,8 +304,13 @@
       area.value = next;
       if (focused() && has(area, 'setSelectionRange')) { const at = Math.max(0, Math.min(next.length, end + shift)); area.setSelectionRange(at, at); }
     }
+    // Called only for the person's own edit: a slash command or bash mode goes into Claude Code's line unless the line
+    // holds words of its own (the field's own sent words never count, as for docking). Typed while the field's own send
+    // is going, it waits for that send's Enter's answer (so it never merges with the paste), then goes in.
     function maybeLive() {
-      if (f.jobs.length || B.modeOf({ text: area.value, wait: f.wait, ownWords: Boolean(f.read && f.read.words) }) !== 'live') return;
+      const wants = B.modeOf({ text: area.value, wait: f.wait, ownWords: Boolean(f.read && f.read.words) && !inflight() }) === 'live';
+      f.liveLater = wants && f.jobs.length > 0;
+      if (!wants || f.jobs.length) return;
       const next = B.liveText(area.value);
       if (next !== area.value) setValue(next);
       f.live = next;
@@ -355,6 +360,7 @@
       f.quietUntil = now() + QUIET_MS;
       if (f.said) say('');
       if (f.jobs.length) run(); else settle();
+      if (!f.jobs.length && f.liveLater && !f.live && !f.detached) maybeLive();
       schedule();
     }
     // A refused paste puts its words (and any queued behind them) back in front of what was typed since; a refused
@@ -364,6 +370,7 @@
       const back = (paste ? f.jobs : f.jobs.slice(1)).map(j => j.words).filter(Boolean), line = paste ? WORDS.back : WORDS.notSent;
       f.jobs = [];
       f.running = false;
+      f.liveLater = false;
       if (f.detached) handOff(orb, back.join(' '), line);
       else { if (back.length) area.value = [...back, area.value].filter(Boolean).join(' '); say(line); }
       settle();
