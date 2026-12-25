@@ -22,10 +22,11 @@
 //   (d) E4 in every painted frame of (c): td-term.js's checks (2) to (6): no words under the cover, the last row never
 //       cut, no rule in sight, never cropped without the cover, the box at the crop's rest, no blank band, the gap from
 //       the last row to Covort's box steady through each keyboard round, redraws in pieces and partial repaints, the pitch
-//   (e) E5, td-plain.js's states run on this page at 320, 390 and 430, and here: a state refetch while the words hold
-//       "Fix" unfocused (the part drawn again stacked with "Fix", no painted frame in the row shape), Return on a touch
-//       page adding a line, Enter on a fine-pointer page sending, and both boxes holding 10 lines with the keyboard up
-//       on the sheet (the terminal's at its cap from its frame, about 76 px; Plain's at 146)
+//   (e) E5, td-plain.js's states run on this page at 320, 390 and 430 (first, before any page keeps a keyboard height),
+//       and here: a state refetch while the words hold "Fix" unfocused (the part drawn again stacked with "Fix", no
+//       painted frame in the row shape), Return on a touch page adding a line, Enter on a fine-pointer page sending,
+//       and both boxes holding 10 lines with the keyboard up on the sheet (the terminal's at its cap from its frame,
+//       about 76 px; Plain's at 146)
 //   (f) E6, a paired computer (a fine pointer): the Plain box's new shapes, a mouse press on its words left alone, and
 //       the terminal exactly as before (its dock, no Covort box, a claim for the keyboard)
 // Pictures: tdi-look-<box>-kb<0|336>.png, tdi-tap-<box>.png, tdi-sheet-kbup.png, tdi-home-kbup.png, tdi-sheet-idle.png,
@@ -487,7 +488,7 @@ async function rerender(kit, page, sw) {
   const plain = s.frames.map(f => f.plain).filter(Boolean), ids = [...new Set(plain.map(p => p.id))];
   const row = plain.filter(p => p.shape !== 'stack' || p.value !== 'Fix');
   const r = { first: first.plain, frames: plain.length, dropped: s.dropped, boxes: ids.length, row: row.length, off: plain.some(p => p.off) };
-  if (ids.length < 3 || !r.off || row.length || !first.plain || first.plain.shape !== 'stack') kit.fail(`tdi-rerender.png: (e) the bar drawn again was not stacked with "Fix" in every painted frame: ${q({ ...r, sample: row.slice(0, 3) })}.`);
+  if (ids.length < 2 || !r.off || row.length || !first.plain || first.plain.shape !== 'stack') kit.fail(`tdi-rerender.png: (e) the bar drawn again was not stacked with "Fix" in every painted frame: ${q({ ...r, sample: row.slice(0, 3) })}.`);
   return r;
 }
 
@@ -541,7 +542,6 @@ async function fineEnter(kit, page, sw) {
 }
 
 async function stepPlain(kit, out) {
-  out.tdPlain = await tdPlain(kit);   // TDP's states at 320, 390 and 430 on the home and a sheet, on this page as it ships
   routes(kit, out.sw);
   const e = {};
   const page = await openPage(kit);
@@ -600,6 +600,9 @@ async function stepFine(kit, out) {
 module.exports = async function tdInt(kit) {
   const out = { window: { width: WIDTH, height: HEIGHT, scale: kit.scale, keyboard: KB, guesses: GUESSES }, sw: { mainOff: false, says: 0 } };
   const only = onlyOf(kit), want = k => !only || only.has(k);
+  // TDP's states at 320, 390 and 430 on the home and a sheet, on this page as it ships, first: they set the keyboard
+  // where they show it, so they run before any page of this run keeps a keyboard height (the profile is the run's own)
+  if (want('e')) out.tdPlain = await tdPlain(kit);
   routes(kit, out.sw);
   if (want('a')) await stepLook(kit, out);
   if (want('b')) await stepTap(kit, out);

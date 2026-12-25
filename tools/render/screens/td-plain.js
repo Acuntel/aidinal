@@ -79,8 +79,12 @@ function routes(kit, sw) {
   kit.route('POST /api/phone/voice', () => (sw.voice === 'fail' ? { status: 503, body: {} } : sw.voice ? { text: sw.voice } : { sse: true }));
 }
 
-// Runs in the page before its own scripts: a visual viewport the screen moves, and a drawn keyboard in its room.
+// Runs in the page before its own scripts: a visual viewport the screen moves, and a drawn keyboard in its room. No
+// keyboard height is kept from an earlier page (web/phone-viewport.js keeps one once a keyboard rests under a box), so a
+// box focused with no keyboard here is never placed ahead and held at it: the keyboard comes only where a shot sets it
+// (td-keyboard.js and td-int.js check the placement from a kept height).
 function keyboardStub() {
+  try { localStorage.removeItem('aidinal-phone-kb'); } catch (e) { /* nothing kept to clear */ }
   const vv = new EventTarget();
   let kb = 0;
   Object.defineProperties(vv, { height: { get: () => window.innerHeight - kb }, width: { get: () => window.innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 } });
