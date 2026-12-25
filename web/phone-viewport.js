@@ -184,9 +184,10 @@
       return rest;
     }
 
-    // An open keyboard's height, kept for its orientation and saved when it changed by a px or more.
+    // An open keyboard's height, kept for its orientation (never one taller than 0.7 of its window) and saved on a change.
     function remember(side, px) {
       const was = st.guesses.get(side);
+      if (!fits(win, side, px)) return;
       st.guesses = new Map([...st.guesses, [side, px]]);
       if (was === undefined || Math.abs(was - px) >= 1) saveGuesses(win, st.guesses);
     }
@@ -277,8 +278,7 @@
       keyboardGuess: () => st.guesses.get(measure(win).orientation) || 0,
       heldScroll: () => (st.keep ? st.keep.y : null),
       stop() {
-        st.stopped = true;
-        st.settling = false;
+        st.stopped = true; st.settling = false;
         dropFrame();
         st.off.forEach(fn => fn());
         st.off = [];

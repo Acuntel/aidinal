@@ -244,6 +244,21 @@ test('an open keyboard\'s height is saved per orientation, only when it changed 
   vp2.stop();
 });
 
+test('an open keyboard taller than 0.7 of the window (a visible part of 230 upright) is never kept: the last good height stays', () => {
+  const ph = phone();
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  vp.update();
+  ph.keyboard(336);
+  ph.keyboard(844 - 230);
+  assert.equal(ph.dataset.keyboard, 'open', 'still written as measured');
+  assert.equal(vp.keyboardGuess(), 336);
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 });
+  ph.keyboard(0);
+  ph.focus(termBox());
+  assert.equal(ph.props['--vvh'], '508px', 'placed at the good height');
+  vp.stop();
+});
+
 test('a stored guess is used only as a whole number from 120 to 0.7 of the window: anything else is no guess, and nothing throws', () => {
   const bad = ['{"portrait":50}', '{"portrait":900}', '{"portrait":"x"}', '{"portrait":336.5}', '{portrait:', '"336"', 'null', '[336]'];
   for (const stored of bad) {
@@ -431,7 +446,7 @@ test('the fixed home card keeps the page\'s sides and is never fixed in the wide
   assert.ok(!HTML.includes('\n  html[data-keyboard="open"] .main-card:has(.term-view:focus-within) {'), 'the old selector is gone');
 });
 
-test('the short room\'s three rules and the ground strip\'s two, word for word', () => {
+test('the short room\'s three rules (and the tools row) and the ground strip\'s two, which starts where the visible part ends', () => {
   const short = [
     'html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) :is(.sheet-meta, .tabs),',
     'html[data-room="short"] .main-card:has(.term-view:focus-within) .tabs { display:none; }',
@@ -439,10 +454,12 @@ test('the short room\'s three rules and the ground strip\'s two, word for word',
   ];
   const strip = [
     'html[data-keyboard="open"] body:is(.has-sheet, :has(.main-card .term-view:focus-within)):not(:has(> .app[data-layout="wide"]))::after {',
-    '  content:""; position:fixed; left:0; right:0; bottom:0; height:var(--kb, 0px); z-index:14; background:var(--bg); }',
+    '  content:""; position:fixed; left:0; right:0; top:calc(var(--vvtop, 0px) + var(--vvh, 100dvh)); bottom:0; z-index:14; background:var(--bg); }',
     'html[data-keyboard="open"] body.has-sheet:not(:has(> .app[data-layout="wide"]))::after { z-index:19; }',
   ];
   assert.ok(HTML.includes(short.map(l => `\n  ${l}`).join('')), 'the short room');
+  const tools = 'html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) > .rmt { display:none; }';
+  assert.ok(HTML.indexOf(tools) > HTML.indexOf(short[2]) && HTML.indexOf(tools) < HTML.indexOf(strip[0]), 'the orb\'s tools row steps aside too, right after');
   assert.ok(HTML.includes(strip.map(l => `\n  ${l}`).join('')), 'the ground strip');
   assert.ok(HTML.indexOf(short[0]) < HTML.indexOf(strip[0]), 'the strip after the short room');
   const card = HTML.indexOf('html[data-keyboard="open"] .app:not([data-layout="wide"]) .main-card:has(.term-view:focus-within)');
@@ -460,6 +477,9 @@ test('the wide layout\'s docked Terminal sheet and docked main orb cannot scroll
     `html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
   ];
   rules.forEach(r => assert.ok(NAV.includes(r), r));
+  const foot = [`html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { padding-bottom:8px; }`,
+    `html[data-keyboard="open"] ${OPEN} .main-card:has(.term-view:focus-within) { padding-top:10px; padding-bottom:0; }`];
+  foot.forEach(r => assert.ok(NAV.includes(r) && NAV.indexOf(r) > NAV.indexOf(rules[3]), `${r}: the docked main orb keeps 8 px at its foot while typed in`));
   const plainPane = NAV.indexOf('html[data-keyboard="open"] .app[data-layout="wide"] .sheet:has(> .tell-bar .composer:focus-within)');
   assert.ok(plainPane > 0 && plainPane < NAV.indexOf(rules[0]), 'after the Plain pane\'s rule');
 });

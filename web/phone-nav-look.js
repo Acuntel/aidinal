@@ -51,6 +51,11 @@
       html[data-keyboard="open"] ${W} .sheet:has(.term-panel) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }
       ${OPEN} > [data-part="chat"]:has(.term-panel) { overflow:hidden; overflow:clip; }
       html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { top:calc(var(--vvtop, 0px) + 16px); bottom:auto; height:calc(var(--vvh, 100dvh) - 32px); }`,
+    // the keyboard covers the home indicator and the home bar is away on Terminal: the pane keeps 8 px at its foot, as a
+    // sheet does, and the card 10 px at its top, as the narrow card does, so the terminal's status line under the box is
+    // never cut on a short pane
+    `html[data-keyboard="open"] ${OPEN} > [data-part="chat"]:has(.term-view:focus-within) { padding-bottom:8px; }
+      html[data-keyboard="open"] ${OPEN} .main-card:has(.term-view:focus-within) { padding-top:10px; padding-bottom:0; }`,
     `${SHUT} > [data-part="composer"], ${SHUT} [data-part="chat"] :is(.tabs, .main-panel, .main-note) { display:none; } ${SHUT} > [data-part="chat"] { flex:none; }`,
     // the orbs as a list down the left: drop, name, count; the one docked on the right marked
     `${W} .orbs-wrap { --side-l:0px; --side-r:0px; margin:12px 0 0; } ${W} .orbs { flex-direction:column; gap:2px; padding:6px 0 12px; overflow:visible; scroll-snap-type:none; }

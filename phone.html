@@ -408,10 +408,14 @@
   html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) :is(.sheet-meta, .tabs),
   html[data-room="short"] .main-card:has(.term-view:focus-within) .tabs { display:none; }
   html[data-room="short"] :is(.sheet, .main-card) .term-panel, html[data-room="short"] .sheet:has(> .tell-bar .composer:focus-within) .plain { min-height:0; }
+  /* and the orb's tools row (Stop, Start again, More), back with the keyboard down: on a pane docked sideways (158 px) or a
+     small phone turned (175 px), the bar and the box do not fit with it */
+  html[data-room="short"] :is(.sheet:has(.term-panel), .sheet:has(> .tell-bar .composer:focus-within)) > .rmt { display:none; }
   /* the keyboard's room while it is open, in the page's own ground, under a sheet or the home card that holds the visible
-     part: placed ahead at the focus, neither shows the home through the strip the keyboard has not reached yet (TD 5a) */
+     part: placed ahead at the focus, neither shows the home through the strip the keyboard has not reached yet (TD 5a). It
+     starts where the visible part ends, so no fraction of a px is left between them however the window's height rounds */
   html[data-keyboard="open"] body:is(.has-sheet, :has(.main-card .term-view:focus-within)):not(:has(> .app[data-layout="wide"]))::after {
-    content:""; position:fixed; left:0; right:0; bottom:0; height:var(--kb, 0px); z-index:14; background:var(--bg); }
+    content:""; position:fixed; left:0; right:0; top:calc(var(--vvtop, 0px) + var(--vvh, 100dvh)); bottom:0; z-index:14; background:var(--bg); }
   html[data-keyboard="open"] body.has-sheet:not(:has(> .app[data-layout="wide"]))::after { z-index:19; }
   /* the main orb's answers keep their paragraphs; its Earlier messages are drawn by web/plain-feed.js (fd-earlier) */
   .plain .fd-sum { white-space:pre-line; }
