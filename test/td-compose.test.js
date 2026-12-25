@@ -6,8 +6,10 @@
 // (a press around the words never moves the focus; a first touch on the words focuses them without scrolling, with an
 // off switch for the document's life) and Plain's wiring (the shape set before any bubble listener hears the input,
 // dictated words moved from the hidden voice box into the words at the caret, hardware Enter sends, a resize refits, a
-// box hidden then shown is fitted the moment it shows). Run under Node on the made-up browser of
-// test/fixtures/phone/td-compose-fakes.js with the real markup from web/phone-sheet.js; nothing is drawn or sent.
+// box hidden then shown is fitted the moment it shows), and the page's own wiring of it (web/phone.js, C9: wired at
+// boot, a box drawn again back in its shape and height in the same task, a send and a give-back through the shared set).
+// Run under Node on the made-up browser of test/fixtures/phone/td-compose-fakes.js with the real markup from
+// web/phone-sheet.js, and the real page booted in test/fixtures/phone/fake-page.js; nothing is drawn or sent.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,6 +20,8 @@ const TC = require('../web/phone-term-compose.js');
 const sheet = require('../web/phone-sheet.js');
 const voice = require('../web/phone-voice.js');
 const { fakeWindow, sized, type, press, key, LINE, PAD } = require('./fixtures/phone/td-compose-fakes');
+const { bootPage } = require('./fixtures/phone/fake-page');
+const { madeUpState } = require('./fixtures/phone/stand-ins');
 
 const ROOT = path.join(__dirname, '..');
 const TEN = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
@@ -445,4 +449,102 @@ test('pressGuard alone: a press with no box for it does nothing; one guard per d
   assert.equal((w.doc.listeners.pointerdown || []).filter(l => l.capture).length, 1, 'one capture pointerdown listener for the document');
   assert.equal((w.doc.listeners.pointercancel || []).filter(l => l.capture).length, 1);
   assert.doesNotThrow(() => { g1.down(null); g1.click(null); });
+});
+
+// ---------- the page's wiring (C9, web/phone.js) ----------
+
+// The made-up page of test/fixtures/phone/fake-page.js keeps a part's HTML as text. Here the home's bar gets real
+// elements of this browser instead: every HTML the page writes into it is parsed, so its box is textarea.msg-words
+// inside div.msg-box inside form.composer, a new element each time the part is drawn again, as in a page.
+function livePart(part, w) {
+  let html = '', root = null;
+  const draw = next => {
+    html = String(next);
+    if (root) root.remove();
+    root = w.mount(html);
+    root.querySelectorAll('textarea').forEach(sized);
+  };
+  draw(part.innerHTML);
+  Object.defineProperty(part, 'innerHTML', { configurable: true, get: () => html, set: draw });
+  Object.assign(part, { querySelector: sel => root.querySelector(sel), querySelectorAll: sel => root.querySelectorAll(sel), contains: n => root.contains(n) });
+}
+const flushAll = async b => { for (let i = 0; i < 3; i++) await b.flush(); };
+const STATE = '/api/phone/state';
+
+// The real page booted in the made-up browser, its document able to take the box's look, the home's bar live, online.
+async function pageRig(state, win = {}) {
+  const w = fakeWindow();
+  const b = bootPage({ doc: { createElement: w.doc.createElement, head: w.doc.head }, win });
+  livePart(b.parts.composer, w);
+  await flushAll(b);
+  b.pending(STATE)[0].answer(200, state || madeUpState());
+  await flushAll(b);
+  const words = () => b.parts.composer.querySelector('#say-text');
+  const boxShape = () => words().closest('.msg-box').getAttribute('data-shape');
+  return { b, w, words, boxShape };
+}
+
+test('the page wires the box at boot: the look is in the page and a typed character stacks the home\'s bar through the document\'s capture listener', async () => {
+  const { b, w, words, boxShape } = await pageRig();
+  const look = w.doc.head.querySelectorAll('style').filter(s => s.id === C.STYLE_ID);
+  assert.equal(look.length, 1, 'composePage.wire(win) ran: the box\'s look is in the page once');
+  assert.equal(look[0].textContent, C.STYLE);
+  assert.equal(boxShape(), 'row', 'drawn as one row');
+  const area = words();
+  area.value = 'Fix';
+  b.docFire('input', { target: area, bubbles: true });
+  assert.equal(boxShape(), 'stack', 'the document\'s capture input listener set the shape');
+  assert.equal(area.style.height, px(C.LEAST_PX));
+});
+
+test('a part drawn again while its words hold Fix, unfocused, comes back stacked with its height fitted in the same task (restoreDraft syncs)', async () => {
+  const { b, words, boxShape } = await pageRig();
+  const before = words();
+  before.value = 'Fix';
+  assert.equal(boxShape(), 'row', 'set by code, no input heard yet');
+  b.show();   // a state refetch, as when the page is seen again
+  await flushAll(b);
+  b.pending(STATE)[0].answer(200, { ...madeUpState(), main: { running: false, say: '', waiting: '' } });
+  await flushAll(b);
+  const after = words();
+  assert.notEqual(after, before, 'the part was written again, so its box is a new element');
+  assert.equal(after.disabled, true, 'the new HTML (the main orb stopped) took');
+  assert.equal(after.value, 'Fix', 'the words went back');
+  assert.equal(boxShape(), 'stack', 'and its shape with them, never the row the markup carries');
+  assert.equal(after.style.height, px(C.LEAST_PX), 'fitted, not left unsized');
+  after.value = THREE;
+  b.show();
+  await flushAll(b);
+  b.pending(STATE)[0].answer(200, madeUpState());
+  await flushAll(b);
+  assert.equal(words().disabled, false);
+  assert.equal(words().value, THREE);
+  assert.equal(boxShape(), 'stack');
+  assert.equal(words().style.height, px(3 * LINE + PAD), 'three lines fitted in the same task');
+});
+
+test('a send empties the box through the shared set (the row, 36 px), and a give-back fills the box on the page through it (stacked with the words)', async () => {
+  const st = { count: 1, cleared: [] };
+  const att = { count: k => (k === 'say' ? st.count : 0), sending: () => 0, failed: () => 0, ready: k => (k === 'say' ? ['FFFFFFFFFFFFFFFFFFFFFF'] : []),
+    settle: () => Promise.resolve(), clear: k => { st.cleared.push(k); st.count = 0; }, busy: () => false };
+  const { b, words, boxShape } = await pageRig(null, { AidinalPhoneAttach: att, CustomEvent: class { constructor(t) { this.type = t; } } });
+  const sent = words();
+  sent.value = 'Fix the tax';
+  b.docFire('input', { target: sent, bubbles: true });
+  assert.equal(boxShape(), 'stack');
+  b.say('Fix the tax');
+  await flushAll(b);
+  const says = b.fetches.filter(c => c.url === '/api/phone/say');
+  assert.equal(says.length, 1);
+  assert.equal(sent.value, '', 'emptied');
+  assert.equal(sent.closest('.msg-box').getAttribute('data-shape'), 'row', 'through compose.set: back to one row');
+  assert.equal(sent.style.height, px(C.LEAST_PX));
+  assert.deepEqual(st.cleared, ['say']);
+  says[0].answer(409, { error: 'A file in this message is not ready, so remove it and add it again.', code: 'files' });
+  await flushAll(b);
+  assert.notEqual(words(), sent, 'the bar was drawn again with the computer\'s reason, so the words go in the box on the page now');
+  assert.match(b.parts.composer.innerHTML, /<p class="say-error bad" role="alert">A file in this message is not ready/);
+  assert.equal(words().value, 'Fix the tax', 'the words came back');
+  assert.equal(boxShape(), 'stack', 'through compose.set: stacked with them');
+  assert.equal(words().style.height, px(C.LEAST_PX));
 });
