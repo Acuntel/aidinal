@@ -252,7 +252,6 @@ async function stepLook(kit, out) {
     await page.until("!document.querySelector('.sheet')", 8000);
     await page.js('window.scrollTo(0, document.documentElement.scrollHeight); true');
     for (const kb of [0, KB]) await lookOne(kit, page, BOXES[3], kb, looks);
-    await page.js(`localStorage.setItem('aidinal-phone-tab', 'term'); true`);
     await openTerm(page, HOME, 'main');
     for (const kb of [0, KB]) await lookOne(kit, page, BOXES[1], kb, looks);
     P.pageErrors(kit, page, 'td-int (a)');
