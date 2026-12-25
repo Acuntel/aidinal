@@ -88,12 +88,14 @@ test('a new meter reaches the phone through the terminal\'s data, with no watch 
   const { port, cookie } = await open(t, ctx, { taps, watchMs: 600000 });
   const s = await openTerm(port, { orb: ORB, cookie, query: QUERY });
   await s.waitFor(e => e.some(x => x.event === 'meter'), 'the first meter');
-  writeMeter(rec.dir, { tokens: { in: 160000, out: 2000 }, contextPct: 16 });
+  // a size of its own: Windows stamps a file's time at the clock's tick (about 15 ms), and the status line command runs at
+  // most every 300 ms, but this test writes twice within a tick
+  writeMeter(rec.dir, { tokens: { in: 160000, out: 2000 }, contextPct: 16.5 });
   const sent = Date.now();
   ctx.bus.emit('term-data', rec, '\x1b[33;3H  Opus 5.6  162.0k tokens\r\n');
   await s.waitFor(e => e.filter(x => x.event === 'meter').length === 2, 'the meter after the footer\'s redraw', 3000);
   assert.ok(Date.now() - sent < 3000, 'well inside a watch');
-  assert.deepEqual(meters(s)[1], { ...LIVE, tokens: 162000, context: 16 });
+  assert.deepEqual(meters(s)[1], { ...LIVE, tokens: 162000, context: 16.5 });
   s.close();
   await s.ended;
 });
@@ -236,9 +238,9 @@ test('terminal data looks at the meter at most once every 300 ms, through one ti
   assert.equal(eventsIn(r.res).filter(x => x.event === 'meter').length, 1, 'the meter after the replay');
   ['a', 'b', 'c', 'd'].forEach(p => r.tap.emit('data', `${p}\r\n`));
   assert.equal(r.meterTimers().length, 1, 'many pieces, one look');
-  writeMeter(r.rec.dir, { contextPct: 31 });
+  writeMeter(r.rec.dir, { contextPct: 31.5 });   // a size of its own: both writes may share one tick of Windows' file clock
   r.fire();
-  assert.deepEqual(eventsIn(r.res).filter(x => x.event === 'meter').map(x => x.data.context), [15, 31]);
+  assert.deepEqual(eventsIn(r.res).filter(x => x.event === 'meter').map(x => x.data.context), [15, 31.5]);
   r.tap.emit('data', 'e\r\n');
   assert.equal(r.meterTimers().length, 1, 'the next piece arms the next look');
   r.fire();
