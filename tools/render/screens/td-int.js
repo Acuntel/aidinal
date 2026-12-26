@@ -411,7 +411,7 @@ async function stepRounds(kit, out) {
     await page.js('window.__stopSampling(); true');
     const frames = await page.js('window.__frames');
     r.sheetClaims = T.claimsByStep(await page.js("window.__render.sizes.filter(s => s.orb === 'o1')"));
-    r.sheet = T.analyse(frames, 'sheet', /^turn-/);
+    r.sheet = T.analyse(frames, 'sheet', /^$/);   // every painted frame of (c), the turn's too (TD-INT 6 d)
     r.offFrame = { sheet: await page.js('window.__offFrameWrites || 0'), sheetDropped: frames.filter(f => f.dirty).length, sheetFrames: frames.length };
     r.reads = await page.js("window.__reads.filter(r => r.orb === 'o1' && /^partial/.test(r.step))");
     r.raws = await page.js('window.__render.raws');
