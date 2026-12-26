@@ -188,9 +188,10 @@
         const area = wordsOf(e);
         if (!area) return;
         if (!inside(area, e.target)) { cancel(e); return; }   // the +, the mic, send, the padding: the focus stays
+        // a mouse or a pen: the caret goes where pressed, and a touch's arm left on these words (a long press) goes with it
+        if (e.type === 'pointerdown' && e.pointerType !== 'touch') { if (st.armed === area) st.armed = null; return; }
         if (st.off || doc.activeElement === area || area.disabled) return;
         if (e.type === 'pointerdown') {
-          if (e.pointerType !== 'touch') return;   // a mouse or a pen: the caret goes where pressed
           cancel(e);
           st.armed = area;
         } else if (st.armed === area) cancel(e);   // the mousedown after an armed touch
@@ -203,6 +204,7 @@
           st.armed = null;
           focusEnd(area);
           if (doc.activeElement !== area) st.off = true;   // iOS refused: every later first tap is native
+          // (a known gap, on the real-test list: a native first tap on the home bar, which glides from where it was, may be panned)
           return;
         }
         if (!onButton(e.target) && has(area, 'focus')) area.focus({ preventScroll: true });

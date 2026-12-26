@@ -389,6 +389,17 @@ test('a mouse or pen press on words not focused is native, and disabled words ar
   assert.equal(off.doc.focusCalls.length, 0);
 });
 
+test('a touch arm left on the words (a long press with no click and no pointercancel) never takes a later mouse or pen press on them', () => {
+  const r = plainRig({ touch: true });
+  for (const pointerType of ['mouse', 'pen']) {
+    assert.equal(press(r.area, 'pointerdown', { pointerType: 'touch' }).defaultPrevented, true, 'the touch arms the words');
+    assert.equal(press(r.area, 'pointerdown', { pointerType }).defaultPrevented, false, pointerType);
+    assert.equal(press(r.area, 'mousedown').defaultPrevented, false, `the mousedown after the ${pointerType} press is native`);
+    press(r.area, 'click');
+    assert.equal(r.doc.focusCalls.length, 0, 'the guard focused nothing: the browser puts the caret where pressed');
+  }
+});
+
 test('a touch that became a scroll (pointercancel), or a press anywhere else, disarms the words, so a later click never focuses them by surprise', () => {
   const r = plainRig({ touch: true });
   press(r.area, 'pointerdown', { pointerType: 'touch' });
