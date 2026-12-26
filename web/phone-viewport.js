@@ -9,12 +9,12 @@
 // height is kept per orientation, also across launches (localStorage, checked on read), only once it reads steady under
 // a field being typed in (never a step of its slide, never one closing after a blur): a focus in a message box, Plain's
 // or the terminal's, places the page at once at that height (the home bar glides there, html[data-glide]) and holds it
-// until the keyboard reaches it, rests at another height, or a second passes. keyboard() tells the terminal whether the
-// keyboard is up. A zoomed page is read unzoomed, keeps no keyboard height and places nothing. A Plain feed at its
-// newest line stays at it; --bar-h is the home bar's height; a sheet that must never scroll is put back to its top
-// before paint. While the home's main orb card is fixed to the visible part, the window's scroll seen at the focusin is
-// put back the moment the card stops being fixed and 300 ms later (PZ 14e). In a page this is window.AidinalPhoneViewport
-// and boots itself; Node requires it.
+// until the keyboard reaches it, rests at another height, or a second passes (none came while the field kept the focus:
+// that height goes). keyboard() tells the terminal whether the keyboard is up. A zoomed page is read unzoomed, keeps no
+// keyboard height and places nothing. A Plain feed at its newest line stays at it; --bar-h is the home bar's height; a
+// sheet that must never scroll is put back to its top before paint. While the home's main orb card is fixed to the
+// visible part, the window's scroll seen at the focusin is put back the moment the card stops being fixed and 300 ms
+// later (PZ 14e). In a page this is window.AidinalPhoneViewport and boots itself; Node requires it.
 (function expose(root, build) {
   'use strict';
   const api = build();
@@ -45,10 +45,8 @@
   const STILL = '.sheet:has(> .term-panel), html[data-keyboard="open"] .sheet:has(> .tell-bar .composer:focus-within)';
   const EDIT = 'textarea, input, [contenteditable]:not([contenteditable="false"])';
   const HOME_TERM = '.main-card .term-view';           // the home's terminal, whose card is fixed while it has the focus and the keyboard is up
-  const BAR = '#app > [data-part="composer"]';         // the home bar
-  const FEEDS = '.plain';
-  const SIDES = Object.freeze(['portrait', 'landscape']);
-  const SEEN = Object.freeze(['vvh', 'vvtop', 'kb', 'open']);
+  const BAR = '#app > [data-part="composer"]', FEEDS = '.plain';   // the home bar, and Plain's feeds
+  const SIDES = Object.freeze(['portrait', 'landscape']), SEEN = Object.freeze(['vvh', 'vvtop', 'kb', 'open']);
 
   const isObj = v => v !== null && typeof v === 'object';
   const has = (o, k) => isObj(o) && typeof o[k] === 'function';
@@ -190,6 +188,7 @@
       st.guesses = new Map([...st.guesses, [side, px]]);
       if (was === undefined || Math.abs(was - px) >= 1) saveGuesses(win, st.guesses);
     }
+    function forget(side) { st.guesses = new Map([...st.guesses].filter(([s]) => s !== side)); saveGuesses(win, st.guesses); }
 
     // How long the visible part has read this same height: a keyboard at rest reads one; a slide changes it step by step.
     const clock = () => (has(win.performance, 'now') ? win.performance.now() : Date.now());
@@ -225,7 +224,8 @@
     }
 
     // A focus in a message box with the keyboard closed: the page goes at once to the keyboard's last height in this
-    // orientation, before iOS decides anything, and holds there until the keyboard reaches it (update) or HOLD_MS passes.
+    // orientation, before iOS decides anything, and holds there until the keyboard reaches it (update) or HOLD_MS passes;
+    // with none come while the field kept the focus (a hardware keyboard), that height goes, so no later focus is placed wrong.
     function placeAhead(target) {
       if (!isBox(target) || (st.last && st.last.open)) return false;
       const now = measure(win), guess = st.guesses.get(now.orientation) || 0;
@@ -233,7 +233,7 @@
       const vvh = Math.max(0, now.inner - guess);
       st.held = true;
       if (is(target, GLIDES)) glide();
-      later('hold', () => { st.held = false; update(); }, HOLD_MS);
+      later('hold', () => { const late = st.held; st.held = false; const v = update(); if (late && v && !v.open && editing(doc)) forget(now.orientation); }, HOLD_MS);
       write({ ...now, vvh, kb: Math.max(0, now.inner - now.vvtop - vvh), open: true });
       return true;
     }

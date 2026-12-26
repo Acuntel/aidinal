@@ -215,6 +215,50 @@ test('a focus in the terminal\'s box places the page at the last height at once,
   vp.stop();
 });
 
+test('a placement no keyboard comes to while the field keeps the focus (a hardware keyboard\'s 55 px bar) drops that height, in storage too, so the next focus places nothing', () => {
+  const ph = phone({ stored: JSON.stringify({ portrait: 336, landscape: 200 }) });
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  ph.vv.height = 789;
+  vp.update();
+  const box = termBox();
+  ph.focus(box);
+  assert.deepEqual(vars(ph), ['508px', '0px', '336px', 'open'], 'placed from the kept height');
+  ph.vv.fire('resize');
+  ph.advance(500); ph.frame();
+  assert.deepEqual(vars(ph), ['508px', '0px', '336px', 'open'], 'held while a keyboard may still come');
+  ph.advance(VP.HOLD_MS - 500);
+  assert.deepEqual(vars(ph), ['789px', '0px', '55px', ''], 'no keyboard came: the page as measured');
+  assert.equal(vp.keyboardGuess(), 0, 'that height is gone');
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { landscape: 200 }, 'from storage too; the other orientation\'s stays');
+  ph.blur();
+  ph.advance(VP.REFOCUS_MS);
+  ph.focus(box);
+  assert.deepEqual(vars(ph), ['789px', '0px', '55px', ''], 'a second focus places nothing');
+  ph.advance(VP.HOLD_MS);
+  assert.equal(ph.dataset.keyboard, '');
+  vp.stop();
+});
+
+test('a placement the keyboard reached keeps its height, though the keyboard goes down again with the focus kept, or the focus leaves before the second ends', () => {
+  const ph = phone({ stored: JSON.stringify({ portrait: 336 }) });
+  const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
+  vp.update();
+  ph.focus(termBox());
+  ph.keyboard(336);
+  assert.equal(ph.props['--vvh'], '508px', 'reached');
+  ph.keyboard(0);   // an iPad's keyboard hidden with the field still focused
+  ph.advance(VP.HOLD_MS);
+  assert.equal(vp.keyboardGuess(), 336, 'the hold had ended: nothing is dropped');
+  ph.blur();
+  ph.advance(VP.REFOCUS_MS);
+  ph.focus(termBox());
+  ph.blur();
+  ph.advance(VP.HOLD_MS);
+  assert.equal(vp.keyboardGuess(), 336, 'the focus left first: nothing is dropped');
+  assert.deepEqual(JSON.parse(ph.store.get(VP.GUESS_KEY)), { portrait: 336 });
+  vp.stop();
+});
+
 test('a Plain box still glides; a hidden voice box, a button and a reply are never placed', () => {
   const ph = phone();
   const vp = VP.createViewport({ win: ph.win, doc: ph.doc });
