@@ -282,13 +282,17 @@ test('while a selection is open or a touch is held the rest keeps its row: a new
 
 // ---------- the fade at the terminal's top ----------
 
-test('the look: the frame draws the top fade, outside the scroller, the only new z-index 8 and the only ::before on the frame; none on the box', () => {
+test('the look: the frame draws the top fade, outside the scroller, the only new z-index 8 and the only ::before on the frame but its short-room exception; none on the box', () => {
   const css = look.STYLE;
   const rule = '.term-view.has-compose .term-frame::before{content:"";position:absolute;top:0;left:9px;right:9px;height:10px;z-index:8;background:linear-gradient(#060a09,#060a0900);pointer-events:none}';
   assert.ok(css.includes(rule), 'the fade, exactly');
   const eights = css.split('}').filter(r => /z-index:8\b/.test(r)).map(r => r.split('{')[0]);
   assert.deepEqual(eights, ['.term-frame>.term-pick', '.term-frame>.term-dock', '.term-view.has-compose .term-frame::before', '.term-crop'], 'the picker row, the dock, the fade and the cover');
-  assert.equal((css.match(/\.term-frame::before/g) || []).length, 1);
   assert.doesNotMatch(css, /\.term-box[^{,]*::before/, 'no band inside the scroller, where sticky would sit under its padding');
   assert.ok(css.indexOf(rule) > css.indexOf('.term-view.has-compose .term-box::-webkit-scrollbar'), 'after the box\'s rules');
+  // a short visible part (the keyboard up with the phone turned, the docked panes too) leaves room for about one row,
+  // the last line, right under the frame's top edge: the band never dims it (TD review)
+  const short = 'html[data-room="short"] .term-view.has-compose .term-frame::before{display:none}';
+  assert.ok(css.indexOf(short) > css.indexOf(rule), 'no band on a short visible part, after the band');
+  assert.deepEqual((css.match(/[^{}]*\.term-frame::before\{[^}]*\}/g) || []), [rule, short], 'the band and its one exception, nothing else on the frame\'s ::before');
 });

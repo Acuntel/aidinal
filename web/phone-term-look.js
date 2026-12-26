@@ -115,6 +115,9 @@
     // text columns, drawn by the frame outside the scroller (a sticky band inside it would sit under its padding), over
     // the text layer (6) and xterm's helpers (7), under the cover (8, later), Jump and the corner (9); it takes no room
     '.term-view.has-compose .term-frame::before{content:"";position:absolute;top:0;left:9px;right:9px;height:10px;z-index:8;background:linear-gradient(#060a09,#060a0900);pointer-events:none}',
+    // a short visible part (the keyboard up with the phone turned, a docked pane too) leaves room for about one row, the
+    // last line, right under the frame's top edge: no band there, so it is never dimmed (the last line is never covered)
+    'html[data-room="short"] .term-view.has-compose .term-frame::before{display:none}',
     // the cover over Claude Code's own box and footer: terminal ground over the text layer and xterm's helpers, under
     // Jump and the corner; a tap on it reaches the box, which puts the focus in Covort's box
     '.term-crop{position:absolute;left:0;right:0;bottom:0;z-index:8;display:none;background:#060a09;-webkit-user-select:none;user-select:none}',
